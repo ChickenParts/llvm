@@ -1,0 +1,1127 @@
+{
+  "format": "next-original-rld-providers-v1",
+  "names": [
+    "ld",
+    "pass1",
+    "objects",
+    "sections",
+    "cstring_literals",
+    "symbols",
+    "fvmlibs",
+    "layout",
+    "specs",
+    "pass2",
+    "generic_reloc",
+    "rld",
+    "sets",
+    "ld_vers",
+    "4byte_literals",
+    "8byte_literals",
+    "literal_pointers"
+  ],
+  "inputs": [
+    {
+      "root": "kernel",
+      "path": "kern/assert.h",
+      "sha256": "c5795d0ce35bb04a7b5bebc94d15ac68efc211e6f6a497c42454af97b5965e5e"
+    },
+    {
+      "root": "kernel",
+      "path": "kern/mach_host.h",
+      "sha256": "0c98f7a4363185ac8f6ae507016678ea6100c13fd269fce45a0249fc523b2f8a"
+    },
+    {
+      "root": "kernel",
+      "path": "kern/mach_interface.h",
+      "sha256": "7505db0ffa35a327824d9517cf67247ffb0d18a72c9972f890b83aafb545655a"
+    },
+    {
+      "root": "kernel",
+      "path": "kern/mach_types.h",
+      "sha256": "96c43ef9b5fd45479cfccb9c119e95084fdc172e4186316a1e9024c071432258"
+    },
+    {
+      "root": "kernel",
+      "path": "kern/std_types.h",
+      "sha256": "23fa3d0f23ff8213b3460586a16936eae6bd988f463ab67c2ef0e91cadd5110d"
+    },
+    {
+      "root": "kernel",
+      "path": "machine/boolean.h",
+      "sha256": "c9d59224bd05e02bcc93177a3b0c879fb62c31d743f8811d983909bb51a8e5fc"
+    },
+    {
+      "root": "kernel",
+      "path": "machine/kern_return.h",
+      "sha256": "7960e97cd68701219bcfca139287ff7ea5f3820604d4c44811d420863adf594e"
+    },
+    {
+      "root": "kernel",
+      "path": "machine/machparam.h",
+      "sha256": "5930ba01cebb849c018ac2497206a28d761ce62aaec4527382e8617e96ccd629"
+    },
+    {
+      "root": "kernel",
+      "path": "machine/signal.h",
+      "sha256": "92784a22233cd49ff3607233658383bbfaa30fef49d7795879adcba3674d6701"
+    },
+    {
+      "root": "kernel",
+      "path": "machine/thread_status.h",
+      "sha256": "f21956320badbc4fa829f31c283aa2ccbe4eec3c5462b5b7bf520a13e7e0609e"
+    },
+    {
+      "root": "kernel",
+      "path": "machine/time_stamp.h",
+      "sha256": "76a98970e14282056f9eae83cf0752f7d9f457bdb5014162986413fde43312ea"
+    },
+    {
+      "root": "kernel",
+      "path": "machine/vm_types.h",
+      "sha256": "31cc9d322c4c45edcc1b8d66cbfc64fc2aeed2974df243622f1b24c019592bbb"
+    },
+    {
+      "root": "kernel",
+      "path": "netinet/in.h",
+      "sha256": "d47ffc0418e91ce40d151ac49408dbb62079cf477f9a9c138d66df21bc4bd1ec"
+    },
+    {
+      "root": "kernel",
+      "path": "next/eventc.h",
+      "sha256": "325685ba4bdb4c239ee77f838456a2b743b5f940d6792c873206aae0589ef567"
+    },
+    {
+      "root": "kernel",
+      "path": "next/reg.h",
+      "sha256": "c2e5920e02027d6fe1de1381fcd8c19f73fa635b4b7068ac7dbe4a74ad8e58b2"
+    },
+    {
+      "root": "kernel",
+      "path": "next/vm_param.h",
+      "sha256": "7c84d843eda87f2bd92688c37486fa2056c4ff7a67ac2dc8c3d813205eb9e7fe"
+    },
+    {
+      "root": "kernel",
+      "path": "sys/boolean.h",
+      "sha256": "c2fa2ed3392e444ca7e141660c81e3fcdfbead19705d0a63b3643b97c6c4a288"
+    },
+    {
+      "root": "kernel",
+      "path": "sys/fcntl.h",
+      "sha256": "b734203bb5f083ee9a00213d76bea02643addae03ecd3c1e2f1b44f6fa7c1455"
+    },
+    {
+      "root": "kernel",
+      "path": "sys/features.h",
+      "sha256": "9352588df7ab97e4f46e6d3177f39edf401b9524e4845365f7595a193349be4f"
+    },
+    {
+      "root": "kernel",
+      "path": "sys/file.h",
+      "sha256": "f75df65ff3caea022ae306a4df1ac1eae8f8dfd92e05c9bff4dba7a1b41d8e58"
+    },
+    {
+      "root": "kernel",
+      "path": "sys/host_info.h",
+      "sha256": "910f0989e983a985cd4a2fc12af8a285452aa65e8431ee98b661d9dcf5c2a701"
+    },
+    {
+      "root": "kernel",
+      "path": "sys/ioctl.h",
+      "sha256": "8f4f9b47b496cb867ea8d8fcbc2e098d63ecbacfd7aae1109821efffa7244402"
+    },
+    {
+      "root": "kernel",
+      "path": "sys/kern_return.h",
+      "sha256": "ab408647c121b023f10bd0a9634ed1b25256feeb45acd959513e260e59899a30"
+    },
+    {
+      "root": "kernel",
+      "path": "sys/mach_extra.h",
+      "sha256": "24127e21d03bda72513d2a8badbeff2fbf93c06ae0eaa009a55aebf911ae877d"
+    },
+    {
+      "root": "kernel",
+      "path": "sys/machine.h",
+      "sha256": "4c58eba289a8ecbeed9d2e8416aa371c557921a57fe19e30581f6a4b99c50c41"
+    },
+    {
+      "root": "kernel",
+      "path": "sys/message.h",
+      "sha256": "ed7e5ac885bf5d2f9862f413478fd8d1ebfd0115d7564cde3e644b002064bd1d"
+    },
+    {
+      "root": "kernel",
+      "path": "sys/netport.h",
+      "sha256": "82f8f2cc6aebceba74f201d35551b5844fb61507a2d3f28ed180d5cc9d3d5dde"
+    },
+    {
+      "root": "kernel",
+      "path": "sys/param.h",
+      "sha256": "53f75d83194544eba00d6c23597e15acb814d29e2376a79bb3a143bd93918a78"
+    },
+    {
+      "root": "kernel",
+      "path": "sys/policy.h",
+      "sha256": "60eb0e12848c82506cf9a7d22950ae458e8e29c8696be68849012c55f9bbf473"
+    },
+    {
+      "root": "kernel",
+      "path": "sys/port.h",
+      "sha256": "0e1b03d46ab78625c6c358ccdbbbae9cc411675d1b700e7cf5276e251c3103be"
+    },
+    {
+      "root": "kernel",
+      "path": "sys/processor_info.h",
+      "sha256": "4fac8804ac62600d118558357dad5b7b104d1be85058e6229ce2fcb970779b75"
+    },
+    {
+      "root": "kernel",
+      "path": "sys/resource.h",
+      "sha256": "9243d0f20f9fbdec602cc6ca2d8c5790efa43c15762f98c923da0fb6ecf13706"
+    },
+    {
+      "root": "kernel",
+      "path": "sys/signal.h",
+      "sha256": "2dd427b0448c2794a51a7dc35e039ab35041043d6d3b24f5bac1a4d1b4ef78a5"
+    },
+    {
+      "root": "kernel",
+      "path": "sys/socket.h",
+      "sha256": "b2dfa08a86e98cc09e0f056caffdace8365712b87e3dcff6f68f1ab1e5ff0a56"
+    },
+    {
+      "root": "kernel",
+      "path": "sys/stat.h",
+      "sha256": "05cba3342b97903246ec89883ebb46b78e9f6c9d7def6923f4e868e6c3f9e290"
+    },
+    {
+      "root": "kernel",
+      "path": "sys/task_info.h",
+      "sha256": "9d7521c0f5359d8a4e343eb92eeb7f9dcfcc58ea6c35e7dcd0630d7f957c2525"
+    },
+    {
+      "root": "kernel",
+      "path": "sys/task_special_ports.h",
+      "sha256": "6c5fc281466b06693b3589609faae13124e767b0a904d66563b810a1986c7473"
+    },
+    {
+      "root": "kernel",
+      "path": "sys/thread_info.h",
+      "sha256": "5571820a80b2e41617dfcbea3cba75d039e3dd629a07ee58f5ffb9bb3f5dae6a"
+    },
+    {
+      "root": "kernel",
+      "path": "sys/thread_special_ports.h",
+      "sha256": "5bfb1978e2b633c0324163ea8085653a085ca4a633bb3d95a481733ae32031d9"
+    },
+    {
+      "root": "kernel",
+      "path": "sys/thread_status.h",
+      "sha256": "6ee2b1ff709a3596d72fda5c9a3612863f24c8249753bc5119bd43d6d18fa029"
+    },
+    {
+      "root": "kernel",
+      "path": "sys/thread_switch.h",
+      "sha256": "67702b55c4867cd65be72681151e04b81d05eb36fd57517b0803590dac297f5e"
+    },
+    {
+      "root": "kernel",
+      "path": "sys/time.h",
+      "sha256": "2d3f08816484c19051ef8bc2d75f02c40469fc2886fd08c117c35fd19df8de1b"
+    },
+    {
+      "root": "kernel",
+      "path": "sys/time_stamp.h",
+      "sha256": "96c90085a0901ce5c083b0bec3606fba327c38dc16037827c5acb872e965fe58"
+    },
+    {
+      "root": "kernel",
+      "path": "sys/time_value.h",
+      "sha256": "e568c943aad42803fd93b7fc38f1d3fc05dcf931109e4f2e1b51b340afd15177"
+    },
+    {
+      "root": "kernel",
+      "path": "sys/times.h",
+      "sha256": "ae01754af41b3bf64eb3bf06df19353473908e90daa887619772340611577248"
+    },
+    {
+      "root": "kernel",
+      "path": "sys/ttychars.h",
+      "sha256": "a2a8aa8ef4e780505308cb385cf35a309ed23b4cfdbafa0ee11d7d7a4200b24e"
+    },
+    {
+      "root": "kernel",
+      "path": "sys/ttydev.h",
+      "sha256": "d62957c4be8ce8a51327d4a148b74c870f50af6a903ae02c759106cc853279b4"
+    },
+    {
+      "root": "kernel",
+      "path": "sys/types.h",
+      "sha256": "986c63d5ed18893e5a18831bfdebd8eb1fe74c30b7b7c32ddd688f211083ebad"
+    },
+    {
+      "root": "kernel",
+      "path": "sys/vfs.h",
+      "sha256": "f08f0f5422268a2949fd858202edd0f82998c60b01e32d5500e82638cdf6b3b6"
+    },
+    {
+      "root": "kernel",
+      "path": "sys/wait.h",
+      "sha256": "3f885429acf0a0a199c57bd4802561ba2ddb7c52bc0384308248517ee40a68a0"
+    },
+    {
+      "root": "kernel",
+      "path": "vm/memory_object.h",
+      "sha256": "9a0bcdc64f65f83fd7f22d52ea8607488c5303309ebaff882d38ca24870e0785"
+    },
+    {
+      "root": "kernel",
+      "path": "vm/vm_inherit.h",
+      "sha256": "5be4a4c1e09752544521ed0079666fde76452c99c3e6107c26d0bdbd11ade868"
+    },
+    {
+      "root": "kernel",
+      "path": "vm/vm_prot.h",
+      "sha256": "fb32022169fc77848d465b2d010d647b67032a10da3a0daf9067dd093725d590"
+    },
+    {
+      "root": "kernel",
+      "path": "vm/vm_statistics.h",
+      "sha256": "ab71cc21c543aa707d334ca0819f3af8ed37f96bef5ee9b311030ca46ac63f39"
+    },
+    {
+      "root": "source",
+      "path": "cc-31.1/include/ldsyms.h",
+      "sha256": "0bb903e94e25ab00720957f4a07be135b62e6f5ecc22e80d63eaf1a25c8ea778"
+    },
+    {
+      "root": "source",
+      "path": "cc-31.1/include/reloc.h",
+      "sha256": "a818473a1ab589127223887457b237855ff9409886b0c08f39d90182bfb68eda"
+    },
+    {
+      "root": "source",
+      "path": "cc-31.1/include/rld.h",
+      "sha256": "6d361de88f22410bf37b4b3d21fb331cf57e8143529da42be355adb249189b7c"
+    },
+    {
+      "root": "source",
+      "path": "cc-31.1/include/sys/loader.h",
+      "sha256": "f74090d05ef7b675c95963a09339d4076f7833bdd6b47262ae382ec1ba655e2c"
+    },
+    {
+      "root": "source",
+      "path": "cc-31.1/ld/4byte_literals.c",
+      "sha256": "cee17f15c19a015ac8054af972583d0051433f2ce8819cfb1208e29125825ee7"
+    },
+    {
+      "root": "source",
+      "path": "cc-31.1/ld/4byte_literals.h",
+      "sha256": "ebb7a36c90777d67ae71c6a919515b12723a953e889e74e3d2535ab32c91c38f"
+    },
+    {
+      "root": "source",
+      "path": "cc-31.1/ld/8byte_literals.c",
+      "sha256": "c27bc06c6edebcfdc352b007d1e8050a81bbc22e5df898584095ab0d158a9196"
+    },
+    {
+      "root": "source",
+      "path": "cc-31.1/ld/8byte_literals.h",
+      "sha256": "92fa2db8074b52cd080ff0c18d4b7eaab59685dff993af4c1fef545b1ab71b9b"
+    },
+    {
+      "root": "source",
+      "path": "cc-31.1/ld/Makefile",
+      "sha256": "bf3e487808d8dc1420ad4acb4196f74ed366964505a0a410308b9d84a7baae7f"
+    },
+    {
+      "root": "source",
+      "path": "cc-31.1/ld/cstring_literals.c",
+      "sha256": "ca3ae587d8c3f236f923591d5e94231ad245a3a8851ea53f7ea32a70b2626552"
+    },
+    {
+      "root": "source",
+      "path": "cc-31.1/ld/cstring_literals.h",
+      "sha256": "312f641aae7be62e7c22d37fdde8885b31cf5b196eecd153e118ad48a82a5810"
+    },
+    {
+      "root": "source",
+      "path": "cc-31.1/ld/fvmlibs.c",
+      "sha256": "a45978a2b983f506ac6d7c71efa83a6e4d50a5b28e6108fd49f76d9a5ba2183b"
+    },
+    {
+      "root": "source",
+      "path": "cc-31.1/ld/fvmlibs.h",
+      "sha256": "51b7fdc2cab9f7eb456ee038debcabd5ee37aee1eab6fb8faea36b862caca819"
+    },
+    {
+      "root": "source",
+      "path": "cc-31.1/ld/generic_reloc.c",
+      "sha256": "2b474623cf798e6305c4647b10a0437cab781b5d6c07444254547ea8b24b2b8b"
+    },
+    {
+      "root": "source",
+      "path": "cc-31.1/ld/generic_reloc.h",
+      "sha256": "54587fd280b5d41bf93dd096bf481508d042e17cc05da73c4fb680fe3cf8e364"
+    },
+    {
+      "root": "source",
+      "path": "cc-31.1/ld/hash_string.h",
+      "sha256": "f73547de651922c43d410719026b099069010686cab8c0da4bc70a5ed767dba5"
+    },
+    {
+      "root": "source",
+      "path": "cc-31.1/ld/layout.c",
+      "sha256": "b6837409eafdd7bc17c0fa4cd128b223ed6ac1ec294f9df8120143d356eda023"
+    },
+    {
+      "root": "source",
+      "path": "cc-31.1/ld/layout.h",
+      "sha256": "3b7b3fdcbbf0a3c95fbb2d1634d43a6d1b8981d0af684c006d0739e5e0150dfd"
+    },
+    {
+      "root": "source",
+      "path": "cc-31.1/ld/ld.c",
+      "sha256": "05b33777318cac0a3db5d5583cef8c992a282a492f93388dafff5dde5fa841f3"
+    },
+    {
+      "root": "source",
+      "path": "cc-31.1/ld/ld.h",
+      "sha256": "96c459fe4e5a075ad8201b8e2527204b8d6e510b4ba173e734c74c456c18aaef"
+    },
+    {
+      "root": "source",
+      "path": "cc-31.1/ld/literal_pointers.c",
+      "sha256": "bbc376f66a7b5809683393152fa783d2bfc7dab943cc39bfe1dc40be35a65472"
+    },
+    {
+      "root": "source",
+      "path": "cc-31.1/ld/literal_pointers.h",
+      "sha256": "45b5adf7b75f89d1d917040aa853708a74361c4f79b5a971f4c2913d932dc1a0"
+    },
+    {
+      "root": "source",
+      "path": "cc-31.1/ld/objects.c",
+      "sha256": "3a76ad3c443e0e2e5f886380a5dc2ffc123f845fc2392ca9ced3516178069777"
+    },
+    {
+      "root": "source",
+      "path": "cc-31.1/ld/objects.h",
+      "sha256": "935d7576000e23a3065ca14a45875a67bd9f504c2744513bb5c60388d1707201"
+    },
+    {
+      "root": "source",
+      "path": "cc-31.1/ld/pass1.c",
+      "sha256": "3407a06204905c397fd5ff1b3d70ab290956b44c9178eba737b2da5f2c7f6268"
+    },
+    {
+      "root": "source",
+      "path": "cc-31.1/ld/pass1.h",
+      "sha256": "c2bfe698e99d07d8cf4a55c2364d170d79cbbf53abdaaa170bd8f9800307f66e"
+    },
+    {
+      "root": "source",
+      "path": "cc-31.1/ld/pass2.c",
+      "sha256": "8f0b29a0d8eab824a86e5a273fde1bb3af4d000a34b4a033160c20d2139e4895"
+    },
+    {
+      "root": "source",
+      "path": "cc-31.1/ld/pass2.h",
+      "sha256": "029d4bed3751a5c1bb94164c90c845faea1af6120a198e303281c321689cac73"
+    },
+    {
+      "root": "source",
+      "path": "cc-31.1/ld/rld.c",
+      "sha256": "609d9b4cc222f2ec58dd9d83f703339c0874ae7e1c3974c606b5831a1ac7482a"
+    },
+    {
+      "root": "source",
+      "path": "cc-31.1/ld/sections.c",
+      "sha256": "1245d9eb55261d2132458eff7005c4d6170c0a59ea4e2eb06748cf632dc71f56"
+    },
+    {
+      "root": "source",
+      "path": "cc-31.1/ld/sections.h",
+      "sha256": "72958f32c554d05cf16a822352a4c41c83d190cd7315f8db63e4ecc74d97b4ac"
+    },
+    {
+      "root": "source",
+      "path": "cc-31.1/ld/sets.c",
+      "sha256": "5099236d718914692300068953e05e503dca17bed13ff3eb5acea63a95e97c0b"
+    },
+    {
+      "root": "source",
+      "path": "cc-31.1/ld/sets.h",
+      "sha256": "4f5874c0bee7c1b6bbae7ffe38d58a042f5a8184c55385bbc1ccef9dfcfbb089"
+    },
+    {
+      "root": "source",
+      "path": "cc-31.1/ld/specs.c",
+      "sha256": "a9cea016c2b45810b64492b39bb1489e7f0d49e78358b07fe26575a7daa82ee9"
+    },
+    {
+      "root": "source",
+      "path": "cc-31.1/ld/specs.h",
+      "sha256": "a97bc19fd74e06f3a92c5b9b14bf6c8fd7b31d607b83c49a2412966936578a95"
+    },
+    {
+      "root": "source",
+      "path": "cc-31.1/ld/symbols.c",
+      "sha256": "c2d82c284f74a883916edca1d59f9d2037a102fb64ff50f24a24659c2101570f"
+    },
+    {
+      "root": "source",
+      "path": "cc-31.1/ld/symbols.h",
+      "sha256": "4904e0db51a7428320211d3a579cde48aeaa10e367aa3c10bafbba14761b253b"
+    },
+    {
+      "root": "source",
+      "path": "libc-34.1/usr.include/ar.h",
+      "sha256": "5cbf511f30ad7100c830adb5ebb6a0d6ba6b68a9a2843480c623334a0cd4a581"
+    },
+    {
+      "root": "source",
+      "path": "libc-34.1/usr.include/arpa/inet.h",
+      "sha256": "ab92318048378b04f157e8140dca5fa54a09fae76d2e4ba64be2b217b69b47c9"
+    },
+    {
+      "root": "source",
+      "path": "libc-34.1/usr.include/libc.h",
+      "sha256": "b51be37c0a80d0a6ca042e3d7dc46c4bd9388fef9f20bb6e13e50a8765db82cf"
+    },
+    {
+      "root": "source",
+      "path": "libc-34.1/usr.include/limits.h",
+      "sha256": "38167c1d7d485f29cd10858e71cab07c897d030f688842b56deb05cabe6cc34c"
+    },
+    {
+      "root": "source",
+      "path": "libc-34.1/usr.include/mach.h",
+      "sha256": "2823bb99d2f3a478567d6f8576d304278cae8454ee3da978103cf85cecb1259b"
+    },
+    {
+      "root": "source",
+      "path": "libc-34.1/usr.include/mach_error.h",
+      "sha256": "a9d99d01635502ca2451aee11280a2e82b5c84eee927b8a3bf4b61ee5c60637c"
+    },
+    {
+      "root": "source",
+      "path": "libc-34.1/usr.include/mach_extra.h",
+      "sha256": "0679b99d023ed568885bb4c9d855a89bd3780681fa8bf5ae018651bba3d9323f"
+    },
+    {
+      "root": "source",
+      "path": "libc-34.1/usr.include/mach_init.h",
+      "sha256": "e77b9476a77bb947e20413a6336d00eab7bfedb981c2bb3f817446c0a1925d0d"
+    },
+    {
+      "root": "source",
+      "path": "libc-34.1/usr.include/nlist.h",
+      "sha256": "d66f809303a9fcfb5f62db96ff0dfb43fc35ef726b7079f888f7db3ebbfbdafb"
+    },
+    {
+      "root": "source",
+      "path": "libc-34.1/usr.include/ranlib.h",
+      "sha256": "fd143e8f1697315cae44f11b33d19e8522b525f14cb73422e33fc8f729c9eb17"
+    },
+    {
+      "root": "source",
+      "path": "libc-34.1/usr.include/setjmp.h",
+      "sha256": "088e595d4d23cfcbbc4d354560a9e2e170d07467448233bf05228c16babb0920"
+    },
+    {
+      "root": "source",
+      "path": "libc-34.1/usr.include/signal.h",
+      "sha256": "c847aa05fece53c94c643a6a68a86f21abcef80ad2687197ee5d619565822799"
+    },
+    {
+      "root": "source",
+      "path": "libc-34.1/usr.include/stdarg.h",
+      "sha256": "86fc0e894ead4c9343abc161895868a1cfb60bea8ebb11fd3207f0c456e00445"
+    },
+    {
+      "root": "source",
+      "path": "libc-34.1/usr.include/stddef.h",
+      "sha256": "95a9987e51661f6d8bc4dbf9c721b006ba91f086bd210c1157a6769b4f40e732"
+    },
+    {
+      "root": "source",
+      "path": "libc-34.1/usr.include/stdio.h",
+      "sha256": "ac45b2a6c9ee94d752609cc514a23f0d3ca84edb56af78b534f1a967ef401813"
+    },
+    {
+      "root": "source",
+      "path": "libc-34.1/usr.include/stdlib.h",
+      "sha256": "983cc1e2eef0c329dadf3a9775f5cfe78e48e7637e741e2d0e381238a7175c61"
+    },
+    {
+      "root": "source",
+      "path": "libc-34.1/usr.include/string.h",
+      "sha256": "fa0a58a35eb1148bf125ea07f7a54c4d8a702fdd49964e62829e117a3e4a6893"
+    },
+    {
+      "root": "source",
+      "path": "libc-34.1/usr.include/strings.h",
+      "sha256": "6b54a27cc144d864d70ba8b0a1c12f0efed9596782178e488b1315aed3554266"
+    },
+    {
+      "root": "source",
+      "path": "libc-34.1/usr.include/time.h",
+      "sha256": "2d6710c3847ebaadecf12a16e969b0b402dace084651b74ebe4482c9e58f6164"
+    },
+    {
+      "root": "source",
+      "path": "sgcmds-18/usr.bin/vers_string/vers_string.csh",
+      "sha256": "60dc0be4d5983fc3aa80bc5619e7b55ae4acd9656a58ab43f2a18e5b02380106"
+    },
+    {
+      "root": "sdk",
+      "path": "usr/include/ansi/m68k/stdarg.h",
+      "sha256": "42cf517514ffbc9a85b1d7ea470e582145813959e74becaeae9c8efa9273d6ca"
+    },
+    {
+      "root": "sdk",
+      "path": "usr/include/ansi/m68k/stdtypes.h",
+      "sha256": "2fa3e77a5e7d56bc591cd85472ceb350bb148ebd516f933786d22368ebfc7d68"
+    },
+    {
+      "root": "sdk",
+      "path": "usr/include/ansi/machine/stdarg.h",
+      "sha256": "dac79778ea04c97e0c357a6bbcdb4303af38db06caf37a36826a12006f39ae9f"
+    },
+    {
+      "root": "sdk",
+      "path": "usr/include/ansi/stdarg.h",
+      "sha256": "3a634b70a62cd55dc745349676311de57b290c5ab45aca8d70066d210b70f683"
+    },
+    {
+      "root": "sdk",
+      "path": "usr/include/architecture/ARCH_INCLUDE.h",
+      "sha256": "d04c444c8a31adc74ec2d987ff2f2689ddf8a88382699cf53e403df170daeaf7"
+    },
+    {
+      "root": "sdk",
+      "path": "usr/include/mach/port.h",
+      "sha256": "bc0233bdaf11f5b84497f58e46190a4ed46fbb9d8abf0df5fbe333e49159b226"
+    },
+    {
+      "root": "sdk",
+      "path": "usr/include/objc/error.h",
+      "sha256": "a683d35742d9b28d796676b2c4da8f64956eed3c7dd98b7e81c30bd76c414deb"
+    },
+    {
+      "root": "sdk",
+      "path": "usr/include/streams/streams.h",
+      "sha256": "54a769f8e0b5963c4940ca4742be7d3d7dd65b2b75ecbf616663149f6a9aa740"
+    }
+  ],
+  "definitions": {
+    "ld": [
+      [
+        "D",
+        "_defaultsectalign"
+      ],
+      [
+        "D",
+        "_define_comldsyms"
+      ],
+      [
+        "D",
+        "_filetype"
+      ],
+      [
+        "D",
+        "_flush"
+      ],
+      [
+        "D",
+        "_segalign"
+      ],
+      [
+        "S",
+        "_cpusubtype"
+      ],
+      [
+        "S",
+        "_cputype"
+      ],
+      [
+        "S",
+        "_entry_point_name"
+      ],
+      [
+        "S",
+        "_errors"
+      ],
+      [
+        "S",
+        "_headerpad"
+      ],
+      [
+        "S",
+        "_host_pagesize"
+      ],
+      [
+        "S",
+        "_load_map"
+      ],
+      [
+        "S",
+        "_ntrace_syms"
+      ],
+      [
+        "S",
+        "_nundef_syms"
+      ],
+      [
+        "S",
+        "_outputfile"
+      ],
+      [
+        "S",
+        "_progname"
+      ],
+      [
+        "S",
+        "_save_reloc"
+      ],
+      [
+        "S",
+        "_sectorder_detail"
+      ],
+      [
+        "S",
+        "_seg1addr"
+      ],
+      [
+        "S",
+        "_seg1addr_specified"
+      ],
+      [
+        "S",
+        "_seglinkedit"
+      ],
+      [
+        "S",
+        "_strip_base_symbols"
+      ],
+      [
+        "S",
+        "_strip_level"
+      ],
+      [
+        "S",
+        "_trace"
+      ],
+      [
+        "S",
+        "_trace_syms"
+      ],
+      [
+        "S",
+        "_undef_syms"
+      ],
+      [
+        "S",
+        "_whyload"
+      ],
+      [
+        "T",
+        "_allocate"
+      ],
+      [
+        "T",
+        "_error"
+      ],
+      [
+        "T",
+        "_error_with_cur_obj"
+      ],
+      [
+        "T",
+        "_fatal"
+      ],
+      [
+        "T",
+        "_mach_fatal"
+      ],
+      [
+        "T",
+        "_print"
+      ],
+      [
+        "T",
+        "_reallocate"
+      ],
+      [
+        "T",
+        "_round"
+      ],
+      [
+        "T",
+        "_system_error"
+      ],
+      [
+        "T",
+        "_system_fatal"
+      ],
+      [
+        "T",
+        "_warning"
+      ],
+      [
+        "T",
+        "_warning_with_cur_obj"
+      ]
+    ],
+    "pass1": [
+      [
+        "T",
+        "_merge"
+      ],
+      [
+        "T",
+        "_merge_base_program"
+      ],
+      [
+        "T",
+        "_pass1"
+      ]
+    ],
+    "objects": [
+      [
+        "S",
+        "_base_obj"
+      ],
+      [
+        "S",
+        "_cur_obj"
+      ],
+      [
+        "S",
+        "_nobjects"
+      ],
+      [
+        "S",
+        "_objects"
+      ],
+      [
+        "T",
+        "_add_last_object_file"
+      ],
+      [
+        "T",
+        "_clean_objects"
+      ],
+      [
+        "T",
+        "_fine_reloc_output_offset"
+      ],
+      [
+        "T",
+        "_new_object_file"
+      ],
+      [
+        "T",
+        "_obj_member_name"
+      ],
+      [
+        "T",
+        "_print_obj_name"
+      ],
+      [
+        "T",
+        "_print_whatsloaded"
+      ],
+      [
+        "T",
+        "_remove_last_object_file"
+      ],
+      [
+        "T",
+        "_remove_objects"
+      ]
+    ],
+    "sections": [
+      [
+        "S",
+        "_merged_segments"
+      ],
+      [
+        "S",
+        "_nreloc"
+      ],
+      [
+        "S",
+        "_original_merged_segments"
+      ],
+      [
+        "T",
+        "_create_merged_section"
+      ],
+      [
+        "T",
+        "_lookup_merged_section"
+      ],
+      [
+        "T",
+        "_lookup_merged_segment"
+      ],
+      [
+        "T",
+        "_merge_literal_sections"
+      ],
+      [
+        "T",
+        "_merge_sections"
+      ],
+      [
+        "T",
+        "_output_literal_sections"
+      ],
+      [
+        "T",
+        "_output_section"
+      ],
+      [
+        "T",
+        "_remove_merged_sections"
+      ],
+      [
+        "T",
+        "_reset_merged_sections"
+      ],
+      [
+        "T",
+        "_zero_merged_sections_sizes"
+      ]
+    ],
+    "cstring_literals": [
+      [
+        "T",
+        "_cstring_free"
+      ],
+      [
+        "T",
+        "_cstring_merge"
+      ],
+      [
+        "T",
+        "_cstring_order"
+      ],
+      [
+        "T",
+        "_cstring_output"
+      ],
+      [
+        "T",
+        "_get_cstring_from_sectorder"
+      ],
+      [
+        "T",
+        "_lookup_cstring"
+      ]
+    ],
+    "fvmlibs": [],
+    "layout": [
+      [
+        "S",
+        "_output_mach_header"
+      ],
+      [
+        "S",
+        "_output_symtab_info"
+      ],
+      [
+        "S",
+        "_output_thread_info"
+      ],
+      [
+        "T",
+        "_layout"
+      ]
+    ],
+    "specs": [],
+    "pass2": [
+      [
+        "S",
+        "_output_addr"
+      ],
+      [
+        "S",
+        "_output_sections"
+      ],
+      [
+        "S",
+        "_output_size"
+      ],
+      [
+        "T",
+        "_pass2"
+      ]
+    ],
+    "generic_reloc": [
+      [
+        "T",
+        "_generic_reloc"
+      ],
+      [
+        "T",
+        "_undef_bsearch"
+      ]
+    ],
+    "rld": [
+      [
+        "S",
+        "_address_func"
+      ],
+      [
+        "T",
+        "_cleanup"
+      ],
+      [
+        "T",
+        "_rld_address_func"
+      ],
+      [
+        "T",
+        "_rld_get_current_header"
+      ],
+      [
+        "T",
+        "_rld_load"
+      ],
+      [
+        "T",
+        "_rld_load_basefile"
+      ],
+      [
+        "T",
+        "_rld_load_from_memory"
+      ],
+      [
+        "T",
+        "_rld_lookup"
+      ],
+      [
+        "T",
+        "_rld_unload"
+      ],
+      [
+        "T",
+        "_rld_unload_all"
+      ],
+      [
+        "T",
+        "_vprint"
+      ]
+    ],
+    "sets": [
+      [
+        "D",
+        "_cur_set"
+      ],
+      [
+        "S",
+        "_sets"
+      ],
+      [
+        "T",
+        "_clean_archives"
+      ],
+      [
+        "T",
+        "_free_sets"
+      ],
+      [
+        "T",
+        "_new_archive"
+      ],
+      [
+        "T",
+        "_new_set"
+      ],
+      [
+        "T",
+        "_remove_set"
+      ]
+    ],
+    "4byte_literals": [
+      [
+        "T",
+        "_literal4_free"
+      ],
+      [
+        "T",
+        "_literal4_merge"
+      ],
+      [
+        "T",
+        "_literal4_order"
+      ],
+      [
+        "T",
+        "_literal4_output"
+      ],
+      [
+        "T",
+        "_lookup_literal4"
+      ]
+    ],
+    "8byte_literals": [
+      [
+        "T",
+        "_get_hex_from_sectorder"
+      ],
+      [
+        "T",
+        "_literal8_free"
+      ],
+      [
+        "T",
+        "_literal8_merge"
+      ],
+      [
+        "T",
+        "_literal8_order"
+      ],
+      [
+        "T",
+        "_literal8_output"
+      ],
+      [
+        "T",
+        "_lookup_literal8"
+      ]
+    ],
+    "literal_pointers": [
+      [
+        "T",
+        "_literal_pointer_free"
+      ],
+      [
+        "T",
+        "_literal_pointer_merge"
+      ],
+      [
+        "T",
+        "_literal_pointer_order"
+      ],
+      [
+        "T",
+        "_literal_pointer_output"
+      ]
+    ],
+    "ld_vers": [
+      [
+        "S",
+        "_SGS_VERS"
+      ],
+      [
+        "S",
+        "_VERS_NUM"
+      ]
+    ]
+  }
+}
