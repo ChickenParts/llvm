@@ -884,6 +884,7 @@ establish WindowServer runtime acceptance.
 | `RPC_SUPPORT` | `rpc-support` | 9 | `rpc-support` |
 | `STREAMS_PROVIDERS` | `streams-providers` | 9 | `streams-providers` |
 | `RUNTIME_TAIL_PROVIDERS` | `runtime-tail-providers` | 2 | `runtime-tail-providers` |
+| `SOUND_PROVIDERS` | `sound-providers` | 9 | `sound-providers` |
 
 Each output directory contains `receipt.json`. Group, NetInfo and RPC archive
 paths are recorded in their `objects.json`; the other archives are in the
@@ -944,3 +945,38 @@ The tail archive contains unchanged `objc-34/except.c` and original libc
 scan and the original `atof` sign defect (#254) remain unqualified source
 behavior. Successful compilation or fewer undefined names does not repair or
 validate them. See [the measured closure and acceptance limits](../../../docs/plans/2026-10-27-next-static-provider-closure.md).
+
+### Original sound library
+
+The sound profile reads `NEXT_SOUND_SOURCE_ROOT` (the original
+`NeXTDSP/sound-33` directory). Its eight original C members compile at O0/O1
+with existing GNU K&R call support scoped to `editsound.c` and cast-lvalue
+support scoped to `sounddriver.c`. These choices preserve visible diagnostics
+and normal `-Werror`; no conversion-warning demotion or source rewrite is used.
+Only the generated version member uses `-fkeep-static-consts`, retaining its
+local `SGS_VERS` and exact original-script identifier at O0/O1.
+Without version inputs, only `nextstep-original-sound-provider-objects` is
+available. To qualify the complete nine-member archive, supply the verified
+original `vers_string -l sound` output and generation receipt:
+
+```sh
+cmake -S "$OVERLAY" -B "$BUILD" \
+  -DNEXT_ENABLE_ORIGINAL_SOUND_PROVIDERS=ON \
+  -DNEXT_SOUND_SOURCE_ROOT=/home/blanham/projects/NeXT/references/original-source/NeXTDSP/sound-33 \
+  -DNEXT_SOUND_VERSION_ROOT=/mnt/build/llvm/next264-265-version-generation-20261027/results/extracted/vers217 \
+  -DNEXT_SOUND_VERSION_SHA256=6bc32ed9a96dacf80183c79b2944ef0becb7b82b3f148ebddd5e8e7c184e3b30 \
+  -DNEXT_SOUND_VERSION_ACCEPTANCE=/mnt/build/llvm/next264-265-version-generation-20261027/GENERATION-ACCEPTANCE.json \
+  -DNEXT_SOUND_VERSION_ACCEPTANCE_SHA256=0091467e46243246ebbfe248356c4c2cda51fac544fd2ee8b2aeea7424a541da
+ninja -C "$BUILD" nextstep-test-original-sound-providers
+ninja -C "$BUILD" nextstep-original-sound-providers
+```
+
+Use the common source/SDK/toolchain/kernel configuration and O0/O1 profile as
+above. The archive is
+`$BUILD/sound-providers/libnext-original-sound-providers.a`, with its live
+qualification receipt beside it. The local generation package and its fixed
+prerequisite paths must remain available; this is not a portable SDK handoff.
+The recipe's fifteen shipped DSP `.snd` assets are pinned and identified
+separately in the receipt. They are neither regenerated nor installed by this
+target. Archive qualification does not establish driver, playback, completion
+or cleanup behavior; those remain #265 acceptance gates.
