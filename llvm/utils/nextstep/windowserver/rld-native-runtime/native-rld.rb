@@ -101,6 +101,9 @@ begin
   when '--inspect-module'
     path, nm, readobj = ARGV; raise 'missing module args' unless readobj && ARGV.size == 3
     puts JSON.pretty_generate(inspect_module(path, nm, readobj))
+  when '--inspect-executable'
+    path, nm = ARGV; raise 'missing executable args' unless nm && ARGV.size == 2
+    puts JSON.pretty_generate(inspect_executable(path, nm))
   when '--link'
     build, output, plan_path, sdk, linker, nm, readobj, caller, mod = ARGV
     raise 'missing link arguments' unless mod && ARGV.size == 9
