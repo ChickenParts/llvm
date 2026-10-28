@@ -42,7 +42,7 @@ for n in ld pass1 objects sections cstring_literals symbols fvmlibs layout specs
   TMPDIR="$out" /mnt/build/llvm/metachicken-llvm/bin/clang \
     --target=m68k-next-nextstep --sysroot="$sdk" \
     -fnext-pointer-target-qualifier-compat -I"$kernel/kern" \
-    -I"$root" -I"$root/include" -I"$inc" -I"$kernel" \
+    -I"$root/ld" -I"$root/include" -I"$inc" -I"$kernel" \
     -I"$sdk/usr/include/defaults" -DRLD -g -O -Wall \
     -DTARGET_PAGESIZE=8192 -mcpu=M68040 -std=gnu89 -fcommon \
     -fwritable-strings -fno-builtin -fno-stack-protector -fno-pic \
@@ -64,3 +64,40 @@ flag. A faithful build requires resolving that compiler/source compatibility
 blocker without rewriting the original input, then verifying the generated
 version, every header dependency, producing tools and ordered archive/index,
 full link extraction, and native runtime behavior independently.
+
+## Archived preprocessor source and proposed scope
+
+The archived `cc-31.1/cc/cccp.c` SHA-256 is
+`a5fb73820ea3ff081df535d61149cdeb98bc69ac923b03f76c942faac600f904`.
+Its `do_xifdef` (lines 3662–3692) scans `is_idchar`, including digits, then
+looks up that exact run and inverts the result for `#ifndef`. For an absent
+name this selects the `#else` branch of `#ifdef` and the first branch of
+`#ifndef`. With no name or leading punctuation it treats the name as absent and
+warns outside traditional mode. With a digit-leading name it warns under
+`-pedantic`; otherwise extra text after the scanned name warns outside
+traditional mode. The `else if` in the warning logic means the pedantic digit
+warning takes precedence over the extra-text warning. `do_define` permits a
+name beginning with a digit after a warning and installs it in the same lookup
+table; `do_undef` uses the same identifier-character scan. Thus historical
+`#ifdef 0` is not unconditionally false if `0` was defined. These are source
+observations, not yet a claim that a particular shipped binary matches them.
+
+For this RLD case, consider a **default-off**, deliberately limited compiler
+mode that accepts exactly raw `0` as the operand of `#ifdef` and, if separately
+verified, `#ifndef`, treating it as an absent name. Retain ordinary directive
+trailing-token diagnostics and conditional nesting, and keep every other invalid
+operand and invalid macro definition subject to normal diagnostics. The mode
+would not implement historical numeric macro definitions, other numeric or
+punctuation operands, or the complete historical warning policy. Tests would
+need enabled and default-disabled cases, both branches, nesting, comments and
+extra tokens, and rejection of other malformed operands and numeric definitions.
+This is a design proposal pending user approval, not an implemented change.
+
+A guest fixture for the separately sourced NeXTSTEP 3.1 preprocessor is at
+`/mnt/build/llvm/next264-rld-20261027/ifdef-legacy-fixture.c`, SHA-256
+`c7ae2bc3cef7257be0e63d1bf0ada5e5eb35263549373355d130b564613582de`.
+It covers digit and punctuation operands, missing and trailing operands, and
+numeric definition/undefinition under ordinary and pedantic settings. The guest
+binary is the m68k slice of the Developer 3.1 media `cpp`, SHA-256
+`809deaff1e46ac451dcc15686764cae0484cb3627504cab10e47e6cccbeb3674`;
+its relationship to this archived source is not established by matching hashes.
