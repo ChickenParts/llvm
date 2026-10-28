@@ -26,5 +26,7 @@ Dir.mktmpdir('rld-plan-test-') do |dir|
   bad = Marshal.load(Marshal.dump(plan)); bad['archives'] << archive; check.call(bad, false, 'duplicate archive accepted')
   sdk_archive = File.join(sdk, 'usr/lib/libsys_s.a'); File.write(sdk_archive, 'sdk')
   bad = Marshal.load(Marshal.dump(plan)); bad['archives'] = [sdk_archive]; bad['inputs'] = {startup=>sha.call(startup), sdk_archive=>sha.call(sdk_archive)}; check.call(bad, false, 'SDK archive accepted')
+  copied = File.join(dir, "copied-sdk.a"); FileUtils.cp(sdk_archive, copied)
+  bad = Marshal.load(Marshal.dump(plan)); bad["archives"] = [copied]; bad["inputs"] = {startup=>sha.call(startup), copied=>sha.call(copied)}; check.call(bad, false, "copied SDK archive accepted")
 end
 puts 'native RLD plan validation tests passed'
