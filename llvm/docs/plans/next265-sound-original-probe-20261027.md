@@ -115,3 +115,18 @@ optimized outputs, generate authentic version input, and verify the archive
 and actual extracted server link. Runtime sound playback, allocation and
 cleanup must be tested separately. No mode was added, source patched, archive
 built, or runtime test performed by this investigation.
+
+## Maintained provider qualification
+
+`SoundProviderTargets.cmake` is default-off and builds the eight original C
+members at O0 or O1 with the K&R and lvalue-cast modes restricted to the two
+files above. With a separately supplied, SHA-pinned guest-generation acceptance
+receipt and generated C source, it adds `sound_vers.o` and checks a canonical
+nine-member archive and index. The maintained manifest pins original source,
+recipe, consumed headers, included C files and shipped DSP images. The receipt
+records the shipped `.snd` asset hashes separately: they were not regenerated
+or installed by this profile. The original `vers_string -l sound` output and
+its guest evidence are required for the full archive, not for the object-only
+investigation. These gates establish compile/archive evidence only. They do
+not establish server link extraction, sound playback, device capability,
+allocation/cleanup correctness, or DSP regeneration.
