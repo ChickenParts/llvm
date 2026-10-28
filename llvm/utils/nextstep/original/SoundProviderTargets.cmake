@@ -156,7 +156,7 @@ set(sound_version_args --version-root "${sound_version_root}" --version-sha256 "
     COMMAND "${NEXT_RUBY}" "${sound_checker}" ${sound_check} ${sound_version_args}
     COMMAND "${NEXT_RUBY}" "${sound_compile}" "${version_object}.provenance.json" "${version_object}" "${NEXT_CLANG}" --target=m68k-next-nextstep "--sysroot=${NEXT_SYSROOT_SOUND_REAL}"
       "-I${NEXT_SOUND_SOURCE_ROOT_SOUND_REAL}" "-I${NEXT_SOURCE_ROOT_SOUND_REAL}/libc-34.1/usr.include" "-I${NEXT_SOURCE_ROOT_SOUND_REAL}/cc-31.1/include" "-I${NEXT_LIBC_MACH_KERNEL_ROOT_SOUND_REAL}" "-I${NEXT_LIBC_MACH_KERNEL_ROOT_SOUND_REAL}/kern"
-      -DEXPORT_BOOLEAN -fnext-pointer-target-qualifier-compat -mcpu=M68040 -std=gnu89 -fcommon -fwritable-strings -fno-builtin -fno-stack-protector -fno-pic -fno-unwind-tables -fno-asynchronous-unwind-tables -msoft-float "-O${NEXT_OPTIMIZATION_LEVEL}" -MD -MF "${version_object}.d" -c "${sound_version_source}" -o "${version_object}"
+      -DEXPORT_BOOLEAN -fnext-pointer-target-qualifier-compat -fkeep-static-consts -mcpu=M68040 -std=gnu89 -fcommon -fwritable-strings -fno-builtin -fno-stack-protector -fno-pic -fno-unwind-tables -fno-asynchronous-unwind-tables -msoft-float "-O${NEXT_OPTIMIZATION_LEVEL}" -MD -MF "${version_object}.d" -c "${sound_version_source}" -o "${version_object}"
     DEPENDS nextstep-original-sound-provider-inputs ${sound_version_inputs} "${NEXT_CLANG}" "${NEXT_RUBY}" "${sound_compile}" "${sound_checker}" "${sound_validator}"
     DEPFILE "${version_object}.d" VERBATIM)
   list(APPEND sound_objects "${version_object}")
@@ -178,6 +178,7 @@ if(sound_version_requested)
     COMMAND "${CMAKE_COMMAND}" -E env "TMPDIR=${sound_build}" "${NEXT_RUBY}" "${CMAKE_CURRENT_LIST_DIR}/test-sound-provenance.rb" "${sound_checker}" "${sound_manifest}" "${NEXT_SOURCE_ROOT_SOUND_REAL}" "${NEXT_LIBC_MACH_KERNEL_ROOT_SOUND_REAL}" "${NEXT_SOUND_SOURCE_ROOT_SOUND_REAL}" "${NEXT_SYSROOT_SOUND_REAL}" "${sound_build}" "${NEXT_CLANG}" "${sound_nm}" "${NEXT_OPTIMIZATION_LEVEL}"
     COMMAND "${CMAKE_COMMAND}" -E env "TMPDIR=${sound_build}" "${NEXT_RUBY}" "${CMAKE_CURRENT_LIST_DIR}/test-sound-archive.rb" "${sound_checker}" "${sound_manifest}" "${NEXT_SOURCE_ROOT_SOUND_REAL}" "${NEXT_LIBC_MACH_KERNEL_ROOT_SOUND_REAL}" "${NEXT_SOUND_SOURCE_ROOT_SOUND_REAL}" "${NEXT_SYSROOT_SOUND_REAL}" "${sound_build}" "${NEXT_CLANG}" "${sound_ar}" "${sound_nm}" "${NEXT_OPTIMIZATION_LEVEL}" "${sound_version_root}" "${NEXT_SOUND_VERSION_SHA256}" "${sound_version_acceptance}" "${NEXT_SOUND_VERSION_ACCEPTANCE_SHA256}"
     COMMAND "${CMAKE_COMMAND}" -E env "TMPDIR=${sound_build}" "${NEXT_RUBY}" "${CMAKE_CURRENT_LIST_DIR}/test-sound-warnings.rb" "${sound_build}"
+    COMMAND "${CMAKE_COMMAND}" -E env "TMPDIR=${sound_build}" "${NEXT_RUBY}" "${CMAKE_CURRENT_LIST_DIR}/test-sound-version.rb" "${sound_build}" "${sound_nm}" "${sound_version_source}"
     COMMAND "${CMAKE_COMMAND}" -E env "TMPDIR=${sound_build}" "${NEXT_RUBY}" "${CMAKE_CURRENT_LIST_DIR}/test-sound-config.rb" "${CMAKE_CURRENT_LIST_FILE}" "${NEXT_SOURCE_ROOT_SOUND_REAL}" "${NEXT_LIBC_MACH_KERNEL_ROOT_SOUND_REAL}" "${NEXT_SOUND_SOURCE_ROOT_SOUND_REAL}" "${NEXT_SYSROOT_SOUND_REAL}" "${NEXT_TOOLCHAIN_SOUND_REAL}" "${NEXT_CLANG}" "${CMAKE_COMMAND}" "${CMAKE_MAKE_PROGRAM}" "${sound_build}"
     DEPENDS nextstep-original-sound-providers VERBATIM)
 endif()
