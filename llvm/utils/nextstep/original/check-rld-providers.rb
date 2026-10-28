@@ -37,7 +37,7 @@ begin
   cfiles = File.read(recipe).match(/^CFILES = (.*?)\n\n/m)
   abort "invalid recipe CFILES" unless cfiles
   actual_names = cfiles[1].gsub(92.chr + "\n", " ").split.map { |file| file.delete_suffix(".c") }
-  actual_names = cfiles[1].gsub(92.chr + "\n", " ").split.map { |file| file.delete_suffix(".c") }
+  abort "recipe member order mismatch" unless actual_names == names
   names.each do |name|
     next if name == 'ld_vers'
     abort "missing source pin: #{name}" unless pins.key?(File.join(roots['source'], "cc-31.1/ld/#{name}.c"))
