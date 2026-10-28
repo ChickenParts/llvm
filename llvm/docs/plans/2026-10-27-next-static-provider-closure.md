@@ -1,5 +1,9 @@
 # Original static WindowServer provider closure
 
+This records the four-import baseline before the original sound library.
+The [sound follow-up](2026-10-27-next-original-sound-provider-acceptance.md)
+records the subsequent three-import replay and its acceptance limits.
+
 ## Scope
 
 Issues #217 and #263 require a coherent original static runtime and native
