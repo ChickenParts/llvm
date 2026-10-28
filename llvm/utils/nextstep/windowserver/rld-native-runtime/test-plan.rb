@@ -19,6 +19,10 @@ Dir.mktmpdir('rld-plan-test-') do |dir|
     abort "#{message}: #{err}" unless status.success? == success
   end
   check.call(plan, true, 'valid plan rejected')
+  annotated = Marshal.load(Marshal.dump(plan)); annotated["scope"] = "diagnostic"; annotated["experimental_standard_jump_sources"] = ["setjmp.s", "sigstack.s"]; annotated["no_aliases"] = true
+  check.call(annotated, true, "valid annotated plan rejected")
+  bad = Marshal.load(Marshal.dump(annotated)); bad["no_aliases"] = false; check.call(bad, false, "plan permitting aliases accepted")
+  bad = Marshal.load(Marshal.dump(annotated)); bad["linker_options"] = ["-alias"]; check.call(bad, false, "unknown linker options accepted")
   bad = Marshal.load(Marshal.dump(plan)); bad['inputs'][archive] = '0'*64; check.call(bad, false, 'changed archive accepted')
   bad = Marshal.load(Marshal.dump(plan)); bad['inputs'].delete(archive); check.call(bad, false, 'unlisted archive accepted')
   bad = Marshal.load(Marshal.dump(plan)); bad['receipts'][receipt] = '0'*64; check.call(bad, false, 'changed receipt accepted')
