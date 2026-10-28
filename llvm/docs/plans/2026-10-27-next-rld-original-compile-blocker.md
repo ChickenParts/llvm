@@ -47,15 +47,20 @@ for n in ld pass1 objects sections cstring_literals symbols fvmlibs layout specs
     -DTARGET_PAGESIZE=8192 -mcpu=M68040 -std=gnu89 -fcommon \
     -fwritable-strings -fno-builtin -fno-stack-protector -fno-pic \
     -fno-unwind-tables -fno-asynchronous-unwind-tables -O1 -msoft-float \
-    -Wno-error=return-mismatch -Wno-error=int-conversion \
-    -Wno-error=incompatible-function-pointer-types -MD -MF "$out/qualified-$n.d" \
-    -c "$root/ld/$n.c" -o "$out/qualified-$n.o" \
-    >"$out/replay-$n.log" 2>&1 || printf '%s failed\n' "$n"
+    -Wno-error=return-mismatch -MD -MF "$out/strict-$n.d" \
+    -c "$root/ld/$n.c" -o "$out/strict-$n.o" \
+    >"$out/strict-$n.log" 2>&1 || printf '%s failed\n' "$n"
 done
 ```
 
-The captured actual argument vectors, compiler diagnostics, objects and depfiles
-are in `/mnt/build/llvm/next264-rld-20261027/qualified-*`. Before the
+A rerun of the command above without int-conversion or incompatible-function-pointer
+error demotions again produced 15 objects; `symbols.c` remained the only error.
+No int-conversion or incompatible-function-pointer diagnostic occurred. No
+additional call or prototype conversion compatibility option was used. Its
+compiler diagnostics, objects and depfiles are in
+`/mnt/build/llvm/next264-rld-20261027/strict-*`. The earlier exploratory
+`qualified-*.log` files include actual argument vectors and the two now-removed
+demotions; they are not evidence for the stricter rerun. Before the
 compatibility flag was applied, original libc's `volatile void abort` declaration
 conflicted with its `void abort` declaration; RLD also has qualifier differences
 in `getsegbyname` and `internal_rld_load`. An exploratory `-U__GNUC__` run is
