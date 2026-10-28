@@ -59,12 +59,14 @@ begin
       deps=Shellwords.split(File.read(obj+'.d').gsub("\\\n",' ').sub(/\A.*?:/, '')).map { |d| File.expand_path(d,build) }.uniq.sort
       abort "unpinned dependency: #{obj}" if deps.empty? || deps.any? { |d| !pins.key?(d) }
       record=JSON.parse(File.read(obj+'.provenance.json'))
-      abort 'invalid provenance format' unless record.fetch('format')=='next-libm-compile-v1'
+      abort 'invalid provenance format' unless record.fetch('format')=='next-libc-macho-compile-v1'
       source=roots['source']; kernel=roots['kernel']; sdk=roots['sdk']
       inc=["-I#{source}/libc-34.1/libc", "-I#{source}/libc-34.1/usr.include", "-I#{source}/cc-31.1/include", "-I#{kernel}"]
       argv=[compiler,'--target=m68k-next-nextstep',"--sysroot=#{sdk}",*inc,'-mcpu=M68040','-std=gnu89','-fcommon','-fwritable-strings','-fno-builtin','-fno-stack-protector','-fno-pic','-fno-unwind-tables','-fno-asynchronous-unwind-tables','-msoft-float',"-O#{profile}",'-MD','-MF',obj+'.d','-c',File.join(source,s['path']),'-o',obj]
       abort "argv mismatch: #{obj}" unless record.fetch('argv')==argv
       abort "compiler mismatch: #{obj}" unless record.fetch('compiler')=={'path'=>File.realpath(compiler),'sha256'=>Digest::SHA256.file(compiler).hexdigest}
+      compile_helpers=[RbConfig.ruby,File.join(File.dirname(__FILE__),'compile-macho-provider.rb')].to_h { |p| [File.realpath(p),Digest::SHA256.file(p).hexdigest] }
+      abort "compile helper mismatch: #{obj}" unless record.fetch('helpers')==compile_helpers
       abort "input mismatch: #{obj}" unless record.fetch('inputs')==deps.to_h { |d| [d,pins.fetch(d)] }
       abort "object mismatch: #{obj}" unless record.fetch('object_sha256')==Digest::SHA256.file(obj).hexdigest
       records[obj]=record

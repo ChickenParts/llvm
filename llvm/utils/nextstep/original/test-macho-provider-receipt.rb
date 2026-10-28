@@ -31,11 +31,13 @@ Dir.mktmpdir('tail-receipt-') do |build|
   File.binwrite(archive, bytes)
   object = File.join(dir, 'getsegbyname.o'); sidecar = object + '.provenance.json'
   original_sidecar = File.read(sidecar); original_archive_record = File.read(ap)
+  abort 'missing compile helper identities' unless JSON.parse(original_sidecar).fetch('helpers', {}).size == 2
   {
     'argv mismatch' => ->(j) { j['argv'][1] = '--target=bogus' },
     'compiler mismatch' => ->(j) { j['compiler']['sha256'] = '0' * 64 },
     'input mismatch' => ->(j) { j['inputs'][j['inputs'].keys.first] = '0' * 64 },
-    'object mismatch' => ->(j) { j['object_sha256'] = '0' * 64 }
+    'object mismatch' => ->(j) { j['object_sha256'] = '0' * 64 },
+    'compile helper mismatch' => ->(j) { j['helpers'][j['helpers'].keys.first] = '0' * 64 }
   }.each do |expected, mutate|
     record = JSON.parse(original_sidecar); mutate.call(record); File.write(sidecar, JSON.pretty_generate(record)+"\n")
     archive_record = JSON.parse(original_archive_record)
@@ -44,6 +46,14 @@ Dir.mktmpdir('tail-receipt-') do |build|
     _, err, status = run.call
     abort "#{expected} not rejected: #{err}" if status.success? || !err.include?(expected)
   end
+  record = JSON.parse(original_sidecar)
+  record['helpers'][record['helpers'].keys.last] = '0' * 64
+  File.write(sidecar, JSON.pretty_generate(record)+"\n")
+  archive_record = JSON.parse(original_archive_record)
+  archive_record['inputs'][sidecar] = Digest::SHA256.file(sidecar).hexdigest
+  File.write(ap, JSON.pretty_generate(archive_record)+"\n")
+  _, err, status = run.call
+  abort "compile script mismatch not rejected: #{err}" if status.success? || !err.include?('compile helper mismatch')
   File.write(sidecar, original_sidecar); File.write(ap, original_archive_record)
   record = JSON.parse(original_archive_record); record['tool']['sha256'] = '0' * 64
   File.write(ap, JSON.pretty_generate(record)+"\n")
