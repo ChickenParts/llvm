@@ -1,0 +1,66 @@
+# Original RLD non-profile compile probe
+
+Issue #264. At LLVM revision `f0d52d521859`, the unchanged `cc-31.1/ld`
+`Makefile` selects 16 source members and generated `ld_vers.c`; the non-profile
+probe uses `-DRLD`, without `-pg` or `-DSHLIB`. The Makefile SHA-256 is
+`bf3e487808d8dc1420ad4acb4196f74ed366964505a0a410308b9d84a7baae7f`.
+The original generation recipe is `vers_string -c ld > ld_vers.c`, using
+`sgcmds-18/usr.bin/vers_string/vers_string.csh` (SHA-256
+`60dc0be4d5983fc3aa80bc5619e7b55ae4acd9656a58ab43f2a18e5b02380106`).
+The script derives `PROJECT` and revision from the nearest hyphenated working
+directory ancestor and includes `USER` and `date` in its output. Preserve the
+actual generator, command, working directory, environment, status, stderr, and
+output when collecting a genuine generated version source.
+
+On 2026-10-27 the shared tested clang (SHA-256
+`287ea7c0af5d6798dd7fff82b3786b294f2e272e651ed2a00c6df82357cc0622`)
+compiled 15 of the 16 unchanged C members. `symbols.c` (SHA-256
+`c2d82c284f74a883916edca1d59f9d2037a102fb64ff50f24a24659c2101570f`)
+failed at line 653: `#ifdef 0`, with `macro name must be an identifier`.
+No generated version member was compiled. This is not an archive, link, or
+runtime qualification, and the exact selected headers still require a reviewed
+provenance and ABI closure. In particular, this exploratory command uses the
+original kernel's `kern` include directory to resolve Mach interfaces; it does
+not establish equivalence to the historically installed generated interfaces.
+
+Reproduce with the following paths and flags. The first two include directories
+represent the original Makefile's `-I.. -I../../include` from its object
+subdirectory. The remaining paths select unmodified original libc and kernel
+headers and SDK defaults. The already qualified pointer-target compatibility
+mode is needed for original declaration qualifiers; the other target and legacy
+flags match the existing provider profiles. This probe writes only under the
+artifact directory and does not patch sources or headers.
+
+```sh
+root=/home/blanham/projects/NeXT/references/original-source/NeXTSrc/cc-31.1
+inc=/home/blanham/projects/NeXT/references/original-source/NeXTSrc/libc-34.1/usr.include
+kernel=/home/blanham/projects/NeXT/references/original-source/NeXTMach/mk-108.1
+sdk=/mnt/build/llvm/nextstep-bringup/sdk-nextstep31
+out=/mnt/build/llvm/next264-rld-20261027
+mkdir -p "$out"
+for n in ld pass1 objects sections cstring_literals symbols fvmlibs layout specs pass2 generic_reloc rld sets 4byte_literals 8byte_literals literal_pointers; do
+  TMPDIR="$out" /mnt/build/llvm/metachicken-llvm/bin/clang \
+    --target=m68k-next-nextstep --sysroot="$sdk" \
+    -fnext-pointer-target-qualifier-compat -I"$kernel/kern" \
+    -I"$root" -I"$root/include" -I"$inc" -I"$kernel" \
+    -I"$sdk/usr/include/defaults" -DRLD -g -O -Wall \
+    -DTARGET_PAGESIZE=8192 -mcpu=M68040 -std=gnu89 -fcommon \
+    -fwritable-strings -fno-builtin -fno-stack-protector -fno-pic \
+    -fno-unwind-tables -fno-asynchronous-unwind-tables -O1 -msoft-float \
+    -Wno-error=return-mismatch -Wno-error=int-conversion \
+    -Wno-error=incompatible-function-pointer-types -MD -MF "$out/qualified-$n.d" \
+    -c "$root/ld/$n.c" -o "$out/qualified-$n.o" \
+    >"$out/replay-$n.log" 2>&1 || printf '%s failed\n' "$n"
+done
+```
+
+The captured actual argument vectors, compiler diagnostics, objects and depfiles
+are in `/mnt/build/llvm/next264-rld-20261027/qualified-*`. Before the
+compatibility flag was applied, original libc's `volatile void abort` declaration
+conflicted with its `void abort` declaration; RLD also has qualifier differences
+in `getsegbyname` and `internal_rld_load`. An exploratory `-U__GNUC__` run is
+not accepted build evidence. The invalid directive remains with the qualified
+flag. A faithful build requires resolving that compiler/source compatibility
+blocker without rewriting the original input, then verifying the generated
+version, every header dependency, producing tools and ordered archive/index,
+full link extraction, and native runtime behavior independently.
