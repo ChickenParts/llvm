@@ -53,6 +53,16 @@ arms remain invalid. This bounded option does not enable compound assignment,
 increment, address-taking or GNU omitted-middle conditional destinations.
 `-fno-gnu-conditional-lvalues` disables it, and C++ behavior is unchanged.
 
+## GNU89 zero operands in conditional directives
+
+The default-off `-fgnu-zero-ifdef` option treats an unexpanded, sole numeric
+operand spelled `0` in `#ifdef` and `#ifndef` as an absent macro. Comments
+are permitted around the operand. It applies only to GNU89 C and Objective-C;
+`-fno-gnu-zero-ifdef` disables it. Identifiers retain ordinary macro-name
+semantics, and extra tokens, other numeric spellings, other directives,
+C99 and later, and C++ retain their normal behavior. This is a narrow
+compatibility option, not a general emulation of historical preprocessors.
+
 ## GNU89 prototype pointer arguments
 
 The default-off `-fgnu-prototype-pointer-conversion` option permits a call to

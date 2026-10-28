@@ -3341,6 +3341,11 @@ defm gnu_prototype_pointer_conversion : BoolFOption<"gnu-prototype-pointer-conve
   PosFlag<SetTrue, [], [ClangOption, CC1Option],
           "Allow incompatible object pointer arguments to GNU89 prototypes">,
   NegFlag<SetFalse, [], [ClangOption, CC1Option]>>;
+defm gnu_zero_ifdef : BoolFOption<"gnu-zero-ifdef",
+  LangOpts<"GNUZeroIfdef">, DefaultFalse,
+  PosFlag<SetTrue, [], [ClangOption, CC1Option],
+          "Treat a sole 0 operand of #ifdef or #ifndef as an absent macro in GNU89 C">,
+  NegFlag<SetFalse, [], [ClangOption, CC1Option]>>;
 defm gnu_knr_calls : BoolFOption<"gnu-knr-calls",
   LangOpts<"GNUKNRCalls">, DefaultFalse,
   PosFlag<SetTrue, [], [ClangOption, CC1Option],

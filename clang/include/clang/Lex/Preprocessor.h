@@ -2685,7 +2685,7 @@ private:
   /// This emits a diagnostic, sets the token kind to eod,
   /// and discards the rest of the macro line if the macro name is invalid.
   void ReadMacroName(Token &MacroNameTok, MacroUse IsDefineUndef = MU_Other,
-                     bool *ShadowFlag = nullptr);
+                     bool *ShadowFlag = nullptr, bool *IsZeroIfdef = nullptr);
 
   /// ReadOptionalMacroParameterListAndBody - This consumes all (i.e. the
   /// entire line) of the macro's tokens and adds them to MacroInfo, and while
