@@ -11,10 +11,10 @@ results; screenshots establish observation only.
 **Tools:** Ruby, Ninja, the shared Clang preprocessor, original sed transformations,
 pinned QEMU/source-kernel guest, and the existing read-only UFS result reader.
 
-- [ ] Pin product/Makefile, make-config, makefile.common, the executable, source
+- [x] Pin product/Makefile, make-config, makefile.common, the executable, source
   scripts and preprocessor headers. Verify the actual original PACKAGES ordering
   and all active makevm.ps resource references before executing.
-- [ ] Stage original .ps files preserving relative directories. Generate
+- [x] Stage original .ps files preserving relative directories. Generate
   registernames.ps from PACKAGES/wildcard membership and makevm.ps using the exact
   archived sed recipe. Generate exec_copyright.ps through the archived CPP/sed
   pipeline and record commands, diagnostics, dependency and output hashes.
@@ -39,3 +39,11 @@ a03de839a0b690f7874808b431266e180cd285aeec9e5e6c613b8c2b668501fe and passed
 names-registration/arithmetic bootstrap with SERVER_RESULT=0. Full original VM
 generation is not yet accepted. All experiment artifacts belong beneath
 /mnt/build/llvm/next98-vm-generation-20261028/.
+
+Host generation completed with 64 unchanged archived scripts and 71 pinned
+inputs. registernames.ps and exec_copyright.ps match the archived generated
+outputs byte-for-byte; makevm.ps is produced by the original sed substitutions.
+Original preprocessor diagnostics (17 warnings) are retained, without warning
+demotions. Evidence: INPUTS.json, HOST-GENERATION.json, prepare.rb, copyright.d,
+and copyright.cpp.log in the experiment directory. Guest generation remains
+pending.
