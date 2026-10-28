@@ -1,8 +1,8 @@
 # Original non-profile RLD provider
 
-**Status: pending.** The profile and complete archive have not yet been
-qualified; the feature compiler is still building. The statements below
-describe the intended checks and scope, not completed archive acceptance.
+**Status:** The standalone module passed O0 and O1 archive qualification.
+Parent-project integration, the actual WindowServer link and runtime loading
+remain separate acceptance gates.
 
 This profile builds the sixteen unmodified C files named by the archived
 cc-31.1/ld Makefile, plus the genuine guest-generated ld_vers.c, in the
@@ -40,3 +40,30 @@ and missing depfile and sidecar recovery.
 An archive qualification does not establish a successful WindowServer link or
 runtime loading, lookup, call or unload. Those remain separate acceptance gates
 for issue #264.
+
+## Standalone qualification
+
+The feature Clang at `/mnt/build/llvm/gnu-prototype-feature-build-20261027/bin/clang`
+has SHA256 `3ecbce844a4fbdcb9ee58674250c1c51381fc028a46bfc55f861600992770902`;
+its source commit is `f7cc54db58e2`. The selected archiver and nm come from
+`/mnt/build/llvm/metachicken-llvm`. The standalone wrappers and builds are in
+`/mnt/build/llvm/next264-rld-providers-20261027/`; their CMakeLists set the
+source root to `/home/blanham/projects/NeXT/references/original-source/NeXTSrc`,
+the kernel root to `/home/blanham/projects/NeXT/references/original-source/NeXTMach/mk-108.1`,
+the SDK to `/mnt/build/llvm/nextstep-bringup/sdk-nextstep31`, and the version
+root to `/mnt/build/llvm/next264-265-version-generation-20261027/results/extracted/vers217`.
+The version acceptance path is
+`/mnt/build/llvm/next264-265-version-generation-20261027/GENERATION-ACCEPTANCE.json`.
+
+Both `ninja -C <build> -j2 nextstep-test-original-rld-providers` runs
+completed successfully. The final producing targets were run again to refresh
+the receipts. Logs are `test-o0.log`, `test-o1.log`, `final-o0.log` and
+`final-o1.log` in that artifact directory. The manifest pins 119 original
+inputs; the separately accepted generated version makes 120. It records 139
+external definition name/kind pairs across the 17 members. No conversion or
+return warning demotions were necessary. The O0 archive SHA256 is
+`812efef7fbf80da7e10e3de8a34d10c590f200ecdff585d6f399fe3424dcea27`;
+the O1 archive SHA256 is
+`afafd0576c09ef6a1901bea1011f5e83efe600a70a8c074ddee2b4a0f200daef`.
+These results use a standalone include of the module; they do not assert
+that the parent project or downstream WindowServer has accepted it.
