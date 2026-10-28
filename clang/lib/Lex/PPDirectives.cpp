@@ -434,7 +434,7 @@ bool Preprocessor::CheckMacroName(Token &MacroNameTok, MacroUse isDefineUndef,
 /// \param isDefineUndef Context in which macro is used.
 /// \param ShadowFlag Points to a flag that is set if macro shadows a keyword.
 void Preprocessor::ReadMacroName(Token &MacroNameTok, MacroUse isDefineUndef,
-                                 bool *ShadowFlag) {
+                                 bool *ShadowFlag, bool *IsZeroIfdef) {
   // Read the token, don't allow macro expansion on it.
   LexUnexpandedToken(MacroNameTok);
 
@@ -443,6 +443,24 @@ void Preprocessor::ReadMacroName(Token &MacroNameTok, MacroUse isDefineUndef,
       CodeComplete->CodeCompleteMacroName(isDefineUndef == MU_Define);
     setCodeCompletionReached();
     LexUnexpandedToken(MacroNameTok);
+  }
+
+  // Only #ifdef and #ifndef opt into this exception.  Consume the rest of
+  // the directive here so an extra token still diagnoses the macro name.
+  if (IsZeroIfdef && MacroNameTok.is(tok::numeric_constant) &&
+      MacroNameTok.getLength() == 1 && getSpelling(MacroNameTok) == "0") {
+    Token Next;
+    do {
+      LexUnexpandedToken(Next);
+    } while (Next.is(tok::comment));
+    if (Next.is(tok::eod)) {
+      *IsZeroIfdef = true;
+      return;
+    }
+    Diag(MacroNameTok, diag::err_pp_macro_not_identifier);
+    DiscardUntilEndOfDirective();
+    MacroNameTok.setKind(tok::eod);
+    return;
   }
 
   if (!CheckMacroName(MacroNameTok, isDefineUndef, ShadowFlag))
@@ -3617,7 +3635,12 @@ void Preprocessor::HandleIfdefDirective(Token &Result,
   Token DirectiveTok = Result;
 
   Token MacroNameTok;
-  ReadMacroName(MacroNameTok);
+  bool IsZeroIfdef = false;
+  bool AllowZeroIfdef = LangOpts.GNUZeroIfdef && LangOpts.GNUMode &&
+                        !LangOpts.C99 && !LangOpts.CPlusPlus &&
+                        !LangOpts.AsmPreprocessor;
+  ReadMacroName(MacroNameTok, MU_Other, nullptr,
+                AllowZeroIfdef ? &IsZeroIfdef : nullptr);
 
   // Error reading macro name?  If so, diagnostic already issued.
   if (MacroNameTok.is(tok::eod)) {
@@ -3629,13 +3652,13 @@ void Preprocessor::HandleIfdefDirective(Token &Result,
     return;
   }
 
-  emitMacroExpansionWarnings(MacroNameTok, /*IsIfnDef=*/true);
-
-  // Check to see if this is the last token on the #if[n]def line.
-  CheckEndOfDirective(isIfndef ? "ifndef" : "ifdef");
+  if (!IsZeroIfdef) {
+    emitMacroExpansionWarnings(MacroNameTok, /*IsIfnDef=*/true);
+    CheckEndOfDirective(isIfndef ? "ifndef" : "ifdef");
+  }
 
   IdentifierInfo *MII = MacroNameTok.getIdentifierInfo();
-  auto MD = getMacroDefinition(MII);
+  auto MD = MII ? getMacroDefinition(MII) : MacroDefinition();
   MacroInfo *MI = MD.getMacroInfo();
 
   if (CurPPLexer->getConditionalStackDepth() == 0) {
@@ -3643,7 +3666,7 @@ void Preprocessor::HandleIfdefDirective(Token &Result,
     // inform MIOpt that this might be the start of a proper include guard.
     // Otherwise it is some other form of unknown conditional which we can't
     // handle.
-    if (!ReadAnyTokensBeforeDirective && !MI) {
+    if (!ReadAnyTokensBeforeDirective && !MI && !IsZeroIfdef) {
       assert(isIfndef && "#ifdef shouldn't reach here");
       CurPPLexer->MIOpt.EnterTopLevelIfndef(MII, MacroNameTok.getLocation());
     } else
@@ -3654,7 +3677,11 @@ void Preprocessor::HandleIfdefDirective(Token &Result,
   if (MI)  // Mark it used.
     markMacroAsUsed(MI);
 
-  if (Callbacks) {
+  if (Callbacks && IsZeroIfdef) {
+    Callbacks->If(DirectiveTok.getLocation(),
+                  SourceRange(MacroNameTok.getLocation(), MacroNameTok.getEndLoc()),
+                  isIfndef ? PPCallbacks::CVK_True : PPCallbacks::CVK_False);
+  } else if (Callbacks) {
     if (isIfndef)
       Callbacks->Ifndef(DirectiveTok.getLocation(), MacroNameTok, MD);
     else
@@ -3665,13 +3692,13 @@ void Preprocessor::HandleIfdefDirective(Token &Result,
     getSourceManager().isInMainFile(DirectiveTok.getLocation());
 
   // Should we include the stuff contained by this directive?
-  if (PPOpts.SingleFileParseMode && !MI) {
+  if (PPOpts.SingleFileParseMode && !MI && !IsZeroIfdef) {
     // In 'single-file-parse mode' undefined identifiers trigger parsing of all
     // the directive blocks.
     CurPPLexer->pushConditionalLevel(DirectiveTok.getLocation(),
                                      /*wasskip*/false, /*foundnonskip*/false,
                                      /*foundelse*/false);
-  } else if (PPOpts.SingleModuleParseMode && !MI) {
+  } else if (PPOpts.SingleModuleParseMode && !MI && !IsZeroIfdef) {
     // In 'single-module-parse mode' undefined identifiers trigger skipping of
     // all the directive blocks. We lie here and set FoundNonSkipPortion so that
     // even any \#else blocks get skipped.
