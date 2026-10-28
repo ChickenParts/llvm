@@ -11,7 +11,12 @@ def sha(path) = Digest::SHA256.file(path).hexdigest
 def validate_plan(path, sdk, linker)
   sdk = File.realpath(sdk)
   plan = JSON.parse(File.read(path))
-  raise 'unexpected plan fields' unless plan.keys.sort == %w[archives format inputs linker_sha256 receipts startup]
+  required = %w[archives format inputs linker_sha256 receipts startup]
+  optional = %w[scope experimental_standard_jump_sources no_aliases]
+  raise 'unexpected plan fields' unless (required - plan.keys).empty? && (plan.keys - required - optional).empty?
+  raise 'invalid plan scope' if plan.key?("scope") && !plan["scope"].is_a?(String)
+  raise 'invalid experimental source list' if plan.key?("experimental_standard_jump_sources") && (!plan["experimental_standard_jump_sources"].is_a?(Array) || !plan["experimental_standard_jump_sources"].all? { |s| s.is_a?(String) })
+  raise 'aliases are forbidden' if plan.key?("no_aliases") && plan["no_aliases"] != true
   raise 'invalid plan format' unless plan.fetch('format') == 'next-original-rld-native-runtime-v1'
   startup = plan.fetch('startup'); archives = plan.fetch('archives'); inputs = plan.fetch('inputs'); receipts = plan.fetch('receipts')
   raise 'invalid membership' unless startup.is_a?(String) && archives.is_a?(Array) && !archives.empty? && archives.all? { |p| p.is_a?(String) } && inputs.is_a?(Hash) && receipts.is_a?(Hash)
@@ -141,7 +146,7 @@ begin
     end
     raise "inspector changed during link" unless inspector_tools.all? { |p,h| sha(p)==h } && sha(parser_path)==parser_hash
     executable_report = inspect_executable(output, nm)
-    record = {'format'=>'next-original-rld-native-result-v1', 'plan'=>{'path'=>File.realpath(plan_path),'sha256'=>plan_hash}, 'linker'=>{'path'=>File.realpath(linker),'sha256'=>linker_hash}, 'argv'=>argv, 'inspectors'=>inspector_tools, 'parser'=>{'path'=>parser_path, 'sha256'=>parser_hash}, 'objects'=>records, 'module'=>module_report, 'executable'=>executable_report, 'plan_inputs'=>plan.fetch('inputs'), 'receipts'=>plan.fetch('receipts')}
+    record = {'format'=>'next-original-rld-native-result-v1', 'plan'=>{'path'=>File.realpath(plan_path),'sha256'=>plan_hash}, 'linker'=>{'path'=>File.realpath(linker),'sha256'=>linker_hash}, 'argv'=>argv, 'inspectors'=>inspector_tools, 'parser'=>{'path'=>parser_path, 'sha256'=>parser_hash}, 'objects'=>records, 'module'=>module_report, 'executable'=>executable_report, 'plan_inputs'=>plan.fetch('inputs'), 'receipts'=>plan.fetch('receipts'), 'plan_metadata'=>plan.slice('scope', 'experimental_standard_jump_sources', 'no_aliases')}
     File.write(output+'.json', JSON.pretty_generate(record)+"\n")
   else
     raise 'invalid mode'
