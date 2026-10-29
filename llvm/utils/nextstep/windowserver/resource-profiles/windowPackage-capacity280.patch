@@ -1,0 +1,11 @@
+--- original/usr/lib/NextStep/windowPackage.ps
++++ derived/usr/lib/NextStep/windowPackage.ps
+@@ -1,7 +1,7 @@
+ currentshared true setshared
+ nextdict begin
+ /_NXDebug false def
+-/packageSize 140 def
++/packageSize 280 def
+ /WindowDictSize 14 def
+ /windowPackage1.0 //packageSize dict def
+ /windowPackage windowPackage1.0 def

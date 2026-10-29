@@ -1,5 +1,11 @@
 # Full desktop boot attempt: current blocker
 
+Historical boot record. The 2026-10-29 matched original-server control now
+establishes the dictionary-growth cause; see
+`2026-10-29-next269-dictionary-root-cause.md`. The user authorized source repairs
+after root-cause investigation. The unapplied capacity512 proposal below is
+superseded by the explicit capacity280 profile matching observed stock behavior.
+
 The goal is an actual login/Workspace desktop, not another isolated graphics
 fixture. Full desktop acceptance is **not complete**. Normal startup and a
 source-kernel recovery continuation now expose a specific login failure,
