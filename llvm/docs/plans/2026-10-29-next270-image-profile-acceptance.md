@@ -77,3 +77,26 @@ represent them as-is. Generic malformed-message OOL disposal and the existing
 duplicate-tag lifetime issue are not repaired. #270's observed packed-login
 message is accepted; broader image-protocol coverage remains a limitation of
 the explicit profile, not a claim of complete3.1 WindowServer compatibility.
+
+### Disposable account follow-up
+
+After the user confirmed the existing credentials are unknown, a separate child
+`/mnt/build/llvm/next270-desktop-account-20261029/` was created from the stopped
+image-profile disk. It provisions only llvmguest (UID23082, GID20), a home, and
+a fixture credential, in NetInfo and the fallback account database. NetInfo-only
+creation was not visible to the retained passwd tool with lookupd disabled;
+the fallback record and original mkpasswd database rebuild are therefore explicit
+parts of this fixture. No archived source change or existing password reset.
+
+A stopped-image read-only check proves every previous flat account record is
+preserved byte-for-byte, exactly one new record exists, and its DES credential
+matches the local fixture generator. ACCOUNT-RECEIPT.json records these results
+without exposing existing password fields. This is database provisioning, not
+a claim that GUI authentication passed. GUI attempts remain at the login panel;
+the exported session logs record a failed llvmguest attempt and many nxsetgray
+undefined errors during field updates. A later Tab-separated entry produced no
+positive authentication/Workspace evidence. Continue #271 and instrument the
+actual login path before inferring another account or compiler defect.
+
+The disposable account guest and all diagnostic exporters are stopped. The
+original capacity/image acceptance parent disks remain unchanged.
