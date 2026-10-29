@@ -1,0 +1,7 @@
+--- a/graphics/image.c
++++ b/graphics/image.c
+@@ -45,0 +46 @@
++#include "space.h"
+@@ -641,0 +643,2 @@
++  /* Fixed calibrated-color profile does not implement CIE ImageDict. */
++  if (c && c->colorSpace == NEXT31_CALIBRATED_RGB_SPACE) RangeCheck();

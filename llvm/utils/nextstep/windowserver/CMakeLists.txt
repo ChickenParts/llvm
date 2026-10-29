@@ -146,6 +146,22 @@ if(NEXT_ENABLE_NEXT31_IMAGE_PROFILE)
     COMMAND "${NEXT_RUBY}" "${NEXT_IMAGE_PROFILE_ROOT}/stage.rb"
       --source-root "${NEXT_SOURCE_ROOT}" --output-dir "${NEXT_IMAGE_PROFILE_DIR}" --verify)
 endif()
+option(NEXT_ENABLE_NEXT31_CALIBRATED_COLOR_PROFILE "Use the explicit fixed NeXT3.1 calibrated-color profile" OFF)
+set(NEXT_COLOR_PROFILE_DIR "${CMAKE_BINARY_DIR}/next31-color-profile")
+set(NEXT_COLOR_PROFILE_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/calibrated-color")
+set(NEXT_COLOR_PROVENANCE_ARGS)
+if(NEXT_ENABLE_NEXT31_CALIBRATED_COLOR_PROFILE)
+  execute_process(COMMAND "${NEXT_RUBY}" "${NEXT_COLOR_PROFILE_ROOT}/stage.rb"
+    --source-root "${NEXT_SOURCE_ROOT}" --output-dir "${NEXT_COLOR_PROFILE_DIR}"
+    RESULT_VARIABLE color_profile_status OUTPUT_VARIABLE color_profile_output ERROR_VARIABLE color_profile_error)
+  if(NOT color_profile_status EQUAL 0)
+    message(FATAL_ERROR "Color profile rejected: ${color_profile_output}${color_profile_error}")
+  endif()
+  list(APPEND NEXT_COLOR_PROVENANCE_ARGS --next31-calibrated-color-profile "${NEXT_COLOR_PROFILE_DIR}")
+  add_custom_target(nextws-verify-color-profile
+    COMMAND "${NEXT_RUBY}" "${NEXT_COLOR_PROFILE_ROOT}/stage.rb"
+      --source-root "${NEXT_SOURCE_ROOT}" --output-dir "${NEXT_COLOR_PROFILE_DIR}" --verify)
+endif()
 set(NEXT_BUILD_MANIFEST "${CMAKE_BINARY_DIR}/generated/source-manifest.json")
 execute_process(
   COMMAND "${NEXT_RUBY}" "${CMAKE_CURRENT_SOURCE_DIR}/scripts/manifest.rb"
@@ -199,6 +215,7 @@ execute_process(
     --link-script "${NEXT_PS_LINK_SCRIPT}"
     ${NEXT_REPAIR_PROVENANCE_ARGS}
     ${NEXT_IMAGE_PROVENANCE_ARGS}
+    ${NEXT_COLOR_PROVENANCE_ARGS}
     --output "${NEXT_PROVENANCE}"
   RESULT_VARIABLE provenance_status
   OUTPUT_VARIABLE NEXT_PROVENANCE_FINGERPRINT
@@ -218,7 +235,9 @@ endif()
 message(STATUS "PS.VM status: NOT ACCEPTED; this source profile has no accepted guest image")
 
 file(GLOB NEXT_IMAGE_PROFILE_INPUTS CONFIGURE_DEPENDS "${NEXT_IMAGE_PROFILE_ROOT}/*")
+file(GLOB NEXT_COLOR_PROFILE_INPUTS CONFIGURE_DEPENDS "${NEXT_COLOR_PROFILE_ROOT}/*")
 set(NEXT_CONFIGURE_INPUTS
+  ${NEXT_COLOR_PROFILE_INPUTS}
   ${NEXT_IMAGE_PROFILE_INPUTS}
   "${NEXT_APPROVED_REPAIR_HELPER}"
   "${CMAKE_CURRENT_SOURCE_DIR}/scripts/approved_repair_metadata.rb"
@@ -466,6 +485,8 @@ else()
 endif()
 if(NEXT_ENABLE_NEXT31_IMAGE_PROFILE AND package STREQUAL "product" AND source_name MATCHES "^(ipcstream|windowimage)\.c$")
   list(APPEND target_sources "${NEXT_IMAGE_PROFILE_DIR}/${source_name}")
+elseif(NEXT_ENABLE_NEXT31_CALIBRATED_COLOR_PROFILE AND package STREQUAL "graphics" AND source_name MATCHES "^(colorops1|image)\.c$")
+  list(APPEND target_sources "${NEXT_COLOR_PROFILE_DIR}/${source_name}")
 elseif(repair_profile IN_LIST NEXT_APPROVED_REPAIR_PROFILES)
   list(APPEND target_sources "${NEXT_APPROVED_REPAIR_DIR}/${source_name}")
 else()

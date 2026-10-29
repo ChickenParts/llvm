@@ -426,6 +426,17 @@ module NextstepWindowServerLink
         raise LinkError, "image profile verification failed: #{text}" unless status.success?
         receipt['next31_image_profile'] = image_profile
       end
+      if (color_profile = provenance['next31_color_profile'])
+        helper = File.realpath(File.join(__dir__, '..', 'calibrated-color', 'stage.rb'))
+        require_hash!(helper, color_profile.fetch('stage_sha256'), 'color profile staging helper')
+        dir = color_profile.fetch('output_dir')
+        current = JSON.parse(File.read(File.join(dir, 'profile-receipt.json')))
+        raise LinkError, 'color profile differs from provenance' unless current == color_profile
+        text, status = Open3.capture2e(RbConfig.ruby, helper, '--source-root', source_root,
+                                      '--output-dir', dir, '--verify')
+        raise LinkError, "color profile verification failed: #{text}" unless status.success?
+        receipt['next31_color_profile'] = color_profile
+      end
       receipt['approved_source_repairs'] = verify_approved_repairs!(
         provenance.fetch('approved_source_repairs'), source_root: source_root,
         derived_dir: options[:approved_repair_dir], selection: options.fetch(:approved_repairs, []))

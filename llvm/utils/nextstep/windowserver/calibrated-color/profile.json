@@ -1,0 +1,23 @@
+{
+  "profile": "next31-fixed-calibrated-color",
+  "files": {
+    "graphics/colorops1.c": {
+      "original_sha256": "be05f7f9df0af023bfc1c7e6af5c745e7597ef38100c0a89b8a711bdd7f6c85c",
+      "derived_sha256": "5459e0db4a68bf81abbc88dad6e88c4c18ff090e8d91cf5eadc07c020180ed1a",
+      "patch": "colorops1.patch",
+      "patch_sha256": "0d3844257875639de8f37f2d76c5c159461e0287cb151ef6f3d98dd24702ded8"
+    },
+    "graphics/image.c": {
+      "original_sha256": "70a30b0cb39f30a422afe7ba3e4a29d83edc8cf3a12372bee0c330859d3e5f2f",
+      "derived_sha256": "58aa7ab77ecd4af34f92a08342998691d15c6de446bfb97ba7780cfc1dcdfc26",
+      "patch": "image.patch",
+      "patch_sha256": "3415be088f35e980325b9b4862b5f4d8884abbc499c9a5cd6273b5acc257082f"
+    }
+  },
+  "helpers": {
+    "operators.h": "92837caeac187b6c4b2eba17e8b521af3bab0f474c5d34b31daf7b5fa347537a",
+    "matrix.h": "0a4794652c6931f6cea1d811a8c94326293a051b0a501a9b40d2a2716d328bd5",
+    "space.h": "c13926736930db7726e1f801a8c5d756932a4898b6112da16a109deaa68cd025",
+    "initialize.ps": "b9334ec84fa1d6bea88715abee6e838a22746cbaa7d57e0440bf107d2796766a"
+  }
+}

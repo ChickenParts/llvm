@@ -1,0 +1,61 @@
+% SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+% Executed against a freshly restored VM, before AppKit changes public setters.
+false setshared
+/N31check 0 def
+/N31assert {/N31check N31check 1 add def not {(NEXT31_COLOR_ASSERT_FAILED=) print N31check == flush stop} if} bind def
+/N31near {sub abs 0.000002 le} bind def
+(NEXT31_COLOR_PROBE_BEGIN\n) print flush
+/nxsetgray where {pop}{(NEXT31_COLOR_MISSING\n) print flush stop} ifelse
+/nxsetgray load type /packedarraytype eq N31assert
+.375 setalpha
+.25 nxsetgray
+currentcolorspace 0 get /CIEBasedABC eq N31assert
+currentcolor .25 eq exch .25 eq and exch .25 eq and N31assert
+currentgray 0 eq N31assert
+currentrgbcolor 0 eq exch 0 eq and exch 0 eq and N31assert
+currentcmykcolor 1 eq exch 0 eq and exch 0 eq and exch 0 eq and N31assert
+currenthsbcolor 0 eq exch 0 eq and exch 0 eq and N31assert
+currentalpha .375 eq N31assert
+.2 .4 .6 nxsetrgbcolor
+currentcolor .6 N31near exch .4 N31near and exch .2 N31near and N31assert
+-1 2 .5 nxsetrgbcolor
+currentcolor .5 eq exch 1 eq and exch 0 eq and N31assert
+.3 nxsetgray gsave .8 nxsetgray grestore
+currentcolor .3 eq exch .3 eq and exch .3 eq and N31assert
+.4 nxsetgray .5 setalpha
+currentcolor .4 eq exch .4 eq and exch .4 eq and N31assert
+.6 nxsetgray {dup mul} settransfer
+currentcolor .6 eq exch .6 eq and exch .6 eq and N31assert
+{} settransfer
+.7 nxsetgray gstate /N31saved exch def
+.1 setgray N31saved setgstate
+currentcolor .7 eq exch .7 eq and exch .7 eq and N31assert
+.2 setgray currentcolorspace 0 get /DeviceGray eq N31assert
+currentcolor .2 eq N31assert
+.2 .4 .6 setrgbcolor currentcolorspace 0 get /DeviceRGB eq N31assert
+currentcolor .6 N31near exch .4 N31near and exch .2 N31near and N31assert
+.1 .2 .3 .4 setcmykcolor currentcolorspace 0 get /DeviceCMYK eq N31assert
+currentcolor .4 N31near exch .3 N31near and exch .2 N31near and exch .1 N31near and N31assert
+initgraphics currentcolorspace 0 get /DeviceGray eq N31assert
+mark (bad) {nxsetgray} stopped N31assert
+$error /errorname get /typecheck eq N31assert cleartomark
+{nxsetgray} stopped N31assert
+$error /errorname get /stackunderflow eq N31assert clear
+(NEXT31_COLOR_COMMON_PASS\n) print flush
+% Descriptor replacement is unsupported: reject it instead of ignoring it.
+/N31original NXCalibratedRGBColorSpace def
+/NXCalibratedRGBColorSpace [/DeviceRGB] def
+mark .5 {nxsetgray} stopped N31assert
+$error /errorname get /rangecheck eq N31assert cleartomark
+/NXCalibratedRGBColorSpace N31original def
+.5 nxsetgray
+% The pinned DPS-only build rejects dictionary-form images with typecheck;
+% the non-DPS dispatch has a new explicit rangecheck guard for this mode.
+% Supply a valid dictionary so this is not merely a missing-key failure.
+mark 8 dict dup begin
+ /ImageType 1 def /Width 1 def /Height 1 def /BitsPerSample 8 def
+ /ImageMatrix [1 0 0 -1 0 1] def /DataSource 3 string def
+ /MultipleDataSources false def
+end {image} stopped N31assert
+$error /errorname get dup /rangecheck eq exch /typecheck eq or N31assert cleartomark
+(NEXT31_COLOR_PROBE_PASS\n) print flush
