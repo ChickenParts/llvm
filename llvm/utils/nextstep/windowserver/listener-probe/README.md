@@ -35,3 +35,45 @@ code-fingerprinted hardware breakpoint observed the server complete registration
 with its own task-local listen port 14. Port names are task-local; the client's
 12 and server's 14 need not be equal. Three liveness probes ten guest seconds
 apart also passed. Optional NeXTdimension driver warnings remain #266.
+
+## Retained DPS client rendering
+
+`pft-render.ps` and `pft-client.sh` are independent acceptance fixtures, not
+patches to archived sources. The shell fixture belongs in a fresh disposable
+guest as `/private/tmp/client.sh`; place the PostScript fixture at
+`/private/tmp/draw.ps` and the qualified native lookup executable at
+`/private/tmp/lookup`. It expects the accepted source server and its matching
+VM under `/private/tmp/nextvm/source/DEVELOP-mc68020/`. Launch the headless guest
+through its owned Ninja target, transfer the fixtures, then run the shell script
+once. It refuses an existing result directory and preserves installed binaries.
+
+The script starts the rc-prescribed original name service, waits for a genuine
+successful lookup, and selects the source server's public name explicitly for
+the installed `/usr/bin/pft`. A fixed startup delay was insufficient in an
+earlier experiment. The original client's default bootstrap selection is not
+accepted by this explicit-name test. Original pft and its fixed-VM libNeXT/libsys
+dependencies are retained OS binaries, not source-built outputs of this fixture.
+
+The PostScript creates a 320 by 240 retained window at (100,100), paints white
+and three black bars, orders it on screen, flushes graphics, and reports its
+bounds. The pipe sends an initial newline to exercise pft's stdin-triggered
+`DPSFlushContext`. It then holds stdin open for inspection. Repeated output
+markers make callback output visible despite redirected client stdio buffering;
+they do not themselves prove pixels. The script records three liveness samples
+and `CLIENT_HELD_FOR_REVIEW`, then waits for the held client. Stop the owned guest
+after capturing evidence and stop any owned exporter; this fixture has no
+automatic process-kill deadline.
+
+Capture the framebuffer while the context is held. EOF makes pft destroy its
+context, and the server removes that context's windows, so a gray screenshot
+after EOF cannot establish a rendering failure. Separate normal-EOF controls
+passed with client exit zero. The held fixture intentionally does not claim a
+normal client exit.
+
+On the accepted 1120 by 832 framebuffer, the window occupies x=100..419 and
+y=492..731. Its rectangle contains exactly 28,800 black and 48,000 white pixels.
+The bars have width 80 and heights 180, 120 and 60. The surrounding desktop is
+gray (85,85,85). Retain the full-resolution image, pixel measurement, exported
+logs, payload identities and stopped-image extraction receipt. This is a
+minimal original-framework DPS drawing check, not input-event, AppKit or complete
+desktop acceptance. Qualification: `llvm/docs/plans/2026-10-28-next98-dps-client.md`.

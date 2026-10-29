@@ -1,0 +1,14 @@
+% SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+% Independent DPS rendering fixture; archived sources remain unchanged.
+1 2 add 3 ne { /rangecheck signalerror } if
+100 100 320 240 0 window /probeWindow exch def
+probeWindow windowdeviceround
+1 setgray clippath fill
+0 setgray
+20 20 80 180 rectfill
+120 20 80 120 rectfill
+220 20 80 60 rectfill
+1 0 probeWindow orderwindow
+flushgraphics
+probeWindow currentwindowbounds 4 array astore ==
+512 { (NEXT_DPS_DRAW_COMMANDS_PASS\n) print } repeat flush
