@@ -57,6 +57,7 @@ add_custom_target(nextstep-native-psvm-tests
     "${CMAKE_MAKE_PROGRAM}" "${NEXT_SOURCE_ROOT}" "${NEXT_PSVM_SERVER}"
     "${NEXT_PSVM_SERVER_SHA256}" "${NEXT_CLANG}"
   COMMAND "${NEXT_RUBY}" "${CMAKE_CURRENT_SOURCE_DIR}/test-import.rb" "${config_path}"
+  COMMAND "${NEXT_RUBY}" "${CMAKE_CURRENT_SOURCE_DIR}/test-freshness.rb" "${config_path}"
   VERBATIM)
 if(NEXT_PSVM_GUEST_RESULTS)
   add_custom_target(nextstep-native-psvm-import

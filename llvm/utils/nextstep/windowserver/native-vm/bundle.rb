@@ -35,15 +35,34 @@ module NativeVM
     FileUtils.mkdir_p(File.dirname(path)); File.binwrite(path,data)
     path
   end
+  def owned_build?(build)
+    path=safe(build,'bundle-receipt.json')
+    return false unless File.file?(path)
+    old=JSON.parse(File.read(path))
+    old['format']=='next-native-psvm-bundle-v1' &&
+      old.dig('archive','path')==build+'/nextvm.tar' &&
+      old.fetch('inputs').is_a?(Hash) && !old['inputs'].empty? &&
+      old['inputs'].all? { |p,h| p.is_a?(String) && p.start_with?('/') && !inside(build,p) && h.match?(/\A[0-9a-f]{64}\z/) }
+  rescue StandardError
+    false
+  end
   def context(path)
     o=JSON.parse($native_vm_mode=='configure' ? path : File.read(path))
     raise 'unexpected configuration' unless o.keys.sort==%w[build clang sed server server_sha256 source_root tar].sort
     build=File.expand_path(o.fetch('build'))
     raise 'build must be a canonical private directory under /mnt/build/llvm' unless build.start_with?('/mnt/build/llvm/') && File.directory?(build) && File.realpath(build)==build
+    # A genuine previous bundle establishes ownership of its safe receipt
+    # paths even when the new configuration introduces an input overlap.
+    # An arbitrary source directory without that record is never invalidated.
+    validated_build=build if owned_build?(build)
     # Resolve prospective inputs before invalidating outputs: an overlap must
     # never unlink an original input, even if its current path is missing.
-    %w[source_root server clang sed tar].each do |k|
-      lexical,resolved=NextstepWindowServerPSVMBundle.resolved_prospective_path(o.fetch(k))
+    prospective=%w[source_root server clang sed tar].to_h do |k|
+      [k,NextstepWindowServerPSVMBundle.resolved_prospective_path(o.fetch(k))]
+    end
+    protected_inputs=prospective.values.flatten
+    protected_source_roots=prospective.fetch('source_root')
+    prospective.each do |k,(lexical,resolved)|
       raise "input/output overlap: #{k}" if overlap(build,resolved) || inside(build,lexical)
     end
     raise 'output overlaps helper source' if overlap(build,File.realpath(__dir__))
@@ -73,10 +92,13 @@ module NativeVM
     helpers=[__FILE__,manifest,File.join(__dir__,'../scripts/stage_psvm_bundle.rb'),RbConfig.ruby].to_h { |p| [File.realpath(p),sha(p)] }
     o.merge('build'=>build,'inputs'=>inputs,'tools'=>tools,'helpers'=>helpers,'manifest'=>m,'recipe'=>recipe,'names'=>names)
   rescue StandardError
-    if validated_build
+    if validated_build && protected_inputs
       %w[bundle-receipt.json acceptance.json].each do |rel|
         begin
-          p=safe(validated_build,rel); File.unlink(p) if File.file?(p)
+          p=safe(validated_build,rel)
+          next if protected_inputs.include?(p)
+          next if protected_source_roots.any? { |root| inside(root,p) }
+          File.unlink(p) if File.file?(p)
         rescue StandardError
           # Unsafe aliases are never followed or removed.
         end
@@ -94,8 +116,12 @@ module NativeVM
   end
   def launchers(c)
     flags=Shellwords.join(c['recipe']['vmflags']+['-K',c['recipe']['stream_key'],'-V',c['recipe']['version'],'-e','{(makevm.ps) run} stopped {handleerror abort} if (PS.VM) makevm'])
-    common="#!/bin/sh\nPATH=/bin:/usr/bin:/usr/ucb:/etc\nexport PATH\ncd /private/tmp/nextvm/source/DEVELOP-mc68020 || exit 90\n"
+    common="#!/bin/sh\nPATH=/bin:/usr/bin:/usr/ucb:/etc\nexport PATH\nrm -f /private/tmp/native-vm-results.tar || exit 92\ncd /private/tmp/nextvm/source/DEVELOP-mc68020 || exit 90\n"
     generate=common+<<~SH
+      echo VM_GENERATOR_RESULT=NOT_RUN > results.txt
+      : > makevm.log
+      echo VM_RESTORE_RESULT=NOT_RUN > restore-results.txt
+      : > restore.log
       if [ -f PS.VM ] || [ -d PS.VM ]; then
         echo 'Refusing preexisting PS.VM'
         exit 91
@@ -110,8 +136,15 @@ module NativeVM
       exit "$status"
     SH
     restore=common+<<~'SH'
-      if [ ! -f PS.VM ]; then
-        echo 'Missing generated PS.VM'
+      echo VM_RESTORE_RESULT=NOT_RUN > restore-results.txt
+      : > restore.log
+      if [ ! -f PS.VM ] || [ ! -f results.txt ]; then
+        echo 'Missing generated PS.VM or generation status'
+        exit 91
+      fi
+      read generation_status < results.txt
+      if [ "$generation_status" != VM_GENERATOR_RESULT=0 ]; then
+        echo 'Refusing restore without successful generation'
         exit 91
       fi
       ./PS -e '1 2 add == (NEXT_NATIVE_VM_RESTORE_PASS) print flush quit' > restore.log 2>&1
@@ -121,6 +154,11 @@ module NativeVM
       sync
       cd /private/tmp || exit 92
       tar cf native-vm-results.tar nextvm
+      export_status=$?
+      if [ "$export_status" -ne 0 ]; then
+        rm -f native-vm-results.tar
+        exit "$export_status"
+      fi
       sync
       echo NEXT_NATIVE_VM_COMPLETE
       exit "$status"

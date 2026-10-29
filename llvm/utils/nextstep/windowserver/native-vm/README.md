@@ -29,7 +29,9 @@ under `payload/nextvm/`, and original compiler diagnostics. Its receipt says
 `NOT_EXECUTED`: packaging success is not guest acceptance. Changed original
 inputs, compiler/helpers, producing arguments, dependency identities or payload
 bytes fail live validation. Output aliases and input/output overlaps are
-rejected. Failed checks invalidate prior success receipts. Tests include
+rejected. Failed checks invalidate prior success receipts without deleting
+paths explicitly selected as inputs by a rejected configuration. Those inputs
+remain unmodified and the configuration remains invalid. Tests include
 synthetic tar parser fixtures; those fixtures establish no runtime result.
 
 Transfer `nextvm.tar` into `/private/tmp` of a **fresh disposable** accepted
@@ -43,7 +45,10 @@ sh nextvm/generate.sh
 sh nextvm/restore.sh
 ```
 
-The generation script refuses an existing PS.VM. It uses the original DEVELOP
+The launchers invalidate old result exports before a new attempt. The generation
+script clears its old status/log evidence and refuses an existing PS.VM. Restore
+requires successful generation; failed tar export removes the candidate and
+returns failure without a completion marker. Generation uses the original DEVELOP
 VMFLAGS, STREAMKEY, VERSION and makevm expression. The restore script loads that
 VM and evaluates `1 2 add == (NEXT_NATIVE_VM_RESTORE_PASS) print flush quit`.
 It preserves diagnostics and creates `/private/tmp/native-vm-results.tar`.
