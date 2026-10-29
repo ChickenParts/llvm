@@ -64,3 +64,10 @@ so this is not a clean-process-exit control. Stock paired-window pixel controls
 matched for all twelve unobscured neutral patches and the first four unobscured
 RGB/yellow patches; login-panel-occluded samples were excluded. Candidate desktop
 rendering/login acceptance is separate and must be recorded before claiming it.
+
+The paired candidate subsequently cold-booted to a fully drawn login panel with
+visible typed text. Stopped-image export verifies both installed hashes; latest
+startup logs contain no `nxsetgray` errors. Full desktop acceptance remains open:
+Tab did not change focus, and later keyboard testing hit a source-kernel `1010
+emulator trap` at PC `0x10052326`. Root cause is not established; see #272. Both
+owned guests and exporters were stopped and checked against the host process list.
