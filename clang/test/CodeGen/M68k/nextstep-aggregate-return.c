@@ -1,0 +1,59 @@
+// RUN: %clang_cc1 -triple m68k-next-nextstep -emit-llvm -o - %s | FileCheck %s --check-prefix=NEXT
+// RUN: %clang_cc1 -triple m68k-unknown-linux-gnu -emit-llvm -o - %s | FileCheck %s --check-prefix=OTHER
+// RUN: %clang_cc1 -triple m68k-apple-macos -emit-llvm -o - %s | FileCheck %s --check-prefix=OTHER
+// RUN: %clang_cc1 -triple m68k-next-nextstep -O1 -S -o - %s | FileCheck %s --check-prefix=ASM
+
+typedef union { void *p; unsigned int bits; } Piece;
+typedef struct { short x; } S16;
+typedef struct { int x; } S32;
+typedef struct { int x, y; } S64;
+typedef struct { float x; } Float;
+typedef struct { S16 x[2]; } Nested;
+typedef struct { char x[3]; short y; } Block;
+typedef struct { char x[2]; } ByteAligned;
+typedef struct __attribute__((packed)) { int x; } Packed;
+typedef struct { int x[3]; } Large;
+typedef struct {} Empty;
+typedef struct { char x; } ByteRecord;
+typedef struct { ByteRecord x; char y; short z; } NestedByteRecord;
+typedef struct __attribute__((packed, aligned(2))) { int x; } AlignedPacked;
+
+// NEXT-LABEL: define{{.*}} i32 @dispatch(ptr{{.*}}, ptr{{.*}})
+// OTHER-LABEL: define{{.*}} void @dispatch(ptr{{.*}}sret
+Piece dispatch(void *p, void *cause) { Piece r = { p }; return r; }
+// ASM-LABEL: _dispatch:
+// ASM: move.l (4,%sp), %d0
+// ASM-NEXT: rts
+// NEXT-LABEL: define{{.*}} i16 @s16(
+// OTHER-LABEL: define{{.*}} void @s16(ptr{{.*}}sret
+S16 s16(S16 x) { return x; }
+// NEXT-LABEL: define{{.*}} i32 @s32(
+// OTHER-LABEL: define{{.*}} void @s32(ptr{{.*}}sret
+S32 s32(S32 x) { return x; }
+// NEXT-LABEL: define{{.*}} i64 @s64(
+// OTHER-LABEL: define{{.*}} void @s64(ptr{{.*}}sret
+S64 s64(S64 x) { return x; }
+// ASM-LABEL: _s64:
+// ASM: move.l (4,%sp), %d0
+// ASM-NEXT: move.l (8,%sp), %d1
+// ASM-NEXT: rts
+// NEXT-LABEL: define{{.*}} i32 @fp(
+// OTHER-LABEL: define{{.*}} void @fp(ptr{{.*}}sret
+Float fp(Float x) { return x; }
+// NEXT-LABEL: define{{.*}} i32 @nested(
+// OTHER-LABEL: define{{.*}} void @nested(ptr{{.*}}sret
+Nested nested(Nested x) { return x; }
+// NEXT-LABEL: define{{.*}} void @block(ptr{{.*}}sret
+Block block(Block x) { return x; }
+// NEXT-LABEL: define{{.*}} void @byte_aligned(ptr{{.*}}sret
+ByteAligned byte_aligned(ByteAligned x) { return x; }
+// NEXT-LABEL: define{{.*}} void @packed(ptr{{.*}}sret
+Packed packed(Packed x) { return x; }
+// NEXT-LABEL: define{{.*}} void @large(ptr{{.*}}sret
+Large large(Large x) { return x; }
+// NEXT-LABEL: define{{.*}} void @empty(ptr{{.*}}sret
+Empty empty(Empty x) { return x; }
+// NEXT-LABEL: define{{.*}} void @nested_byte_record(ptr{{.*}}sret
+NestedByteRecord nested_byte_record(NestedByteRecord x) { return x; }
+// NEXT-LABEL: define{{.*}} void @aligned_packed(ptr{{.*}}sret
+AlignedPacked aligned_packed(AlignedPacked x) { return x; }

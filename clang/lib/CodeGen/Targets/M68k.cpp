@@ -18,10 +18,64 @@ using namespace clang::CodeGen;
 
 namespace {
 
+class M68kABIInfo : public DefaultABIInfo {
+  bool isRegisterMode(QualType Ty) const {
+    ASTContext &Context = getContext();
+    if (const auto *AT = Context.getAsConstantArrayType(Ty)) {
+      uint64_t Size = Context.getTypeSize(Ty);
+      return (Size == 8 || Size == 16 || Size == 32 || Size == 64) &&
+             (Size == 8 || Context.getTypeAlign(Ty) >= 16) &&
+             isRegisterMode(AT->getElementType());
+    }
+    if (const auto *RT = Ty->getAs<RecordType>()) {
+      const RecordDecl *RD = RT->getDecl()->getDefinition();
+      if (!RD || RD->hasFlexibleArrayMember() || RD->hasAttr<PackedAttr>())
+        return false;
+      if (const auto *CXXRD = dyn_cast<CXXRecordDecl>(RD))
+        if (CXXRD->getNumBases() || CXXRD->isDynamicClass())
+          return false;
+      uint64_t Size = Context.getTypeSize(Ty);
+      if ((Size != 8 && Size != 16 && Size != 32 && Size != 64) ||
+          Context.getTypeAlign(Ty) < 16)
+        return false;
+      for (const FieldDecl *Field : RD->fields())
+        if (Field->hasAttr<PackedAttr>() || !isRegisterMode(Field->getType()))
+          return false;
+      return true;
+    }
+    // Only ordinary scalar modes with known size and representation.
+    return !Ty->isBitIntType() &&
+           (Ty->isIntegerType() || Ty->isPointerType() ||
+            Ty->isRealFloatingType()) &&
+           Context.getTypeSize(Ty) <= 64;
+  }
+
+public:
+  using DefaultABIInfo::DefaultABIInfo;
+
+  void computeInfo(CGFunctionInfo &FI) const override {
+    if (!getCXXABI().classifyReturnType(FI)) {
+      QualType RetTy = FI.getReturnType();
+      if (FI.getCallingConvention() == llvm::CallingConv::C &&
+          RetTy->isRecordType() && isRegisterMode(RetTy) &&
+          getContext().getTypeSize(RetTy) >= 16)
+        FI.getReturnInfo() = ABIArgInfo::getDirect(llvm::IntegerType::get(
+            getVMContext(), getContext().getTypeSize(RetTy)));
+      else
+        FI.getReturnInfo() = classifyReturnType(RetTy);
+    }
+    for (auto &I : FI.arguments())
+      I.info = classifyArgumentType(I.type);
+  }
+};
+
 class M68kTargetCodeGenInfo : public TargetCodeGenInfo {
 public:
-  M68kTargetCodeGenInfo(CodeGenTypes &CGT)
-      : TargetCodeGenInfo(std::make_unique<DefaultABIInfo>(CGT)) {}
+  M68kTargetCodeGenInfo(CodeGenTypes &CGT, bool IsNextStep)
+      : TargetCodeGenInfo(IsNextStep
+                              ? std::unique_ptr<ABIInfo>(
+                                    std::make_unique<M68kABIInfo>(CGT))
+                              : std::make_unique<DefaultABIInfo>(CGT)) {}
   void setTargetAttributes(const Decl *D, llvm::GlobalValue *GV,
                            CodeGen::CodeGenModule &M) const override;
 };
@@ -51,5 +105,6 @@ void M68kTargetCodeGenInfo::setTargetAttributes(
 
 std::unique_ptr<TargetCodeGenInfo>
 CodeGen::createM68kTargetCodeGenInfo(CodeGenModule &CGM) {
-  return std::make_unique<M68kTargetCodeGenInfo>(CGM.getTypes());
+  return std::make_unique<M68kTargetCodeGenInfo>(
+      CGM.getTypes(), CGM.getTarget().getTriple().isOSNextStep());
 }
