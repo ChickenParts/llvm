@@ -1,0 +1,18 @@
+{
+  "profile": "next31-packed-image",
+  "files": {
+    "product/ipcstream.c": {
+      "original_sha256": "a54a00bfe11a8b5ed390a920d971ecd57de32c478be3bf725a1dcdea5dc1afef",
+      "derived_sha256": "88f570ff4a6ba5292cb6c12aa8b127755482d6ec8638827b1a660e33bc4f28ef",
+      "patch": "ipcstream.patch",
+      "patch_sha256": "80794e6898a63401a19c45489aee1fb9e8925baa7d5e8af97a42d5a8a3e76490"
+    },
+    "product/windowimage.c": {
+      "original_sha256": "b76b31f76f13f85216e4293813973b7093b279542a684df12054a4973dc9e2b3",
+      "derived_sha256": "0ef379993520878f9cf4a0e51d9144a859894c3656a4ad7a9777ce5d4205fcd6",
+      "patch": "windowimage.patch",
+      "patch_sha256": "11f0d37dddf244948bde0361eeb30b4d4ccb941f46c48809813798f76911485b"
+    }
+  },
+  "helper_sha256": "1755e97b39dd3de538fdc98fa622d1cc5776204c0de0b9396f30522ab773b98b"
+}

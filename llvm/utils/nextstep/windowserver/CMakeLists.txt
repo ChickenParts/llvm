@@ -130,6 +130,22 @@ foreach(profile IN LISTS NEXT_APPROVED_REPAIR_PROFILES)
   endif()
 endforeach()
 message(STATUS "Original staging remains byte-for-byte; approved derived profiles: ${NEXT_APPROVED_REPAIR_PROFILES}")
+option(NEXT_ENABLE_NEXT31_IMAGE_PROFILE "Use the explicit packed NeXT3.1 image protocol profile" OFF)
+set(NEXT_IMAGE_PROFILE_DIR "${CMAKE_BINARY_DIR}/next31-image-profile")
+set(NEXT_IMAGE_PROFILE_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/image-protocol")
+set(NEXT_IMAGE_PROVENANCE_ARGS)
+if(NEXT_ENABLE_NEXT31_IMAGE_PROFILE)
+  execute_process(COMMAND "${NEXT_RUBY}" "${NEXT_IMAGE_PROFILE_ROOT}/stage.rb"
+    --source-root "${NEXT_SOURCE_ROOT}" --output-dir "${NEXT_IMAGE_PROFILE_DIR}"
+    RESULT_VARIABLE image_profile_status OUTPUT_VARIABLE image_profile_output ERROR_VARIABLE image_profile_error)
+  if(NOT image_profile_status EQUAL 0)
+    message(FATAL_ERROR "Image protocol profile rejected: ${image_profile_output}${image_profile_error}")
+  endif()
+  list(APPEND NEXT_IMAGE_PROVENANCE_ARGS --next31-image-profile "${NEXT_IMAGE_PROFILE_DIR}")
+  add_custom_target(nextws-verify-image-profile
+    COMMAND "${NEXT_RUBY}" "${NEXT_IMAGE_PROFILE_ROOT}/stage.rb"
+      --source-root "${NEXT_SOURCE_ROOT}" --output-dir "${NEXT_IMAGE_PROFILE_DIR}" --verify)
+endif()
 set(NEXT_BUILD_MANIFEST "${CMAKE_BINARY_DIR}/generated/source-manifest.json")
 execute_process(
   COMMAND "${NEXT_RUBY}" "${CMAKE_CURRENT_SOURCE_DIR}/scripts/manifest.rb"
@@ -182,6 +198,7 @@ execute_process(
     --stage-script "${CMAKE_CURRENT_SOURCE_DIR}/scripts/stage_sources.rb"
     --link-script "${NEXT_PS_LINK_SCRIPT}"
     ${NEXT_REPAIR_PROVENANCE_ARGS}
+    ${NEXT_IMAGE_PROVENANCE_ARGS}
     --output "${NEXT_PROVENANCE}"
   RESULT_VARIABLE provenance_status
   OUTPUT_VARIABLE NEXT_PROVENANCE_FINGERPRINT
@@ -200,7 +217,9 @@ else()
 endif()
 message(STATUS "PS.VM status: NOT ACCEPTED; this source profile has no accepted guest image")
 
+file(GLOB NEXT_IMAGE_PROFILE_INPUTS CONFIGURE_DEPENDS "${NEXT_IMAGE_PROFILE_ROOT}/*")
 set(NEXT_CONFIGURE_INPUTS
+  ${NEXT_IMAGE_PROFILE_INPUTS}
   "${NEXT_APPROVED_REPAIR_HELPER}"
   "${CMAKE_CURRENT_SOURCE_DIR}/scripts/approved_repair_metadata.rb"
   "${CMAKE_CURRENT_SOURCE_DIR}/approved-repairs/cacheimpl.patch"
@@ -445,7 +464,9 @@ if(package STREQUAL "fonts" AND source_name MATCHES "^(cacheimpl|fontshow)\.c$")
 else()
   set(repair_profile "")
 endif()
-if(repair_profile IN_LIST NEXT_APPROVED_REPAIR_PROFILES)
+if(NEXT_ENABLE_NEXT31_IMAGE_PROFILE AND package STREQUAL "product" AND source_name MATCHES "^(ipcstream|windowimage)\.c$")
+  list(APPEND target_sources "${NEXT_IMAGE_PROFILE_DIR}/${source_name}")
+elseif(repair_profile IN_LIST NEXT_APPROVED_REPAIR_PROFILES)
   list(APPEND target_sources "${NEXT_APPROVED_REPAIR_DIR}/${source_name}")
 else()
   list(APPEND target_sources "${NEXT_STAGE_SOURCE_DIR}/${package}/${source_name}")
@@ -475,7 +496,10 @@ endif()
   set_target_properties(${target} PROPERTIES
     OUTPUT_NAME "nextstep-windowserver-${package}")
   target_link_libraries(${target} PRIVATE nextws_original_policy)
-  target_include_directories(${target} PRIVATE ${NEXT_ALL_STAGE_INCLUDE_DIRS})
+target_include_directories(${target} PRIVATE ${NEXT_ALL_STAGE_INCLUDE_DIRS})
+  if(NEXT_ENABLE_NEXT31_IMAGE_PROFILE AND package STREQUAL "product")
+    add_dependencies(${target} nextws-verify-image-profile)
+  endif()
   string(JSON package_switches GET "${NEXT_MANIFEST_JSON}" packages ${index} other_switches)
   separate_arguments(package_switch_list UNIX_COMMAND "${package_switches}")
   foreach(package_switch IN LISTS package_switch_list)
@@ -636,6 +660,7 @@ add_custom_command(
 add_custom_target(nextstep-windowserver-sdk-event-abi
   DEPENDS "${NEXT_SDK_EVENT_ABI_OBJECT}")
 add_custom_target(nextstep-windowserver-manifest-tests
+  COMMAND "${NEXT_RUBY}" "${NEXT_IMAGE_PROFILE_ROOT}/test-stage.rb" "${NEXT_SOURCE_ROOT}"
   COMMAND "${NEXT_RUBY}" "${CMAKE_CURRENT_SOURCE_DIR}/scripts/test_repair_link.rb" "${CMAKE_BINARY_DIR}" "${NEXT_SOURCE_ROOT}"
   COMMAND "${NEXT_RUBY}" "${CMAKE_CURRENT_SOURCE_DIR}/scripts/test_approved_repairs.rb" "${NEXT_SOURCE_ROOT}"
   COMMAND "${NEXT_RUBY}" "${CMAKE_CURRENT_SOURCE_DIR}/scripts/test_manifest.rb"

@@ -6,6 +6,7 @@ require "fileutils"
 require "json"
 require "open3"
 require "optparse"
+require "rbconfig"
 require_relative "approved_repair_metadata"
 
 options = { approved_repairs: [] }
@@ -23,6 +24,7 @@ OptionParser.new do |parser|
   parser.on("--stage-script PATH") { |value| options[:stage_script] = value }
   parser.on("--link-script PATH") { |value| options[:link_script] = value }
   parser.on("--approved-repair NAME") { |value| options[:approved_repairs] << value }
+  parser.on("--next31-image-profile DIR") { |value| options[:next31_image_profile] = value }
   parser.on("--output PATH") { |value| options[:output] = value }
 end.parse!
 
@@ -164,7 +166,15 @@ payload = {
   },
   "profile" => manifest.fetch("configured_profile")
 }
+if options[:next31_image_profile]
+  dir = File.realpath(options[:next31_image_profile])
+  helper = File.realpath(File.join(__dir__, '..', 'image-protocol', 'stage.rb'))
+  command_output(RbConfig.ruby, helper, '--source-root', source_root, '--output-dir', dir, '--verify')
+  payload['next31_image_profile'] = JSON.parse(File.read(File.join(dir, 'profile-receipt.json')))
+  payload['consumer_source_policy']['c_headers_assembly'] = 'original bytes staged unchanged; explicit packed NeXT3.1 image protocol profile and selected approved C repairs compiled separately'
+end
 fingerprint = Digest::SHA256.hexdigest(JSON.generate(payload))
+
 receipt = payload.merge("fingerprint_sha256" => fingerprint)
 
 output = File.expand_path(options.fetch(:output))

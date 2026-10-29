@@ -1,0 +1,5 @@
+--- a/product/ipcstream.c
++++ b/product/ipcstream.c
+@@ -254 +254 @@
+-		if (m->msg_id == NEXTIMAGE_ID)
++		if (m->msg_id == NEXTIMAGE_ID || m->msg_id == 3057)

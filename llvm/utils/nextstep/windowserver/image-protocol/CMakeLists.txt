@@ -1,0 +1,8 @@
+cmake_minimum_required(VERSION 3.20)
+project(Next31ImageProtocol C)
+if(NOT CMAKE_GENERATOR STREQUAL "Ninja")
+  message(FATAL_ERROR "Use Ninja")
+endif()
+add_executable(next31-image-test test-image.c)
+target_compile_options(next31-image-test PRIVATE -Wall -Wextra -Werror)
+add_custom_target(check COMMAND $<TARGET_FILE:next31-image-test> DEPENDS next31-image-test)

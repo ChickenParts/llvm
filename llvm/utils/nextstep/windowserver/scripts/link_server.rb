@@ -415,6 +415,17 @@ module NextstepWindowServerLink
           raise LinkError, 'approved repair original does not match source manifest'
         end
       end
+      if (image_profile = provenance['next31_image_profile'])
+        helper = File.realpath(File.join(__dir__, '..', 'image-protocol', 'stage.rb'))
+        require_hash!(helper, image_profile.fetch('stage_sha256'), 'image profile staging helper')
+        dir = image_profile.fetch('output_dir')
+        current = JSON.parse(File.read(File.join(dir, 'profile-receipt.json')))
+        raise LinkError, 'image profile differs from provenance' unless current == image_profile
+        text, status = Open3.capture2e(RbConfig.ruby, helper, '--source-root', source_root,
+                                      '--output-dir', dir, '--verify')
+        raise LinkError, "image profile verification failed: #{text}" unless status.success?
+        receipt['next31_image_profile'] = image_profile
+      end
       receipt['approved_source_repairs'] = verify_approved_repairs!(
         provenance.fetch('approved_source_repairs'), source_root: source_root,
         derived_dir: options[:approved_repair_dir], selection: options.fetch(:approved_repairs, []))

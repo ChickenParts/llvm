@@ -1,0 +1,12 @@
+--- a/product/windowimage.c
++++ b/product/windowimage.c
+@@ -31,0 +32 @@
++#include "next31-image.h"
+@@ -81,0 +83,7 @@
++
++    /* Explicit NeXT3.1 packed-image compatibility profile. */
++    if (!Next31NormalizeImage((unsigned char *)m, m->msgHeader.msg_size))
++    {
++        ReleaseMsg((msg_header_t *)m);
++        PSRangeCheck();
++    }
