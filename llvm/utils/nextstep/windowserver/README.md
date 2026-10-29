@@ -41,10 +41,11 @@ product archive targets. `nextstep-windowserver-develop-ps` uses the pinned
 original prebuilt `pscrt0.o`; it does not claim to rebuild that startup object
 from source. The target still depends on successful original-source archives.
 
-The generated PS.VM and full WindowServer image have no accepted guest run in
-this byte-preserving profile. Historical transformed builds and diagnostic
-guest receipts are retained outside this build contract and are not evidence
-that these unmodified inputs compile or run. See
+Native source-linked interpreter bootstrap, original PS.VM generation and
+arithmetic restore are qualified through the standalone
+[native VM workflow](native-vm/README.md). Full WindowServer startup, rendering
+and client behavior remain separate acceptance gates. Historical transformed
+builds remain outside the source-preserving contract. See
 [`docs/SourcePreservation.md`](docs/SourcePreservation.md) for the removed
 transformations and current compile blockers.
 
