@@ -12,3 +12,7 @@ extern "C" Nontrivial nontrivial() { return Nontrivial(); }
 extern "C" Derived derived() { return Derived(); }
 // CHECK-LABEL: define{{.*}} void @dynamic(ptr{{.*}}sret
 extern "C" Dynamic dynamic() { return Dynamic(); }
+// CHECK-LABEL: define{{.*}} i32 @_Z11cpp_trivial7Trivial(
+Trivial cpp_trivial(Trivial x) { return x; }
+// CHECK-LABEL: define{{.*}} void @_Z14cpp_nontrivialv(ptr{{.*}}sret
+Nontrivial cpp_nontrivial() { return Nontrivial(); }

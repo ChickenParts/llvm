@@ -29,7 +29,8 @@ class M68kABIInfo : public DefaultABIInfo {
     }
     if (const auto *RT = Ty->getAs<RecordType>()) {
       const RecordDecl *RD = RT->getDecl()->getDefinition();
-      if (!RD || RD->hasFlexibleArrayMember() || RD->hasAttr<PackedAttr>())
+      if (!RD || RD->hasFlexibleArrayMember() || RD->hasAttr<PackedAttr>() ||
+          RD->hasAttr<MaxFieldAlignmentAttr>())
         return false;
       if (const auto *CXXRD = dyn_cast<CXXRecordDecl>(RD))
         if (CXXRD->getNumBases() || CXXRD->isDynamicClass())
@@ -39,7 +40,8 @@ class M68kABIInfo : public DefaultABIInfo {
           Context.getTypeAlign(Ty) < 16)
         return false;
       for (const FieldDecl *Field : RD->fields())
-        if (Field->hasAttr<PackedAttr>() || !isRegisterMode(Field->getType()))
+        if (Field->isBitField() || Field->hasAttr<PackedAttr>() ||
+            !isRegisterMode(Field->getType()))
           return false;
       return true;
     }

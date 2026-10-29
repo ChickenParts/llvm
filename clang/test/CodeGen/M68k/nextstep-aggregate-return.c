@@ -17,6 +17,13 @@ typedef struct {} Empty;
 typedef struct { char x; } ByteRecord;
 typedef struct { ByteRecord x; char y; short z; } NestedByteRecord;
 typedef struct __attribute__((packed, aligned(2))) { int x; } AlignedPacked;
+#pragma pack(push, 1)
+typedef struct __attribute__((aligned(2))) { char a; int b; char c; char d; } PragmaPacked;
+#pragma pack(pop)
+_Static_assert(__builtin_offsetof(PragmaPacked, b) == 1, "packed field");
+_Static_assert(sizeof(PragmaPacked) == 8, "aligned packed size");
+typedef struct { unsigned short a : 12; unsigned short b : 8; } BitFields;
+typedef struct { BitFields x; } NestedBitFields;
 
 // NEXT-LABEL: define{{.*}} i32 @dispatch(ptr{{.*}}, ptr{{.*}})
 // OTHER-LABEL: define{{.*}} void @dispatch(ptr{{.*}}sret
@@ -57,3 +64,9 @@ Empty empty(Empty x) { return x; }
 NestedByteRecord nested_byte_record(NestedByteRecord x) { return x; }
 // NEXT-LABEL: define{{.*}} void @aligned_packed(ptr{{.*}}sret
 AlignedPacked aligned_packed(AlignedPacked x) { return x; }
+// NEXT-LABEL: define{{.*}} void @pragma_packed(ptr{{.*}}sret
+PragmaPacked pragma_packed(PragmaPacked x) { return x; }
+// NEXT-LABEL: define{{.*}} void @bit_fields(ptr{{.*}}sret
+BitFields bit_fields(BitFields x) { return x; }
+// NEXT-LABEL: define{{.*}} void @nested_bit_fields(ptr{{.*}}sret
+NestedBitFields nested_bit_fields(NestedBitFields x) { return x; }
