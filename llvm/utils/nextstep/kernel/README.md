@@ -125,6 +125,16 @@ of a complete kernel build. Images built with the option record the
 This option does not modify libsys, authentication data, or QEMU and does not
 by itself close #272's later panic investigation. The option defaults to OFF.
 
+`NEXT_KERNEL_SPL_OPERAND_FIX=ON` applies the #272 word-width correction to
+`SPLU_MACRO` through a hash-pinned, build-owned `next/spl.h`. Only the computed
+SR input is cast to `short`, matching the existing `splx` input. A 32-bit
+memory alternative otherwise lets `movw` read the zero high word and clear
+supervisor mode on big-endian M68k. The option defaults to OFF. Kernel C
+compilation searches this single-header overlay first; archived headers and
+assembly preprocessing are unchanged. The final image records the generated
+header and repair receipt. `kernel-spl-operand-fix-test` verifies the exact
+change, source identity, and 16-bit target inline-assembly input.
+
 For the qualified O0 RELEASE kernel, include `-fgnu-register-asm-outputs` in
 `NEXT_KERNEL_C_FLAGS`. Original `next/spl.h` declares register-local `int`
 outputs for word-sized SR saves; this existing default-off mode selects their

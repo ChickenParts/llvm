@@ -237,6 +237,11 @@ set(kernel_link_invocation_args)
 foreach(argument IN LISTS kernel_link_flags kernel_link_objects)
   list(APPEND kernel_link_invocation_args "--linker-arg=${argument}")
 endforeach()
+if(NEXT_KERNEL_SPL_OPERAND_FIX)
+  list(APPEND kernel_image_identities
+    --identity "approved-spl-header=${kernel_spl_header}"
+    --identity "approved-spl-header-receipt=${kernel_spl_receipt}")
+endif()
 list(APPEND kernel_link_invocation_args
   --linker-arg=-o --linker-arg=kernel/RELEASE/mach.sys)
 add_custom_command(OUTPUT "${kernel_image}" "${kernel_image_receipt}"
@@ -252,6 +257,7 @@ add_custom_command(OUTPUT "${kernel_image}" "${kernel_image_receipt}"
     ${kernel_image_helper_objects}
     ${kernel_link_invocation_args}
   DEPENDS ${kernel_link_objects} ${kernel_kmsg_receipt} ${kernel_lookupd_receipt}
+    ${kernel_spl_header} ${kernel_spl_receipt}
     kernel/RELEASE/vers.c kernel/swapgeneric.o
     kernel/RELEASE/mach.swap "${release_manifest}" "${kernel_git_revision_file}"
     "${kernel_image_helper}" "${NEXT_TOOLCHAIN_ROOT}/bin/ld64.lld"

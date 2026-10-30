@@ -3,6 +3,13 @@ set(NEXT_KERNEL_RELEASE_DIR "" CACHE PATH "Original config-generated RELEASE dir
 set(NEXT_KERNEL_RELEASE_RECEIPT "" CACHE FILEPATH "Receipt for original RELEASE generation")
 set(NEXT_KERNEL_C_FLAGS "" CACHE STRING "Explicit additional compiler flags for kernel C")
 set(NEXT_KERNEL_ASM_FLAGS "" CACHE STRING "Explicit additional compiler flags for kernel assembly")
+option(NEXT_KERNEL_SPL_OPERAND_FIX
+  "Narrow the original SPLU_MACRO status-register input to 16 bits (#272)" OFF)
+set(kernel_spl_helper "${CMAKE_CURRENT_LIST_DIR}/../spl-operand-fix.rb")
+add_custom_target(kernel-spl-operand-fix-test
+  COMMAND "${RUBY}" "${CMAKE_CURRENT_LIST_DIR}/../spl-operand-fix-test.rb"
+    "${NEXT_MACH_ROOT}/next/spl.h" "${clang}"
+  VERBATIM)
 option(NEXT_KERNEL_LOOKUPD_PORT_FIX
   "Restore the NeXTSTEP 3.1 lookupd-port Mach trap 35 ABI (#275)" OFF)
 set(kernel_lookupd_test "${CMAKE_CURRENT_LIST_DIR}/../lookupd-port-fix-test.rb")
@@ -79,17 +86,30 @@ endforeach()
 string(JSON entry_count LENGTH "${release_json}" entries)
 math(EXPR entry_last "${entry_count} - 1")
 set(kernel_objects)
+set(kernel_spl_includes)
+if(NEXT_KERNEL_SPL_OPERAND_FIX)
+  set(kernel_spl_header "${CMAKE_BINARY_DIR}/source-fixes/include/next/spl.h")
+  set(kernel_spl_receipt "${kernel_spl_header}.receipt.json")
+  set(kernel_spl_includes "-I${CMAKE_BINARY_DIR}/source-fixes/include")
+  add_custom_command(OUTPUT "${kernel_spl_header}" "${kernel_spl_receipt}"
+    COMMAND "${RUBY}" "${kernel_spl_helper}"
+      "${NEXT_MACH_ROOT}/next/spl.h" "${kernel_spl_header}"
+    DEPENDS "${NEXT_MACH_ROOT}/next/spl.h" "${kernel_spl_helper}"
+    VERBATIM)
+endif()
 function(next_release_c_object source object)
   add_custom_command(OUTPUT "kernel/${object}"
     COMMAND "${clang}" --target=m68k-next-nextstep -mcpu=M68040 -std=gnu89 -O0
       -fcommon -fwritable-strings -fno-builtin -fno-stack-protector
       -fno-pic -fno-unwind-tables -fno-asynchronous-unwind-tables -msoft-float
-      -nostdinc "-isystem${resource_dir}/include" "-I${NEXT_KERNEL_RELEASE_DIR}"
+      -nostdinc "-isystem${resource_dir}/include" ${kernel_spl_includes}
+      "-I${NEXT_KERNEL_RELEASE_DIR}"
       "-I${NEXT_MACH_ROOT}" "-I${CMAKE_BINARY_DIR}/layout/RELEASE"
       ${kernel_mig_includes}
       -DKERNEL ${release_defines} ${kernel_extra_flags}
       -MD -MF "kernel/${object}.d" -c "${source}" -o "kernel/${object}"
     DEPENDS "${source}" "${clang}" "${NEXT_KERNEL_RELEASE_RECEIPT}" ${kernel_mig_dependencies}
+      ${kernel_spl_header} ${kernel_spl_receipt}
     DEPFILE "kernel/${object}.d" VERBATIM)
 endfunction()
 set(kernel_asm_objects)
