@@ -2608,13 +2608,6 @@ bool tools::checkIA16CompilerRTABI(const ToolChain &TC, const ArgList &Args) {
       TC.GetRuntimeLibType(Args) != ToolChain::RLT_CompilerRT)
     return true;
 
-  if (const Arg *A = Args.getLastArg(options::OPT_mmemory_model_EQ)) {
-    if (StringRef(A->getValue()) != "small") {
-      TC.getDriver().Diag(diag::err_drv_ia16_compiler_rt_requires_small_model);
-      return false;
-    }
-  }
-
   if (Triple.isOSBinFormatOMF()) {
     TC.getDriver().Diag(diag::err_drv_ia16_compiler_rt_requires_elf);
     return false;
@@ -2627,15 +2620,22 @@ std::string tools::adjustIA16CompilerRTPath(const ToolChain &TC,
                                             StringRef Component,
                                             ToolChain::FileType Type,
                                             bool IsFortran,
-                                            StringRef ResolvedPath) {
+                                            StringRef ResolvedPath,
+                                            const ArgList &Args) {
   const llvm::Triple &Triple = TC.getTriple();
   if (Triple.getArch() != llvm::Triple::ia16 ||
       (!TC.isBareMetal() && Triple.getOS() != llvm::Triple::MSDOS) ||
-      Component != "builtins" || Type != ToolChain::FT_Static || IsFortran ||
-      TC.getVFS().exists(ResolvedPath))
+      Component != "builtins" || Type != ToolChain::FT_Static || IsFortran)
+    return ResolvedPath.str();
+
+  const Arg *ModelArg = Args.getLastArg(options::OPT_mmemory_model_EQ);
+  StringRef Model = ModelArg ? ModelArg->getValue() : StringRef();
+  if (Model.empty() && TC.getVFS().exists(ResolvedPath))
     return ResolvedPath.str();
 
   SmallString<128> Path(TC.getCompilerRTPath());
+  if (!Model.empty() && Model != "small")
+    llvm::sys::path::append(Path, Model);
   llvm::sys::path::append(Path, "libclang_rt.builtins-ia16.a");
   return std::string(Path);
 }

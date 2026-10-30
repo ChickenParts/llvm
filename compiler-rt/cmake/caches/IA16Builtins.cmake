@@ -1,14 +1,27 @@
-# Standalone IA-16 compiler-rt builtins configuration.
-# This archive uses the 8086 small-model near-call ABI. Other memory models
-# require separate builtins archives and must not use this configuration.
+# Standalone IA-16 compiler-rt builtins configuration. Configure each memory
+# model into its own build/install tree; builtins archives are ABI-specific.
+set(COMPILER_RT_IA16_MEMORY_MODEL small CACHE STRING
+    "IA-16 memory model for the builtins archive")
+set_property(CACHE COMPILER_RT_IA16_MEMORY_MODEL PROPERTY STRINGS
+    tiny small medium compact large)
+set(_ia16_memory_models tiny small medium compact large)
+list(FIND _ia16_memory_models "${COMPILER_RT_IA16_MEMORY_MODEL}"
+    _ia16_memory_model_index)
+if(_ia16_memory_model_index EQUAL -1)
+  message(FATAL_ERROR
+      "Unsupported COMPILER_RT_IA16_MEMORY_MODEL=${COMPILER_RT_IA16_MEMORY_MODEL}")
+endif()
+
 set(CMAKE_SYSTEM_NAME Generic CACHE STRING "")
 set(CMAKE_TRY_COMPILE_TARGET_TYPE STATIC_LIBRARY CACHE STRING "")
 set(CMAKE_C_COMPILER_TARGET ia16-none-elf CACHE STRING "")
 set(CMAKE_ASM_COMPILER_TARGET ia16-none-elf CACHE STRING "")
 set(CMAKE_C_FLAGS
-    "-march=8086 -mmemory-model=small -ffreestanding -fno-stack-protector -fno-pic -fno-pie"
+    "-march=8086 -mmemory-model=${COMPILER_RT_IA16_MEMORY_MODEL} -ffreestanding -fno-stack-protector -fno-pic -fno-pie"
     CACHE STRING "")
-set(CMAKE_ASM_FLAGS "-march=8086 -mmemory-model=small" CACHE STRING "")
+set(CMAKE_ASM_FLAGS
+    "-march=8086 -mmemory-model=${COMPILER_RT_IA16_MEMORY_MODEL}"
+    CACHE STRING "")
 
 set(COMPILER_RT_BUILD_BUILTINS ON CACHE BOOL "")
 set(COMPILER_RT_BUILD_SANITIZERS OFF CACHE BOOL "")
@@ -21,7 +34,12 @@ set(COMPILER_RT_INCLUDE_TESTS OFF CACHE BOOL "")
 set(COMPILER_RT_DEFAULT_TARGET_ONLY ON CACHE BOOL "")
 set(COMPILER_RT_DEFAULT_TARGET_ARCH ia16 CACHE STRING "")
 set(COMPILER_RT_BAREMETAL_BUILD ON CACHE BOOL "")
-set(COMPILER_RT_OS_DIR baremetal CACHE STRING "")
-set(COMPILER_RT_IA16_BUILTINS_LEGACY_SYMLINK ON CACHE BOOL "")
+if(COMPILER_RT_IA16_MEMORY_MODEL STREQUAL "small")
+  set(COMPILER_RT_OS_DIR baremetal CACHE STRING "")
+  set(COMPILER_RT_IA16_BUILTINS_LEGACY_SYMLINK ON CACHE BOOL "")
+else()
+  set(COMPILER_RT_OS_DIR "baremetal/${COMPILER_RT_IA16_MEMORY_MODEL}" CACHE STRING "")
+  set(COMPILER_RT_IA16_BUILTINS_LEGACY_SYMLINK OFF CACHE BOOL "")
+endif()
 set(COMPILER_RT_BUILTINS_ENABLE_PIC OFF CACHE BOOL "")
 set(LLVM_ENABLE_PER_TARGET_RUNTIME_DIR OFF CACHE BOOL "")

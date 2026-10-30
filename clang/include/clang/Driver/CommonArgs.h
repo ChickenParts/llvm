@@ -78,7 +78,8 @@ bool checkIA16CompilerRTABI(const ToolChain &TC,
 
 std::string adjustIA16CompilerRTPath(const ToolChain &TC, StringRef Component,
                                      ToolChain::FileType Type, bool IsFortran,
-                                     StringRef ResolvedPath);
+                                     StringRef ResolvedPath,
+                                     const llvm::opt::ArgList &Args);
 
 const char *SplitDebugName(const JobAction &JA, const llvm::opt::ArgList &Args,
                            const InputInfo &Input, const InputInfo &Output);

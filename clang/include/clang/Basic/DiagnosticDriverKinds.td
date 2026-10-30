@@ -24,8 +24,6 @@ def err_drv_unsupported_option_argument : Error<
   "unsupported argument '%1' to option '%0'">;
 def err_drv_unsupported_option_argument_for_target : Error<
   "unsupported argument '%1' to option '%0' for target '%2'">;
-def err_drv_ia16_compiler_rt_requires_small_model : Error<
-  "IA-16 compiler-rt builtins support only the small memory model">;
 def err_drv_ia16_compiler_rt_requires_elf : Error<
   "IA-16 compiler-rt builtins require ELF objects; OMF is unsupported">;
 def err_drv_unknown_stdin_type : Error<

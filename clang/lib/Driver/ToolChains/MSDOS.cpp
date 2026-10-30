@@ -44,7 +44,8 @@ std::string MSDOSToolChain::getCompilerRT(const ArgList &Args,
                                           StringRef Component, FileType Type,
                                           bool IsFortran) const {
   std::string Path = ToolChain::getCompilerRT(Args, Component, Type, IsFortran);
-  return adjustIA16CompilerRTPath(*this, Component, Type, IsFortran, Path);
+  return adjustIA16CompilerRTPath(*this, Component, Type, IsFortran, Path,
+                                 Args);
 }
 
 void MSDOSToolChain::addClangTargetOptions(

@@ -252,7 +252,8 @@ std::string BareMetal::getCompilerRTPath() const {
 std::string BareMetal::getCompilerRT(const ArgList &Args, StringRef Component,
                                      FileType Type, bool IsFortran) const {
   std::string Path = ToolChain::getCompilerRT(Args, Component, Type, IsFortran);
-  return adjustIA16CompilerRTPath(*this, Component, Type, IsFortran, Path);
+  return adjustIA16CompilerRTPath(*this, Component, Type, IsFortran, Path,
+                                 Args);
 }
 
 static void addMultilibsFilePaths(const Driver &D, const MultilibSet &Multilibs,
