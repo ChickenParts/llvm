@@ -9,9 +9,12 @@ source = File.realpath(source)
 output = File.expand_path(output)
 receipt_output = output + '.receipt.json'
 [output, receipt_output].each do |destination|
+  abort 'output must not be a symlink' if File.symlink?(destination)
   abort 'output must not replace the archive' if destination == source ||
     (File.exist?(destination) && File.identical?(destination, source))
 end
+abort 'output and receipt must be distinct' if File.exist?(output) &&
+  File.exist?(receipt_output) && File.identical?(output, receipt_output)
 
 original = File.binread(source)
 original_digest = Digest::SHA256.hexdigest(original)
@@ -44,7 +47,6 @@ _lookupd_port(name)
 		if (!object_copyin(self, name, MSG_TYPE_PORT, FALSE,
 		    (kern_obj_t *)&port))
 			return PORT_NULL;
-		port_reference(port);
 		if (lookupd_port != KERN_PORT_NULL)
 			port_release(lookupd_port);
 		lookupd_port = port;

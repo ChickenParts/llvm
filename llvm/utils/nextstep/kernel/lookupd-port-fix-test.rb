@@ -28,6 +28,8 @@ Dir.mktmpdir('next-lookupd-port-fix-') do |root|
         'transformer changed the archived input')
 
   corrected = File.binread(output)
+  check(corrected.scan('port_reference(port);').one?,
+        'generated source must retain only the query-copyout reference')
   check(corrected.scan("port_name_t\n_lookupd_port(name)").one?,
         'generated source does not contain exactly one lookupd trap')
   check(corrected.scan("FN(_lookupd_port, 1),\t\t\t/* 35 */").one?,
@@ -61,6 +63,19 @@ Dir.mktmpdir('next-lookupd-port-fix-') do |root|
     check(Digest::SHA256.hexdigest(File.binread(archive_copy)) == original_digest,
           "transformer changed the #{link_type} archive copy")
   end
+
+  alias_failures = []
+  %i[symlink link].each do |link_type|
+    alias_output = File.join(root, "mutual-#{link_type}.c")
+    sentinel = 'existing output must remain unchanged'
+    File.binwrite(alias_output, sentinel) if link_type == :link
+    File.public_send(link_type, alias_output, alias_output + '.receipt.json')
+    _alias_stdout, _alias_stderr, alias_status =
+      Open3.capture3(RbConfig.ruby, helper, source, alias_output)
+    unchanged = link_type == :link ? File.binread(alias_output) == sentinel : !File.exist?(alias_output)
+    alias_failures << link_type unless !alias_status.success? && unchanged
+  end
+  check(alias_failures.empty?, "transformer accepted or corrupted mutual aliases: #{alias_failures.join(', ')}")
 end
 
 puts 'lookupd-port source repair checks passed'
