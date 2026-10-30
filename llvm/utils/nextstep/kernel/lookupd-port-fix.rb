@@ -38,7 +38,7 @@ _lookupd_port(name)
 	port_name_t name;
 {
 	register task_t self = current_task();
-	register kern_port_t port;
+	kern_port_t port;
 	port_name_t result;
 
 	if (name != PORT_NULL) {

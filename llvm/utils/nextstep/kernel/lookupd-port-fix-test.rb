@@ -30,6 +30,9 @@ Dir.mktmpdir('next-lookupd-port-fix-') do |root|
   corrected = File.binread(output)
   check(corrected.scan('port_reference(port);').one?,
         'generated source must retain only the query-copyout reference')
+  check(corrected.scan("\tkern_port_t port;").one? &&
+        corrected.scan("\tregister kern_port_t port;").empty?,
+        'generated source must allow object_copyin to take the port address')
   check(corrected.scan("port_name_t\n_lookupd_port(name)").one?,
         'generated source does not contain exactly one lookupd trap')
   check(corrected.scan("FN(_lookupd_port, 1),\t\t\t/* 35 */").one?,
