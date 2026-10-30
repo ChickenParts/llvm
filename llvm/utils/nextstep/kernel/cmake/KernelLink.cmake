@@ -222,6 +222,11 @@ if(NEXT_KERNEL_KMSG_RETURN_FIX)
     --identity "approved-kmsg-source=${kernel_kmsg_source}"
     --identity "approved-kmsg-source-receipt=${kernel_kmsg_receipt}")
 endif()
+if(NEXT_KERNEL_LOOKUPD_PORT_FIX)
+  list(APPEND kernel_image_identities
+    --identity "approved-lookupd-source=${kernel_lookupd_source}"
+    --identity "approved-lookupd-source-receipt=${kernel_lookupd_receipt}")
+endif()
 set(kernel_link_flags
   -arch m68k -static -preload -e _start -segaddr __TEXT 0x04000000 -segalign 4)
 set(kernel_image_helper_objects)
@@ -246,7 +251,8 @@ add_custom_command(OUTPUT "${kernel_image}" "${kernel_image_receipt}"
     ${kernel_image_identities}
     ${kernel_image_helper_objects}
     ${kernel_link_invocation_args}
-  DEPENDS ${kernel_link_objects} ${kernel_kmsg_receipt} kernel/RELEASE/vers.c kernel/swapgeneric.o
+  DEPENDS ${kernel_link_objects} ${kernel_kmsg_receipt} ${kernel_lookupd_receipt}
+    kernel/RELEASE/vers.c kernel/swapgeneric.o
     kernel/RELEASE/mach.swap "${release_manifest}" "${kernel_git_revision_file}"
     "${kernel_image_helper}" "${NEXT_TOOLCHAIN_ROOT}/bin/ld64.lld"
     "${KERNEL_LINK_NM}" kernel-source-identity kernel-release-identity

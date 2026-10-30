@@ -114,6 +114,17 @@ receipt records the corrected source and a receipt containing both hashes and
 the authorization. This is a source-corrected kernel, rather than acceptance
 of completely unmodified sources. No other source correction is implied.
 
+`NEXT_KERNEL_LOOKUPD_PORT_FIX=ON` enables the #275 source-kernel compatibility
+repair for NeXTSTEP 3.1 Mach trap 35. A hash-pinned helper creates a corrected
+build-owned `syscall_sw.c` containing the retained 3.1 kernel's lookupd-port
+registration/query behavior and one-argument trap-table entry. The archived
+mk-108.1 source remains unchanged. `kernel-lookupd-port-fix-test` verifies the
+transformer, exact bounded changes, input rejection, and receipt independently
+of a complete kernel build. Images built with the option record the
+`approved-lookupd-source` and `approved-lookupd-source-receipt` identities.
+This option does not modify libsys, authentication data, or QEMU and does not
+by itself close #272's later panic investigation. The option defaults to OFF.
+
 For the qualified O0 RELEASE kernel, include `-fgnu-register-asm-outputs` in
 `NEXT_KERNEL_C_FLAGS`. Original `next/spl.h` declares register-local `int`
 outputs for word-sized SR saves; this existing default-off mode selects their

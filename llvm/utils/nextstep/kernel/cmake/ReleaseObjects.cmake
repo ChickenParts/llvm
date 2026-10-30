@@ -3,6 +3,16 @@ set(NEXT_KERNEL_RELEASE_DIR "" CACHE PATH "Original config-generated RELEASE dir
 set(NEXT_KERNEL_RELEASE_RECEIPT "" CACHE FILEPATH "Receipt for original RELEASE generation")
 set(NEXT_KERNEL_C_FLAGS "" CACHE STRING "Explicit additional compiler flags for kernel C")
 set(NEXT_KERNEL_ASM_FLAGS "" CACHE STRING "Explicit additional compiler flags for kernel assembly")
+option(NEXT_KERNEL_LOOKUPD_PORT_FIX
+  "Restore the NeXTSTEP 3.1 lookupd-port Mach trap 35 ABI (#275)" OFF)
+set(kernel_lookupd_test "${CMAKE_CURRENT_LIST_DIR}/../lookupd-port-fix-test.rb")
+set(kernel_lookupd_helper "${CMAKE_CURRENT_LIST_DIR}/../lookupd-port-fix.rb")
+add_custom_target(kernel-lookupd-port-fix-test
+  COMMAND "${RUBY}" "${kernel_lookupd_test}"
+    "${NEXT_MACH_ROOT}/kern/syscall_sw.c"
+  DEPENDS "${kernel_lookupd_test}" "${kernel_lookupd_helper}"
+    "${NEXT_MACH_ROOT}/kern/syscall_sw.c"
+  VERBATIM)
 if(NOT NEXT_KERNEL_RELEASE_DIR)
   return()
 endif()
@@ -94,6 +104,15 @@ if(NEXT_KERNEL_KMSG_RETURN_FIX)
       "${CMAKE_CURRENT_LIST_DIR}/../kmsg-return-fix.rb"
     VERBATIM)
 endif()
+if(NEXT_KERNEL_LOOKUPD_PORT_FIX)
+  set(kernel_lookupd_source "${CMAKE_BINARY_DIR}/source-fixes/syscall_sw.c")
+  set(kernel_lookupd_receipt "${kernel_lookupd_source}.receipt.json")
+  add_custom_command(OUTPUT "${kernel_lookupd_source}" "${kernel_lookupd_receipt}"
+    COMMAND "${RUBY}" "${kernel_lookupd_helper}"
+      "${NEXT_MACH_ROOT}/kern/syscall_sw.c" "${kernel_lookupd_source}"
+    DEPENDS "${NEXT_MACH_ROOT}/kern/syscall_sw.c" "${kernel_lookupd_helper}"
+    VERBATIM)
+endif()
 foreach(index RANGE 0 ${entry_last})
   string(JSON language GET "${release_json}" entries ${index} language)
   string(JSON present GET "${release_json}" entries ${index} present)
@@ -105,6 +124,9 @@ foreach(index RANGE 0 ${entry_last})
   if(language STREQUAL "c")
     if(NEXT_KERNEL_KMSG_RETURN_FIX AND object STREQUAL "ipc_basics.o")
       set(source "${kernel_kmsg_source}")
+    endif()
+    if(NEXT_KERNEL_LOOKUPD_PORT_FIX AND object STREQUAL "syscall_sw.o")
+      set(source "${kernel_lookupd_source}")
     endif()
     next_release_c_object("${source}" "${object}")
     list(APPEND kernel_objects "kernel/${object}")
