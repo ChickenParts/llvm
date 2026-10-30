@@ -49,6 +49,18 @@ Dir.mktmpdir('next-lookupd-port-fix-') do |root|
     Open3.capture3(RbConfig.ruby, helper, changed, File.join(root, 'bad-output.c'))
   check(!bad_status.success? && bad_stderr.include?('unexpected original syscall_sw.c'),
         'transformer accepted a changed input')
+
+  %i[symlink link].each do |link_type|
+    archive_copy = File.join(root, "archive-#{link_type}.c")
+    File.binwrite(archive_copy, original)
+    alias_output = File.join(root, "alias-#{link_type}.c")
+    File.public_send(link_type, archive_copy, alias_output + '.receipt.json')
+    _alias_stdout, _alias_stderr, alias_status =
+      Open3.capture3(RbConfig.ruby, helper, archive_copy, alias_output)
+    check(!alias_status.success?, "transformer accepted a #{link_type} receipt alias")
+    check(Digest::SHA256.hexdigest(File.binread(archive_copy)) == original_digest,
+          "transformer changed the #{link_type} archive copy")
+  end
 end
 
 puts 'lookupd-port source repair checks passed'
