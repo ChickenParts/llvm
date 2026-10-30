@@ -101,8 +101,14 @@ getScalarStorageOrderAttr(const ASTContext &Context, QualType Ty) {
       continue;
     }
 
-    if (const auto *RT = dyn_cast<RecordType>(T))
-      return RT->getDecl()->getAttr<ScalarStorageOrderAttr>();
+    if (const auto *RT = dyn_cast<RecordType>(T)) {
+      const RecordDecl *Record = RT->getDecl();
+      // Types formed before completion can still name an earlier declaration.
+      // The definition carries the completed record's effective attributes.
+      if (const RecordDecl *Definition = Record->getDefinition())
+        Record = Definition;
+      return Record->getAttr<ScalarStorageOrderAttr>();
+    }
 
     QualType Desugared = Ty.getSingleStepDesugaredType(Context);
     if (Desugared == Ty)
