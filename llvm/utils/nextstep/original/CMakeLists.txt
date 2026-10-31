@@ -405,3 +405,5 @@ add_custom_target(nextstep-original-receipt
 include(AppKitTargets.cmake)
 
 include(AppKitGeneratorTargets.cmake)
+
+include(AppKitHistoricalTargets.cmake)
