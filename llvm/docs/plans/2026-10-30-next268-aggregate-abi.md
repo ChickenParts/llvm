@@ -32,3 +32,20 @@ exclusions until the matching layouts are independently qualified.
    without source adapters or assertion suppression.
 5. Review results and source pins before proposing integration. Push every
    reviewable commit; do not modify the shared compiler during qualification.
+
+## Archived compiler observations
+
+A disposable source-kernel guest ran both probes at O0 and O. The extracted
+archive SHA256 is `0177cddd953d6f9cfce005134f2ab3fd72c8464d09a92d82e7b0cc1b4465a623`;
+extracted compiler and input hashes matched the staged inputs. Both successful
+layout compilations show one-byte-only struct and union size 2, nested size 6
+and nested offset 2. The bitfield initializer bytes are `ab c5 a0 00`. Large
+result callers put the destination in A1 and visible arguments on the stack;
+the callee returns with RTS and also returns the destination in D0. Current
+baseline Clang gives sizes 1, 1, 3 and offset 1, and bitfield bytes
+`ab b0 5a 00`; its memory-result pointer is stack-passed and callee-popped.
+
+The packing input failed with status 33 in both modes: this compiler rejected
+the attribute syntax, so its partial assembly is not packing qualification.
+Keep modern packed, pragma-pack and explicit-alignment behavior conservative
+until separately established. The guest and read-only exporter were stopped.
