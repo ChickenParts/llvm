@@ -1052,3 +1052,9 @@ produces incompatible zone declarations. These gaps have not been patched or
 adapted. No Workspace-named source was found by a pathname search under the
 available `original-source` archive; this does not rule out differently named
 or unextracted sources.
+
+`nextstep-original-appkit-other-objects` likewise builds three of the 35
+`OTHER_MFILES`: `epsUtil.m`, `tiffCompress.m`, and `tiffDir.m`. These selected
+objects also have no generated wrap header dependencies and use the same input
+checks and compiler receipts. Neither target claims that the remaining group
+members compile.
