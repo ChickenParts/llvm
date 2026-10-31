@@ -70,7 +70,10 @@ def fixture(root, omit_headers: false, source_status: '')
       elsif ARGV.include?('-print-resource-dir')
         puts resource
       elsif ARGV.include?('-print-libgcc-file-name')
-        puts File.join(resource, 'lib/baremetal/libclang_rt.builtins-ia16.a')
+        model = ARGV.find { |arg| arg.start_with?('-mmemory-model=') }&.split('=', 2)&.last || 'small'
+        model = 'small' if ENV['FAKE_WRONG_MODEL'] == model
+        subdir = model == 'small' ? 'baremetal' : "baremetal/#{model}"
+        puts File.join(resource, 'lib', subdir, 'libclang_rt.builtins-ia16.a')
       elsif ARGV.include?('-fsyntax-only')
         source = STDIN.read
         %w[ia16intrin.h stddef.h stdint.h].each do |header|
@@ -88,7 +91,12 @@ def fixture(root, omit_headers: false, source_status: '')
     %w[ld.lld llvm-ar llvm-nm llvm-objcopy llvm-objdump llvm-readobj].each do |name|
       File.write(File.join(tools, name), "fixture tool #{name}\n")
     end
-    File.write(File.join(resource, 'lib/baremetal/libclang_rt.builtins-ia16.a'), 'fixture archive')
+    %w[small tiny medium compact large].each do |model|
+      subdir = model == 'small' ? 'baremetal' : "baremetal/#{model}"
+      directory = File.join(resource, 'lib', subdir)
+      FileUtils.mkdir_p(directory)
+      File.write(File.join(directory, 'libclang_rt.builtins-ia16.a'), "fixture #{model} archive")
+    end
     if install_targets.include?('install-clang-headers')
       api_headers = File.join(prefix, 'include/clang/AST')
       FileUtils.mkdir_p(api_headers)
@@ -124,6 +132,16 @@ Dir.mktmpdir('ia16-handoff-test-') do |tmp|
   assert(!target_names.include?('install-clang-headers'),
          'handoff requested C++ API headers instead of resource headers')
   manifest = JSON.parse(File.read(File.join(prefix, 'IA16-HANDOFF.json')))
+  %w[small tiny medium compact large].each do |model|
+    target = 'install-builtins-ia16-none-elf' + (model == 'small' ? '' : "-#{model}")
+    assert(target_names.include?(target), "handoff omitted #{model} Ninja install target")
+    subdir = model == 'small' ? 'baremetal' : "baremetal/#{model}"
+    expected = "lib/clang/24/lib/#{subdir}/libclang_rt.builtins-ia16.a"
+    runtime = manifest.fetch('runtimes').fetch(model)
+    assert(runtime.fetch('runtime_query_result') == expected, "wrong #{model} runtime query")
+    assert(runtime.fetch('runtime_abi').include?(model), "missing #{model} ABI metadata")
+    assert(manifest.fetch('files').key?(expected), "manifest omitted #{model} archive")
+  end
   assert(manifest.fetch('installed_prefix') == prefix, 'manifest records the pre-relocation prefix')
   assert(!File.writable?(File.join(prefix, 'IA16-HANDOFF.json')),
          'published manifest is not read-only')
@@ -136,7 +154,8 @@ Dir.mktmpdir('ia16-handoff-test-') do |tmp|
   end
   assert(File.file?(File.join(prefix, 'lib/clang/24/include/ia16intrin.h')),
          'relocated resource headers are missing')
-  make_writable(prefix)
+ensure
+  make_writable(prefix) if prefix && File.directory?(prefix)
 end
 
 [
@@ -178,6 +197,19 @@ Dir.mktmpdir('ia16-handoff-header-failure-') do |tmp|
          "header failure was unclear: #{stderr}")
   assert(!File.exist?(File.join(prefix, 'IA16-HANDOFF.json')),
          'failed header verification wrote a published manifest')
+end
+
+Dir.mktmpdir('ia16-handoff-wrong-model-') do |tmp|
+  build, source, env = fixture(tmp)
+  prefix = File.join(tmp, 'published', 'usr', 'local')
+  _stdout, stderr, status = Open3.capture3(env.merge('FAKE_WRONG_MODEL' => 'large'),
+                                         RbConfig.ruby, SCRIPT, build, source, prefix)
+  assert(!status.success?, 'handoff sealed when large queried the small archive')
+  assert(stderr.include?('large query selected an unexpected archive'), stderr)
+  assert(!File.exist?(File.join(prefix, 'IA16-HANDOFF.json')),
+         'wrong model query wrote a published manifest')
+ensure
+  make_writable(prefix) if prefix && File.directory?(prefix)
 end
 
 puts 'IA16 handoff packaging checks passed'
