@@ -65,4 +65,17 @@ class AppKitReceiptsTest < Minitest::Test
     File.open(@receipt, 'a') { |f| f.puts ' ' }
     refute ninja_check.success?
   end
+
+  def test_bootstrap_checker_rejects_changed_input_with_preserved_mtime
+    manifest = File.join(@dir, 'bootstrap.json')
+    File.write(manifest, JSON.generate('header.h' => Digest::SHA256.file(@header).hexdigest))
+    checker = File.join(__dir__, 'check-appkit-bootstrap.rb')
+    _out, _err, status = Open3.capture3('ruby', checker, @dir, manifest)
+    assert status.success?
+    t = File.mtime(@header)
+    File.write(@header, 'changed bootstrap input')
+    File.utime(t, t, @header)
+    _out, _err, status = Open3.capture3('ruby', checker, @dir, manifest)
+    refute status.success?
+  end
 end
