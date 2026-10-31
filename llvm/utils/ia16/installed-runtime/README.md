@@ -65,7 +65,10 @@ The media recipe is qualified with MS-DOS 5 boot code and its matching
 `IO.SYS`, `MSDOS.SYS` and `COMMAND.COM`. It reads the supplied media and creates
 new 360 KB FAT12 disks; the original is preserved. Images are rehashed after
 copying into each disk. Identical driver/direct bytes share disk storage and
-are executed separately. Larger payload sets split across fresh disks.
+are executed separately by default. `--deduplicate-invocations` executes an
+identical SHA/output/arguments/environment scenario once and records each
+logical image's `execution_index` and `shared_receipt` mapping. Different test
+contexts always execute independently. Larger payload sets split across fresh disks.
 
 The headless runner verifies the emulator's actual CPU family, type, NEC flag
 and speed as Intel 8086 at 8 MHz. The batch checks each program's DOS return
