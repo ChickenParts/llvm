@@ -75,6 +75,22 @@ add_custom_target(kernel-sound279-wire-decode-test
     "${CMAKE_CURRENT_SOURCE_DIR}/sound279-wire-decode.h"
     "${CMAKE_CURRENT_SOURCE_DIR}/sound279-wire-decode-test.c"
   VERBATIM)
+add_custom_target(kernel-sound279-lifecycle-test
+  COMMAND "${clang}" -std=gnu89 -Wall -Wextra -Werror
+    "-I${CMAKE_CURRENT_SOURCE_DIR}"
+    "${CMAKE_CURRENT_SOURCE_DIR}/sound279-lifecycle.c"
+    "${CMAKE_CURRENT_SOURCE_DIR}/sound279-lifecycle-test.c"
+    -o "${CMAKE_BINARY_DIR}/sound279-lifecycle-test"
+  COMMAND "${CMAKE_BINARY_DIR}/sound279-lifecycle-test"
+  COMMAND "${clang}" --target=m68k-next-nextstep -mcpu=M68040 -std=gnu89
+    -Wall -Wextra -Werror -ffreestanding -nostdinc
+    "-I${CMAKE_CURRENT_SOURCE_DIR}" -c
+    "${CMAKE_CURRENT_SOURCE_DIR}/sound279-lifecycle.c"
+    -o "${CMAKE_BINARY_DIR}/sound279-lifecycle.m68k.o"
+  DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/sound279-lifecycle.c"
+    "${CMAKE_CURRENT_SOURCE_DIR}/sound279-lifecycle.h"
+    "${CMAKE_CURRENT_SOURCE_DIR}/sound279-lifecycle-test.c"
+  VERBATIM)
 set(inventory "${CMAKE_CURRENT_SOURCE_DIR}/inventory.rb")
 set(receipt "${CMAKE_BINARY_DIR}/source-inventory.json")
 # Preserve the first receipt across incremental reconfiguration.

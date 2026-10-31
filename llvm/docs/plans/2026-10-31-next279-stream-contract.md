@@ -297,8 +297,19 @@ DSP, replies or regions. Under a common lifecycle lock, integration must atomica
 reserve each name against all new users through the external `port_deallocate`,
 then clear the reservation only after success. Likewise, checking both direction
 registries and DSP for emptiness must atomically install a global no-new-owner
-gate, held through task-map purge. This shared ledger, these barriers, interrupt
-locking, resource accounting and their interleaving tests remain to be built.
+gate, held through task-map purge. `sound279-lifecycle.c` stages an unlinked
+ledger and gates, with host interleaving checks. It distinguishes unregistered
+ingress from persistent mapping pins so one owner's release need not wait for
+an unrelated pinned owner. Its caller must account for
+every user and synchronize registration with receive-time translation: Mach
+may already have merged a received right before server dispatch, so blocking
+only later ledger registration does not by itself protect an outstanding
+`port_deallocate`. Integration needs an ingress barrier spanning copyout to
+registration and a wake/drain protocol for a blocking receive, or a different
+IPC design that protects rights before copyout. Purge must count every pending
+message, transaction, mapping and region, not just owners. The model provides
+no ingress mechanism. These races, resource accounting and interrupt locking
+must be resolved before use.
 
 ## Staged wire decoder
 
@@ -313,8 +324,26 @@ perform cleanup, or connect to a kernel. Its descriptor checks and handling of
 received messages need independent review before integration; it is not a
 complete Mach message validator.
 
-Ninja targets `kernel-sound279-owner-state-test` and
-`kernel-sound279-wire-decode-test` run host checks and compile freestanding
-m68k objects. They do not link or boot a kernel. The approved default-off source
+Ninja targets `kernel-sound279-owner-state-test`,
+`kernel-sound279-wire-decode-test` and `kernel-sound279-lifecycle-test` run
+host checks and compile freestanding m68k objects. They do not link or boot a kernel. The approved default-off source
 profile still requires these reviewed components, matching stream scheduling,
 rights and mapping lifetime, stream-port routing, and legacy/SDK acceptance.
+
+## Remaining kernel integration stages
+
+1. Design and independently review an ingress quiesce protocol that covers Mach
+   copyout, wakes and drains the sound server's blocking receive, and atomically
+   hands each received right or mapping to the ledger or a pinned region. Prove
+   progress when a peer owner remains active and safe rollback on failures.
+2. Add the hash-verified default-off source overlay. Integrate dual-format
+   parsing only with complete received-message resource ownership and cleanup;
+   preserve original sources and the existing default kernel profile.
+3. Implement per-owner stream state and safe shared-hardware arbitration,
+   including DMA-in-flight draining, pause, abort, counters, completion and
+   retained mixing behavior. Resolve the ownerless legacy and sample-count
+   routing problem without an unverified change to public port identity.
+4. Exercise SDK and original-source clients together, independent-owner exit,
+   callbacks, bounded playback and cleanup on a fresh child of the current
+   accepted kernel cohort. Compare PCM and preserve hash-bound receipts. Only
+   then consider this issue fixed.
