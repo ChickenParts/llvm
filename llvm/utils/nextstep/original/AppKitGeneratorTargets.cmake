@@ -30,6 +30,10 @@ set(generator_sysnames "${CMAKE_CURRENT_LIST_DIR}/generate-appkit-sysnames.rb")
 set(generator_receipts "${CMAKE_CURRENT_LIST_DIR}/check-appkit-receipts.rb")
 add_custom_target(nextstep-original-appkit-receipts-test
   COMMAND "${NEXT_RUBY}" "${CMAKE_CURRENT_LIST_DIR}/test-appkit-receipts.rb" VERBATIM)
+add_custom_target(nextstep-original-appkit-output-guard-test
+  COMMAND "${NEXT_RUBY}" "${CMAKE_CURRENT_LIST_DIR}/test-appkit-output-guard.rb"
+    "${CMAKE_CURRENT_LIST_DIR}" "${CMAKE_CURRENT_LIST_DIR}/NeXTSTEPToolchain.cmake"
+    "${NEXT_SOURCE_ROOT}" "${NEXT_SYSROOT}" "${NEXT_TOOLCHAIN}" VERBATIM)
 add_custom_target(nextstep-original-appkit-generator-inputs
   COMMAND "${NEXT_RUBY}" "${CMAKE_CURRENT_LIST_DIR}/guard-appkit-output.rb" "${generator_dir}"
   COMMAND "${NEXT_RUBY}" "${generator_check}" "${NEXT_SOURCE_ROOT}" "${NEXT_APPKIT_DPS_ROOT}" "${generator_manifest}" VERBATIM)
