@@ -45,3 +45,39 @@ evidence. Neither receipt alone establishes full acceptance. DOSBox uses a
 386 CPU model; this runner does not establish physical 8086 CPU behavior or
 code/data segment overflow coverage. Those require the separate memory-model
 runtime acceptance tests.
+
+For the actual 8086 instruction floor, use a debug-symbol 86Box build with
+PC1512 firmware, GDB, Xvfb, NASM and mtools already available locally:
+
+```sh
+ruby llvm/utils/ia16/installed-runtime/run-8086-matrix.rb \
+  --manifest /mnt/build/llvm/installed-runtime-acceptance/acceptance.json \
+  --dos-image /path/to/local/dos5-boot.img \
+  --out /mnt/build/llvm/installed-runtime-8086 \
+  --emulator /path/to/debug/86Box --rom-root /path/to/roms
+```
+
+The media recipe is qualified with MS-DOS 5 boot code and its matching
+`IO.SYS`, `MSDOS.SYS` and `COMMAND.COM`. It reads the supplied media and creates
+new 360 KB FAT12 disks; the original is preserved. Images are rehashed after
+copying into each disk. Identical driver/direct bytes share disk storage and
+are executed separately. Larger payload sets split across fresh disks.
+
+The headless runner verifies the emulator's actual CPU family, type, NEC flag
+and speed as Intel 8086 at 8 MHz. The batch checks each program's DOS return
+status and output, then calls `RECEIPT.COM` or `REJECT.COM`. These helpers use
+86Box's dedicated unit-test device. GDB captures this explicit completion,
+records CPU identity and RAM, stops the owned inferior and lets Xvfb shut down.
+No elapsed-time limit controls execution. GDB requires ptrace access; sandboxed
+hosts may need to authorize the headless launcher outside that restriction.
+The current debugger capture targets a Linux x86-64 host with 86Box symbols.
+
+`--images-json` can replace `--manifest` for other exact executable fixtures.
+Its array entries require `model`, `path`, `sha256` and `expected` output;
+optional fields such as `lto` and `link` are retained in the receipt.
+
+The installed fixture also calls every IA-16 integer assembly provider and
+32/64-bit signed/unsigned float-conversion entry point with volatile inputs.
+Far memcpy checks DF=1, zero count and, in far-data models, a source selector
+that differs from DS. Startup checks `main(argc, argv, envp)`. Failed checks
+print their expression before returning a nonzero DOS status.
