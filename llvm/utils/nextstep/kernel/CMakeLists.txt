@@ -26,6 +26,17 @@ foreach(input NEXT_MACH_ROOT NEXT_SYSROOT NEXT_TOOLCHAIN_ROOT)
   endif()
 endforeach()
 find_program(RUBY ruby REQUIRED)
+add_custom_target(kernel-sound279-model-tests
+  COMMAND "${RUBY}" "${CMAKE_CURRENT_SOURCE_DIR}/sound279-wire-model-test.rb"
+  COMMAND "${RUBY}" "${CMAKE_CURRENT_SOURCE_DIR}/sound279-alias-model-test.rb"
+  COMMAND "${RUBY}" "${CMAKE_CURRENT_SOURCE_DIR}/sound279-queue-model-test.rb"
+  DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/sound279-wire-model.rb"
+    "${CMAKE_CURRENT_SOURCE_DIR}/sound279-wire-model-test.rb"
+    "${CMAKE_CURRENT_SOURCE_DIR}/sound279-alias-model.rb"
+    "${CMAKE_CURRENT_SOURCE_DIR}/sound279-alias-model-test.rb"
+    "${CMAKE_CURRENT_SOURCE_DIR}/sound279-queue-model.rb"
+    "${CMAKE_CURRENT_SOURCE_DIR}/sound279-queue-model-test.rb"
+  VERBATIM)
 set(NEXT_CONFIG_GENERATED_DIR "" CACHE PATH "Verified outputs of original installed yacc/lex")
 if(NOT NEXT_CONFIG_GENERATED_DIR)
   find_program(NEXT_YACC NAMES byacc bison REQUIRED)
