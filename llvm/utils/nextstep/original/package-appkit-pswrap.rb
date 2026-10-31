@@ -3,8 +3,19 @@
 require 'digest'
 require 'json'
 require 'fileutils'
+def reject_symlink_components(path)
+  cursor = File::SEPARATOR
+  File.expand_path(path).split(File::SEPARATOR).reject(&:empty?).each do |part|
+    cursor = File.join(cursor, part)
+    abort "refusing symlink: #{cursor}" if File.symlink?(cursor)
+  end
+end
 output, pswrap, appkit, runner = ARGV
 abort 'expected output, pswrap, AppKit source, and guest runner' unless ARGV.size == 4
+[output, output + '.provenance.json', output + '.provenance.json.sha256'].each do |path|
+  reject_symlink_components(path)
+  abort "unsafe package entry: #{path}" if File.exist?(path) && !File.file?(path)
+end
 expected = {
   'publicWraps.psw' => '6b30b147b13d874c5e70ce791a258b22bed3b566b7b5faa257163ee892452c0c',
   'textWraps.psw' => 'd61393cc19a1dec019b7ff15b9477827f9fe5253e2347b4682483f83da1fc5d5',
@@ -20,9 +31,9 @@ expected.each { |name, h| abort "AppKit wrap input changed: #{name}" unless hash
 abort 'pswrap receipt invalid' unless system('ruby', File.join(__dir__, 'check-appkit-receipts.rb'), '--check', pswrap)
 inputs = [pswrap, runner, *expected.keys.map { |name| File.join(appkit, name) }].map { |p| File.realpath(p) }.to_h { |p| [p, hash.call(p)] }
 stage = File.join(File.dirname(output), 'pswrap-guest-payload')
-abort 'refusing symlinked stage' if File.symlink?(stage)
+reject_symlink_components(stage)
 payload = File.join(stage, 'payload')
-abort 'refusing symlinked payload' if File.symlink?(payload)
+reject_symlink_components(payload)
 FileUtils.mkdir_p(payload)
 abort 'unexpected guest payload entries' unless (Dir.children(payload) - expected.keys - %w[pswrap run.sh]).empty?
 (expected.keys + %w[pswrap run.sh]).each do |name|

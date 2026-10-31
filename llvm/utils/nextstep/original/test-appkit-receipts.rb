@@ -78,4 +78,32 @@ class AppKitReceiptsTest < Minitest::Test
     _out, _err, status = Open3.capture3('ruby', checker, @dir, manifest)
     refute status.success?
   end
+
+  def test_staging_rejects_symlinked_outputs_and_ancestors
+    sentinel = File.join(@dir, 'sentinel')
+    File.write(sentinel, 'unchanged')
+    scripts = {
+      'stage-appkit-generated.rb' => %w[source lex yacc tar receipt recipe],
+      'package-appkit-pswrap.rb' => %w[pswrap appkit runner]
+    }
+    scripts.each do |script, args|
+      ['', '.provenance.json', '.provenance.json.sha256'].each do |suffix|
+        output = File.join(@dir, 'staged')
+        link = output + suffix
+        File.symlink(sentinel, link)
+        _out, err, status = Open3.capture3('ruby', File.join(__dir__, script), output, *args)
+        refute status.success?, "#{script} accepted #{link}"
+        assert_match(/refusing symlink/, err)
+        assert_equal 'unchanged', File.read(sentinel)
+        File.unlink(link)
+      end
+      link = File.join(@dir, 'ancestor')
+      File.symlink(@dir, link)
+      _out, err, status = Open3.capture3('ruby', File.join(__dir__, script), File.join(link, 'staged'), *args)
+      refute status.success?, "#{script} accepted symlinked ancestor"
+      assert_match(/refusing symlink/, err)
+      assert_equal 'unchanged', File.read(sentinel)
+      File.unlink(link)
+    end
+  end
 end
