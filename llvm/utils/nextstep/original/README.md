@@ -1024,3 +1024,31 @@ all inputs, qualification receipts, and the linker; its schema and negative
 checks are maintained in that project. SDK headers are used to compile the
 fixture. Host link/inspection success is separate from guest runtime success
 and from actual WindowServer or desktop startup.
+
+## Initial AppKit source objects
+
+`-DNEXT_ENABLE_ORIGINAL_APPKIT_OBJECTS=ON` adds the opt-in Ninja target
+`nextstep-original-appkit-private-objects`. It compiles the unchanged
+`NXFaxPaperBox.m`, `NXLazyBrowserCell.m`, and `QueryCell.m` PRIVATE_CLASSES
+members from `appkit-105.2/Makefile` at O0. This is three of the 23 private
+classes, not an AppKit library or runtime acceptance. The archived Makefile
+also lists 48 public classes, 9 local classes, and 35 other Objective-C files.
+The source and Makefile hashes and group membership are checked before the
+build. Each object has a `.provenance.json` recording the actual compiler,
+command, object hash, and all source and SDK headers discovered by dependency
+scanning before and after compilation. The existing libm compile helper's
+receipt format name is retained; it does not imply a libm object.
+
+For example, configure the standalone project as above with the option enabled,
+then run `ninja -C "$BUILD" nextstep-original-appkit-private-objects`.
+The initial group uses no generated wrap headers. Expanding to `Responder.m`
+requires `publicWraps.h`, generated from the archived `publicWraps.psw`; the
+SDK's separately installed header has not been established as equivalent.
+The Makefile also lists five other `.pswm` inputs plus `graphicOps.pswm`,
+`textWraps.psw`, and MIG inputs `app.defs`, `pbs.defs`, and `ss.defs`.
+A `rect.m` probe also requires a root-level `zone.h` absent from the SDK;
+selecting the archival libc header alongside the SDK Objective-C headers
+produces incompatible zone declarations. These gaps have not been patched or
+adapted. No Workspace-named source was found by a pathname search under the
+available `original-source` archive; this does not rule out differently named
+or unextracted sources.

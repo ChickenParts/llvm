@@ -401,3 +401,5 @@ add_custom_target(nextstep-original-receipt
     ${NEXT_RECORD_INPUT_ARGS}
   DEPENDS nextstep-original-utilities
   VERBATIM)
+
+include(AppKitTargets.cmake)
