@@ -157,6 +157,13 @@
         "qualifier_compat": true,
         "requires_wraps": true,
         "lvalue_casts": true
+      },
+      "Application.m": {
+        "sha256": "7b429776e0fa0cd271aa4e376d315a137f3e7a275657b71d27e324c2e2edac78",
+        "qualifier_compat": true,
+        "requires_wraps": true,
+        "requires_appkit_mig": true,
+        "lvalue_casts": true
       }
     },
     "LOCAL_CLASSES": {
@@ -283,6 +290,12 @@
         "sha256": "8b04ff79a692f3d6bcc364742bcd190af4d88e1b7393c6905c2fc23a672f210d",
         "qualifier_compat": true,
         "requires_wraps": true
+      },
+      "FontFile.m": {
+        "sha256": "1577caa398a6e9d818d59425afe9c3d8d7a2ae18ec42c4bf20e4b94b92b76333",
+        "qualifier_compat": true,
+        "requires_wraps": true,
+        "requires_appkit_mig": true
       }
     },
     "OTHER_MFILES": {
@@ -406,6 +419,12 @@
         "sha256": "7b745247b0ae809c3c3f24601e45cb14d36a06e6b06eb0b2702dca933194d01a",
         "qualifier_compat": true,
         "requires_wraps": true
+      },
+      "appServicesMenu.m": {
+        "sha256": "679a740d877fea287cfdb21f8eb2603e8c7d9844a4d365e34d0886b5ff165479",
+        "qualifier_compat": true,
+        "requires_wraps": true,
+        "requires_appkit_mig": true
       }
     }
   },

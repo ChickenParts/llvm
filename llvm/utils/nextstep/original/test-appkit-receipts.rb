@@ -175,4 +175,31 @@ class AppKitReceiptsTest < Minitest::Test
     File.write(input, 'changed'); File.utime(t, t, input)
     refute check('--check', output).success?
   end
+
+  def test_mig_staging_rejects_symlinked_output_and_checks_dependencies
+    results, source, stage = %w[results source mig-stage].map { |n| p = File.join(@dir, n); Dir.mkdir(p); p }
+    %w[output.h status.log].each { |n| File.write(File.join(results, n), n) }
+    input = File.join(source, 'input.defs'); File.write(input, 'input')
+    migcom, tool_receipt, tar, receipt, input_tar = %w[migcom tool.json result.tar receipt.json input.tar].map { |n| p = File.join(@dir, n); File.write(p, n); p }
+    preprocess = File.join(@dir, 'preprocess.json')
+    File.write(preprocess, JSON.generate('inputs_and_outputs' => {input => Digest::SHA256.file(input).hexdigest}))
+    hash = ->(p) { Digest::SHA256.file(p).hexdigest }
+    manifest = File.join(@dir, 'mig.json')
+    File.write(manifest, JSON.generate('migcom_sha256' => hash.call(migcom), 'tool_receipt_sha256' => hash.call(tool_receipt), 'tar_sha256' => hash.call(tar),
+      'receipt_sha256' => hash.call(receipt), 'input_tar_sha256' => hash.call(input_tar),
+      'preprocess_receipt_sha256' => hash.call(preprocess), 'status_sha256' => hash.call(File.join(results, 'status.log')),
+      'outputs' => {'output.h' => {'sha256' => hash.call(File.join(results, 'output.h')),
+                                  'source' => 'input.defs', 'source_sha256' => hash.call(input)}}))
+    args = ['ruby', File.join(__dir__, 'stage-appkit-mig.rb'), stage, results, source, migcom, tool_receipt, tar, receipt, input_tar, preprocess, manifest]
+    sentinel = File.join(@dir, 'sentinel'); File.write(sentinel, 'unchanged')
+    ['', '.provenance.json', '.provenance.json.sha256'].each do |suffix|
+      link = File.join(stage, 'output.h' + suffix); File.symlink(sentinel, link)
+      _out, err, status = Open3.capture3(*args)
+      refute status.success?; assert_match(/refusing symlink/, err); assert_equal 'unchanged', File.read(sentinel)
+      File.unlink(link)
+    end
+    _out, _err, status = Open3.capture3(*args); assert status.success?
+    t = File.mtime(input); File.write(input, 'changed'); File.utime(t, t, input)
+    refute check('--check', File.join(stage, 'output.h')).success?
+  end
 end

@@ -44,7 +44,7 @@ results and evidence to enable `nextstep-original-appkit-wraps` and 20 more
 historical AppKit classes. Each generated file is byte-staged with its own
 receipt covering the source wrap, pswrap executable, status log, tar, and
 extraction receipt; the object targets recheck these receipts on every run.
-With the qualified MIG inputs, the four historical object groups compile 83 of
+With the qualified MIG inputs, the four historical object groups compile 86 of
 the original 115 `.m` files. This is object compilation, not an AppKit link or
 runtime acceptance. The remaining sources require further original interfaces
 or resolution of compiler/source diagnostics.
@@ -54,7 +54,7 @@ source-built pswrap outputs as separate objects. The image wrapper uses the
 pinned original `ps-45.8/include/imagemessage.h` under its historical
 `windowserver` namespace; the shared-library include comes from the pinned
 `libNeXT-52.2/shlib.h`. These eight generated-source objects are separate from
-the 83 original `.m` files counted above.
+the 86 original `.m` files counted above.
 
 `appkit-wrap-lvalue-inventory-20261031.json` records the separate diagnostic
 pass over all 115 original files with guest wrap headers, historical headers,
@@ -66,3 +66,19 @@ when they are resolved. The maintained targets enable compatibility modes only
 for the individual files that need them. The original AppKit `pbs.defs` and
 `ss.defs` are available, but their genuine generated outputs have not yet been
 qualified for this build.
+
+The original AppKit `pbs.defs`, `ss.defs`, and `app.defs` were subsequently
+preprocessed using the qualified historical libc/Mach include roots and run
+through the previously qualified libc source-built `migcom` in the guest. This
+is the earlier libc generator (SHA-256 beginning `c4bd1afc`), not the separate
+coherent-kernel MIG generator. All three guest statuses were zero; the result
+tar SHA-256 is
+`46dd4944150b8d227893482e5c2150c05d7ba3032331f7a6295e71209352c79a`.
+The optional `NEXT_APPKIT_MIG_*` inputs bind its nine staged outputs to that
+tar, the frozen-disk receipt, the input tar, preprocessing receipt, and the
+qualified tool receipt. Their receipts recheck all recorded preprocessing
+inputs, including when timestamps are preserved. With these inputs, three
+more original classes compile. `appkit-wrap-mig-inventory-20261031.json`
+records the updated diagnostic probe of all 115: 86 successes and 29 first
+failures. One stops on missing `ldsyms.h`; 28 stop on compiler or source
+diagnostics. Further blockers may appear after those are addressed.
