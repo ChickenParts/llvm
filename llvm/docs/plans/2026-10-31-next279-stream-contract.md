@@ -282,22 +282,39 @@ All owned guest and NBD processes were reaped.
 
 ## Staged owner-lifetime primitive
 
-`kernel/sound279-owner-state.c` and `.h` implement the owner registry and
-reference-drain state independently of Mach rights and audio queues. The
-caller must serialize every operation, retain a borrowed `find` result under
-the same lock before dropping it, and perform port, right, DMA and memory
-cleanup only after receiving `SND279_DETACHED`. A closing record remains in
-the registry, hidden from new lookups, until its last reference is returned;
-its name cannot be reused while draining. A peer remains live and the registry
-remains nonempty throughout that drain. Invalid or foreign-registry operations
-and reference overflow return an internal error. This primitive does not
-allocate records, execute callbacks, manage Mach rights or choose stream ports.
-It is deliberately not linked into the default or an enabled kernel profile.
+`kernel/sound279-owner-state.c` and `.h` implement an unlinked owner registry
+and reference-drain state, independent of Mach rights and audio queues. The
+caller serializes all operations and must hold a borrowed lookup before
+unlocking. Close and the last put report `SND279_CLEANUP_READY`, leaving a
+name-reserving tombstone until owner cleanup succeeds. The last cleanup sets
+a direction teardown gate that blocks registration until teardown succeeds.
+Failed cleanup must remain gated or use an explicitly safe rollback. The tests
+cover concurrent cleanup records in both completion orders and registration
+attempts during cleanup and teardown. The primitive is not a kernel profile.
 
-Ninja target `kernel-sound279-owner-state-test` compiles and runs the host
-invariant tests and compiles a freestanding m68k object. Integration must add
-caller locking and explicit port/stream resource ownership, then arrange the
-approved hash-verified default-off source profile. Before connecting it to the
-live kernel, independently review the lock/interrupt ordering and the exact
-retained duplicate-owner and reset-owner semantics. The primitive's internal
-return values are not Mach or sound protocol status codes.
+A direction gate alone cannot protect names shared with the other direction,
+DSP, replies or regions. Under a common lifecycle lock, integration must atomically
+reserve each name against all new users through the external `port_deallocate`,
+then clear the reservation only after success. Likewise, checking both direction
+registries and DSP for emptiness must atomically install a global no-new-owner
+gate, held through task-map purge. This shared ledger, these barriers, interrupt
+locking, resource accounting and their interleaving tests remain to be built.
+
+## Staged wire decoder
+
+`kernel/sound279-wire-decode.c` is a standalone, side-effect-free decoder of
+the observed legacy and SDK stream prefixes and NDMA, play, options and control
+components, plus the header-only sample-count request. It rejects unsupported
+layouts rather than treating them as a different owner format. It rejects
+owner or playback rights/mappings in a received simple message because Mach
+did not translate its body. It does not
+authorize a sender, handle received rights or mappings, decode record data,
+perform cleanup, or connect to a kernel. Its descriptor checks and handling of
+received messages need independent review before integration; it is not a
+complete Mach message validator.
+
+Ninja targets `kernel-sound279-owner-state-test` and
+`kernel-sound279-wire-decode-test` run host checks and compile freestanding
+m68k objects. They do not link or boot a kernel. The approved default-off source
+profile still requires these reviewed components, matching stream scheduling,
+rights and mapping lifetime, stream-port routing, and legacy/SDK acceptance.
