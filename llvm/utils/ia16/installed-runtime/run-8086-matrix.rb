@@ -79,9 +79,9 @@ inputs.group_by { |entry| entry.fetch('model') }.each do |model, entries|
   group, hashes = [], {}
   entries.each do |entry|
     bytes = File.size(entry.fetch('path'))
-    abort 'one program exceeds the qualified 360 KB disk payload budget' if bytes > 200000
+    abort 'one program exceeds the qualified 360 KB disk payload budget' if bytes > 220000
     sha = entry.fetch('sha256')
-    if !hashes.key?(sha) && hashes.values.sum + bytes > 200000 && !group.empty?
+    if !hashes.key?(sha) && hashes.values.sum + bytes > 220000 && !group.empty?
       groups << [model, group]
       group, hashes = [], {}
     end

@@ -68,7 +68,8 @@ copying into each disk. Identical driver/direct bytes share disk storage and
 are executed separately by default. `--deduplicate-invocations` executes an
 identical SHA/output/arguments/environment scenario once and records each
 logical image's `execution_index` and `shared_receipt` mapping. Different test
-contexts always execute independently. Larger payload sets split across fresh disks.
+contexts always execute independently. Each boot allows up to 220000 bytes of
+distinct executable payload; larger sets split across fresh disks.
 
 The headless runner verifies the emulator's actual CPU family, type, NEC flag
 and speed as Intel 8086 at 8 MHz. The batch checks each program's DOS return
