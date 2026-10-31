@@ -206,3 +206,16 @@ The fixture and guest runner are checked in as
 revision `52dbf1b91dcd27ba938fe00d4fdda5061ca29fe0` against the retained SDK.
 The control demonstrates survival after a peer's release, not simultaneous
 playback, owner death, or invalid-owner error behavior.
+
+A separate fresh retained control used the same two-client barrier, but the
+first client exited with `_exit` without calling `SNDRelease`. The guest shell
+waited for that process to exit before releasing the second client's barrier;
+the second then set up its stream and released successfully. Both processes
+exited zero and the guest halted cleanly. The checked-in
+`sound-sdk-owner-exit.c` and `sound-sdk-owner-exit-run.sh` are the exercised
+fixture and runner. The fixture binary SHA-256 is
+`518a3baacf45136c52dec4c792d9fc5a1f89ffc7204c9c3a7b2459eb216cff0a`;
+the stopped-disk receipt in `next279-sdk-sound-20261031-ownerdeath` is
+`a949f80c9be2c7d8f67d0bfc83cfbee4c69359568f8da56ec6f86418509e823c`.
+This demonstrates that a surviving owner can continue after a peer exits; it
+does not by itself prove when the dead owner's kernel resources were reclaimed.
