@@ -1,3 +1,5 @@
+#include "assembly.h"
+
 // __muldi3: 64-bit multiply for IA-16
 // Arguments: [BP+4..BP+11] = a (4 words), [BP+12..BP+19] = b (4 words)
 // Result: BX:CX:DX:AX = a * b (low 64 bits)
@@ -11,7 +13,7 @@
 // and 32x32->32 (low word only) for the cross terms.
 // We implement the 32x32->64 multiply inline using 16-bit MUL instructions.
     .code16
-    .text
+    IA16_TEXT(__muldi3)
     .globl __muldi3
 __muldi3:
     pushw   %bp
@@ -27,21 +29,21 @@ __muldi3:
     //   product = a0*b0 + (a1*b0 + a0*b1)<<16 + (a1*b1)<<32
 
     // a0*b0
-    movw    4(%bp), %ax     // a0
-    mulw    12(%bp)          // DX:AX = a0 * b0
+    movw    IA16_ARG(4)(%bp), %ax     // a0
+    mulw    IA16_ARG(12)(%bp)          // DX:AX = a0 * b0
     movw    %ax, -12(%bp)   // result word 0
     movw    %dx, %si        // carry = hi(a0*b0)
 
     // a1*b0
-    movw    6(%bp), %ax     // a1
-    mulw    12(%bp)          // DX:AX = a1 * b0
+    movw    IA16_ARG(6)(%bp), %ax     // a1
+    mulw    IA16_ARG(12)(%bp)          // DX:AX = a1 * b0
     addw    %ax, %si        // accumulate into word 1
     adcw    $0, %dx
     movw    %dx, %di        // carry into word 2
 
     // a0*b1
-    movw    4(%bp), %ax     // a0
-    mulw    14(%bp)          // DX:AX = a0 * b1
+    movw    IA16_ARG(4)(%bp), %ax     // a0
+    mulw    IA16_ARG(14)(%bp)          // DX:AX = a0 * b1
     addw    %ax, %si        // accumulate into word 1
     adcw    %dx, %di        // carry into word 2
     movw    $0, %cx
@@ -50,8 +52,8 @@ __muldi3:
     movw    %si, -10(%bp)   // result word 1
 
     // a1*b1
-    movw    6(%bp), %ax     // a1
-    mulw    14(%bp)          // DX:AX = a1 * b1
+    movw    IA16_ARG(6)(%bp), %ax     // a1
+    mulw    IA16_ARG(14)(%bp)          // DX:AX = a1 * b1
     addw    %ax, %di        // accumulate into word 2
     adcw    %dx, %cx        // accumulate into word 3
 
@@ -67,38 +69,38 @@ __muldi3:
     // But since we only add to words 2-3, we can use __mulsi3 style inline
 
     // a_hi_0 * b_lo_0
-    movw    8(%bp), %ax     // a_hi word 0
-    mulw    12(%bp)          // DX:AX = a_hi_0 * b_lo_0
+    movw    IA16_ARG(8)(%bp), %ax     // a_hi word 0
+    mulw    IA16_ARG(12)(%bp)          // DX:AX = a_hi_0 * b_lo_0
     addw    %ax, -8(%bp)    // add to result word 2
     adcw    %dx, -6(%bp)    // carry to result word 3
 
     // a_hi_1 * b_lo_0 (only low word matters for word 3)
-    movw    10(%bp), %ax    // a_hi word 1
-    mulw    12(%bp)          // AX = lo(a_hi_1 * b_lo_0)
+    movw    IA16_ARG(10)(%bp), %ax    // a_hi word 1
+    mulw    IA16_ARG(12)(%bp)          // AX = lo(a_hi_1 * b_lo_0)
     addw    %ax, -6(%bp)    // add to result word 3
 
     // a_hi_0 * b_lo_1 (only low word matters for word 3)
-    movw    8(%bp), %ax     // a_hi word 0
-    mulw    14(%bp)          // AX = lo(a_hi_0 * b_lo_1)
+    movw    IA16_ARG(8)(%bp), %ax     // a_hi word 0
+    mulw    IA16_ARG(14)(%bp)          // AX = lo(a_hi_0 * b_lo_1)
     addw    %ax, -6(%bp)    // add to result word 3
 
     // a_lo * b_hi: a_lo=[BP+4]:[BP+6], b_hi=[BP+16]:[BP+18]
     // Same treatment — only low 32 bits, added to words 2-3
 
     // a_lo_0 * b_hi_0
-    movw    4(%bp), %ax     // a_lo word 0
-    mulw    16(%bp)          // DX:AX = a_lo_0 * b_hi_0
+    movw    IA16_ARG(4)(%bp), %ax     // a_lo word 0
+    mulw    IA16_ARG(16)(%bp)          // DX:AX = a_lo_0 * b_hi_0
     addw    %ax, -8(%bp)    // add to result word 2
     adcw    %dx, -6(%bp)    // carry to result word 3
 
     // a_lo_1 * b_hi_0 (only low word matters)
-    movw    6(%bp), %ax     // a_lo word 1
-    mulw    16(%bp)          // AX = lo(a_lo_1 * b_hi_0)
+    movw    IA16_ARG(6)(%bp), %ax     // a_lo word 1
+    mulw    IA16_ARG(16)(%bp)          // AX = lo(a_lo_1 * b_hi_0)
     addw    %ax, -6(%bp)
 
     // a_lo_0 * b_hi_1 (only low word matters)
-    movw    4(%bp), %ax     // a_lo word 0
-    mulw    18(%bp)          // AX = lo(a_lo_0 * b_hi_1)
+    movw    IA16_ARG(4)(%bp), %ax     // a_lo word 0
+    mulw    IA16_ARG(18)(%bp)          // AX = lo(a_lo_0 * b_hi_1)
     addw    %ax, -6(%bp)
 
     // Load result into BX:CX:DX:AX
@@ -111,4 +113,4 @@ __muldi3:
     popw    %di
     popw    %si
     popw    %bp
-    retw
+    IA16_RET
