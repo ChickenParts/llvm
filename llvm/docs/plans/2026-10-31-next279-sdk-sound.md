@@ -74,6 +74,20 @@ device active in each kernel. The low-level fixture releases immediately, and
 the host audio backend was disabled: it does not prove playback completion,
 callbacks, or a PCM match.
 
+A second fresh retained child loaded the same original driver and ran the
+higher-level SDK fixture with an explicit WAV backend. The missing-file check,
+start, exactly one begin/end callback, wait, `SNDFree`, and process exit all
+succeeded; the fixture then halted the guest cleanly. The captured WAV contains
+the entire expected 44,096-byte PCM sequence at aligned payload offset 62,720.
+The fixture is `d9ec9eebd79188179e70b7456696c51e2ddc6ac2bb6c1b0f0dd68f0c1c5869a7`,
+the sound input is `61842eb7be1752f50f06d3c729cb3d0c48d8cc572031580330eb77bd79123c8a`,
+and WAV is `53fb3a6e88da96bf874c05a996f0cd1c378c8390b8dc9b1b298537daa327e93a`.
+The stopped-disk receipt in `next279-sdk-sound-20261031-pcm` is
+`1a2ba4bcb4b605d7a99f9aa0db04eaf3075c7f9c41cd67430ec4e27bbdfe7bdb`;
+its `verify.rb` checked the fixture markers, sound header, full aligned PCM
+sequence and unchanged-disk receipt. This is a retained-kernel control, not a
+source-kernel compatibility pass.
+
 ## Evidence and next gates
 
 Evidence directories are `next279-sdk-sound-20261031-rpc`,
@@ -104,8 +118,8 @@ existing error reply, and show that a later valid request is serviced. This
 alone is not a compatibility fix: cleanup and rights for any unparsed trailing
 data still need analysis. No patch is proposed as safe yet.
 
-1. Extend the retained control to completion, callbacks and PCM; verify
-   ownership and device state for the specific comparison being made.
+1. Extend the retained control to simultaneous owners and ownership error
+   paths; verify device and service state for each comparison.
 2. Establish owner validation, notification and right lifetimes on the 3.1
    path, including missing/wrong owner and release behavior, and compare the
    old source's ownership model. Design a default-off, hash-verified source
@@ -115,3 +129,44 @@ data still need analysis. No patch is proposed as safe yet.
 4. On a separately validated candidate, exercise old and new message formats,
    setup, playback, callbacks, completion, release and PCM matching. Repeat on
    the final qualified kernel/server/VM cohort before acceptance.
+
+## Compatibility design to review before implementation
+
+The retained binary supplies a stronger constraint than a header adjustment.
+When the first sound-output owner is registered it creates shared output stream
+ports; it adds distinct owners to a list and the stream handler looks up the
+owner in the message. The resulting owner record supplies the particular stream.
+On owner-port death, `snd_port_gone` removes that owner's stream and record;
+shared output ports are deallocated only when the output-owner list is empty.
+The old kernel instead has singleton `sndoutowner` and `sndinowner` fields and
+shared device queues. A profile that validates only against those singleton
+fields would change the retained binary's multi-owner behavior.
+
+A full, default-off source repair profile would need to:
+
+- Pin every modified original source/header and apply checked overlays only in
+  a disposable build tree. Leave the normal original profile unchanged.
+- Decode legacy and 3.1 stream-message layouts separately, validate all type
+  descriptors and lengths before accessing fields, and account for any further
+  component-layout differences. Preserve the old client's byte format.
+- Model direction-specific owner records and their streams, as well as shared
+  stream-port creation, notification, release and last-owner teardown. Define
+  how legacy singleton negotiation interacts with newer multiple owners without
+  silently granting, revoking or redirecting another client's access.
+- Track rights and out-of-line memory across success, failure, malformed
+  messages, owner death and port teardown. The sound loop receives messages
+  directly; `msg_copyout` transfers rights and out-of-line memory to the sound
+  task and frees the kernel message before successful receive returns. The
+  kernel's `msg_destroy` accepts an undelivered kernel message, so it is not a
+  drop-in destructor for the server's received frame. Issue #281 tracks the
+  independent malformed-component cleanup problem.
+- Establish a 3.1 baseline for multiple simultaneous owners and invalid or
+  released owners using original public interfaces and a loaded original audio
+  driver. Compare results, ownership lifetimes and cleanup in the candidate;
+  run both legacy source-provider and SDK playback through completion, release,
+  and PCM capture. Include error paths and repeat against the qualified final
+  kernel/server/VM cohort.
+
+These are design gates, not a reviewed implementation. The retained binary
+has not yet been completely reverse-engineered for all stream and ownership
+operations, so no exact patch or equivalence claim follows from this outline.
