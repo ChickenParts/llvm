@@ -17,6 +17,7 @@
 #include "llvm/MC/MCContext.h"
 #include "llvm/MC/MCExpr.h"
 #include "llvm/MC/MCSectionELF.h"
+#include "llvm/MC/MCSymbolELF.h"
 #include "llvm/MC/MCValue.h"
 #include "llvm/Target/TargetMachine.h"
 
@@ -89,29 +90,25 @@ MCSection *X86IA16ELFTargetObjectFile::SelectSectionForGlobal(
       TM.getTargetTriple().isOSBinFormatELF() &&
       !Kind.isThreadLocal()) {
     StringRef Prefix;
-    unsigned Type = ELF::SHT_PROGBITS;
-    unsigned Flags = ELF::SHF_ALLOC;
     if (const auto *F = dyn_cast<Function>(GO)) {
       if (isIA16FarFunction(*F)) {
         Prefix = ".fartext.";
-        Flags |= ELF::SHF_EXECINSTR;
       }
     } else if (GO->getDataLayout().getPointerSizeInBits(GO->getAddressSpace()) ==
                32) {
       Prefix = Kind.isBSS() ? ".farbss." : ".fardata.";
-      if (Kind.isBSS())
-        Type = ELF::SHT_NOBITS;
-      if (!Kind.isReadOnly())
-        Flags |= ELF::SHF_WRITE;
     }
     if (!Prefix.empty()) {
-      StringRef Group;
-      if (const Comdat *C = GO->getComdat()) {
-        Group = C->getName();
-        Flags |= ELF::SHF_GROUP;
-      }
-      return getContext().getELFSection(Prefix + GO->getName(), Type, Flags, 0,
-                                        Group, GO->hasComdat());
+      // Preserve the ordinary ELF policy for retain/used, COMDAT selection,
+      // section properties and associated-symbol metadata. Only the name
+      // changes to make the object independently placeable in a far bank.
+      const auto *Section = static_cast<const MCSectionELF *>(
+          X86ELFTargetObjectFile::SelectSectionForGlobal(GO, Kind, TM));
+      return getContext().getELFSection(
+          Prefix + GO->getName(), Section->getType(), Section->getFlags(),
+          Section->getEntrySize(), Section->getGroup(), Section->isComdat(),
+          Section->getUniqueID(),
+          static_cast<const MCSymbolELF *>(Section->getLinkedToSymbol()));
     }
   }
   // On IA-16 (DOS), read-only data goes into .data (DGROUP), not .rodata.

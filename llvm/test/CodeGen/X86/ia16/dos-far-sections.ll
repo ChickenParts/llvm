@@ -35,3 +35,15 @@ $inline_far = comdat any
 define linkonce_odr i16 @inline_far() addrspace(1) comdat {
   ret i16 3
 }
+
+; Retention and group selection come from the ordinary ELF object policy.
+@llvm.used = appending global [1 x ptr] [ptr addrspacecast (ptr addrspace(1) @retained to ptr)], section "llvm.metadata"
+; COMDAT: .section .fartext.retained,"axR",@progbits
+define i16 @retained() addrspace(1) {
+  ret i16 4
+}
+$nodup = comdat nodeduplicate
+; COMDAT: .section .fartext.nodup,"axG",@progbits,nodup{{$}}
+define i16 @nodup() addrspace(1) comdat {
+  ret i16 5
+}
