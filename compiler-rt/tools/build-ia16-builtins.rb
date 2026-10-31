@@ -75,8 +75,8 @@ module IA16Builtins
       File.open(log, 'w') do |stream|
         stream.puts("$ #{Shellwords.join(command)}")
         stream.flush
-        _stdout, _stderr, status = Open3.capture3(*command, chdir: cwd.to_s,
-                                                  out: stream, err: [:child, :out])
+        pid = Process.spawn(*command, chdir: cwd.to_s, out: stream, err: [:child, :out])
+        _pid, status = Process.wait2(pid)
         entry['exit'] = status.exitstatus
         save
         raise "#{model} #{name} failed with status #{status.exitstatus}; see #{log}" unless status.success?

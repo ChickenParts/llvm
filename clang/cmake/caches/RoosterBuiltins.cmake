@@ -22,8 +22,11 @@ set(ROOSTER_BUILTIN_TARGETS
   i386-unknown-none-elf x86_64-unknown-none-elf aarch64-unknown-none-elf
   arm-unknown-none-eabi loongarch64-unknown-none-elf mips-unknown-none-elf
   riscv64-unknown-none-elf riscv32-unknown-none-elf)
-set(LLVM_BUILTIN_TARGETS "ia16-none-elf;${ROOSTER_BUILTIN_TARGETS}" CACHE STRING
-    "IA-16 plus every Rooster clang target")
+set(_rooster_builtin_targets ${LLVM_BUILTIN_TARGETS} ${ROOSTER_BUILTIN_TARGETS})
+list(REMOVE_DUPLICATES _rooster_builtin_targets)
+set(LLVM_BUILTIN_TARGETS "${_rooster_builtin_targets}" CACHE STRING
+    "IA-16 plus every Rooster clang target" FORCE)
+unset(_rooster_builtin_targets)
 
 # Rooster's per-target ABI flags (src/arch/<arch>/CMakeLists.txt).
 set(_flags_i386-unknown-none-elf "-march=i386")
@@ -55,17 +58,5 @@ foreach(t ${ROOSTER_BUILTIN_TARGETS})
   set(BUILTINS_${t}_COMPILER_RT_INCLUDE_TESTS OFF CACHE BOOL "")
 endforeach()
 
-# IA-16 exactly as IA16Builtins.cmake sets it; that file also sets
-# LLVM_BUILTIN_TARGETS, so it is not included here.
-set(BUILTINS_ia16-none-elf_CMAKE_SYSTEM_NAME Generic CACHE STRING "")
-set(BUILTINS_ia16-none-elf_CMAKE_TRY_COMPILE_TARGET_TYPE STATIC_LIBRARY CACHE STRING "")
-set(BUILTINS_ia16-none-elf_CMAKE_C_FLAGS
-    "-march=8086 -mmemory-model=small -ffreestanding -fno-stack-protector -fno-pic -fno-pie"
-    CACHE STRING "")
-set(BUILTINS_ia16-none-elf_CMAKE_ASM_FLAGS "-march=8086 -mmemory-model=small" CACHE STRING "")
-set(BUILTINS_ia16-none-elf_COMPILER_RT_BAREMETAL_BUILD ON CACHE BOOL "")
-set(BUILTINS_ia16-none-elf_COMPILER_RT_BUILTINS_ENABLE_PIC OFF CACHE BOOL "")
-set(BUILTINS_ia16-none-elf_COMPILER_RT_INCLUDE_TESTS OFF CACHE BOOL "")
-set(BUILTINS_ia16-none-elf_COMPILER_RT_IA16_BUILTINS_LEGACY_SYMLINK ON CACHE BOOL "")
-set(BUILTINS_ia16-none-elf_COMPILER_RT_OS_DIR baremetal CACHE STRING "")
-set(BUILTINS_ia16-none-elf_LLVM_ENABLE_PER_TARGET_RUNTIME_DIR OFF CACHE BOOL "")
+# Compose all IA-16 model instances with the Rooster and optional NeXT targets.
+include("${CMAKE_CURRENT_LIST_DIR}/IA16Builtins.cmake")

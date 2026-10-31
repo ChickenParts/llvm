@@ -1,22 +1,46 @@
-# Build IA-16 compiler-rt builtins as part of an LLVM/Clang build.
-# The archive uses the 8086 small-model near-call ABI. Until runtime archives
-# exist for other memory models, consumers must reject those models.
-set(LLVM_BUILTIN_TARGETS "ia16-none-elf" CACHE STRING
-    "Build the IA-16 compiler-rt builtins archive")
+# Build one ABI-specific compiler-rt archive for every IA-16 memory model.
+# The historical ia16-none-elf target remains the default/small archive.
+# Model suffixes distinguish build instances, not compiler target triples.
+set(IA16_BUILTIN_TARGETS ia16-none-elf)
+foreach(_ia16_model tiny medium compact large)
+  list(APPEND IA16_BUILTIN_TARGETS "ia16-none-elf-${_ia16_model}")
+endforeach()
+set(_ia16_builtin_targets ${LLVM_BUILTIN_TARGETS} ${IA16_BUILTIN_TARGETS})
+list(REMOVE_DUPLICATES _ia16_builtin_targets)
+set(LLVM_BUILTIN_TARGETS "${_ia16_builtin_targets}" CACHE STRING
+    "Compiler-rt builtin build instances, including all IA-16 memory models" FORCE)
 
-set(BUILTINS_ia16-none-elf_CMAKE_SYSTEM_NAME Generic CACHE STRING "")
-set(BUILTINS_ia16-none-elf_CMAKE_TRY_COMPILE_TARGET_TYPE STATIC_LIBRARY
-    CACHE STRING "")
-set(BUILTINS_ia16-none-elf_CMAKE_C_FLAGS
-    "-march=8086 -mmemory-model=small -ffreestanding -fno-stack-protector -fno-pic -fno-pie"
-    CACHE STRING "")
-set(BUILTINS_ia16-none-elf_CMAKE_ASM_FLAGS
-    "-march=8086 -mmemory-model=small" CACHE STRING "")
-set(BUILTINS_ia16-none-elf_COMPILER_RT_BAREMETAL_BUILD ON CACHE BOOL "")
-set(BUILTINS_ia16-none-elf_COMPILER_RT_BUILTINS_ENABLE_PIC OFF CACHE BOOL "")
-set(BUILTINS_ia16-none-elf_COMPILER_RT_INCLUDE_TESTS OFF CACHE BOOL "")
-set(BUILTINS_ia16-none-elf_COMPILER_RT_IA16_BUILTINS_LEGACY_SYMLINK ON
-    CACHE BOOL "")
-set(BUILTINS_ia16-none-elf_COMPILER_RT_OS_DIR baremetal CACHE STRING "")
-set(BUILTINS_ia16-none-elf_LLVM_ENABLE_PER_TARGET_RUNTIME_DIR OFF
-    CACHE BOOL "")
+foreach(_ia16_model small tiny medium compact large)
+  set(_ia16_name ia16-none-elf)
+  set(_ia16_os_dir baremetal)
+  set(_ia16_legacy ON)
+  if(NOT _ia16_model STREQUAL small)
+    string(APPEND _ia16_name "-${_ia16_model}")
+    string(APPEND _ia16_os_dir "/${_ia16_model}")
+    set(_ia16_legacy OFF)
+  endif()
+  set(BUILTINS_${_ia16_name}_CMAKE_SYSTEM_NAME Generic CACHE STRING "")
+  set(BUILTINS_${_ia16_name}_CMAKE_TRY_COMPILE_TARGET_TYPE STATIC_LIBRARY CACHE STRING "")
+  foreach(_ia16_lang C CXX ASM)
+    set(BUILTINS_${_ia16_name}_CMAKE_${_ia16_lang}_COMPILER_TARGET ia16-none-elf CACHE STRING "")
+  endforeach()
+  set(BUILTINS_${_ia16_name}_LLVM_DEFAULT_TARGET_TRIPLE ia16-none-elf CACHE STRING "")
+  set(BUILTINS_${_ia16_name}_CMAKE_C_FLAGS
+      "-march=8086 -mmemory-model=${_ia16_model} -ffreestanding -fno-stack-protector -fno-pic -fno-pie"
+      CACHE STRING "")
+  set(BUILTINS_${_ia16_name}_CMAKE_ASM_FLAGS
+      "-march=8086 -mmemory-model=${_ia16_model}" CACHE STRING "")
+  set(BUILTINS_${_ia16_name}_COMPILER_RT_BAREMETAL_BUILD ON CACHE BOOL "")
+  set(BUILTINS_${_ia16_name}_COMPILER_RT_BUILTINS_ENABLE_PIC OFF CACHE BOOL "")
+  set(BUILTINS_${_ia16_name}_COMPILER_RT_INCLUDE_TESTS OFF CACHE BOOL "")
+  set(BUILTINS_${_ia16_name}_COMPILER_RT_IA16_MEMORY_MODEL "${_ia16_model}" CACHE STRING "")
+  set(BUILTINS_${_ia16_name}_COMPILER_RT_IA16_BUILTINS_LEGACY_SYMLINK "${_ia16_legacy}" CACHE BOOL "")
+  set(BUILTINS_${_ia16_name}_COMPILER_RT_OS_DIR "${_ia16_os_dir}" CACHE STRING "")
+  set(BUILTINS_${_ia16_name}_LLVM_ENABLE_PER_TARGET_RUNTIME_DIR OFF CACHE BOOL "")
+endforeach()
+unset(_ia16_model)
+unset(_ia16_name)
+unset(_ia16_os_dir)
+unset(_ia16_legacy)
+unset(_ia16_lang)
+unset(_ia16_builtin_targets)

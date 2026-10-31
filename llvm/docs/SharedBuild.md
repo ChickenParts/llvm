@@ -54,7 +54,7 @@ The canonical shared build is configured with the maintained IA-16 builtins
 profile. After updating its source worktree, build the archive incrementally:
 
 ```sh
-ninja -C /mnt/build/llvm/metachicken-llvm builtins-ia16-none-elf
+ninja -C /mnt/build/llvm/metachicken-llvm builtins
 ```
 
 For another top-level build, enable the same profile during configuration:
@@ -65,14 +65,28 @@ cmake -C /mnt/build/llvm/metachicken-source/clang/cmake/caches/IA16Builtins.cmak
   -B /path/to/llvm-build
 ```
 
-This uses the normal `LLVM_BUILTIN_TARGETS` machinery. Its target depends on the
-newly built Clang and archiver, compiles compiler-rt's complete IA-16 builtins
-source list for the 8086 small-model near ABI, and places the archive in the
-build's Clang resource directory at `lib/baremetal/libclang_rt.builtins-ia16.a`.
-The build also provides the legacy `lib/libclang_rt.builtins-ia16.a` path as a
-relative symlink for existing IA-16 runtime consumers.
-The driver supports that archive for the same ABI and rejects other memory
-models until matching archives are added.
+This uses the normal `LLVM_BUILTIN_TARGETS` machinery. The aggregate `builtins`
+and `install-builtins` targets maintain every configured target, including
+five independent IA-16 8086 ABI builds. Each depends on the newly built Clang
+and archiver. The model suffixes below name build instances; each compiles for
+the real `ia16-none-elf` target triple with its matching memory-model flags.
+
+| Model | Ninja build target | Clang resource archive directory |
+| --- | --- | --- |
+| small/default | `builtins-ia16-none-elf` | `lib/baremetal` |
+| tiny | `builtins-ia16-none-elf-tiny` | `lib/baremetal/tiny` |
+| medium | `builtins-ia16-none-elf-medium` | `lib/baremetal/medium` |
+| compact | `builtins-ia16-none-elf-compact` | `lib/baremetal/compact` |
+| large | `builtins-ia16-none-elf-large` | `lib/baremetal/large` |
+
+Each directory contains `libclang_rt.builtins-ia16.a`. Prefix a build target
+with `install-` to install only that model. The historical small build/install
+targets and root archive remain compatible; only small creates the legacy
+`lib/libclang_rt.builtins-ia16.a` relative symlink. IA-16 cache loading appends
+missing model instances without removing Rooster, NeXTSTEP or other configured
+targets, and keeps model flags local to their external compiler-rt builds.
+Ordinary Clang links and `--print-libgcc-file-name` select the archive matching
+`-mmemory-model`; omitting the option retains the root small archive.
 
 Stage a compiler and IA-16 runtime together. Use
 `install-clang-resource-headers` for the resource headers; `install-clang-headers`
@@ -81,12 +95,13 @@ installs Clang's C++ API headers instead:
 ```sh
 DESTDIR=/mnt/build/llvm/stages/metachicken-ia16-new \
   ninja -C /mnt/build/llvm/metachicken-llvm install-clang install-lld \
-    install-clang-resource-headers install-builtins-ia16-none-elf
+    install-clang-resource-headers install-builtins
 ```
 
 The staged archive is under `DESTDIR/<configured-install-prefix>/lib/clang/<version>/lib/baremetal`;
 the legacy `lib/libclang_rt.builtins-ia16.a` path is a relative symlink into
-that resource directory. The Clang resource headers are installed under
+that resource directory. Model-specific subdirectories move with the same prefix.
+The Clang resource headers are installed under
 `lib/clang/<version>/include`, alongside the archive.
 
 For a consumer handoff, use the maintained packager. It installs the Clang,
@@ -109,7 +124,8 @@ export LLVM_IA16_ROOT="$handoff_prefix"
 The packager refuses an existing prefix, staging path, or published
 `IA16-HANDOFF.json`; use a new prefix for every handoff. Do not point it at or
 modify the existing f09242055584 handoff. Its manifest records the source
-revision, compiler version, archive query, relocated resource-header probe,
+revision, compiler version, every model archive query and code/data ABI,
+relocated resource-header probe,
 file hashes, and symlink targets. This packaging step does not claim DOS guest
 or application-runtime acceptance. The source checkout must have no tracked
 changes or untracked files other than a root `.ninja_log`.
@@ -117,8 +133,8 @@ changes or untracked files other than a root `.ninja_log`.
 ## M68k NeXTSTEP compiler-rt builtins
 
 The `NeXTSTEPBuiltins.cmake` top-level profile composes with
-`RoosterBuiltins.cmake`: it appends `m68k-next-nextstep` to the existing nine
-builtins targets, yielding ten targets, and limits the NeXTSTEP CPU and ABI
+`RoosterBuiltins.cmake`: it appends `m68k-next-nextstep` to the existing thirteen
+builtins targets (five IA-16 and eight Rooster), yielding fourteen targets, and limits the NeXTSTEP CPU and ABI
 flags to that target. When reconfiguring the existing shared build, preserve
 the source and binary path spellings recorded in its CMake cache. The paths are compatibility
 aliases for the canonical source and build directories; changing their

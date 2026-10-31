@@ -12,12 +12,18 @@ module IA16HandoffPackage
     install-clang install-lld install-clang-resource-headers
     install-llvm-ar install-llvm-nm install-llvm-objcopy
     install-llvm-objdump install-llvm-readobj install-builtins-ia16-none-elf
+    install-builtins-ia16-none-elf-tiny install-builtins-ia16-none-elf-medium
+    install-builtins-ia16-none-elf-compact install-builtins-ia16-none-elf-large
   ].freeze
   TOOLS = %w[
     bin/clang bin/ld.lld bin/llvm-ar bin/llvm-nm bin/llvm-objcopy
     bin/llvm-objdump bin/llvm-readobj
   ].freeze
   HEADERS = %w[ia16intrin.h stddef.h stdint.h].freeze
+  MODELS = {
+    'tiny' => %w[near near], 'small' => %w[near near], 'medium' => %w[far near],
+    'compact' => %w[near far], 'large' => %w[far far]
+  }.freeze
   TARGET_FLAGS = %w[
     --target=ia16-pc-msdos -march=8086 -mmemory-model=small
   ].freeze
@@ -193,13 +199,24 @@ module IA16HandoffPackage
     abort "Clang resource directory is missing: #{resource_dir}" unless File.directory?(resource_dir)
     header_paths = verify_headers!(prefix, clang, resource_dir)
 
-    runtime_query = capture!({}, clang, *TARGET_FLAGS, '--rtlib=compiler-rt',
-                             '-print-libgcc-file-name').strip
-    runtime = within_prefix!(runtime_query, prefix, 'IA-16 compiler-rt archive')
-    abort "IA-16 compiler-rt archive is missing: #{runtime}" unless File.file?(runtime)
+    runtimes = MODELS.to_h do |model, (code, data)|
+      flags = ['--target=ia16-pc-msdos', '-march=8086', "-mmemory-model=#{model}"]
+      query = capture!({}, clang, *flags, '--rtlib=compiler-rt', '-print-libgcc-file-name').strip
+      subdir = model == 'small' ? 'baremetal' : "baremetal/#{model}"
+      expected = File.join(resource_dir, 'lib', subdir, 'libclang_rt.builtins-ia16.a')
+      abort "#{model} query selected an unexpected archive: #{query}" unless
+        File.expand_path(query) == expected
+      runtime = within_prefix!(query, prefix, "#{model} IA-16 compiler-rt archive")
+      abort "#{model} IA-16 compiler-rt archive is missing: #{runtime}" unless File.file?(runtime)
+      [model, {
+        runtime_query_result: runtime.delete_prefix(File.realpath(prefix) + File::SEPARATOR),
+        runtime_abi: "8086 #{model}-model #{code}-code/#{data}-data ABI",
+        code_pointers: code, data_pointers: data
+      }]
+    end
 
     files, links = files_and_links(prefix)
-    required = TOOLS + [runtime.delete_prefix(File.realpath(prefix) + File::SEPARATOR)] +
+    required = TOOLS + runtimes.values.map { |entry| entry.fetch(:runtime_query_result) } +
       header_paths.values
     missing = required.reject { |path| files.key?(path) || links.key?(path) }
     abort "manifest inputs are missing from installed files: #{missing.join(', ')}" unless missing.empty?
@@ -209,8 +226,9 @@ module IA16HandoffPackage
       source_revision: revision,
       installed_prefix: File.realpath(prefix),
       compiler_version: version.lines.first.strip,
-      runtime_query_result: runtime.delete_prefix(File.realpath(prefix) + File::SEPARATOR),
+      runtime_query_result: runtimes.fetch('small').fetch(:runtime_query_result),
       runtime_abi: '8086 small-model near ABI',
+      runtimes: runtimes,
       resource_directory: resource_dir.delete_prefix(File.realpath(prefix) + File::SEPARATOR),
       resource_header_probe: {
         target: 'ia16-pc-msdos',
