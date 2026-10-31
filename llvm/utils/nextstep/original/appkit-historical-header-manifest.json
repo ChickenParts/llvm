@@ -104,6 +104,41 @@
         "sha256": "0de9028be5a248011296863461716f0d85275f1b533dd7421ecc517a67fafa80",
         "qualifier_compat": true,
         "requires_mig": true
+      },
+      "Control.m": {
+        "sha256": "ed61e24acaeeb62754dfad52c240fd09f6164fc9ed4e82397146f377c84e0c0e",
+        "qualifier_compat": true,
+        "requires_wraps": true
+      },
+      "Menu.m": {
+        "sha256": "cd4eafc126af65083ebcbe5082bd9b7022fbe57d69dc012f6117f79ad83386e9",
+        "qualifier_compat": true,
+        "requires_wraps": true
+      },
+      "NXColorWell.m": {
+        "sha256": "7c7a3ca0d29cbf1af4d5c3aaddf674b9c061b892907d209dfe8f99eca4ca0f0c",
+        "qualifier_compat": true,
+        "requires_wraps": true
+      },
+      "NXJournaler.m": {
+        "sha256": "4f56a9664e7b37e885baa704ce3b7757eee570f2bdd9954cf0e2684908d9d0fc",
+        "qualifier_compat": true,
+        "requires_wraps": true
+      },
+      "PopUpList.m": {
+        "sha256": "e6863a1fa6dc878af4b08dcb301f86fd29a5ffaa4366b842c2ece89468462b0c",
+        "qualifier_compat": true,
+        "requires_wraps": true
+      },
+      "Text.m": {
+        "sha256": "f541618a1d8f43b83c965daa38ed57c25e2672756aab94c3aa242ba4147fc179",
+        "qualifier_compat": true,
+        "requires_wraps": true
+      },
+      "TextField.m": {
+        "sha256": "f53a5fd72c05865c4847ec49dd98a601074e64e1c24c6a70a117090c1cb19407",
+        "qualifier_compat": true,
+        "requires_wraps": true
       }
     },
     "LOCAL_CLASSES": {
@@ -122,6 +157,16 @@
       "NibData.m": {
         "sha256": "a7604f7eb740cd930754bb2217823bbac7f26fa28d3205f5cdf440dcf9edd457",
         "qualifier_compat": true
+      },
+      "FrameView.m": {
+        "sha256": "8b748c6c4e86bf5c92bb4e54095c44cf661bb4c384a843b2cd09273a376e9ade",
+        "qualifier_compat": true,
+        "requires_wraps": true
+      },
+      "NXXYShow.m": {
+        "sha256": "f7a643137ce43fe5ee49c0960bae3637ec61b400a2e633b4ac78902dffb11458",
+        "qualifier_compat": true,
+        "requires_wraps": true
       }
     },
     "PRIVATE_CLASSES": {
@@ -205,6 +250,21 @@
         "sha256": "49b57c859cc1c00fb7edb4e737411131892b1b2607512819bc428e4c756bfd22",
         "qualifier_compat": true,
         "requires_mig": true
+      },
+      "NXColorPicker.m": {
+        "sha256": "d260aeeefcb61fb1e3c937b3cd1afeae216fc7e1861e81125b6a34dd424aa624",
+        "qualifier_compat": true,
+        "requires_wraps": true
+      },
+      "QueryText.m": {
+        "sha256": "da0b1e08d2a0df51c0c24ee70010e20e09eb98a0115fa95cc733ca91a4b86696",
+        "qualifier_compat": true,
+        "requires_wraps": true
+      },
+      "NXFaxCoverView.m": {
+        "sha256": "8b04ff79a692f3d6bcc364742bcd190af4d88e1b7393c6905c2fc23a672f210d",
+        "qualifier_compat": true,
+        "requires_wraps": true
       }
     },
     "OTHER_MFILES": {
@@ -288,6 +348,46 @@
         "sha256": "587c105e3fab879ccb56ee7d5a29cb186341f7f9b691ab94acc7cbd65c19c4af",
         "qualifier_compat": true,
         "requires_mig": true
+      },
+      "textEdit.m": {
+        "sha256": "c18342cc368904f73686df5e3001d0ae0157cfbdf8a128c2a213165ff65a3686",
+        "qualifier_compat": true,
+        "requires_wraps": true
+      },
+      "textEvent.m": {
+        "sha256": "f39e3ffd830fe8b0908db7ce0f182b92cc7f2a01cfebfbc840cb843c53d3292f",
+        "qualifier_compat": true,
+        "requires_wraps": true
+      },
+      "textLayout.m": {
+        "sha256": "6b76b4857f603afe74f211f7a082f12bd0f9be67dbb95d8ed23facc7500b6716",
+        "qualifier_compat": true,
+        "requires_wraps": true
+      },
+      "textPublic.m": {
+        "sha256": "50ecb089d8c00d0c1ca4b0cb774ab72dd341c4a104e0f7eff70ccb2ceb00546b",
+        "qualifier_compat": true,
+        "requires_wraps": true
+      },
+      "textScanDraw.m": {
+        "sha256": "aa9c9827e3f39f1e8b148ef4e9d7e3d83445249c6326eb4b65ff891cc6a602e4",
+        "qualifier_compat": true,
+        "requires_wraps": true
+      },
+      "textSelectUtil.m": {
+        "sha256": "7852aa8a334ccf3850cd4352b0609a6f01ed7178249767207338db8edcc05188",
+        "qualifier_compat": true,
+        "requires_wraps": true
+      },
+      "textUtil.m": {
+        "sha256": "ed7a3a51aea90368bcd240802a63d59c1374d74c5466aa73a9fb0e7e1afa83b5",
+        "qualifier_compat": true,
+        "requires_wraps": true
+      },
+      "viewDrag.m": {
+        "sha256": "7b745247b0ae809c3c3f24601e45cb14d36a06e6b06eb0b2702dca933194d01a",
+        "qualifier_compat": true,
+        "requires_wraps": true
       }
     }
   },

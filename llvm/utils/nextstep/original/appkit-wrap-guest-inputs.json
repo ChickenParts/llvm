@@ -1,0 +1,88 @@
+{
+  "tar_sha256": "584f46655492ab0e02bb863e21d461c64333bd75fc6cf66cc677cbefa0fd77eb",
+  "receipt_sha256": "1108fc21d8c3cee595ddc821a34bf06fa957c6c51d7e76a9ca213bc1ecb0f9d7",
+  "pswrap_sha256": "d4b5cd7e2094944a39cafe435ec357eb4aa704dee65c07fc8cbc78c24e28b6a9",
+  "status_sha256": "db412bd912f3054e67dcfc6f6fdec9b9800bd82ac422e62da0c6eff5fd072e83",
+  "outputs": {
+    "publicWraps.h": {
+      "sha256": "c57adb17e7d067323b7cf2ac6a7ab612592115d823ea3427e70de97135faef5a",
+      "source": "publicWraps.psw",
+      "source_sha256": "6b30b147b13d874c5e70ce791a258b22bed3b566b7b5faa257163ee892452c0c"
+    },
+    "publicWraps.c": {
+      "sha256": "503d42fed211e29e76eb7ae6d5c459e770ad11a7e928fe2d98fee21b27cb7a0b",
+      "source": "publicWraps.psw",
+      "source_sha256": "6b30b147b13d874c5e70ce791a258b22bed3b566b7b5faa257163ee892452c0c"
+    },
+    "textWraps.h": {
+      "sha256": "f0439772aa620f9fd48214fa0e4fdaf5d34db30f433e6c7d1c202e5bfdf0761d",
+      "source": "textWraps.psw",
+      "source_sha256": "d61393cc19a1dec019b7ff15b9477827f9fe5253e2347b4682483f83da1fc5d5"
+    },
+    "textWraps.c": {
+      "sha256": "bda2f18acfbbb8f796e662e8313589ecc57c5c9412a98da33ef7bf7228f2e557",
+      "source": "textWraps.psw",
+      "source_sha256": "d61393cc19a1dec019b7ff15b9477827f9fe5253e2347b4682483f83da1fc5d5"
+    },
+    "graphicOps.h": {
+      "sha256": "062acd784120d197cd2350b695c39cc095c38366a44b89c88d72910fa28609b3",
+      "source": "graphicOps.pswm",
+      "source_sha256": "8f3d3e7d8eb7f2474e386fd0069cf94475442441156355422c5c5eb00d746474"
+    },
+    "graphicOps.m": {
+      "sha256": "ac0afc5dd2d33b405850844c25abf736c2f493b965bc4b8c8e017ee3264c7b66",
+      "source": "graphicOps.pswm",
+      "source_sha256": "8f3d3e7d8eb7f2474e386fd0069cf94475442441156355422c5c5eb00d746474"
+    },
+    "privateWraps.h": {
+      "sha256": "7f4c04e4b1928cb19fceb6bedd6b3bd9bc4e35e2053ce6d01d1257e7fbaf072b",
+      "source": "privateWraps.pswm",
+      "source_sha256": "c3b4226c58910958a8ef197d97cac7917f5244272ebbf8eb3ce8622587995dc3"
+    },
+    "privateWraps.m": {
+      "sha256": "0516a59d08e8d2c3ad4159917122de2b55579aeffedc89f87953104eec99cb19",
+      "source": "privateWraps.pswm",
+      "source_sha256": "c3b4226c58910958a8ef197d97cac7917f5244272ebbf8eb3ce8622587995dc3"
+    },
+    "image.h": {
+      "sha256": "273e1868e4b3d1171815ebc3e54e6c7e8a1b4d892890db73ccf30a65b93e38af",
+      "source": "image.pswm",
+      "source_sha256": "559a9c0194f2f94ba5381a3a80270e43a5584628187098267e727cb42b5948ad"
+    },
+    "image.m": {
+      "sha256": "d5a65b090f5882b1bc9abf0544c80928fd7a4e6ecff7bc67fe8205af7cfd5a99",
+      "source": "image.pswm",
+      "source_sha256": "559a9c0194f2f94ba5381a3a80270e43a5584628187098267e727cb42b5948ad"
+    },
+    "imageWraps.h": {
+      "sha256": "2d62e51dc4d2b46d32cd5b45120cb9f9519ae3088df5d1fe0779d238d532a858",
+      "source": "imageWraps.pswm",
+      "source_sha256": "06a2463c22df5fd24e287b408f14324093f9ce7736635c5a3a742f3d8a131784"
+    },
+    "imageWraps.m": {
+      "sha256": "c1ef5d07f85600f845a0fbe178303d68add9a9d612ac2011304afc4cf2ee5345",
+      "source": "imageWraps.pswm",
+      "source_sha256": "06a2463c22df5fd24e287b408f14324093f9ce7736635c5a3a742f3d8a131784"
+    },
+    "packagesWraps.h": {
+      "sha256": "cec3842bef64e8d2eb0402340f14254a08d400e034ca635853e6fc8b3e123be2",
+      "source": "packagesWraps.pswm",
+      "source_sha256": "781c7f9dbe50ad43ae23cbdaf4d50369090fe973c2fc3b78c935d3b0832b5fc2"
+    },
+    "packagesWraps.m": {
+      "sha256": "d66d1c849498c562ae8d98f7e7b25464f2152b4a2f0740964e78801751652b36",
+      "source": "packagesWraps.pswm",
+      "source_sha256": "781c7f9dbe50ad43ae23cbdaf4d50369090fe973c2fc3b78c935d3b0832b5fc2"
+    },
+    "wsMemoryWraps.h": {
+      "sha256": "32ebe47f7f918a41256b5d6afd9cdefa4d43f83c84b651cc99d9ce51f417734e",
+      "source": "wsMemoryWraps.pswm",
+      "source_sha256": "a48c1a8ddd9ea132f24b5cad3c560adc86378e38f21283d084bbb9e89311dd3f"
+    },
+    "wsMemoryWraps.m": {
+      "sha256": "b24ee8e3fe4f13c4e3aa8d5f5f12af987a0140158672150dd6b7cfb38efcf587",
+      "source": "wsMemoryWraps.pswm",
+      "source_sha256": "a48c1a8ddd9ea132f24b5cad3c560adc86378e38f21283d084bbb9e89311dd3f"
+    }
+  }
+}

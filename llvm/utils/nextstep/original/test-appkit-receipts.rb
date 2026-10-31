@@ -143,4 +143,36 @@ class AppKitReceiptsTest < Minitest::Test
     assert run.call.success?
     assert File.file?(archive)
   end
+
+  def test_wrap_staging_rejects_symlinked_output_and_receipts
+    results = File.join(@dir, 'results')
+    source = File.join(@dir, 'source')
+    stage = File.join(@dir, 'wrap-stage')
+    [results, source, stage].each { |p| Dir.mkdir(p) }
+    %w[output.h status.log].each { |n| File.write(File.join(results, n), n) }
+    File.write(File.join(source, 'input.psw'), 'input')
+    pswrap, tar, receipt = %w[pswrap guest.tar guest.json].map { |n| p = File.join(@dir, n); File.write(p, n); p }
+    hash = ->(p) { Digest::SHA256.file(p).hexdigest }
+    manifest = File.join(@dir, 'wrap.json')
+    File.write(manifest, JSON.generate('pswrap_sha256' => hash.call(pswrap), 'tar_sha256' => hash.call(tar),
+      'receipt_sha256' => hash.call(receipt), 'status_sha256' => hash.call(File.join(results, 'status.log')),
+      'outputs' => {'output.h' => {'sha256' => hash.call(File.join(results, 'output.h')),
+                                  'source' => 'input.psw', 'source_sha256' => hash.call(File.join(source, 'input.psw'))}}))
+    sentinel = File.join(@dir, 'sentinel'); File.write(sentinel, 'unchanged')
+    ['', '.provenance.json', '.provenance.json.sha256'].each do |suffix|
+      link = File.join(stage, 'output.h' + suffix)
+      File.symlink(sentinel, link)
+      _out, err, status = Open3.capture3('ruby', File.join(__dir__, 'stage-appkit-wraps.rb'), stage, results, source, pswrap, tar, receipt, manifest)
+      refute status.success?
+      assert_match(/refusing symlink/, err)
+      assert_equal 'unchanged', File.read(sentinel)
+      File.unlink(link)
+    end
+    output = File.join(stage, 'output.h')
+    _out, _err, status = Open3.capture3('ruby', File.join(__dir__, 'stage-appkit-wraps.rb'), stage, results, source, pswrap, tar, receipt, manifest)
+    assert status.success?
+    input = File.join(source, 'input.psw'); t = File.mtime(input)
+    File.write(input, 'changed'); File.utime(t, t, input)
+    refute check('--check', output).success?
+  end
 end

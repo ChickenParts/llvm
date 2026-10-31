@@ -32,3 +32,19 @@ receipts recording the archived grammar and skeleton inputs. The
 `nextstep-original-appkit-generators` target links all three M68k tools and
 checks their receipts. It does not establish that pswrap outputs or AppKit
 objects have executed in a guest.
+
+Source-built pswrap was run in the NeXTSTEP guest on all eight original wrap
+inputs with the AppKit Makefile flags `-a -r -S shlib.h`; all eight command
+statuses were zero. The extracted result tar SHA-256 is
+`584f46655492ab0e02bb863e21d461c64333bd75fc6cf66cc677cbefa0fd77eb`.
+The pinned extraction receipt records the guest kernel, executable, input tar,
+runner, and frozen disk evidence. Set `NEXT_APPKIT_WRAP_RESULTS_DIR`,
+`NEXT_APPKIT_WRAP_RESULTS_TAR`, and `NEXT_APPKIT_WRAP_RECEIPT` to those guest
+results and evidence to enable `nextstep-original-appkit-wraps` and 20 more
+historical AppKit classes. Each generated file is byte-staged with its own
+receipt covering the source wrap, pswrap executable, status log, tar, and
+extraction receipt; the object targets recheck these receipts on every run.
+With the qualified MIG inputs, the four historical object groups compile 80 of
+the original 115 `.m` files. This is object compilation, not an AppKit link or
+runtime acceptance. The remaining sources require further original interfaces
+or resolution of compiler/source diagnostics.

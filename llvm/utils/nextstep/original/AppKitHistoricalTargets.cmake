@@ -28,7 +28,33 @@ set(historical_compile "${CMAKE_CURRENT_LIST_DIR}/compile-libm-provider.rb")
 set(historical_receipts "${CMAKE_CURRENT_LIST_DIR}/check-appkit-receipts.rb")
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${historical_manifest}")
 file(READ "${historical_manifest}" historical_json)
+set(NEXT_APPKIT_WRAP_RESULTS_DIR "" CACHE PATH "Guest pswrap result files")
+set(NEXT_APPKIT_WRAP_RESULTS_TAR "" CACHE FILEPATH "Guest pswrap result tar")
+set(NEXT_APPKIT_WRAP_RECEIPT "" CACHE FILEPATH "Guest pswrap extraction receipt")
+if(NEXT_APPKIT_WRAP_RESULTS_DIR AND NEXT_APPKIT_WRAP_RESULTS_TAR AND NEXT_APPKIT_WRAP_RECEIPT AND TARGET nextstep-original-appkit-pswrap)
+  set(wrap_stage "${CMAKE_BINARY_DIR}/appkit-wraps")
+  set(wrap_manifest "${CMAKE_CURRENT_LIST_DIR}/appkit-wrap-guest-inputs.json")
+  set(wrap_helper "${CMAKE_CURRENT_LIST_DIR}/stage-appkit-wraps.rb")
+  file(READ "${wrap_manifest}" wrap_json)
+  set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${wrap_manifest}")
+  string(JSON wrap_count LENGTH "${wrap_json}" outputs)
+  math(EXPR wrap_last "${wrap_count} - 1")
+  foreach(index RANGE 0 ${wrap_last})
+    string(JSON name MEMBER "${wrap_json}" outputs ${index})
+    string(JSON wrap_source GET "${wrap_json}" outputs "${name}" source)
+    list(APPEND wrap_files "${wrap_stage}/${name}")
+    list(APPEND wrap_inputs "${NEXT_APPKIT_WRAP_RESULTS_DIR}/${name}" "${NEXT_SOURCE_ROOT}/appkit-105.2/${wrap_source}")
+  endforeach()
+  add_custom_command(OUTPUT ${wrap_files}
+    COMMAND "${NEXT_RUBY}" "${wrap_helper}" "${wrap_stage}" "${NEXT_APPKIT_WRAP_RESULTS_DIR}" "${NEXT_SOURCE_ROOT}/appkit-105.2"
+      "${generator_dir}/pswrap" "${NEXT_APPKIT_WRAP_RESULTS_TAR}" "${NEXT_APPKIT_WRAP_RECEIPT}" "${wrap_manifest}"
+    DEPENDS ${wrap_inputs} "${NEXT_APPKIT_WRAP_RESULTS_DIR}/status.log" "${generator_dir}/pswrap" "${NEXT_APPKIT_WRAP_RESULTS_TAR}"
+      "${NEXT_APPKIT_WRAP_RECEIPT}" "${wrap_manifest}" "${wrap_helper}" "${historical_receipts}" nextstep-original-appkit-pswrap VERBATIM)
+  add_custom_target(nextstep-original-appkit-wraps
+    COMMAND "${NEXT_RUBY}" "${historical_receipts}" --check ${wrap_files} DEPENDS ${wrap_files} VERBATIM)
+endif()
 add_custom_target(nextstep-original-appkit-historical-headers
+  COMMAND "${NEXT_RUBY}" "${CMAKE_CURRENT_LIST_DIR}/guard-appkit-output.rb" "${CMAKE_BINARY_DIR}/appkit-historical"
   COMMAND "${NEXT_RUBY}" "${historical_helper}" "${NEXT_SOURCE_ROOT}" "${NEXT_APPKIT_DPS_ROOT}" "${CMAKE_BINARY_DIR}" "${historical_manifest}" VERBATIM)
 set(historical_mig_include)
 set(historical_mig_dependency)
@@ -53,8 +79,17 @@ foreach(pair PUBLIC_CLASSES:public LOCAL_CLASSES:local PRIVATE_CLASSES:private O
     if(NOT missing_mig AND needs_mig AND NOT NEXT_LIBC_MACH_MIG_DIR)
       continue()
     endif()
+    string(JSON needs_wraps ERROR_VARIABLE missing_wraps GET "${historical_json}" groups "${group}" "${name}" requires_wraps)
+    if(NOT missing_wraps AND needs_wraps AND NOT TARGET nextstep-original-appkit-wraps)
+      continue()
+    endif()
     string(JSON qualifier GET "${historical_json}" groups "${group}" "${name}" qualifier_compat)
     set(extra)
+    set(wrap_dependency)
+    if(NOT missing_wraps AND needs_wraps)
+      list(APPEND extra "-I${wrap_stage}")
+      set(wrap_dependency nextstep-original-appkit-wraps)
+    endif()
     if(qualifier)
       list(APPEND extra -fnext-pointer-target-qualifier-compat)
     endif()
@@ -73,7 +108,7 @@ foreach(pair PUBLIC_CLASSES:public LOCAL_CLASSES:local PRIVATE_CLASSES:private O
         ${extra} $<TARGET_PROPERTY:next_original_common_policy,INTERFACE_COMPILE_OPTIONS>
         -MD -MF "${object}.d" -c "${source}" -o "${object}"
       COMMAND "${NEXT_RUBY}" "${historical_receipts}" --seal "${object}"
-      DEPENDS "${source}" "${NEXT_CLANG}" "${historical_compile}" "${historical_receipts}" nextstep-original-appkit-historical-headers ${historical_mig_dependency}
+      DEPENDS "${source}" "${NEXT_CLANG}" "${historical_compile}" "${historical_receipts}" nextstep-original-appkit-historical-headers ${historical_mig_dependency} ${wrap_dependency}
       DEPFILE "${object}.d" COMMAND_EXPAND_LISTS VERBATIM)
     list(APPEND group_objects "${object}")
   endforeach()
