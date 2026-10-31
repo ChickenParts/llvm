@@ -1058,3 +1058,30 @@ or unextracted sources.
 objects also have no generated wrap header dependencies and use the same input
 checks and compiler receipts. Neither target claims that the remaining group
 members compile.
+
+The baseline `appkit-compile-inventory-20261031.json` records an actual O0
+object compilation attempt for each of the Makefile's 115 Objective-C group
+members, with the first diagnostic, source hash, and exact compiler arguments.
+It uses the initial SDK profile above, without generated wrap headers or
+historical header overlays. At that profile, six compiled: three private and
+three other files; 98 first failed on missing root-level `zone.h`, five on
+`sys/port.h`, two on `sys/message.h`, two on `imageWraps.h`, and one each on
+`publicWraps.h` and `privateWraps.h`. Later errors may be hidden by these first
+failures. Diagnostic logs were retained with the experiment under
+`/mnt/build/llvm/nextstep-bringup/appkit-build-20261031/inventory`.
+
+The archive contains `NeXTDPS/pswrap-117.0.2` with the generator source,
+`lexer.l`, `pswparser.y`, and the `systemnames.ps` and `sysnames2c.awk` inputs.
+The AppKit recipe passes `-a -r -S shlib.h` and generates headers and C or
+Objective-C from two `.psw` and six `.pswm` inputs. An unmodified 64-bit host
+build is not valid: the generator stores pointers in an `int` token field.
+The historic 32-bit generator and its lexer/parser toolchain still need a
+qualified build and execution before their outputs can be used.
+
+The archived libc `zone.h` is byte-identical to the SDK's `objc/zone.h`, but
+archived Objective-C and AppKit headers use the root-level name. In a separate
+probe using original objc-34, dpsclient-49, libc-34.1 and mk-108.1 headers,
+with both names resolving to the same original file, `rect.m` proceeds past
+the zone and missing kernel headers. It then reports conflicting `abort`
+declarations in the archived libc `stdlib.h` and `libc.h`; no source or compiler
+adaptation has been applied.

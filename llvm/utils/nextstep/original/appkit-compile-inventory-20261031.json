@@ -1,0 +1,942 @@
+{
+  "makefile_sha256": "b3154c005ebb65c76cc09221fe5dd2cfe79f263f4d8113fde0a5681e82abd92d",
+  "compiler_sha256": "e251a04202c1152ee89c09032b4ac9b33463ac3a6f15e5a1ff68cd6e292f24f9",
+  "arguments": [
+    "/mnt/build/llvm/metachicken-llvm/bin/clang",
+    "--target=m68k-next-nextstep",
+    "--sysroot=/mnt/build/llvm/nextstep-bringup/sdk-nextstep31",
+    "-mcpu=M68040",
+    "-std=gnu89",
+    "-fcommon",
+    "-fwritable-strings",
+    "-fno-builtin",
+    "-fno-stack-protector",
+    "-fno-pic",
+    "-fno-unwind-tables",
+    "-fno-asynchronous-unwind-tables",
+    "-O0",
+    "-I/home/blanham/projects/NeXT/references/original-source/NeXTSrc/appkit-105.2"
+  ],
+  "results": [
+    {
+      "group": "PUBLIC_CLASSES",
+      "source": "ActionCell.m",
+      "source_sha256": "69a915af38bb3ba38cfc3627c6576ad25c239ead6cc8f446062ae64b0cf7757d",
+      "exit_status": 1,
+      "first_error": "/home/blanham/projects/NeXT/references/original-source/NeXTSrc/appkit-105.2/appkitPrivate.h:17:9: fatal error: 'zone.h' file not found",
+      "object_sha256": null
+    },
+    {
+      "group": "PUBLIC_CLASSES",
+      "source": "Application.m",
+      "source_sha256": "7b429776e0fa0cd271aa4e376d315a137f3e7a275657b71d27e324c2e2edac78",
+      "exit_status": 1,
+      "first_error": "/home/blanham/projects/NeXT/references/original-source/NeXTSrc/appkit-105.2/appkitPrivate.h:17:9: fatal error: 'zone.h' file not found",
+      "object_sha256": null
+    },
+    {
+      "group": "PUBLIC_CLASSES",
+      "source": "Bitmap.m",
+      "source_sha256": "e4e16d29b8b93cc6ae7b267f7a213083051aea38b2526843bd30f29f9dd8e8e7",
+      "exit_status": 1,
+      "first_error": "/home/blanham/projects/NeXT/references/original-source/NeXTSrc/appkit-105.2/appkitPrivate.h:17:9: fatal error: 'zone.h' file not found",
+      "object_sha256": null
+    },
+    {
+      "group": "PUBLIC_CLASSES",
+      "source": "Box.m",
+      "source_sha256": "08c1899c03433bb4361cb686c82eab2b8d9752a9820f42983a8df040f32612f7",
+      "exit_status": 1,
+      "first_error": "/home/blanham/projects/NeXT/references/original-source/NeXTSrc/appkit-105.2/appkitPrivate.h:17:9: fatal error: 'zone.h' file not found",
+      "object_sha256": null
+    },
+    {
+      "group": "PUBLIC_CLASSES",
+      "source": "Button.m",
+      "source_sha256": "011e07b70fc6ff5c95f553df8372bade74641ad56df4da065f82e299d2b272e5",
+      "exit_status": 1,
+      "first_error": "/home/blanham/projects/NeXT/references/original-source/NeXTSrc/appkit-105.2/appkitPrivate.h:17:9: fatal error: 'zone.h' file not found",
+      "object_sha256": null
+    },
+    {
+      "group": "PUBLIC_CLASSES",
+      "source": "ButtonCell.m",
+      "source_sha256": "23d02a7a2d0cfe3d55844e885523ed93e5b988c0afe1a58da2b7decf34cfbb9c",
+      "exit_status": 1,
+      "first_error": "/home/blanham/projects/NeXT/references/original-source/NeXTSrc/appkit-105.2/appkitPrivate.h:17:9: fatal error: 'zone.h' file not found",
+      "object_sha256": null
+    },
+    {
+      "group": "PUBLIC_CLASSES",
+      "source": "Cell.m",
+      "source_sha256": "adbc2378bc1217c3a6b3b8748b30056d9f63938b9af924ab0f312d464b6e3c5b",
+      "exit_status": 1,
+      "first_error": "/home/blanham/projects/NeXT/references/original-source/NeXTSrc/appkit-105.2/appkitPrivate.h:17:9: fatal error: 'zone.h' file not found",
+      "object_sha256": null
+    },
+    {
+      "group": "PUBLIC_CLASSES",
+      "source": "ChoosePrinter.m",
+      "source_sha256": "a2f5751c9f54f93b922eeb6404a4fd7882eba9bb476ec664a66a98852c96cfa9",
+      "exit_status": 1,
+      "first_error": "/home/blanham/projects/NeXT/references/original-source/NeXTSrc/appkit-105.2/appkitPrivate.h:17:9: fatal error: 'zone.h' file not found",
+      "object_sha256": null
+    },
+    {
+      "group": "PUBLIC_CLASSES",
+      "source": "ClipView.m",
+      "source_sha256": "7308a732086e17a0e39b33664f50cb79ba09acc95a93a442f045fbb91f15b778",
+      "exit_status": 1,
+      "first_error": "/home/blanham/projects/NeXT/references/original-source/NeXTSrc/appkit-105.2/appkitPrivate.h:17:9: fatal error: 'zone.h' file not found",
+      "object_sha256": null
+    },
+    {
+      "group": "PUBLIC_CLASSES",
+      "source": "Control.m",
+      "source_sha256": "ed61e24acaeeb62754dfad52c240fd09f6164fc9ed4e82397146f377c84e0c0e",
+      "exit_status": 1,
+      "first_error": "/home/blanham/projects/NeXT/references/original-source/NeXTSrc/appkit-105.2/appkitPrivate.h:17:9: fatal error: 'zone.h' file not found",
+      "object_sha256": null
+    },
+    {
+      "group": "PUBLIC_CLASSES",
+      "source": "Cursor.m",
+      "source_sha256": "8d1316cdc677756547bdbefba6a0b6ea79516b199bb6eb53ed86a7486816b922",
+      "exit_status": 1,
+      "first_error": "/home/blanham/projects/NeXT/references/original-source/NeXTSrc/appkit-105.2/appkitPrivate.h:17:9: fatal error: 'zone.h' file not found",
+      "object_sha256": null
+    },
+    {
+      "group": "PUBLIC_CLASSES",
+      "source": "Font.m",
+      "source_sha256": "0d5bbcc07aabdefbedabf50243c2ff772e8b82ad3573fe3625d1cef52d0995dd",
+      "exit_status": 1,
+      "first_error": "/home/blanham/projects/NeXT/references/original-source/NeXTSrc/appkit-105.2/appkitPrivate.h:17:9: fatal error: 'zone.h' file not found",
+      "object_sha256": null
+    },
+    {
+      "group": "PUBLIC_CLASSES",
+      "source": "FontPanel.m",
+      "source_sha256": "ce92f1b3767d9be5ccefa72399c3addb37306c6cc79198a00e8d1a062675232d",
+      "exit_status": 1,
+      "first_error": "/home/blanham/projects/NeXT/references/original-source/NeXTSrc/appkit-105.2/appkitPrivate.h:17:9: fatal error: 'zone.h' file not found",
+      "object_sha256": null
+    },
+    {
+      "group": "PUBLIC_CLASSES",
+      "source": "FontManager.m",
+      "source_sha256": "ff0070e7f9f58b52032a69d328da5f101e4e63dec46e6700023554a31fe0f046",
+      "exit_status": 1,
+      "first_error": "/home/blanham/projects/NeXT/references/original-source/NeXTSrc/appkit-105.2/appkitPrivate.h:17:9: fatal error: 'zone.h' file not found",
+      "object_sha256": null
+    },
+    {
+      "group": "PUBLIC_CLASSES",
+      "source": "Form.m",
+      "source_sha256": "0e35c53e7943037087e85a77249c50c4a8003a66243efd1549af1d3dff569456",
+      "exit_status": 1,
+      "first_error": "/home/blanham/projects/NeXT/references/original-source/NeXTSrc/appkit-105.2/appkitPrivate.h:17:9: fatal error: 'zone.h' file not found",
+      "object_sha256": null
+    },
+    {
+      "group": "PUBLIC_CLASSES",
+      "source": "FormCell.m",
+      "source_sha256": "8e9c54574d1213f7b9d88c530db5facc0ec875d3b713a893d0a7b0fd7b740721",
+      "exit_status": 1,
+      "first_error": "/home/blanham/projects/NeXT/references/original-source/NeXTSrc/appkit-105.2/appkitPrivate.h:17:9: fatal error: 'zone.h' file not found",
+      "object_sha256": null
+    },
+    {
+      "group": "PUBLIC_CLASSES",
+      "source": "Listener.m",
+      "source_sha256": "cbb0f16c2f9b1afb158610daf0e02b6afeeba18e325df6b1aec445e7869ad27c",
+      "exit_status": 1,
+      "first_error": "/home/blanham/projects/NeXT/references/original-source/NeXTSrc/appkit-105.2/appkitPrivate.h:17:9: fatal error: 'zone.h' file not found",
+      "object_sha256": null
+    },
+    {
+      "group": "PUBLIC_CLASSES",
+      "source": "Matrix.m",
+      "source_sha256": "c681341570e74248a60008e36f5b1a607ec58eb997da899f31a635fce99a3b68",
+      "exit_status": 1,
+      "first_error": "/home/blanham/projects/NeXT/references/original-source/NeXTSrc/appkit-105.2/appkitPrivate.h:17:9: fatal error: 'zone.h' file not found",
+      "object_sha256": null
+    },
+    {
+      "group": "PUBLIC_CLASSES",
+      "source": "Menu.m",
+      "source_sha256": "cd4eafc126af65083ebcbe5082bd9b7022fbe57d69dc012f6117f79ad83386e9",
+      "exit_status": 1,
+      "first_error": "/home/blanham/projects/NeXT/references/original-source/NeXTSrc/appkit-105.2/appkitPrivate.h:17:9: fatal error: 'zone.h' file not found",
+      "object_sha256": null
+    },
+    {
+      "group": "PUBLIC_CLASSES",
+      "source": "MenuCell.m",
+      "source_sha256": "64de685f05a4f8faa817d538d6176d70885510b6951e25c58ded81eb9bcb3846",
+      "exit_status": 1,
+      "first_error": "/home/blanham/projects/NeXT/references/original-source/NeXTSrc/appkit-105.2/appkitPrivate.h:17:9: fatal error: 'zone.h' file not found",
+      "object_sha256": null
+    },
+    {
+      "group": "PUBLIC_CLASSES",
+      "source": "NXBrowser.m",
+      "source_sha256": "337ba9e0af647e95e1c4db06d9a22d3e941d4fc29ad4f047387dc4f30d0dec40",
+      "exit_status": 1,
+      "first_error": "/home/blanham/projects/NeXT/references/original-source/NeXTSrc/appkit-105.2/appkitPrivate.h:17:9: fatal error: 'zone.h' file not found",
+      "object_sha256": null
+    },
+    {
+      "group": "PUBLIC_CLASSES",
+      "source": "NXBrowserCell.m",
+      "source_sha256": "abd3906c2cf37b4f02560c3884880162b299ff5a014292d356e4c74bf87dea62",
+      "exit_status": 1,
+      "first_error": "/home/blanham/projects/NeXT/references/original-source/NeXTSrc/appkit-105.2/NXBrowserCell.m:19:9: fatal error: 'zone.h' file not found",
+      "object_sha256": null
+    },
+    {
+      "group": "PUBLIC_CLASSES",
+      "source": "NXColorPanel.m",
+      "source_sha256": "9bdb2934ff001aa20bc36afce207f37a5b2eafc42b8fb10272144a02e9dff9dc",
+      "exit_status": 1,
+      "first_error": "/home/blanham/projects/NeXT/references/original-source/NeXTSrc/appkit-105.2/appkitPrivate.h:17:9: fatal error: 'zone.h' file not found",
+      "object_sha256": null
+    },
+    {
+      "group": "PUBLIC_CLASSES",
+      "source": "NXColorWell.m",
+      "source_sha256": "7c7a3ca0d29cbf1af4d5c3aaddf674b9c061b892907d209dfe8f99eca4ca0f0c",
+      "exit_status": 1,
+      "first_error": "/home/blanham/projects/NeXT/references/original-source/NeXTSrc/appkit-105.2/appkitPrivate.h:17:9: fatal error: 'zone.h' file not found",
+      "object_sha256": null
+    },
+    {
+      "group": "PUBLIC_CLASSES",
+      "source": "NXImage.m",
+      "source_sha256": "375f115ae709ccaa79b9a34ac0c15dcb7222df16de32931f6c03ba8ff742eeb4",
+      "exit_status": 1,
+      "first_error": "/home/blanham/projects/NeXT/references/original-source/NeXTSrc/appkit-105.2/NXImage.m:13:9: fatal error: 'imageWraps.h' file not found",
+      "object_sha256": null
+    },
+    {
+      "group": "PUBLIC_CLASSES",
+      "source": "NXImageRep.m",
+      "source_sha256": "6060005e67978e714fe026f55767c71674d29db8f414b5665fe1f5750936a066",
+      "exit_status": 1,
+      "first_error": "/home/blanham/projects/NeXT/references/original-source/NeXTSrc/appkit-105.2/NXImageRep.m:13:9: fatal error: 'imageWraps.h' file not found",
+      "object_sha256": null
+    },
+    {
+      "group": "PUBLIC_CLASSES",
+      "source": "NXJournaler.m",
+      "source_sha256": "4f56a9664e7b37e885baa704ce3b7757eee570f2bdd9954cf0e2684908d9d0fc",
+      "exit_status": 1,
+      "first_error": "/home/blanham/projects/NeXT/references/original-source/NeXTSrc/appkit-105.2/Listener.h:8:9: fatal error: 'sys/port.h' file not found",
+      "object_sha256": null
+    },
+    {
+      "group": "PUBLIC_CLASSES",
+      "source": "NXSplitView.m",
+      "source_sha256": "346d71f472ee993d9a4d7ef4709793f6c3a2f1c852551945faf0e1c5a67b464a",
+      "exit_status": 1,
+      "first_error": "/home/blanham/projects/NeXT/references/original-source/NeXTSrc/appkit-105.2/NXSplitView.m:17:9: fatal error: 'zone.h' file not found",
+      "object_sha256": null
+    },
+    {
+      "group": "PUBLIC_CLASSES",
+      "source": "OpenPanel.m",
+      "source_sha256": "c06035fcb414d0ffca165a68ccd3cfecc38f6c8451157ad413452a712a138fad",
+      "exit_status": 1,
+      "first_error": "/home/blanham/projects/NeXT/references/original-source/NeXTSrc/appkit-105.2/appkitPrivate.h:17:9: fatal error: 'zone.h' file not found",
+      "object_sha256": null
+    },
+    {
+      "group": "PUBLIC_CLASSES",
+      "source": "PageLayout.m",
+      "source_sha256": "a13e372228b23af88ce0716dd1e0b61b50bd04e15b3881d46ae305809186d59d",
+      "exit_status": 1,
+      "first_error": "/home/blanham/projects/NeXT/references/original-source/NeXTSrc/appkit-105.2/appkitPrivate.h:17:9: fatal error: 'zone.h' file not found",
+      "object_sha256": null
+    },
+    {
+      "group": "PUBLIC_CLASSES",
+      "source": "Panel.m",
+      "source_sha256": "9824b9bfb228b1a295d0bd176ba4dd60bb2e19803725e04cd547db745d9880a6",
+      "exit_status": 1,
+      "first_error": "/home/blanham/projects/NeXT/references/original-source/NeXTSrc/appkit-105.2/appkitPrivate.h:17:9: fatal error: 'zone.h' file not found",
+      "object_sha256": null
+    },
+    {
+      "group": "PUBLIC_CLASSES",
+      "source": "Pasteboard.m",
+      "source_sha256": "7668258df386741c118f289c9cf8f12d12dfafe03238ca0590d4d774d3f643e6",
+      "exit_status": 1,
+      "first_error": "/home/blanham/projects/NeXT/references/original-source/NeXTSrc/appkit-105.2/appkitPrivate.h:17:9: fatal error: 'zone.h' file not found",
+      "object_sha256": null
+    },
+    {
+      "group": "PUBLIC_CLASSES",
+      "source": "PopUpList.m",
+      "source_sha256": "e6863a1fa6dc878af4b08dcb301f86fd29a5ffaa4366b842c2ece89468462b0c",
+      "exit_status": 1,
+      "first_error": "/home/blanham/projects/NeXT/references/original-source/NeXTSrc/appkit-105.2/appkitPrivate.h:17:9: fatal error: 'zone.h' file not found",
+      "object_sha256": null
+    },
+    {
+      "group": "PUBLIC_CLASSES",
+      "source": "PrintInfo.m",
+      "source_sha256": "bc96a8fea9e33e0f4d9b8d48b2e98f0ff0a94e313febc188572d76e6643e39b7",
+      "exit_status": 1,
+      "first_error": "/home/blanham/projects/NeXT/references/original-source/NeXTSrc/appkit-105.2/appkitPrivate.h:17:9: fatal error: 'zone.h' file not found",
+      "object_sha256": null
+    },
+    {
+      "group": "PUBLIC_CLASSES",
+      "source": "PrintPanel.m",
+      "source_sha256": "6fb10ac41e9b68fcf82dd14e02ca4287ebdaa1fca9b7f4906c90ba7b4a4b8e81",
+      "exit_status": 1,
+      "first_error": "/home/blanham/projects/NeXT/references/original-source/NeXTSrc/appkit-105.2/appkitPrivate.h:17:9: fatal error: 'zone.h' file not found",
+      "object_sha256": null
+    },
+    {
+      "group": "PUBLIC_CLASSES",
+      "source": "Responder.m",
+      "source_sha256": "c31f1f55db3d6990b74a17bbc66207784ed513f549d30a367a415a060b0c156c",
+      "exit_status": 1,
+      "first_error": "/home/blanham/projects/NeXT/references/original-source/NeXTSrc/appkit-105.2/Responder.m:14:9: fatal error: 'publicWraps.h' file not found",
+      "object_sha256": null
+    },
+    {
+      "group": "PUBLIC_CLASSES",
+      "source": "SavePanel.m",
+      "source_sha256": "e3d455e7c075ac0416190eae39867fdc1a38a2bdae7b2270c6871bf20ea51ba0",
+      "exit_status": 1,
+      "first_error": "/home/blanham/projects/NeXT/references/original-source/NeXTSrc/appkit-105.2/appkitPrivate.h:17:9: fatal error: 'zone.h' file not found",
+      "object_sha256": null
+    },
+    {
+      "group": "PUBLIC_CLASSES",
+      "source": "ScrollView.m",
+      "source_sha256": "5d690d3cf943bb49e9ad4ac6d31c45e61bb2c9febe73666f534dcc9c4dc9b83c",
+      "exit_status": 1,
+      "first_error": "/home/blanham/projects/NeXT/references/original-source/NeXTSrc/appkit-105.2/appkitPrivate.h:17:9: fatal error: 'zone.h' file not found",
+      "object_sha256": null
+    },
+    {
+      "group": "PUBLIC_CLASSES",
+      "source": "Scroller.m",
+      "source_sha256": "0b029d6b8d3084c97735d8330efef1bd97c11013e77a184e77d5163d19102075",
+      "exit_status": 1,
+      "first_error": "/home/blanham/projects/NeXT/references/original-source/NeXTSrc/appkit-105.2/appkitPrivate.h:17:9: fatal error: 'zone.h' file not found",
+      "object_sha256": null
+    },
+    {
+      "group": "PUBLIC_CLASSES",
+      "source": "SelectionCell.m",
+      "source_sha256": "f56bd2d2f70a197ea02d764bb027ad7c4b0e2c088253103a9abd723303fb0054",
+      "exit_status": 1,
+      "first_error": "/home/blanham/projects/NeXT/references/original-source/NeXTSrc/appkit-105.2/appkitPrivate.h:17:9: fatal error: 'zone.h' file not found",
+      "object_sha256": null
+    },
+    {
+      "group": "PUBLIC_CLASSES",
+      "source": "Slider.m",
+      "source_sha256": "1a95323cb3129491538af8ff421652eed037f093b961c2be9af50193420e5ceb",
+      "exit_status": 1,
+      "first_error": "/home/blanham/projects/NeXT/references/original-source/NeXTSrc/appkit-105.2/appkitPrivate.h:17:9: fatal error: 'zone.h' file not found",
+      "object_sha256": null
+    },
+    {
+      "group": "PUBLIC_CLASSES",
+      "source": "SliderCell.m",
+      "source_sha256": "050ab50ff00613d9839decbba9881252f1fbc02f3da9c28dd59b35f1c6ccce5f",
+      "exit_status": 1,
+      "first_error": "/home/blanham/projects/NeXT/references/original-source/NeXTSrc/appkit-105.2/appkitPrivate.h:17:9: fatal error: 'zone.h' file not found",
+      "object_sha256": null
+    },
+    {
+      "group": "PUBLIC_CLASSES",
+      "source": "Speaker.m",
+      "source_sha256": "0de9028be5a248011296863461716f0d85275f1b533dd7421ecc517a67fafa80",
+      "exit_status": 1,
+      "first_error": "/home/blanham/projects/NeXT/references/original-source/NeXTSrc/appkit-105.2/appkitPrivate.h:17:9: fatal error: 'zone.h' file not found",
+      "object_sha256": null
+    },
+    {
+      "group": "PUBLIC_CLASSES",
+      "source": "Text.m",
+      "source_sha256": "f541618a1d8f43b83c965daa38ed57c25e2672756aab94c3aa242ba4147fc179",
+      "exit_status": 1,
+      "first_error": "/home/blanham/projects/NeXT/references/original-source/NeXTSrc/appkit-105.2/chunk.h:7:9: fatal error: 'zone.h' file not found",
+      "object_sha256": null
+    },
+    {
+      "group": "PUBLIC_CLASSES",
+      "source": "TextField.m",
+      "source_sha256": "f53a5fd72c05865c4847ec49dd98a601074e64e1c24c6a70a117090c1cb19407",
+      "exit_status": 1,
+      "first_error": "/home/blanham/projects/NeXT/references/original-source/NeXTSrc/appkit-105.2/appkitPrivate.h:17:9: fatal error: 'zone.h' file not found",
+      "object_sha256": null
+    },
+    {
+      "group": "PUBLIC_CLASSES",
+      "source": "TextFieldCell.m",
+      "source_sha256": "b8ace1635be719c981faaaa6a8954c7207ad4fc6073ca1defcaf3bcf3f981043",
+      "exit_status": 1,
+      "first_error": "/home/blanham/projects/NeXT/references/original-source/NeXTSrc/appkit-105.2/appkitPrivate.h:17:9: fatal error: 'zone.h' file not found",
+      "object_sha256": null
+    },
+    {
+      "group": "PUBLIC_CLASSES",
+      "source": "View.m",
+      "source_sha256": "76a541b6141f3a1bebe6cf64c61ba12b5cc152471088c92c10ec2bd19884cffa",
+      "exit_status": 1,
+      "first_error": "/home/blanham/projects/NeXT/references/original-source/NeXTSrc/appkit-105.2/appkitPrivate.h:17:9: fatal error: 'zone.h' file not found",
+      "object_sha256": null
+    },
+    {
+      "group": "PUBLIC_CLASSES",
+      "source": "Window.m",
+      "source_sha256": "7dbe0c1ea599397d2a089f15c22688d794c10394f3ec8569b6bf5cd392d1af01",
+      "exit_status": 1,
+      "first_error": "/home/blanham/projects/NeXT/references/original-source/NeXTSrc/appkit-105.2/appkitPrivate.h:17:9: fatal error: 'zone.h' file not found",
+      "object_sha256": null
+    },
+    {
+      "group": "LOCAL_CLASSES",
+      "source": "ColumnCell.m",
+      "source_sha256": "92d76d9422b4f913f89fd276560e88d185d52ac1188e315681f9a25bfbb42a37",
+      "exit_status": 1,
+      "first_error": "/home/blanham/projects/NeXT/references/original-source/NeXTSrc/appkit-105.2/appkitPrivate.h:17:9: fatal error: 'zone.h' file not found",
+      "object_sha256": null
+    },
+    {
+      "group": "LOCAL_CLASSES",
+      "source": "CustomObject.m",
+      "source_sha256": "da5dbbd2c08a2edbdee7304f5fe8eca20b7050fe88ca8c9b40d866ffc996bf72",
+      "exit_status": 1,
+      "first_error": "/home/blanham/projects/NeXT/references/original-source/NeXTSrc/appkit-105.2/appkitPrivate.h:17:9: fatal error: 'zone.h' file not found",
+      "object_sha256": null
+    },
+    {
+      "group": "LOCAL_CLASSES",
+      "source": "CustomView.m",
+      "source_sha256": "dddcfb1a3e4de2009d94481f10a18f7ed81a6cbcc2759ff6d1794a74b44377a8",
+      "exit_status": 1,
+      "first_error": "/home/blanham/projects/NeXT/references/original-source/NeXTSrc/appkit-105.2/appkitPrivate.h:17:9: fatal error: 'zone.h' file not found",
+      "object_sha256": null
+    },
+    {
+      "group": "LOCAL_CLASSES",
+      "source": "FrameView.m",
+      "source_sha256": "8b748c6c4e86bf5c92bb4e54095c44cf661bb4c384a843b2cd09273a376e9ade",
+      "exit_status": 1,
+      "first_error": "/home/blanham/projects/NeXT/references/original-source/NeXTSrc/appkit-105.2/appkitPrivate.h:17:9: fatal error: 'zone.h' file not found",
+      "object_sha256": null
+    },
+    {
+      "group": "LOCAL_CLASSES",
+      "source": "MenuTemplate.m",
+      "source_sha256": "502f005f7a0b919ee047fd7129b62d0a8fe894ee47822186cea65e56ecca3de4",
+      "exit_status": 1,
+      "first_error": "/home/blanham/projects/NeXT/references/original-source/NeXTSrc/appkit-105.2/appkitPrivate.h:17:9: fatal error: 'zone.h' file not found",
+      "object_sha256": null
+    },
+    {
+      "group": "LOCAL_CLASSES",
+      "source": "NXXYShow.m",
+      "source_sha256": "f7a643137ce43fe5ee49c0960bae3637ec61b400a2e633b4ac78902dffb11458",
+      "exit_status": 1,
+      "first_error": "/home/blanham/projects/NeXT/references/original-source/NeXTSrc/appkit-105.2/NXXYShow.m:15:9: fatal error: 'privateWraps.h' file not found",
+      "object_sha256": null
+    },
+    {
+      "group": "LOCAL_CLASSES",
+      "source": "NameTable.m",
+      "source_sha256": "0661c658d8d32a7978e4e522f5e0553064932f1ada4d917423d9beb74bafcc41",
+      "exit_status": 1,
+      "first_error": "/home/blanham/projects/NeXT/references/original-source/NeXTSrc/appkit-105.2/appkitPrivate.h:17:9: fatal error: 'zone.h' file not found",
+      "object_sha256": null
+    },
+    {
+      "group": "LOCAL_CLASSES",
+      "source": "NibData.m",
+      "source_sha256": "a7604f7eb740cd930754bb2217823bbac7f26fa28d3205f5cdf440dcf9edd457",
+      "exit_status": 1,
+      "first_error": "/home/blanham/projects/NeXT/references/original-source/NeXTSrc/appkit-105.2/appkitPrivate.h:17:9: fatal error: 'zone.h' file not found",
+      "object_sha256": null
+    },
+    {
+      "group": "LOCAL_CLASSES",
+      "source": "WindowTemplate.m",
+      "source_sha256": "84361771c4f43e40a0d6eee6953e5e120e85384d94efde1178cb5a8a8d96da2f",
+      "exit_status": 1,
+      "first_error": "/home/blanham/projects/NeXT/references/original-source/NeXTSrc/appkit-105.2/appkitPrivate.h:17:9: fatal error: 'zone.h' file not found",
+      "object_sha256": null
+    },
+    {
+      "group": "PRIVATE_CLASSES",
+      "source": "Alert.m",
+      "source_sha256": "1668f5bdccc8cd6314043528391cfd1d5a3d59918ee45e7fdde015b2b169e73b",
+      "exit_status": 1,
+      "first_error": "/home/blanham/projects/NeXT/references/original-source/NeXTSrc/appkit-105.2/appkitPrivate.h:17:9: fatal error: 'zone.h' file not found",
+      "object_sha256": null
+    },
+    {
+      "group": "PRIVATE_CLASSES",
+      "source": "TaggedCell.m",
+      "source_sha256": "a31f17d2450374a83f990bc29af58f7565bd561f71400bdbcef5b0a2c90294d6",
+      "exit_status": 1,
+      "first_error": "/home/blanham/projects/NeXT/references/original-source/NeXTSrc/appkit-105.2/appkitPrivate.h:17:9: fatal error: 'zone.h' file not found",
+      "object_sha256": null
+    },
+    {
+      "group": "PRIVATE_CLASSES",
+      "source": "FocusState.m",
+      "source_sha256": "f01930fd0b8c98fb6d37c7f1e96d8e3bd0a712292393fc313ee6ecca17e124a6",
+      "exit_status": 1,
+      "first_error": "/home/blanham/projects/NeXT/references/original-source/NeXTSrc/appkit-105.2/appkitPrivate.h:17:9: fatal error: 'zone.h' file not found",
+      "object_sha256": null
+    },
+    {
+      "group": "PRIVATE_CLASSES",
+      "source": "FontFile.m",
+      "source_sha256": "1577caa398a6e9d818d59425afe9c3d8d7a2ae18ec42c4bf20e4b94b92b76333",
+      "exit_status": 1,
+      "first_error": "/home/blanham/projects/NeXT/references/original-source/NeXTSrc/appkit-105.2/appkitPrivate.h:17:9: fatal error: 'zone.h' file not found",
+      "object_sha256": null
+    },
+    {
+      "group": "PRIVATE_CLASSES",
+      "source": "NXJournalListener.m",
+      "source_sha256": "b37f64545f329a88b7034c56cdc2f5699c402a6997af7e6c7f837f945fe72cee",
+      "exit_status": 1,
+      "first_error": "/home/blanham/projects/NeXT/references/original-source/NeXTSrc/appkit-105.2/Listener.h:8:9: fatal error: 'sys/port.h' file not found",
+      "object_sha256": null
+    },
+    {
+      "group": "PRIVATE_CLASSES",
+      "source": "NXJournalSpeaker.m",
+      "source_sha256": "b18184ec70dfc6d85e8f623ea05e3b11f9b55cb1b4c57f8a510efb53bbc90141",
+      "exit_status": 1,
+      "first_error": "/home/blanham/projects/NeXT/references/original-source/NeXTSrc/appkit-105.2/Listener.h:8:9: fatal error: 'sys/port.h' file not found",
+      "object_sha256": null
+    },
+    {
+      "group": "PRIVATE_CLASSES",
+      "source": "NXColorCell.m",
+      "source_sha256": "444993325cf5fe597a36305c7402277d79a3f28fbae1b1be8155b269f383fcaf",
+      "exit_status": 1,
+      "first_error": "/home/blanham/projects/NeXT/references/original-source/NeXTSrc/appkit-105.2/appkitPrivate.h:17:9: fatal error: 'zone.h' file not found",
+      "object_sha256": null
+    },
+    {
+      "group": "PRIVATE_CLASSES",
+      "source": "NXColorCustom.m",
+      "source_sha256": "05af67f3fb95019eb89ebdb4fa74499e5ffbe25407e0837adefb13b4701239db",
+      "exit_status": 1,
+      "first_error": "/home/blanham/projects/NeXT/references/original-source/NeXTSrc/appkit-105.2/appkitPrivate.h:17:9: fatal error: 'zone.h' file not found",
+      "object_sha256": null
+    },
+    {
+      "group": "PRIVATE_CLASSES",
+      "source": "NXColorPalette.m",
+      "source_sha256": "048b79f3b40cbb7cdd6a88c2c0d14e4b069bd86e7fdd93ddf29034d790c6ca14",
+      "exit_status": 1,
+      "first_error": "/home/blanham/projects/NeXT/references/original-source/NeXTSrc/appkit-105.2/appkitPrivate.h:17:9: fatal error: 'zone.h' file not found",
+      "object_sha256": null
+    },
+    {
+      "group": "PRIVATE_CLASSES",
+      "source": "NXColorPicker.m",
+      "source_sha256": "d260aeeefcb61fb1e3c937b3cd1afeae216fc7e1861e81125b6a34dd424aa624",
+      "exit_status": 1,
+      "first_error": "/home/blanham/projects/NeXT/references/original-source/NeXTSrc/appkit-105.2/appkitPrivate.h:17:9: fatal error: 'zone.h' file not found",
+      "object_sha256": null
+    },
+    {
+      "group": "PRIVATE_CLASSES",
+      "source": "NXColorSlider.m",
+      "source_sha256": "b76446e55182f34d2d757d8391c3fafa103e971f41d33b00b5b31ecc8c66ec18",
+      "exit_status": 1,
+      "first_error": "/home/blanham/projects/NeXT/references/original-source/NeXTSrc/appkit-105.2/appkitPrivate.h:17:9: fatal error: 'zone.h' file not found",
+      "object_sha256": null
+    },
+    {
+      "group": "PRIVATE_CLASSES",
+      "source": "NXColorSwatch.m",
+      "source_sha256": "f33257a04fa74c373a44db04337cb6247ae4c32275f46b85af7bcf07ece643f0",
+      "exit_status": 1,
+      "first_error": "/home/blanham/projects/NeXT/references/original-source/NeXTSrc/appkit-105.2/appkitPrivate.h:17:9: fatal error: 'zone.h' file not found",
+      "object_sha256": null
+    },
+    {
+      "group": "PRIVATE_CLASSES",
+      "source": "NXColorWheel.m",
+      "source_sha256": "a7d9d68c87e5f12a82a365f2869c1bd3cd6693e0c2dcd490cc888eb4f4411f33",
+      "exit_status": 1,
+      "first_error": "/home/blanham/projects/NeXT/references/original-source/NeXTSrc/appkit-105.2/appkitPrivate.h:17:9: fatal error: 'zone.h' file not found",
+      "object_sha256": null
+    },
+    {
+      "group": "PRIVATE_CLASSES",
+      "source": "NXLazyBrowserCell.m",
+      "source_sha256": "180c27554a347257103eceae053cae4e9244de77ab1d1e55fa8c4adb16122951",
+      "exit_status": 0,
+      "first_error": null,
+      "object_sha256": "3d14584603e175596f2eb91f6b833e664616c9ed111833a536004c09a858a1d2"
+    },
+    {
+      "group": "PRIVATE_CLASSES",
+      "source": "NXRulerView.m",
+      "source_sha256": "ca3d4200285f17ef54d6784faed45a459f4b934feee33e6739792a1fca596e32",
+      "exit_status": 1,
+      "first_error": "/home/blanham/projects/NeXT/references/original-source/NeXTSrc/appkit-105.2/appkitPrivate.h:17:9: fatal error: 'zone.h' file not found",
+      "object_sha256": null
+    },
+    {
+      "group": "PRIVATE_CLASSES",
+      "source": "PaperView.m",
+      "source_sha256": "0e127285deb700a85745d0928b663d1cade5e80d1f6a2654485c2054f5e1d397",
+      "exit_status": 1,
+      "first_error": "/home/blanham/projects/NeXT/references/original-source/NeXTSrc/appkit-105.2/appkitPrivate.h:17:9: fatal error: 'zone.h' file not found",
+      "object_sha256": null
+    },
+    {
+      "group": "PRIVATE_CLASSES",
+      "source": "PSMatrix.m",
+      "source_sha256": "9436c7028df16879263325a243f6c1bb6b7f6e8513961fd8c416dc9c2a9eeaeb",
+      "exit_status": 1,
+      "first_error": "/home/blanham/projects/NeXT/references/original-source/NeXTSrc/appkit-105.2/appkitPrivate.h:17:9: fatal error: 'zone.h' file not found",
+      "object_sha256": null
+    },
+    {
+      "group": "PRIVATE_CLASSES",
+      "source": "QueryCell.m",
+      "source_sha256": "50b79124d8479aaf453957e8da31909fcad3efe9d1714f605914990de58bae1d",
+      "exit_status": 0,
+      "first_error": null,
+      "object_sha256": "bf2ecba1282b4866b00982784b6e4864c83499a109c31120ae2141d02b2df4ae"
+    },
+    {
+      "group": "PRIVATE_CLASSES",
+      "source": "QueryText.m",
+      "source_sha256": "da0b1e08d2a0df51c0c24ee70010e20e09eb98a0115fa95cc733ca91a4b86696",
+      "exit_status": 1,
+      "first_error": "/home/blanham/projects/NeXT/references/original-source/NeXTSrc/appkit-105.2/appkitPrivate.h:17:9: fatal error: 'zone.h' file not found",
+      "object_sha256": null
+    },
+    {
+      "group": "PRIVATE_CLASSES",
+      "source": "NXFaxCoverView.m",
+      "source_sha256": "8b04ff79a692f3d6bcc364742bcd190af4d88e1b7393c6905c2fc23a672f210d",
+      "exit_status": 1,
+      "first_error": "/home/blanham/projects/NeXT/references/original-source/NeXTSrc/appkit-105.2/chunk.h:7:9: fatal error: 'zone.h' file not found",
+      "object_sha256": null
+    },
+    {
+      "group": "PRIVATE_CLASSES",
+      "source": "NXFaxPanel.m",
+      "source_sha256": "49b57c859cc1c00fb7edb4e737411131892b1b2607512819bc428e4c756bfd22",
+      "exit_status": 1,
+      "first_error": "/home/blanham/projects/NeXT/references/original-source/NeXTSrc/appkit-105.2/chunk.h:7:9: fatal error: 'zone.h' file not found",
+      "object_sha256": null
+    },
+    {
+      "group": "PRIVATE_CLASSES",
+      "source": "NXFaxPaperBox.m",
+      "source_sha256": "ddc3cfc130cab204ff57563af1c007a149be58e0b0aaffee8b1c5f008e2bfc0b",
+      "exit_status": 0,
+      "first_error": null,
+      "object_sha256": "2bd133f914d5351fae7570f7ccfedd56b2feba99ebdb204e5078a227a7f8ca8b"
+    },
+    {
+      "group": "PRIVATE_CLASSES",
+      "source": "NXFaxText.m",
+      "source_sha256": "3f5dd6aa4fe693417d3719ea8436ddb896b1e8d4fd333a145486d330af25591e",
+      "exit_status": 1,
+      "first_error": "/home/blanham/projects/NeXT/references/original-source/NeXTSrc/appkit-105.2/chunk.h:7:9: fatal error: 'zone.h' file not found",
+      "object_sha256": null
+    },
+    {
+      "group": "OTHER_MFILES",
+      "source": "appkit_globals.m",
+      "source_sha256": "e2b1671fe6cebfa75d07879cace10dc43b2d2ee1d85a41349be340d6fc4b399a",
+      "exit_status": 1,
+      "first_error": "/home/blanham/projects/NeXT/references/original-source/NeXTSrc/appkit-105.2/Listener.h:8:9: fatal error: 'sys/port.h' file not found",
+      "object_sha256": null
+    },
+    {
+      "group": "OTHER_MFILES",
+      "source": "appCache.m",
+      "source_sha256": "98dad1518b2c5a54c80c7832e6eee3348f6897bdfe43ab80199026ae6e2fdfaa",
+      "exit_status": 1,
+      "first_error": "/home/blanham/projects/NeXT/references/original-source/NeXTSrc/appkit-105.2/appkitPrivate.h:17:9: fatal error: 'zone.h' file not found",
+      "object_sha256": null
+    },
+    {
+      "group": "OTHER_MFILES",
+      "source": "appServicesMenu.m",
+      "source_sha256": "679a740d877fea287cfdb21f8eb2603e8c7d9844a4d365e34d0886b5ff165479",
+      "exit_status": 1,
+      "first_error": "/home/blanham/projects/NeXT/references/original-source/NeXTSrc/appkit-105.2/appkitPrivate.h:17:9: fatal error: 'zone.h' file not found",
+      "object_sha256": null
+    },
+    {
+      "group": "OTHER_MFILES",
+      "source": "appWindows.m",
+      "source_sha256": "61b9400579edb79cfce41766fcfae31e3e6ea18db622cb143875a68e4647ed2c",
+      "exit_status": 1,
+      "first_error": "/home/blanham/projects/NeXT/references/original-source/NeXTSrc/appkit-105.2/appkitPrivate.h:17:9: fatal error: 'zone.h' file not found",
+      "object_sha256": null
+    },
+    {
+      "group": "OTHER_MFILES",
+      "source": "color.m",
+      "source_sha256": "5b8f840dea3e486c3002250da0ed19f79fda0979fcf28c2cae780914d709f288",
+      "exit_status": 1,
+      "first_error": "/home/blanham/projects/NeXT/references/original-source/NeXTSrc/appkit-105.2/appkitPrivate.h:17:9: fatal error: 'zone.h' file not found",
+      "object_sha256": null
+    },
+    {
+      "group": "OTHER_MFILES",
+      "source": "epsUtil.m",
+      "source_sha256": "d33cdb346b851e6790f1a1d86cf5ca2331f75a4b66464bde25823e229f6d8758",
+      "exit_status": 0,
+      "first_error": null,
+      "object_sha256": "2924504bc43008fa906bcd21fc7b9974739e18592e9567c28eefd7f046d51608"
+    },
+    {
+      "group": "OTHER_MFILES",
+      "source": "errors.m",
+      "source_sha256": "a16e164dece77108ec743457ee09818268d93e9fea4efdf477bbb88198016403",
+      "exit_status": 1,
+      "first_error": "/home/blanham/projects/NeXT/references/original-source/NeXTSrc/appkit-105.2/appkitPrivate.h:17:9: fatal error: 'zone.h' file not found",
+      "object_sha256": null
+    },
+    {
+      "group": "OTHER_MFILES",
+      "source": "graphicArchiving.m",
+      "source_sha256": "41cd17bf78ca6532ad96865f44b91af28cd9319d086f441533882b87d314a0aa",
+      "exit_status": 1,
+      "first_error": "/home/blanham/projects/NeXT/references/original-source/NeXTSrc/appkit-105.2/appkitPrivate.h:17:9: fatal error: 'zone.h' file not found",
+      "object_sha256": null
+    },
+    {
+      "group": "OTHER_MFILES",
+      "source": "imageClient.m",
+      "source_sha256": "587c105e3fab879ccb56ee7d5a29cb186341f7f9b691ab94acc7cbd65c19c4af",
+      "exit_status": 1,
+      "first_error": "/home/blanham/projects/NeXT/references/original-source/NeXTSrc/appkit-105.2/imagemessage.h:1:9: fatal error: 'sys/message.h' file not found",
+      "object_sha256": null
+    },
+    {
+      "group": "OTHER_MFILES",
+      "source": "objectDelayedPerform.m",
+      "source_sha256": "6049fd9393c56485a11d30b79d46788ef839efec65d73fb8dd11ee838c165a30",
+      "exit_status": 1,
+      "first_error": "/home/blanham/projects/NeXT/references/original-source/NeXTSrc/appkit-105.2/objectDelayedPerform.m:17:9: fatal error: 'zone.h' file not found",
+      "object_sha256": null
+    },
+    {
+      "group": "OTHER_MFILES",
+      "source": "printSupport.m",
+      "source_sha256": "5790c9e7c1805f244cd037581a3fba2372343b4edb812f87eae118e166e21084",
+      "exit_status": 1,
+      "first_error": "/home/blanham/projects/NeXT/references/original-source/NeXTSrc/appkit-105.2/appkitPrivate.h:17:9: fatal error: 'zone.h' file not found",
+      "object_sha256": null
+    },
+    {
+      "group": "OTHER_MFILES",
+      "source": "rect.m",
+      "source_sha256": "6bbe9ea30f4bdf2468b1f2aedf042bd0610b15d3adf1104876eb4e22af1c3bfd",
+      "exit_status": 1,
+      "first_error": "/home/blanham/projects/NeXT/references/original-source/NeXTSrc/appkit-105.2/appkitPrivate.h:17:9: fatal error: 'zone.h' file not found",
+      "object_sha256": null
+    },
+    {
+      "group": "OTHER_MFILES",
+      "source": "systemUtils.m",
+      "source_sha256": "5a92d407d861058d2afa69679ae1738876b92815a8cc90e32067de22034da20d",
+      "exit_status": 1,
+      "first_error": "/home/blanham/projects/NeXT/references/original-source/NeXTSrc/appkit-105.2/appkitPrivate.h:17:9: fatal error: 'zone.h' file not found",
+      "object_sha256": null
+    },
+    {
+      "group": "OTHER_MFILES",
+      "source": "textEdit.m",
+      "source_sha256": "c18342cc368904f73686df5e3001d0ae0157cfbdf8a128c2a213165ff65a3686",
+      "exit_status": 1,
+      "first_error": "/home/blanham/projects/NeXT/references/original-source/NeXTSrc/appkit-105.2/chunk.h:7:9: fatal error: 'zone.h' file not found",
+      "object_sha256": null
+    },
+    {
+      "group": "OTHER_MFILES",
+      "source": "textEvent.m",
+      "source_sha256": "f39e3ffd830fe8b0908db7ce0f182b92cc7f2a01cfebfbc840cb843c53d3292f",
+      "exit_status": 1,
+      "first_error": "/home/blanham/projects/NeXT/references/original-source/NeXTSrc/appkit-105.2/chunk.h:7:9: fatal error: 'zone.h' file not found",
+      "object_sha256": null
+    },
+    {
+      "group": "OTHER_MFILES",
+      "source": "textLayout.m",
+      "source_sha256": "6b76b4857f603afe74f211f7a082f12bd0f9be67dbb95d8ed23facc7500b6716",
+      "exit_status": 1,
+      "first_error": "/home/blanham/projects/NeXT/references/original-source/NeXTSrc/appkit-105.2/chunk.h:7:9: fatal error: 'zone.h' file not found",
+      "object_sha256": null
+    },
+    {
+      "group": "OTHER_MFILES",
+      "source": "textPublic.m",
+      "source_sha256": "50ecb089d8c00d0c1ca4b0cb774ab72dd341c4a104e0f7eff70ccb2ceb00546b",
+      "exit_status": 1,
+      "first_error": "/home/blanham/projects/NeXT/references/original-source/NeXTSrc/appkit-105.2/chunk.h:7:9: fatal error: 'zone.h' file not found",
+      "object_sha256": null
+    },
+    {
+      "group": "OTHER_MFILES",
+      "source": "textRTF.m",
+      "source_sha256": "54bc6c1b135d1f656cf29517aaa2083c590441ef804378a6fa8ec6eba8b1bfa5",
+      "exit_status": 1,
+      "first_error": "/home/blanham/projects/NeXT/references/original-source/NeXTSrc/appkit-105.2/chunk.h:7:9: fatal error: 'zone.h' file not found",
+      "object_sha256": null
+    },
+    {
+      "group": "OTHER_MFILES",
+      "source": "textReplace.m",
+      "source_sha256": "84b80c6f70a405754a257e78665069ac1e7fba3852e9cf0aeb7163e6a607b894",
+      "exit_status": 1,
+      "first_error": "/home/blanham/projects/NeXT/references/original-source/NeXTSrc/appkit-105.2/chunk.h:7:9: fatal error: 'zone.h' file not found",
+      "object_sha256": null
+    },
+    {
+      "group": "OTHER_MFILES",
+      "source": "textReplaceUtil.m",
+      "source_sha256": "39160b97f4322a2d678ced633f4887647b3ceff5c388157dea0bd7e30fbfc2db",
+      "exit_status": 1,
+      "first_error": "/home/blanham/projects/NeXT/references/original-source/NeXTSrc/appkit-105.2/chunk.h:7:9: fatal error: 'zone.h' file not found",
+      "object_sha256": null
+    },
+    {
+      "group": "OTHER_MFILES",
+      "source": "textScanDraw.m",
+      "source_sha256": "aa9c9827e3f39f1e8b148ef4e9d7e3d83445249c6326eb4b65ff891cc6a602e4",
+      "exit_status": 1,
+      "first_error": "/home/blanham/projects/NeXT/references/original-source/NeXTSrc/appkit-105.2/chunk.h:7:9: fatal error: 'zone.h' file not found",
+      "object_sha256": null
+    },
+    {
+      "group": "OTHER_MFILES",
+      "source": "textSelect.m",
+      "source_sha256": "eb1f0247fb670eb5c940dfa33ac24fc04d4a63067e04b3004c3b123d7d77b0c2",
+      "exit_status": 1,
+      "first_error": "/home/blanham/projects/NeXT/references/original-source/NeXTSrc/appkit-105.2/chunk.h:7:9: fatal error: 'zone.h' file not found",
+      "object_sha256": null
+    },
+    {
+      "group": "OTHER_MFILES",
+      "source": "textSelectUtil.m",
+      "source_sha256": "7852aa8a334ccf3850cd4352b0609a6f01ed7178249767207338db8edcc05188",
+      "exit_status": 1,
+      "first_error": "/home/blanham/projects/NeXT/references/original-source/NeXTSrc/appkit-105.2/chunk.h:7:9: fatal error: 'zone.h' file not found",
+      "object_sha256": null
+    },
+    {
+      "group": "OTHER_MFILES",
+      "source": "textSpell.m",
+      "source_sha256": "ae70dfe91f58a011ef5fa2342e2a6c03a7512c00437e74cddaec51e5719240b9",
+      "exit_status": 1,
+      "first_error": "/home/blanham/projects/NeXT/references/original-source/NeXTSrc/appkit-105.2/appkitPrivate.h:17:9: fatal error: 'zone.h' file not found",
+      "object_sha256": null
+    },
+    {
+      "group": "OTHER_MFILES",
+      "source": "textStream.m",
+      "source_sha256": "19a3c7c3536b52fd487688fd982f6b45c7811c6ccc7224c6bb7be08daf19c6da",
+      "exit_status": 1,
+      "first_error": "/home/blanham/projects/NeXT/references/original-source/NeXTSrc/appkit-105.2/chunk.h:7:9: fatal error: 'zone.h' file not found",
+      "object_sha256": null
+    },
+    {
+      "group": "OTHER_MFILES",
+      "source": "textTabs.m",
+      "source_sha256": "886af8c0a91ef615908ff929635ce7a04dda65148d86f2f73b68cb48f9178f55",
+      "exit_status": 1,
+      "first_error": "/home/blanham/projects/NeXT/references/original-source/NeXTSrc/appkit-105.2/chunk.h:7:9: fatal error: 'zone.h' file not found",
+      "object_sha256": null
+    },
+    {
+      "group": "OTHER_MFILES",
+      "source": "textUtil.m",
+      "source_sha256": "ed7a3a51aea90368bcd240802a63d59c1374d74c5466aa73a9fb0e7e1afa83b5",
+      "exit_status": 1,
+      "first_error": "/home/blanham/projects/NeXT/references/original-source/NeXTSrc/appkit-105.2/appkitPrivate.h:17:9: fatal error: 'zone.h' file not found",
+      "object_sha256": null
+    },
+    {
+      "group": "OTHER_MFILES",
+      "source": "tiff.m",
+      "source_sha256": "365eaa41cff21403cdb96f9a7c10786ff6b32ffb6f9433eb9b1c46555da6be77",
+      "exit_status": 1,
+      "first_error": "/home/blanham/projects/NeXT/references/original-source/NeXTSrc/appkit-105.2/tiff.m:34:9: fatal error: 'zone.h' file not found",
+      "object_sha256": null
+    },
+    {
+      "group": "OTHER_MFILES",
+      "source": "tiffCompress.m",
+      "source_sha256": "5a36c8540d8fff354d66fc69b0d68dc4ff956e3b1ae751f48221a0ebab3b833d",
+      "exit_status": 0,
+      "first_error": null,
+      "object_sha256": "18129537ecb21f83461f9e73eafa0e687d32169234f48324eb6771dce273af28"
+    },
+    {
+      "group": "OTHER_MFILES",
+      "source": "tiffDir.m",
+      "source_sha256": "127c07216512b573d67130f50d7aa94f59a33e6d09921b8d23cb19cbd849fa02",
+      "exit_status": 0,
+      "first_error": null,
+      "object_sha256": "2ad143ffdb895721fc8cab53bbfd1582fa96245aced375eaa412b8138847e9fa"
+    },
+    {
+      "group": "OTHER_MFILES",
+      "source": "tiffIO.m",
+      "source_sha256": "5415bd292acaf061efdb4b1b7c2f08ae07b93a56f3104c4c268978ddf8f71869",
+      "exit_status": 1,
+      "first_error": "/home/blanham/projects/NeXT/references/original-source/NeXTSrc/appkit-105.2/imagemessage.h:1:9: fatal error: 'sys/message.h' file not found",
+      "object_sha256": null
+    },
+    {
+      "group": "OTHER_MFILES",
+      "source": "tiffJpeg.m",
+      "source_sha256": "98a0a6f399f7b5db7635b8ed6c10e40286db1b3d7db6f539adb79414109f44c7",
+      "exit_status": 1,
+      "first_error": "/home/blanham/projects/NeXT/references/original-source/NeXTSrc/appkit-105.2/tiffJpeg.m:13:9: fatal error: 'zone.h' file not found",
+      "object_sha256": null
+    },
+    {
+      "group": "OTHER_MFILES",
+      "source": "timer.m",
+      "source_sha256": "7f71acf0d2211956a572818d0ea083ba7fa7e3da39541d07459ffb84fe666377",
+      "exit_status": 1,
+      "first_error": "/home/blanham/projects/NeXT/references/original-source/NeXTSrc/appkit-105.2/appkitPrivate.h:17:9: fatal error: 'zone.h' file not found",
+      "object_sha256": null
+    },
+    {
+      "group": "OTHER_MFILES",
+      "source": "viewDrag.m",
+      "source_sha256": "7b745247b0ae809c3c3f24601e45cb14d36a06e6b06eb0b2702dca933194d01a",
+      "exit_status": 1,
+      "first_error": "/home/blanham/projects/NeXT/references/original-source/NeXTSrc/appkit-105.2/Listener.h:8:9: fatal error: 'sys/port.h' file not found",
+      "object_sha256": null
+    },
+    {
+      "group": "OTHER_MFILES",
+      "source": "wordTables.m",
+      "source_sha256": "32f6b83fc9fa3877db772b10fd83b76499b0bbc5c1c146b4f488277256d5988f",
+      "exit_status": 1,
+      "first_error": "/home/blanham/projects/NeXT/references/original-source/NeXTSrc/appkit-105.2/chunk.h:7:9: fatal error: 'zone.h' file not found",
+      "object_sha256": null
+    }
+  ]
+}
