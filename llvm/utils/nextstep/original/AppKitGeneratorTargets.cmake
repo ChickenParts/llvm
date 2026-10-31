@@ -174,6 +174,19 @@ if(NEXT_APPKIT_BOOTSTRAP_DIR)
     add_custom_target(nextstep-original-appkit-pswrap
       COMMAND "${NEXT_RUBY}" "${generator_receipts}" --check ${staged} ${pswrap_objects} "${sysnames}" "${executable}"
       DEPENDS "${executable}" VERBATIM)
+    set(guest_tar "${generator_dir}/appkit-pswrap-input.tar")
+    set(package "${CMAKE_CURRENT_LIST_DIR}/package-appkit-pswrap.rb")
+    set(runner "${CMAKE_CURRENT_LIST_DIR}/run-appkit-pswrap-guest.sh")
+    set(wrap_inputs)
+    foreach(name publicWraps.psw textWraps.psw graphicOps.pswm privateWraps.pswm image.pswm imageWraps.pswm packagesWraps.pswm wsMemoryWraps.pswm)
+      list(APPEND wrap_inputs "${NEXT_SOURCE_ROOT}/appkit-105.2/${name}")
+    endforeach()
+    add_custom_command(OUTPUT "${guest_tar}" "${guest_tar}.provenance.json" "${guest_tar}.provenance.json.sha256"
+      COMMAND "${NEXT_RUBY}" "${package}" "${guest_tar}" "${executable}" "${NEXT_SOURCE_ROOT}/appkit-105.2" "${runner}"
+      DEPENDS ${wrap_inputs} "${package}" "${runner}" nextstep-original-appkit-pswrap VERBATIM)
+    add_custom_target(nextstep-original-appkit-pswrap-guest-payload
+      COMMAND "${NEXT_RUBY}" "${generator_receipts}" --check "${guest_tar}"
+      DEPENDS "${guest_tar}" VERBATIM)
   endif()
 endif()
 if(TARGET nextstep-original-appkit-pswrap)
