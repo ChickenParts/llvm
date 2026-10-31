@@ -132,9 +132,13 @@ returns the previous signed flag value (0 or -1), clears it in process 0 and
 new or recycled children, and uses it together with effective UID in the
 existing task and exception port security checks. Successful task-by-PID
 lookup also performs the retained privilege check and sets the current root
-process's flag when it has a process record. The flag survives exec.
+process's flag when it has a process record. The profile also restores the
+retained `suser` null-process guard, preserving error and accounting state.
+The flag survives exec.
 The build verifies original hashes, regenerated output and its receipt on each
 image build; `kernel-privexec-fix-test` checks source and output tampering.
+`kernel-privexec-suser-test` exercises privilege checks and the null-process
+edge.
 `kernel-privexec-lookup-test` exercises lookup success, authorization,
 failed targets and privilege-check side effects.
 `kernel-privexec-layout-test` checks the target structure size and offsets,

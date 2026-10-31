@@ -131,6 +131,11 @@ add_custom_target(kernel-privexec-lookup-test
     "${NEXT_MACH_ROOT}" "${clang}"
   DEPENDS "${CMAKE_CURRENT_LIST_DIR}/../privexec-lookup-test.rb" "${kernel_privexec_helper}"
   VERBATIM)
+add_custom_target(kernel-privexec-suser-test
+  COMMAND "${RUBY}" "${CMAKE_CURRENT_LIST_DIR}/../privexec-suser-test.rb"
+    "${NEXT_MACH_ROOT}" "${clang}"
+  DEPENDS "${CMAKE_CURRENT_LIST_DIR}/../privexec-suser-test.rb" "${kernel_privexec_helper}"
+  VERBATIM)
 set(kernel_privexec_layout_source "${CMAKE_CURRENT_LIST_DIR}/../privexec-layout-test.c")
 set(kernel_privexec_layout_flags --target=m68k-next-nextstep -mcpu=M68040 -std=gnu89
   -nostdinc "-isystem${resource_dir}/include" "-I${NEXT_KERNEL_RELEASE_DIR}"

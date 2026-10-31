@@ -43,6 +43,7 @@ provider = <<~'C'
 
 C
 replace!(contents['bsd/kern_prot.c'], "void crfree();\n", "void crfree();\n" + provider)
+replace!(contents['bsd/kern_prot.c'], "suser()\n{\n\tif (u.u_uid == 0) {", "suser()\n{\n\tif (u.u_procp == (struct proc *)0)\n\t\treturn (0);\n\tif (u.u_uid == 0) {")
 replace!(contents['bsd/init_sysent.c'], "int\tnosys();", "int\tnosys();\nint\tsetprivexec();")
 replace!(contents['bsd/init_sysent.c'], "\tsyss(machparam,2),\t\t/* 151 = machparam */\n\tsyss(nosys,0),\t\t\t/* 152 */", "\tsyss(machparam,2),\t\t/* 151 = machparam */\n\tsysp(setprivexec,1),\t\t/* 152 = setprivexec */")
 replace!(contents['kern/ipc_tt.c'], "#import <sys/user.h>\t\t/* for port_secure, uggh */", "#import <sys/user.h>\t\t/* for port_secure, uggh */\n#import <sys/proc.h>")
