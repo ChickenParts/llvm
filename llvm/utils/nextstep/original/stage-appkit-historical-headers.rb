@@ -38,7 +38,10 @@ expected.fetch('groups').each do |group, files|
   end
 end
 links['objc/zone.h'] = zone
-abort 'unexpected staged namespace' unless (Dir.children(stage) - roots.keys).empty?
+defaults = File.realpath(File.join(source, 'libdb-25/defaults.h'))
+abort 'defaults header mismatch' unless Digest::SHA256.file(defaults).hexdigest == expected.fetch('defaults_sha256')
+links['defaults.h'] = defaults
+abort 'unexpected staged namespace' unless (Dir.children(stage) - roots.keys - ['defaults.h']).empty?
 roots.each_key do |namespace|
   dir = File.join(stage, namespace)
   next unless File.directory?(dir) && !File.symlink?(dir)

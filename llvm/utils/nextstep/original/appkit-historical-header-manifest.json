@@ -79,6 +79,26 @@
         "sha256": "b8ace1635be719c981faaaa6a8954c7207ad4fc6073ca1defcaf3bcf3f981043",
         "qualifier_compat": true,
         "lvalue_casts": true
+      },
+      "ButtonCell.m": {
+        "sha256": "23d02a7a2d0cfe3d55844e885523ed93e5b988c0afe1a58da2b7decf34cfbb9c",
+        "qualifier_compat": true
+      },
+      "MenuCell.m": {
+        "sha256": "64de685f05a4f8faa817d538d6176d70885510b6951e25c58ded81eb9bcb3846",
+        "qualifier_compat": true
+      },
+      "NXBrowser.m": {
+        "sha256": "337ba9e0af647e95e1c4db06d9a22d3e941d4fc29ad4f047387dc4f30d0dec40",
+        "qualifier_compat": true
+      },
+      "PrintInfo.m": {
+        "sha256": "bc96a8fea9e33e0f4d9b8d48b2e98f0ff0a94e313febc188572d76e6643e39b7",
+        "qualifier_compat": true
+      },
+      "Scroller.m": {
+        "sha256": "0b029d6b8d3084c97735d8330efef1bd97c11013e77a184e77d5163d19102075",
+        "qualifier_compat": true
       }
     },
     "LOCAL_CLASSES": {
@@ -151,6 +171,10 @@
       "NXFaxPaperBox.m": {
         "sha256": "ddc3cfc130cab204ff57563af1c007a149be58e0b0aaffee8b1c5f008e2bfc0b",
         "qualifier_compat": false
+      },
+      "NXFaxText.m": {
+        "sha256": "3f5dd6aa4fe693417d3719ea8436ddb896b1e8d4fd333a145486d330af25591e",
+        "qualifier_compat": true
       }
     },
     "OTHER_MFILES": {
@@ -211,5 +235,6 @@
         "qualifier_compat": true
       }
     }
-  }
+  },
+  "defaults_sha256": "9b456522a6fc6dea2f8872b98ac55a77dc252c7444c01bdcd4a6af2c60180c0a"
 }
