@@ -1,0 +1,74 @@
+# REQUIRES: x86
+# RUN: split-file %s %t
+# RUN: llvm-as %t/medium.ll -o %t/medium.bc
+# RUN: sed -e 's/p:16:16-p1:32:16/p:32:16-p1:32:16/' -e 's/!"medium"/!"large"/' %t/medium.ll > %t/large.ll
+# RUN: llvm-as %t/large.ll -o %t/large.bc
+# RUN: sed -e 's/p1:32:16/p1:16:16/' -e 's/!"medium"/!"small"/' %t/medium.ll > %t/small.ll
+# RUN: llvm-as %t/small.ll -o %t/small.bc
+# RUN: llvm-mc -triple=ia16-none-elf -filetype=obj %t/start.s -o %t/start.o
+# RUN: ld.lld -m elf_ia16 --gc-sections --oformat=mz -T %t/layout.ld %t/start.o %t/medium.bc -o %t/noicf.exe
+# RUN: ld.lld -m elf_ia16 --gc-sections --icf=safe --oformat=mz -T %t/layout.ld %t/start.o %t/medium.bc -o %t/safe.exe
+# RUN: ld.lld -m elf_ia16 --gc-sections --icf=all --oformat=mz -T %t/layout.ld %t/start.o %t/medium.bc -o %t/all.exe
+# RUN: ld.lld -m elf_ia16 --gc-sections --icf=safe --oformat=mz -T %t/layout.ld %t/start.o %t/large.bc -o %t/large.exe
+# RUN: ld.lld -m elf_ia16 --gc-sections --oformat=mz -T %t/layout.ld %t/start.o %t/small.bc -o %t/small-noicf.exe
+# RUN: ld.lld -m elf_ia16 --gc-sections --icf=safe --oformat=mz -T %t/layout.ld %t/start.o %t/small.bc -o %t/small.exe
+# RUN: cmp %t/small-noicf.exe %t/small.exe
+# RUN: cmp %t/noicf.exe %t/safe.exe
+# RUN: cmp %t/noicf.exe %t/all.exe
+# RUN: od -An -v -t x1 -j 0x210 -N 12 %t/safe.exe | FileCheck %s --check-prefix=CALL
+# RUN: od -An -v -t x1 -j 0x210 -N 12 %t/large.exe | FileCheck %s --check-prefix=CALL
+# RUN: od -An -v -t x2 -j 6 -N 2 %t/safe.exe | FileCheck %s --check-prefix=COUNT
+# RUN: od -An -v -t x2 -j 28 -N 4 %t/safe.exe | FileCheck %s --check-prefix=FIXUP
+# RUN: llvm-mc -triple=ia16-none-elf -filetype=obj %t/fold.s -o %t/fold.o
+# RUN: ld.lld -m elf_ia16 --gc-sections --icf=safe --print-icf-sections --oformat=mz -T %t/fold.ld %t/start.o %t/fold.o -o %t/fold.exe | FileCheck %s --check-prefix=FOLD
+# FOLD: removing identical section {{.*}}(.fartext.second)
+#
+# The far call to a local LTO function uses the physical origin 0x1f0,
+# not the unrelated zero-origin startup companion. The segment word has a
+# DOS loader relocation. Safe and all ICF must preserve the non-ICF bytes.
+# CALL: 55 89 e5 9a 0c 00 1f 00 31 c0 5d cb
+# COUNT: 0001
+# FIXUP: 0006 001f
+#--- medium.ll
+target datalayout = "e-m:e-P1-p:16:16-p1:32:16-p2:16:16-p3:32:16-p4:32:16-p5:16:16-p6:32:16-i1:8:8-i8:8:8-i16:16:16-i32:16:32-i64:16:64-f32:16:32-f64:16:64-a:0:16-A2-n8:16-S16"
+target triple = "ia16-pc-msdos"
+define dso_local i16 @main() addrspace(1) #0 {
+  call fastcc addrspace(1) void @marker()
+  ret i16 0
+}
+define internal fastcc void @marker() addrspace(1) #1 {
+  call addrspace(1) void @llvm.x86.outb(i16 1026, i8 67)
+  ret void
+}
+declare void @llvm.x86.outb(i16, i8) addrspace(1)
+attributes #0 = { minsize nounwind optsize "frame-pointer"="all" "target-cpu"="8086" }
+attributes #1 = { minsize noinline nounwind optsize "frame-pointer"="all" "target-cpu"="8086" }
+!llvm.module.flags = !{!0}
+!0 = !{i32 1, !"target-abi", !"medium"}
+#--- start.s
+.section .startup,"ax",@progbits
+.globl _start
+_start: ret
+#--- layout.ld
+ENTRY(main)
+SECTIONS {
+ .companions 0 (NOLOAD) : { KEEP(*(".*!" ".*&")) }
+ .startup 0 : AT(0) { KEEP(*(.startup)) }
+ .fartext 0 : AT(0x1f0) { *(.fartext.*) }
+ /DISCARD/ : { *(.note*) *(.comment) *(.eh_frame*) }
+}
+#--- fold.s
+.addrsig
+.section .fartext.first,"ax",@progbits
+.globl first
+first: .byte 0x90, 0xcb
+.section .fartext.second,"ax",@progbits
+.globl second
+second: .byte 0x90, 0xcb
+#--- fold.ld
+ENTRY(_start)
+SECTIONS {
+ .companions 0 (NOLOAD) : { KEEP(*(".*!" ".*&")) }
+ .startup 0 : AT(0) { KEEP(*(.startup)) }
+ .fartext 0 : AT(0x1f0) { KEEP(*(.fartext.first)) KEEP(*(.fartext.second)) }
+}

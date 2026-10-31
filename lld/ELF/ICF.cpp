@@ -159,8 +159,15 @@ private:
 }
 
 // Returns true if section S is subject of ICF.
-static bool isEligible(InputSection *s) {
+static bool isEligible(Ctx &ctx, InputSection *s) {
   if (!s->isLive() || s->keepUnique || !(s->flags & SHF_ALLOC))
+    return false;
+
+  // GNU IA-16 SEGELF companions identify their primary input section by
+  // name and file. Folding these empty sections loses that association and
+  // can change the segment used by relocations referring to the companion.
+  if (ctx.arg.isIA16 && s->getSize() == 0 &&
+      (s->name.ends_with("!") || s->name.ends_with("&")))
     return false;
 
   // Don't merge writable sections. .data.rel.ro sections are marked as writable
@@ -478,7 +485,7 @@ template <class ELFT> void ICF<ELFT>::run() {
   for (InputSectionBase *sec : ctx.inputSections) {
     auto *s = dyn_cast<InputSection>(sec);
     if (s && s->eqClass[0] == 0) {
-      if (isEligible(s))
+      if (isEligible(ctx, s))
         sections.push_back(s);
       else
         // Ineligible sections are assigned unique IDs, i.e. each section
