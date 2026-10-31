@@ -19,3 +19,16 @@ These targets do not run the tools. Acceptance of downstream lexer and parser
 outputs requires a separate guest run of these source-built executables, with
 archived skeletons and comparison against the bootstrap parser. Guest pswrap
 execution and the complete AppKit compilation remain separate requirements.
+
+The source-built yacc and lex were then run in the NeXTSTEP guest with the
+archived skeletons. Their parser outputs matched the bootstrap copies and all
+six recorded command/comparison statuses were zero. To build pswrap, set
+`NEXT_APPKIT_GENERATED_DIR` to the extracted guest results and set
+`NEXT_APPKIT_GENERATED_TAR` and `NEXT_APPKIT_GENERATED_RECEIPT` to the original
+results tar and read-only extraction receipt. The staging helper pins these
+artifacts and verifies the built lex and yacc against the executables that ran
+in the guest. It stages byte-identical lexer, parser, and header files with
+receipts recording the archived grammar and skeleton inputs. The
+`nextstep-original-appkit-generators` target links all three M68k tools and
+checks their receipts. It does not establish that pswrap outputs or AppKit
+objects have executed in a guest.
