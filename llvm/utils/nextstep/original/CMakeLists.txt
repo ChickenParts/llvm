@@ -403,3 +403,5 @@ add_custom_target(nextstep-original-receipt
   VERBATIM)
 
 include(AppKitTargets.cmake)
+
+include(AppKitGeneratorTargets.cmake)

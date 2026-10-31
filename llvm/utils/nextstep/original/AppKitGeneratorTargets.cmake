@@ -1,0 +1,88 @@
+# SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+# Original generator translation units only; execution needs a guest.
+option(NEXT_ENABLE_APPKIT_GENERATORS "Compile original AppKit generator sources" OFF)
+if(NOT NEXT_ENABLE_APPKIT_GENERATORS)
+  return()
+endif()
+set(NEXT_APPKIT_DPS_ROOT "${NEXT_SOURCE_ROOT}/../NeXTDPS" CACHE PATH "Original NeXTDPS archive")
+if(NOT IS_DIRECTORY "${NEXT_APPKIT_DPS_ROOT}/pswrap-117.0.2")
+  message(FATAL_ERROR "NEXT_APPKIT_DPS_ROOT must contain pswrap-117.0.2")
+endif()
+file(REAL_PATH "${NEXT_APPKIT_DPS_ROOT}" appkit_dps_real)
+file(REAL_PATH "${CMAKE_BINARY_DIR}" appkit_build_real)
+cmake_path(IS_PREFIX appkit_dps_real "${appkit_build_real}" NORMALIZE dps_contains_build)
+cmake_path(IS_PREFIX appkit_build_real "${appkit_dps_real}" NORMALIZE build_contains_dps)
+if(dps_contains_build OR build_contains_dps)
+  message(FATAL_ERROR "AppKit generator build overlaps the read-only DPS archive")
+endif()
+if(NOT NEXT_OPTIMIZATION_LEVEL STREQUAL "0")
+  message(FATAL_ERROR "Initial AppKit generator objects use O0")
+endif()
+find_program(NEXT_APPKIT_AWK awk REQUIRED)
+set(generator_dir "${CMAKE_BINARY_DIR}/appkit-generators")
+set(lex_dir "${NEXT_SOURCE_ROOT}/sgcmds-18/usr.bin/lex")
+set(yacc_dir "${NEXT_SOURCE_ROOT}/sgcmds-18/usr.bin/yacc")
+set(pswrap_dir "${NEXT_APPKIT_DPS_ROOT}/pswrap-117.0.2")
+set(generator_check "${CMAKE_CURRENT_LIST_DIR}/check-appkit-generator-inputs.rb")
+set(generator_manifest "${CMAKE_CURRENT_LIST_DIR}/appkit-generator-inputs.json")
+set(generator_compile "${CMAKE_CURRENT_LIST_DIR}/compile-libm-provider.rb")
+set(generator_sysnames "${CMAKE_CURRENT_LIST_DIR}/generate-appkit-sysnames.rb")
+add_custom_target(nextstep-original-appkit-generator-inputs
+  COMMAND "${NEXT_RUBY}" "${generator_check}" "${NEXT_SOURCE_ROOT}" "${NEXT_APPKIT_DPS_ROOT}" "${generator_manifest}" VERBATIM)
+set(sysnames "${generator_dir}/sysnames_gen.c")
+add_custom_command(OUTPUT "${sysnames}" "${sysnames}.provenance.json"
+  COMMAND "${CMAKE_COMMAND}" -E make_directory "${generator_dir}"
+  COMMAND "${CMAKE_COMMAND}" -E rm -f "${sysnames}" "${sysnames}.provenance.json"
+  COMMAND "${NEXT_RUBY}" "${generator_sysnames}" "${NEXT_APPKIT_AWK}" "${pswrap_dir}/sysnames2c.awk" "${pswrap_dir}/systemnames.ps" "${sysnames}"
+  DEPENDS "${generator_sysnames}" "${NEXT_APPKIT_AWK}" "${pswrap_dir}/sysnames2c.awk" "${pswrap_dir}/systemnames.ps" nextstep-original-appkit-generator-inputs VERBATIM)
+function(appkit_generator_object group name)
+  set(source "${${group}_dir}/${name}.c")
+  set(object "${generator_dir}/${group}-${name}.o")
+  set(extra)
+  if(group STREQUAL "pswrap")
+    list(APPEND extra -Dos_unix -Dos_mach "-DFRIENDSFILE=\"<dpsclient/dpsfriends.h>\"")
+    if(name STREQUAL "main")
+      list(APPEND extra -fgnu-block-scope-static-function-decl)
+    endif()
+  else()
+    list(APPEND extra -DNeXT_MOD -D__STRICT_BSD__)
+    if(group STREQUAL "yacc")
+      list(APPEND extra -DWORD32)
+    endif()
+  endif()
+  if((group STREQUAL "lex" AND name STREQUAL "sub1") OR
+     (group STREQUAL "yacc" AND name STREQUAL "y1") OR
+     (group STREQUAL "pswrap" AND name MATCHES "^(psw|pswfile|pswsemantics)$"))
+    list(APPEND extra -Wno-error=int-conversion)
+  endif()
+  set(deps "${source}" "${NEXT_CLANG}" "${generator_compile}" nextstep-original-appkit-generator-inputs)
+  if(group STREQUAL "pswrap" AND name STREQUAL "systemnames")
+    list(APPEND deps "${sysnames}" "${sysnames}.provenance.json")
+  endif()
+  add_custom_command(OUTPUT "${object}" "${object}.provenance.json"
+    COMMAND "${CMAKE_COMMAND}" -E make_directory "${generator_dir}"
+    COMMAND "${CMAKE_COMMAND}" -E rm -f "${object}" "${object}.provenance.json"
+    COMMAND "${NEXT_RUBY}" "${generator_compile}" "${object}.provenance.json" "${object}" "${NEXT_CLANG}"
+      --target=m68k-next-nextstep "--sysroot=${NEXT_SYSROOT}" "-I${${group}_dir}" "-I${generator_dir}"
+      ${extra} $<TARGET_PROPERTY:next_original_common_policy,INTERFACE_COMPILE_OPTIONS>
+      -MD -MF "${object}.d" -c "${source}" -o "${object}"
+    DEPENDS ${deps} DEPFILE "${object}.d" COMMAND_EXPAND_LISTS VERBATIM)
+  set(${group}_objects ${${group}_objects} "${object}" "${object}.provenance.json" PARENT_SCOPE)
+endfunction()
+foreach(name y1 y2 y3 y4)
+  appkit_generator_object(yacc "${name}")
+endforeach()
+foreach(name header lmain sub1 sub2)
+  appkit_generator_object(lex "${name}")
+endforeach()
+foreach(name main pswdict pswfile yyerror systemnames psw pswstring pswsemantics)
+  appkit_generator_object(pswrap "${name}")
+endforeach()
+add_custom_target(nextstep-original-appkit-yacc-objects DEPENDS ${yacc_objects})
+add_custom_target(nextstep-original-appkit-lex-objects DEPENDS ${lex_objects})
+add_custom_target(nextstep-original-appkit-pswrap-objects DEPENDS ${pswrap_objects})
+add_custom_target(nextstep-original-appkit-generators
+  COMMAND "${CMAKE_COMMAND}" -E echo "Incomplete: original yacc needs vers.c and a linked executable with yaccpar; original lex needs its parser.y generated by that yacc, vers.c, and linked executable with ncform/nrform."
+  COMMAND "${CMAKE_COMMAND}" -E echo "Original pswrap needs lexer.c and y.tab.h/pswparser.c generated by those qualified tools, then a linked M68k executable and guest execution."
+  COMMAND "${CMAKE_COMMAND}" -E false
+  DEPENDS nextstep-original-appkit-yacc-objects nextstep-original-appkit-lex-objects nextstep-original-appkit-pswrap-objects VERBATIM)
