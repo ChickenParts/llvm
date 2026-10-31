@@ -69,6 +69,13 @@ M68kTargetInfo::M68kTargetInfo(const llvm::Triple &Triple,
   IntPtrType = SignedInt;
 
   if (Triple.isOSNextStep()) {
+    // The archived NeXT compiler does not impose the declared type's
+    // allocation-unit boundary on consecutive bit-fields.
+    UseBitFieldTypeAlignment = false;
+    // A zero-width field still imposes the historical 16-bit boundary.
+    UseZeroLengthBitfieldAlignment = true;
+    UseLeadingZeroLengthBitfield = false;
+    ZeroLengthBitfieldBoundary = 16;
     // NeXT's shipped stddef.h defines size_t as unsigned long and ptrdiff_t
     // as long. Both types are 32 bits on M68k, but preserving their spellings
     // matters to the frontend and to source compatibility with the SDK.
