@@ -37,3 +37,27 @@ null-process `suser` edge; this guest fixture does not create that edge.
 
 This is bounded syscall and security compatibility evidence. Desktop and
 application acceptance are tracked separately under #98.
+
+## Combined desktop check
+
+An independent disposable child booted that exact final kernel with the #268
+source-rebuilt server (`efb9b7ddcc425ef6b62de140d8bab5e2ce213cf196d3bbc9a7f80be23553b388`)
+and its calibrated VM (`4d0279b5805d460507d0827252cb6c58e1d03ebe70a44b6c439043ebc760c693`).
+Workspace launched the unchanged retained Terminal through its normal UI.
+Terminal opened a live `/bin/csh`, executed retained `cat`, `/bin/ls` and
+`/bin/echo`, wrote a durable result file, and passed window dragging/redraw,
+normal shell exit/application quit, and relaunch.
+
+The extracted proof contains exactly `NEXT_TERMINAL278_PASS` and
+`NEXT_TERMINAL278_EXEC_PASS` on separate lines, SHA-256
+`02f195573da27ca2657840670ac288c26483522560cc8b3068d851e1c168f1f4`.
+The image's unavailable `id`/`uname` commands are excluded from successful
+checks. A root-owned test fixture waited for an explicit GUI-shell file request,
+then synced and halted the guest back to its ROM monitor. This is a clean
+requested kernel halt, not desktop logout-panel acceptance. Read-only extraction
+verified the tested kernel, server, VM, retained Terminal and shared-runtime
+hashes; the parent image is unchanged, and all owned guests/exporters are reaped.
+
+No retained application, original archived input, authentication database or
+QEMU source was changed for this qualification. Source-built applications and
+frameworks, full OS acceptance and desktop logout remain separate.

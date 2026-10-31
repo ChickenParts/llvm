@@ -177,6 +177,20 @@ The query resolves to `lib/clang/<version>/lib/m68k-next-nextstep/` under the
 selected toolchain prefix; the archive filename is
 `libclang_rt.builtins.a`.
 
+After a compiler target ABI change, verify that the runtime objects were
+actually recompiled. Ninja in an existing runtime sub-build can retain objects
+when the compiler executable changes at the same path. Refresh only that
+target's generated objects through Ninja, keeping its configuration intact:
+
+```sh
+ninja -C /mnt/build/llvm/metachicken-llvm/runtimes/builtins-m68k-next-nextstep-bins \
+  -t clean clang_rt.builtins-m68k
+ninja -C /mnt/build/llvm/metachicken-llvm builtins-m68k-next-nextstep
+```
+
+The #268 shared-toolchain update used this scoped refresh and reproduced the
+guest-qualified interoperability executable with the rebuilt archive.
+
 ## Existing paths
 
 The build was relocated with its Ninja state and object files intact. Existing

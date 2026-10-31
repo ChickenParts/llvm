@@ -33,14 +33,14 @@ manual credential acceptance.
   read-only; verify that the parent remains unchanged.
 - [x] Boot the exact source kernel explicitly to single-user, then multiuser;
   capture full-resolution screenshots and verify Workspace startup.
-- [ ] Repeat the repaired keyboard interaction. Launch retained applications,
+- [x] Repeat the repaired keyboard interaction. Launch retained applications,
   exercise text/rendering, window focus/movement and normal close/quit.
 - [x] Preserve real failures and classify their cause before proposing changes.
   Retest an original DPS client where useful; markers alone do not prove
   rendering or final process completion.
 - [x] Stop the headless guest, export durable logs/results read-only, verify
   tested executable and parent hashes, and reap all owned exporters.
-- [ ] Commit/push findings and repeatable acceptance inputs; update #98 without
+- [x] Commit/push findings and repeatable acceptance inputs; update #98 without
   claiming unfinished manual-login, ABI, sound or OS coverage.
 
 At most two owned guests run concurrently, each on a separate disposable child.
@@ -64,7 +64,14 @@ was stopped with QMP quit, so its final disk is evidence rather than a
 clean-shutdown boot handoff. Screenshots and the extracted saved document are
 bound by `ACCEPTANCE.json` in the isolated run artifacts.
 
-Remaining checks include Terminal after #278's syscall and lifecycle/security
-qualification, additional retained applications, deliberate window movement and
-normal desktop logout/shutdown. Manual credentials, source-built applications
-and frameworks, and complete OS acceptance remain separate.
+The #278 final source kernel also passes retained Terminal launch, a live shell,
+external command execution and file output, deliberate window dragging/redraw,
+normal application quit and relaunch. Its independent lifecycle/privilege
+regression log matches the retained-kernel control byte-for-byte. The combined
+desktop guest was synced and halted by an explicitly requested root test
+fixture, then inspected read-only and reaped. See the
+[kernel acceptance record](2026-10-31-next-privexec-acceptance.md).
+
+Remaining checks include additional retained applications and normal desktop
+logout/shutdown panels. Manual credentials, source-built applications and
+frameworks, and complete OS acceptance remain separate.
