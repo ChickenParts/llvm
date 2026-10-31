@@ -24,6 +24,19 @@ zone = File.realpath(File.join(source, 'libc-34.1/usr.include/zone.h'))
 rect = File.join(source, 'appkit-105.2/rect.m')
 abort 'zone mismatch' unless Digest::SHA256.file(zone).hexdigest == expected.fetch('zone_sha256')
 abort 'rect source mismatch' unless Digest::SHA256.file(rect).hexdigest == expected.fetch('rect_sha256')
+appkit = File.join(source, 'appkit-105.2')
+makefile = File.read(File.join(appkit, 'Makefile'))
+abort 'AppKit Makefile mismatch' unless Digest::SHA256.hexdigest(makefile) == expected.fetch('makefile_sha256')
+expected.fetch('groups').each do |group, files|
+  abort "invalid group #{group}" unless %w[PUBLIC_CLASSES LOCAL_CLASSES PRIVATE_CLASSES OTHER_MFILES].include?(group)
+  match = makefile.match(/^#{group}\s*=\s*\\\n((?:[^\n]*\\\n)*[^\n]*)/) or abort "missing group #{group}"
+  members = match[1].scan(/\b[A-Za-z0-9_]+\.m\b/)
+  files.each do |name, record|
+    abort "invalid AppKit source #{name}" unless File.basename(name) == name && members.include?(name)
+    path = File.join(appkit, name)
+    abort "AppKit source mismatch: #{path}" unless File.file?(path) && Digest::SHA256.file(path).hexdigest == record.fetch('sha256')
+  end
+end
 links['objc/zone.h'] = zone
 abort 'unexpected staged namespace' unless (Dir.children(stage) - roots.keys).empty?
 roots.each_key do |namespace|

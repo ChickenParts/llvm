@@ -1025,66 +1025,37 @@ checks are maintained in that project. SDK headers are used to compile the
 fixture. Host link/inspection success is separate from guest runtime success
 and from actual WindowServer or desktop startup.
 
-## Initial AppKit source objects
+## Original AppKit source objects
 
-`-DNEXT_ENABLE_ORIGINAL_APPKIT_OBJECTS=ON` adds the opt-in Ninja target
-`nextstep-original-appkit-private-objects`. It compiles the unchanged
-`NXFaxPaperBox.m`, `NXLazyBrowserCell.m`, and `QueryCell.m` PRIVATE_CLASSES
-members from `appkit-105.2/Makefile` at O0. This is three of the 23 private
-classes, not an AppKit library or runtime acceptance. The archived Makefile
-also lists 48 public classes, 9 local classes, and 35 other Objective-C files.
-The source and Makefile hashes and group membership are checked before the
-build. Each object has a `.provenance.json` recording the actual compiler,
-command, object hash, and all source and SDK headers discovered by dependency
-scanning before and after compilation. The existing libm compile helper's
-receipt format name is retained; it does not imply a libm object.
+`-DNEXT_ENABLE_ORIGINAL_APPKIT_OBJECTS=ON` enables four independent Ninja
+targets named `nextstep-original-appkit-{public,local,private,other}-objects`.
+They compile 11, 4, 13 and 14 unchanged Makefile group members, respectively,
+at O0. This covers 42 of the 115 listed Objective-C sources; the complete
+`nextstep-original-appkit-objects` target deliberately fails until the
+remaining generated inputs and compilation gaps are resolved. This is not a
+linked AppKit library or runtime acceptance.
 
-For example, configure the standalone project as above with the option enabled,
-then run `ninja -C "$BUILD" nextstep-original-appkit-private-objects`.
-The initial group uses no generated wrap headers. Expanding to `Responder.m`
-requires `publicWraps.h`, generated from the archived `publicWraps.psw`; the
-SDK's separately installed header has not been established as equivalent.
-The Makefile also lists five other `.pswm` inputs plus `graphicOps.pswm`,
-`textWraps.psw`, and MIG inputs `app.defs`, `pbs.defs`, and `ss.defs`.
-A `rect.m` probe also requires a root-level `zone.h` absent from the SDK;
-selecting the archival libc header alongside the SDK Objective-C headers
-produces incompatible zone declarations. These gaps have not been patched or
-adapted. No Workspace-named source was found by a pathname search under the
-available `original-source` archive; this does not rule out differently named
-or unextracted sources.
+All groups share the original objc-34, dpsclient-49, libc-34.1 and mk-108.1
+header profile. `NEXT_APPKIT_DPS_ROOT` and `NEXT_APPKIT_KERNEL_ROOT` select the
+original DPS and Mach archives. Pinned Objective-C and DPS headers are exposed
+by guarded build-directory symlinks to original files; both `objc/zone.h` and
+the root-level `zone.h` resolve to the same archived libc file. The original
+Makefile and selected source hashes and group membership are verified. The
+existing qualifier compatibility mode is scoped to the 34 sources that need it
+for the archived libc `abort` declarations. The sealed per-object receipts
+record the compiler, arguments, object hash and all compiler-read inputs;
+receipts and hashes are checked on every target invocation.
 
-`nextstep-original-appkit-other-objects` likewise builds three of the 35
-`OTHER_MFILES`: `epsUtil.m`, `tiffCompress.m`, and `tiffDir.m`. These selected
-objects also have no generated wrap header dependencies and use the same input
-checks and compiler receipts. Neither target claims that the remaining group
-members compile.
-
-The baseline `appkit-compile-inventory-20261031.json` records an actual O0
-object compilation attempt for each of the Makefile's 115 Objective-C group
-members, with the first diagnostic, source hash, and common compiler argument prefix.
-Each source was passed as `-c <source> -o <inventory>/<source>.o`. It uses the initial SDK profile above, without generated wrap headers or
-historical header overlays. At that profile, six compiled: three private and
-three other files; 98 first failed on missing root-level `zone.h`, five on
-`sys/port.h`, two on `sys/message.h`, two on `imageWraps.h`, and one each on
-`publicWraps.h` and `privateWraps.h`. Later errors may be hidden by these first
-failures. Diagnostic logs were retained with the experiment under
-`/mnt/build/llvm/nextstep-bringup/appkit-build-20261031/inventory`.
-
-The archive contains `NeXTDPS/pswrap-117.0.2` with the generator source,
-`lexer.l`, `pswparser.y`, and the `systemnames.ps` and `sysnames2c.awk` inputs.
-The AppKit recipe passes `-a -r -S shlib.h` and generates headers and C or
-Objective-C from two `.psw` and six `.pswm` inputs. An unmodified 64-bit host
-build is not valid: the generator stores pointers in an `int` token field.
-The historic 32-bit generator and its lexer/parser toolchain still need a
-qualified build and execution before their outputs can be used.
-
-The archived libc `zone.h` is byte-identical to the SDK's `objc/zone.h`, but
-archived Objective-C and AppKit headers use the root-level name. In a separate
-probe using original objc-34, dpsclient-49, libc-34.1 and mk-108.1 headers,
-with both names resolving to the same original file, `rect.m` proceeds past
-the zone and missing kernel headers. It then reports conflicting `abort`
-declarations in the archived libc `stdlib.h` and `libc.h`; no source or compiler
-adaptation has been applied.
+The checked-in `appkit-compile-inventory-20261031.json` records the earlier
+115-source SDK-only baseline: six compiled and 98 first failed on missing
+root-level `zone.h`. Its `arguments` field is the common compiler prefix; each
+source was passed as `-c <source> -o <inventory>/<source>.o`. A second complete
+inventory under `/mnt/build/llvm/nextstep-bringup/appkit-build-20261031/historical-inventory`
+used the historical header profile and found the 42 sources above. First errors
+in other files include missing genuine wrap/MIG headers and additional Objective-C
+and compiler diagnostics. No Workspace-named source was found in a pathname
+search of the available `original-source` archive; differently named or
+unextracted sources remain possible.
 
 ## Original AppKit generator objects
 
@@ -1117,17 +1088,3 @@ plus `ncform`/`nrform`; pswrap then needs its scanner and parser generated by
 those qualified tools, its linked M68k executable, and guest execution. No
 modern flex or bison output is accepted by these targets. None of the eight
 AppKit wrap outputs has yet been generated or qualified.
-
-`-DNEXT_ENABLE_APPKIT_HISTORICAL_RECT=ON` enables
-`nextstep-original-appkit-historical-rect`, a separate O0 object build using
-archived objc-34, dpsclient-49, libc-34.1 and mk-108.1 header families. The
-`NEXT_APPKIT_DPS_ROOT` and `NEXT_APPKIT_KERNEL_ROOT` cache variables select the
-original DPS and Mach archives. Pinned Objective-C and DPS headers are exposed
-in a guarded build-directory namespace by symbolic links to the original files;
-`objc/zone.h` and the original root-level `zone.h` resolve to the same archived
-libc file. The staging check rejects unexpected or redirected headers. The
-original source is compiled directly with the existing scoped
-`-fnext-pointer-target-qualifier-compat` mode, which accepts the archived libc
-`abort` redeclarations. Its object receipt hashes the compiler and all headers
-actually read. This target builds `rect.m` only; it does not establish that the
-remaining historical header combinations or AppKit library are complete.

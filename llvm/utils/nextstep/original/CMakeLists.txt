@@ -402,7 +402,6 @@ add_custom_target(nextstep-original-receipt
   DEPENDS nextstep-original-utilities
   VERBATIM)
 
-include(AppKitTargets.cmake)
 
 include(AppKitGeneratorTargets.cmake)
 
