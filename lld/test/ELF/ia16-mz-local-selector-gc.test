@@ -1,0 +1,25 @@
+# REQUIRES: x86
+# RUN: split-file %s %t
+# RUN: llvm-mc -triple=ia16-none-elf -mcpu=8086 -filetype=obj %t/input.s -o %t/input.o
+# RUN: ld.lld -m elf_ia16 --oformat=mz --gc-sections -T %t/layout.ld %t/input.o -o %t/output.exe
+# RUN: od -An -v -t x2 -j 6 -N 2 %t/output.exe | FileCheck %s
+# CHECK: 0001
+# A local-label selector still needs a DOS load relocation after its zero-sized
+# companion section has been collected into a metadata sink by section GC.
+#--- input.s
+.section .text,"ax",@progbits
+.globl _start
+_start:
+  ret
+.Lcallback:
+  lret
+.section .ctors,"a",@progbits
+.short .Lcallback, 0
+.reloc .-2, R_386_SEG16, ".Lcallback!"
+#--- layout.ld
+ENTRY(_start)
+SECTIONS {
+  .companions 0 (NOLOAD) : { KEEP(*(".text!" ".text&")) }
+  .text 0 : { *(.text) }
+  .data 0 : AT(0x100) { KEEP(*(.ctors)) }
+}

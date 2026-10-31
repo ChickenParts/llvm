@@ -72,7 +72,7 @@ static std::optional<uint64_t> getSyntheticSegmentBase(const Symbol &sym) {
 }
 
 static bool isMZSectionCompanion(const Symbol &sym) {
-  if (!sym.isSection() || !sym.isDefined())
+  if (!sym.isDefined())
     return false;
   const auto *defined = cast<Defined>(&sym);
   return defined->section && defined->section->name.ends_with("!");
@@ -87,9 +87,9 @@ static bool isMZSegmentCompanion(const Symbol &sym) {
 // the 16-bit near offset. Absolute companions retain ordinary GNU arithmetic.
 static std::optional<uint64_t>
 getMZSegmentOrigin(Ctx &ctx, const Symbol &aux, const Symbol *target) {
-  // A relocation against an anonymous STT_SECTION symbol names the companion
-  // input section directly. Unlike a named `foo!` symbol, it does not need a
-  // target symbol lookup or a paired offset relocation.
+  // Section-backed companions also include local-label auxiliaries emitted
+  // by explicit .reloc directives. They need no global target lookup or
+  // paired offset relocation; GC may have removed the original label.
   if (isMZSectionCompanion(aux)) {
     const auto *defined = cast<Defined>(&aux);
     const SectionBase *primary = nullptr;
@@ -192,7 +192,9 @@ void IA16::scanSectionImpl(InputSectionBase &sec, Relocs<RelTy> rels,
     // LLVM may emit a reference to `foo!` without a definition-side auxiliary
     // section. Keep only that exact IA-16 relocation family for the ordered
     // evaluator below; ordinary undefined symbols retain generic diagnostics.
-    if (isUndefinedSegmentAux(type, sym)) {
+    if (isUndefinedSegmentAux(type, sym) ||
+        (ctx.arg.oFormatMZ &&
+         (type == R_386_SEG16 || type == R_386_SEGRELATIVE))) {
       const uint64_t offset = it->r_offset;
       const RelExpr expr =
           getRelExpr(type, sym, sec.content().data() + offset);
