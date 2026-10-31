@@ -1030,7 +1030,13 @@ and from actual WindowServer or desktop startup.
 `-DNEXT_ENABLE_ORIGINAL_APPKIT_OBJECTS=ON` enables four independent Ninja
 targets named `nextstep-original-appkit-{public,local,private,other}-objects`.
 They compile 17, 4, 14 and 14 unchanged Makefile group members, respectively,
-at O0. This covers 49 of the 115 listed Objective-C sources; the complete
+at O0. This covers 49 of the 115 listed Objective-C sources. If the existing
+qualified `NEXT_LIBC_MACH_MIG_DIR`, `NEXT_LIBC_MACH_MIG_RECEIPT`,
+`NEXT_LIBC_MACH_KERNEL_ROOT` and `NEXT_LIBC_MACH_RELEASE_DIR` inputs are set,
+the same targets also compile 11 sources requiring the generated
+`mach_interface.h`, for 60 total. The original MIG receipt and its source,
+kernel, release and generated inputs are checked on every invocation. The
+AppKit and MIG kernel roots must be the same. The complete
 `nextstep-original-appkit-objects` target deliberately fails until the
 remaining generated inputs and compilation gaps are resolved. This is not a
 linked AppKit library or runtime acceptance.
@@ -1042,7 +1048,7 @@ original DPS and Mach archives. Pinned Objective-C and DPS headers are exposed
 by guarded build-directory symlinks to original files; both `objc/zone.h` and
 the root-level `zone.h` resolve to the same archived libc file. The original
 Makefile and selected source hashes and group membership are verified. The
-existing qualifier compatibility mode is scoped to the 41 sources that need it
+existing qualifier compatibility mode is scoped to the sources that need it
 for the archived libc `abort` declarations. `TextFieldCell.m` also uses the
 existing GNU lvalue-cast mode. The sealed per-object receipts
 record the compiler, arguments, object hash and all compiler-read inputs;

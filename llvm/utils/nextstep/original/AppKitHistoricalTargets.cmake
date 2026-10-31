@@ -30,6 +30,16 @@ set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${historical_man
 file(READ "${historical_manifest}" historical_json)
 add_custom_target(nextstep-original-appkit-historical-headers
   COMMAND "${NEXT_RUBY}" "${historical_helper}" "${NEXT_SOURCE_ROOT}" "${NEXT_APPKIT_DPS_ROOT}" "${CMAKE_BINARY_DIR}" "${historical_manifest}" VERBATIM)
+set(historical_mig_include)
+set(historical_mig_dependency)
+if(NEXT_LIBC_MACH_MIG_DIR)
+  file(REAL_PATH "${NEXT_APPKIT_KERNEL_ROOT}" appkit_kernel_real)
+  if(NOT appkit_kernel_real STREQUAL NEXT_LIBC_MACH_KERNEL_ROOT)
+    message(FATAL_ERROR "AppKit and qualified libc MIG must use the same Mach headers")
+  endif()
+  set(historical_mig_include "-I${NEXT_LIBC_MACH_MIG_DIR}")
+  set(historical_mig_dependency nextstep-original-libc-mach-mig-identity)
+endif()
 foreach(pair PUBLIC_CLASSES:public LOCAL_CLASSES:local PRIVATE_CLASSES:private OTHER_MFILES:other)
   string(REPLACE ":" ";" parts "${pair}")
   list(GET parts 0 group)
@@ -39,6 +49,10 @@ foreach(pair PUBLIC_CLASSES:public LOCAL_CLASSES:local PRIVATE_CLASSES:private O
   set(group_objects)
   foreach(index RANGE 0 ${last})
     string(JSON name MEMBER "${historical_json}" groups "${group}" ${index})
+    string(JSON needs_mig ERROR_VARIABLE missing_mig GET "${historical_json}" groups "${group}" "${name}" requires_mig)
+    if(NOT missing_mig AND needs_mig AND NOT NEXT_LIBC_MACH_MIG_DIR)
+      continue()
+    endif()
     string(JSON qualifier GET "${historical_json}" groups "${group}" "${name}" qualifier_compat)
     set(extra)
     if(qualifier)
@@ -55,11 +69,11 @@ foreach(pair PUBLIC_CLASSES:public LOCAL_CLASSES:local PRIVATE_CLASSES:private O
       COMMAND "${CMAKE_COMMAND}" -E rm -f "${object}" "${object}.provenance.json" "${object}.provenance.json.sha256"
       COMMAND "${NEXT_RUBY}" "${historical_compile}" "${object}.provenance.json" "${object}" "${NEXT_CLANG}"
         --target=m68k-next-nextstep "--sysroot=${NEXT_SYSROOT}" "-I${NEXT_SOURCE_ROOT}/appkit-105.2"
-        "-I${historical_stage}" "-I${NEXT_SOURCE_ROOT}/libc-34.1/usr.include" "-I${NEXT_APPKIT_KERNEL_ROOT}"
+        "-I${historical_stage}" "-I${NEXT_SOURCE_ROOT}/libc-34.1/usr.include" "-I${NEXT_APPKIT_KERNEL_ROOT}" ${historical_mig_include}
         ${extra} $<TARGET_PROPERTY:next_original_common_policy,INTERFACE_COMPILE_OPTIONS>
         -MD -MF "${object}.d" -c "${source}" -o "${object}"
       COMMAND "${NEXT_RUBY}" "${historical_receipts}" --seal "${object}"
-      DEPENDS "${source}" "${NEXT_CLANG}" "${historical_compile}" "${historical_receipts}" nextstep-original-appkit-historical-headers
+      DEPENDS "${source}" "${NEXT_CLANG}" "${historical_compile}" "${historical_receipts}" nextstep-original-appkit-historical-headers ${historical_mig_dependency}
       DEPFILE "${object}.d" COMMAND_EXPAND_LISTS VERBATIM)
     list(APPEND group_objects "${object}")
   endforeach()

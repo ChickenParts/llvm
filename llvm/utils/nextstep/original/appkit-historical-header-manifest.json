@@ -99,6 +99,11 @@
       "Scroller.m": {
         "sha256": "0b029d6b8d3084c97735d8330efef1bd97c11013e77a184e77d5163d19102075",
         "qualifier_compat": true
+      },
+      "Speaker.m": {
+        "sha256": "0de9028be5a248011296863461716f0d85275f1b533dd7421ecc517a67fafa80",
+        "qualifier_compat": true,
+        "requires_mig": true
       }
     },
     "LOCAL_CLASSES": {
@@ -175,6 +180,31 @@
       "NXFaxText.m": {
         "sha256": "3f5dd6aa4fe693417d3719ea8436ddb896b1e8d4fd333a145486d330af25591e",
         "qualifier_compat": true
+      },
+      "NXColorCustom.m": {
+        "sha256": "05af67f3fb95019eb89ebdb4fa74499e5ffbe25407e0837adefb13b4701239db",
+        "qualifier_compat": true,
+        "requires_mig": true
+      },
+      "NXColorPalette.m": {
+        "sha256": "048b79f3b40cbb7cdd6a88c2c0d14e4b069bd86e7fdd93ddf29034d790c6ca14",
+        "qualifier_compat": true,
+        "requires_mig": true
+      },
+      "NXColorSwatch.m": {
+        "sha256": "f33257a04fa74c373a44db04337cb6247ae4c32275f46b85af7bcf07ece643f0",
+        "qualifier_compat": true,
+        "requires_mig": true
+      },
+      "NXColorWheel.m": {
+        "sha256": "a7d9d68c87e5f12a82a365f2869c1bd3cd6693e0c2dcd490cc888eb4f4411f33",
+        "qualifier_compat": true,
+        "requires_mig": true
+      },
+      "NXFaxPanel.m": {
+        "sha256": "49b57c859cc1c00fb7edb4e737411131892b1b2607512819bc428e4c756bfd22",
+        "qualifier_compat": true,
+        "requires_mig": true
       }
     },
     "OTHER_MFILES": {
@@ -233,6 +263,31 @@
       "wordTables.m": {
         "sha256": "32f6b83fc9fa3877db772b10fd83b76499b0bbc5c1c146b4f488277256d5988f",
         "qualifier_compat": true
+      },
+      "printSupport.m": {
+        "sha256": "5790c9e7c1805f244cd037581a3fba2372343b4edb812f87eae118e166e21084",
+        "qualifier_compat": true,
+        "requires_mig": true
+      },
+      "tiff.m": {
+        "sha256": "365eaa41cff21403cdb96f9a7c10786ff6b32ffb6f9433eb9b1c46555da6be77",
+        "qualifier_compat": true,
+        "requires_mig": true
+      },
+      "tiffIO.m": {
+        "sha256": "5415bd292acaf061efdb4b1b7c2f08ae07b93a56f3104c4c268978ddf8f71869",
+        "qualifier_compat": true,
+        "requires_mig": true
+      },
+      "tiffJpeg.m": {
+        "sha256": "98a0a6f399f7b5db7635b8ed6c10e40286db1b3d7db6f539adb79414109f44c7",
+        "qualifier_compat": true,
+        "requires_mig": true
+      },
+      "imageClient.m": {
+        "sha256": "587c105e3fab879ccb56ee7d5a29cb186341f7f9b691ab94acc7cbd65c19c4af",
+        "qualifier_compat": true,
+        "requires_mig": true
       }
     }
   },
