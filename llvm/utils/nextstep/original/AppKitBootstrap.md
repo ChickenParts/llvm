@@ -48,3 +48,10 @@ With the qualified MIG inputs, the four historical object groups compile 80 of
 the original 115 `.m` files. This is object compilation, not an AppKit link or
 runtime acceptance. The remaining sources require further original interfaces
 or resolution of compiler/source diagnostics.
+
+`nextstep-original-appkit-wrap-objects` additionally compiles the eight
+source-built pswrap outputs as separate objects. The image wrapper uses the
+pinned original `ps-45.8/include/imagemessage.h` under its historical
+`windowserver` namespace; the shared-library include comes from the pinned
+`libNeXT-52.2/shlib.h`. These eight generated-source objects are separate from
+the 80 original `.m` files counted above.

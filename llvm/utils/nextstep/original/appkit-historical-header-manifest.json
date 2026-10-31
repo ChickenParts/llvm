@@ -391,5 +391,9 @@
       }
     }
   },
-  "defaults_sha256": "9b456522a6fc6dea2f8872b98ac55a77dc252c7444c01bdcd4a6af2c60180c0a"
+  "defaults_sha256": "9b456522a6fc6dea2f8872b98ac55a77dc252c7444c01bdcd4a6af2c60180c0a",
+  "windowserver": {
+    "imagemessage.h": "e284cfc56374c6ce774b39cf4db350386f9a402da4111d811a491c7d51f0a67d"
+  },
+  "shlib_sha256": "ec22331172f7f11b70091405ced4eafac9c92aad3e175b04d9a511cd18afa50d"
 }

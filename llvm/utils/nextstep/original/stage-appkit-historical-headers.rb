@@ -10,7 +10,8 @@ stage = File.join(build, 'appkit-historical-headers')
 abort 'refusing symlinked header stage' if File.symlink?(stage)
 FileUtils.mkdir_p(stage)
 expected = JSON.parse(File.read(manifest))
-roots = {'objc' => File.join(source, 'objc-34'), 'dpsclient' => File.join(dps, 'dpsclient-49')}
+roots = {'objc' => File.join(source, 'objc-34'), 'dpsclient' => File.join(dps, 'dpsclient-49'),
+         'windowserver' => File.join(dps, 'ps-45.8/include')}
 links = {}
 roots.each do |namespace, root|
   expected.fetch(namespace).each do |name, hash|
@@ -40,6 +41,8 @@ end
 links['objc/zone.h'] = zone
 defaults = File.realpath(File.join(source, 'libdb-25/defaults.h'))
 abort 'defaults header mismatch' unless Digest::SHA256.file(defaults).hexdigest == expected.fetch('defaults_sha256')
+shlib = File.realpath(File.join(source, 'libNeXT-52.2/shlib.h'))
+abort 'shlib header mismatch' unless Digest::SHA256.file(shlib).hexdigest == expected.fetch('shlib_sha256')
 links['defaults.h'] = defaults
 abort 'unexpected staged namespace' unless (Dir.children(stage) - roots.keys - ['defaults.h']).empty?
 roots.each_key do |namespace|

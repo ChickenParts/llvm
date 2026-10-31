@@ -55,7 +55,33 @@ if(NEXT_APPKIT_WRAP_RESULTS_DIR AND NEXT_APPKIT_WRAP_RESULTS_TAR AND NEXT_APPKIT
 endif()
 add_custom_target(nextstep-original-appkit-historical-headers
   COMMAND "${NEXT_RUBY}" "${CMAKE_CURRENT_LIST_DIR}/guard-appkit-output.rb" "${CMAKE_BINARY_DIR}/appkit-historical"
+  COMMAND "${NEXT_RUBY}" "${CMAKE_CURRENT_LIST_DIR}/guard-appkit-output.rb" "${CMAKE_BINARY_DIR}/appkit-wrap-objects"
   COMMAND "${NEXT_RUBY}" "${historical_helper}" "${NEXT_SOURCE_ROOT}" "${NEXT_APPKIT_DPS_ROOT}" "${CMAKE_BINARY_DIR}" "${historical_manifest}" VERBATIM)
+if(TARGET nextstep-original-appkit-wraps)
+  foreach(name publicWraps.c textWraps.c graphicOps.m privateWraps.m image.m imageWraps.m packagesWraps.m wsMemoryWraps.m)
+    set(source "${wrap_stage}/${name}")
+    set(object "${CMAKE_BINARY_DIR}/appkit-wrap-objects/${name}.o")
+    set(extra)
+    if(name MATCHES "^(graphicOps|privateWraps|image|imageWraps|packagesWraps)\\.m$")
+      list(APPEND extra -fnext-pointer-target-qualifier-compat)
+    endif()
+    add_custom_command(OUTPUT "${object}" "${object}.provenance.json" "${object}.provenance.json.sha256"
+      COMMAND "${CMAKE_COMMAND}" -E make_directory "${CMAKE_BINARY_DIR}/appkit-wrap-objects"
+      COMMAND "${CMAKE_COMMAND}" -E rm -f "${object}" "${object}.provenance.json" "${object}.provenance.json.sha256"
+      COMMAND "${NEXT_RUBY}" "${historical_compile}" "${object}.provenance.json" "${object}" "${NEXT_CLANG}"
+        --target=m68k-next-nextstep "--sysroot=${NEXT_SYSROOT}" "-I${NEXT_SOURCE_ROOT}/appkit-105.2"
+        "-I${NEXT_SOURCE_ROOT}/libNeXT-52.2" "-I${historical_stage}" "-I${NEXT_SOURCE_ROOT}/libc-34.1/usr.include"
+        "-I${NEXT_APPKIT_KERNEL_ROOT}" "-I${wrap_stage}" ${extra} $<TARGET_PROPERTY:next_original_common_policy,INTERFACE_COMPILE_OPTIONS>
+        -MD -MF "${object}.d" -c "${source}" -o "${object}"
+      COMMAND "${NEXT_RUBY}" "${historical_receipts}" --seal "${object}"
+      DEPENDS "${source}" "${NEXT_CLANG}" "${historical_compile}" "${historical_receipts}"
+        nextstep-original-appkit-wraps nextstep-original-appkit-historical-headers
+      DEPFILE "${object}.d" COMMAND_EXPAND_LISTS VERBATIM)
+    list(APPEND wrap_objects "${object}")
+  endforeach()
+  add_custom_target(nextstep-original-appkit-wrap-objects
+    COMMAND "${NEXT_RUBY}" "${historical_receipts}" --check ${wrap_objects} DEPENDS ${wrap_objects} VERBATIM)
+endif()
 set(historical_mig_include)
 set(historical_mig_dependency)
 if(NEXT_LIBC_MACH_MIG_DIR)
