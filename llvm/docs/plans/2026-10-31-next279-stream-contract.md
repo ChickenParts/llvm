@@ -256,3 +256,48 @@ The guest harness inputs are retained under
 source-built low-level fixture, fixed-VM SDK fixture, driver and input hashes
 are in the receipt. The tracer is observational; no client or library was
 patched. All owned guest, debugger and NBD processes were reaped.
+
+## Paused, queued two-stream control
+
+A later fresh retained child loaded the same original audio driver. Two SDK
+clients each acquired output, set up a 22.05 kHz stream, paused it, and queued
+a constant stereo buffer before marking readiness. Neither resumed until both
+readiness files existed. Both pause, queue, resume, reply handling, release,
+reply-port deallocation and `SNDFree` calls returned 0; each received one
+started and one completed callback, and the guest halted cleanly. The captured
+WAV contains adjacent complete 11,024-frame plateaus of 2,048 then 4,096 and
+no stereo frame at 6,144. This specific test produced sequential output even
+though both buffers had been queued before resumption. It does not establish
+that all retained streams serialize, or prove the arithmetic of a genuine
+mixed interval. The exercised fixture and runner are
+`acceptance/sound-sdk-overlap.c` and `sound-sdk-overlap-run.sh`.
+
+The WAV SHA-256 is
+`473d58cbaa2308951259ef39dbdc8d0b5ca9822cc1d1eb9741952ccc2d4babf2`; the
+read-only stopped-disk receipt in `next279-sdk-sound-20261031-overlap` is
+`b9b15543b4bc2758088c6124958957e75ba027ccc486fd187ff4326f80500fd3`.
+The complete PCM observation is
+`7d805f4a734526991cdb1e25f53008ae30efad67e415c8d7e13035e9194ecc85`.
+All owned guest and NBD processes were reaped.
+
+## Staged owner-lifetime primitive
+
+`kernel/sound279-owner-state.c` and `.h` implement the owner registry and
+reference-drain state independently of Mach rights and audio queues. The
+caller must serialize every operation, retain a borrowed `find` result under
+the same lock before dropping it, and perform port, right, DMA and memory
+cleanup only after receiving `SND279_DETACHED`. A closing record remains in
+the registry, hidden from new lookups, until its last reference is returned;
+its name cannot be reused while draining. A peer remains live and the registry
+remains nonempty throughout that drain. Invalid or foreign-registry operations
+and reference overflow return an internal error. This primitive does not
+allocate records, execute callbacks, manage Mach rights or choose stream ports.
+It is deliberately not linked into the default or an enabled kernel profile.
+
+Ninja target `kernel-sound279-owner-state-test` compiles and runs the host
+invariant tests and compiles a freestanding m68k object. Integration must add
+caller locking and explicit port/stream resource ownership, then arrange the
+approved hash-verified default-off source profile. Before connecting it to the
+live kernel, independently review the lock/interrupt ordering and the exact
+retained duplicate-owner and reset-owner semantics. The primitive's internal
+return values are not Mach or sound protocol status codes.
