@@ -20,6 +20,14 @@ add_custom_target(kernel-lookupd-port-fix-test
   DEPENDS "${kernel_lookupd_test}" "${kernel_lookupd_helper}"
     "${NEXT_MACH_ROOT}/kern/syscall_sw.c"
   VERBATIM)
+option(NEXT_KERNEL_PRIVEXEC_FIX
+  "Restore NeXTSTEP 3.1 setprivexec and task-security semantics (#278)" OFF)
+set(kernel_privexec_helper "${CMAKE_CURRENT_LIST_DIR}/../privexec-fix.rb")
+set(kernel_privexec_test "${CMAKE_CURRENT_LIST_DIR}/../privexec-fix-test.rb")
+add_custom_target(kernel-privexec-fix-test
+  COMMAND "${RUBY}" "${kernel_privexec_test}" "${NEXT_MACH_ROOT}"
+  DEPENDS "${kernel_privexec_test}" "${kernel_privexec_helper}"
+  VERBATIM)
 if(NOT NEXT_KERNEL_RELEASE_DIR)
   return()
 endif()
@@ -97,19 +105,58 @@ if(NEXT_KERNEL_SPL_OPERAND_FIX)
     DEPENDS "${NEXT_MACH_ROOT}/next/spl.h" "${kernel_spl_helper}"
     VERBATIM)
 endif()
+set(kernel_privexec_includes)
+if(NEXT_KERNEL_PRIVEXEC_FIX)
+  set(kernel_privexec_dir "${CMAKE_BINARY_DIR}/source-fixes/privexec")
+  set(kernel_privexec_paths sys/proc.h bsd/init_main.c bsd/kern_fork.c
+    bsd/kern_prot.c bsd/init_sysent.c kern/ipc_tt.c)
+  foreach(path IN LISTS kernel_privexec_paths)
+    list(APPEND kernel_privexec_originals "${NEXT_MACH_ROOT}/${path}")
+    list(APPEND kernel_privexec_outputs "${kernel_privexec_dir}/${path}")
+  endforeach()
+  set(kernel_privexec_receipt "${kernel_privexec_dir}/receipt.json")
+  list(APPEND kernel_privexec_outputs "${kernel_privexec_receipt}")
+  set(kernel_privexec_includes "-I${kernel_privexec_dir}")
+  add_custom_command(OUTPUT ${kernel_privexec_outputs}
+    COMMAND "${RUBY}" "${kernel_privexec_helper}" "${NEXT_MACH_ROOT}" "${kernel_privexec_dir}"
+    DEPENDS ${kernel_privexec_originals} "${kernel_privexec_helper}"
+    VERBATIM)
+  add_custom_target(kernel-privexec-identity
+    COMMAND "${RUBY}" "${kernel_privexec_helper}" "${NEXT_MACH_ROOT}" "${kernel_privexec_dir}" --verify
+    DEPENDS ${kernel_privexec_outputs} "${kernel_privexec_helper}"
+    VERBATIM)
+endif()
+set(kernel_privexec_layout_source "${CMAKE_CURRENT_LIST_DIR}/../privexec-layout-test.c")
+set(kernel_privexec_layout_flags --target=m68k-next-nextstep -mcpu=M68040 -std=gnu89
+  -nostdinc "-isystem${resource_dir}/include" "-I${NEXT_KERNEL_RELEASE_DIR}"
+  "-I${NEXT_MACH_ROOT}" "-I${CMAKE_BINARY_DIR}/layout/RELEASE"
+  -DKERNEL ${release_defines} ${kernel_extra_flags} -fsyntax-only)
+if(NEXT_KERNEL_PRIVEXEC_FIX)
+  add_custom_target(kernel-privexec-layout-test
+    COMMAND "${clang}" ${kernel_privexec_layout_flags} "${kernel_privexec_layout_source}"
+    COMMAND "${clang}" ${kernel_privexec_includes} -DPRIVEXEC_ENABLED
+      ${kernel_privexec_layout_flags} "${kernel_privexec_layout_source}"
+    DEPENDS "${kernel_privexec_layout_source}" ${kernel_privexec_outputs}
+    VERBATIM)
+else()
+  add_custom_target(kernel-privexec-layout-test
+    COMMAND "${clang}" ${kernel_privexec_layout_flags} "${kernel_privexec_layout_source}"
+    DEPENDS "${kernel_privexec_layout_source}"
+    VERBATIM)
+endif()
 function(next_release_c_object source object)
   add_custom_command(OUTPUT "kernel/${object}"
     COMMAND "${clang}" --target=m68k-next-nextstep -mcpu=M68040 -std=gnu89 -O0
       -fcommon -fwritable-strings -fno-builtin -fno-stack-protector
       -fno-pic -fno-unwind-tables -fno-asynchronous-unwind-tables -msoft-float
-      -nostdinc "-isystem${resource_dir}/include" ${kernel_spl_includes}
+      -nostdinc "-isystem${resource_dir}/include" ${kernel_privexec_includes} ${kernel_spl_includes}
       "-I${NEXT_KERNEL_RELEASE_DIR}"
       "-I${NEXT_MACH_ROOT}" "-I${CMAKE_BINARY_DIR}/layout/RELEASE"
       ${kernel_mig_includes}
       -DKERNEL ${release_defines} ${kernel_extra_flags}
       -MD -MF "kernel/${object}.d" -c "${source}" -o "kernel/${object}"
     DEPENDS "${source}" "${clang}" "${NEXT_KERNEL_RELEASE_RECEIPT}" ${kernel_mig_dependencies}
-      ${kernel_spl_header} ${kernel_spl_receipt}
+      ${kernel_spl_header} ${kernel_spl_receipt} ${kernel_privexec_outputs}
     DEPFILE "kernel/${object}.d" VERBATIM)
 endfunction()
 set(kernel_asm_objects)
@@ -148,6 +195,19 @@ foreach(index RANGE 0 ${entry_last})
     if(NEXT_KERNEL_LOOKUPD_PORT_FIX AND object STREQUAL "syscall_sw.o")
       set(source "${kernel_lookupd_source}")
     endif()
+if(NEXT_KERNEL_PRIVEXEC_FIX)
+  if(object STREQUAL "init_main.o")
+    set(source "${kernel_privexec_dir}/bsd/init_main.c")
+  elseif(object STREQUAL "kern_fork.o")
+    set(source "${kernel_privexec_dir}/bsd/kern_fork.c")
+  elseif(object STREQUAL "kern_prot.o")
+    set(source "${kernel_privexec_dir}/bsd/kern_prot.c")
+  elseif(object STREQUAL "init_sysent.o")
+    set(source "${kernel_privexec_dir}/bsd/init_sysent.c")
+  elseif(object STREQUAL "ipc_tt.o")
+    set(source "${kernel_privexec_dir}/kern/ipc_tt.c")
+  endif()
+endif()
     next_release_c_object("${source}" "${object}")
     list(APPEND kernel_objects "kernel/${object}")
   else()
@@ -165,6 +225,19 @@ foreach(index RANGE 0 ${entry_last})
 endforeach()
 add_custom_target(kernel-release-c-objects DEPENDS ${kernel_objects})
 add_dependencies(kernel-release-c-objects kernel-source-identity kernel-release-identity)
+if(NEXT_KERNEL_PRIVEXEC_FIX)
+  add_dependencies(kernel-release-c-objects kernel-privexec-identity)
+endif()
+if(NEXT_KERNEL_PRIVEXEC_FIX)
+  set(kernel_privexec_dependency_mode on)
+else()
+  set(kernel_privexec_dependency_mode off)
+endif()
+add_custom_target(kernel-privexec-dependencies-test
+  COMMAND "${RUBY}" "${CMAKE_CURRENT_LIST_DIR}/../privexec-dependencies-test.rb"
+    "${CMAKE_BINARY_DIR}" "${NEXT_MACH_ROOT}" "${kernel_privexec_dependency_mode}"
+  DEPENDS kernel-release-c-objects
+  VERBATIM)
 add_custom_target(kernel-release-asm-objects DEPENDS ${kernel_asm_objects})
 add_dependencies(kernel-release-asm-objects kernel-source-identity kernel-release-identity)
 next_release_c_object("${NEXT_KERNEL_RELEASE_DIR}/ioconf.c" ioconf.o)

@@ -125,6 +125,22 @@ of a complete kernel build. Images built with the option record the
 This option does not modify libsys, authentication data, or QEMU and does not
 by itself close #272's later panic investigation. The option defaults to OFF.
 
+`NEXT_KERNEL_PRIVEXEC_FIX=ON` opts into the #278 NeXTSTEP 3.1
+`setprivexec` and task-security compatibility overlay. The generated files
+preserve the original `struct proc` layout and archived inputs. The provider
+returns the previous signed flag value (0 or -1), clears it in process 0 and
+new or recycled children, and uses it together with effective UID in the
+existing task and exception port security checks. The flag survives exec.
+The build verifies original hashes, regenerated output and its receipt on each
+image build; `kernel-privexec-fix-test` checks source and output tampering.
+`kernel-privexec-layout-test` checks the target structure size and offsets,
+and `kernel-privexec-dependencies-test` checks compiler depfiles for the
+selected header.
+`privexec-transition.s` is a freestanding trap-4 fixture for the signed
+return-value and nonzero-argument cases.
+The profile is disabled by default. Guest qualification of all security and
+process-lifecycle cases remains separate from the build target.
+
 `NEXT_KERNEL_SPL_OPERAND_FIX=ON` applies the #272 word-width correction to
 `SPLU_MACRO` through a hash-pinned, build-owned `next/spl.h`. Only the computed
 SR input is cast to `short`, matching the existing `splx` input. A 32-bit

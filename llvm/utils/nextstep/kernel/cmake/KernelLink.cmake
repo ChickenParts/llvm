@@ -227,6 +227,17 @@ if(NEXT_KERNEL_LOOKUPD_PORT_FIX)
     --identity "approved-lookupd-source=${kernel_lookupd_source}"
     --identity "approved-lookupd-source-receipt=${kernel_lookupd_receipt}")
 endif()
+if(NEXT_KERNEL_PRIVEXEC_FIX)
+  foreach(path IN LISTS kernel_privexec_paths)
+    string(REPLACE "/" "-" privexec_label "${path}")
+    string(REPLACE "." "-" privexec_label "${privexec_label}")
+    list(APPEND kernel_image_identities
+      --identity "privexec-${privexec_label}=${kernel_privexec_dir}/${path}")
+  endforeach()
+  list(APPEND kernel_image_identities
+    --identity "privexec-receipt=${kernel_privexec_receipt}"
+    --identity "privexec-helper=${kernel_privexec_helper}")
+endif()
 set(kernel_link_flags
   -arch m68k -static -preload -e _start -segaddr __TEXT 0x04000000 -segalign 4)
 set(kernel_image_helper_objects)
@@ -257,7 +268,7 @@ add_custom_command(OUTPUT "${kernel_image}" "${kernel_image_receipt}"
     ${kernel_image_helper_objects}
     ${kernel_link_invocation_args}
   DEPENDS ${kernel_link_objects} ${kernel_kmsg_receipt} ${kernel_lookupd_receipt}
-    ${kernel_spl_header} ${kernel_spl_receipt}
+    ${kernel_spl_header} ${kernel_spl_receipt} ${kernel_privexec_outputs}
     kernel/RELEASE/vers.c kernel/swapgeneric.o
     kernel/RELEASE/mach.swap "${release_manifest}" "${kernel_git_revision_file}"
     "${kernel_image_helper}" "${NEXT_TOOLCHAIN_ROOT}/bin/ld64.lld"
@@ -279,5 +290,8 @@ add_dependencies(kernel-release-image
   kernel-release-ioconf-object kernel-release-version-object
   kernel-release-swapgeneric-object kernel-release-mach-swap
   kernel-fpsp-relocatable)
+if(NEXT_KERNEL_PRIVEXEC_FIX)
+  add_dependencies(kernel-release-image kernel-privexec-identity)
+endif()
 message(STATUS "Original RELEASE MH_PRELOAD target enabled: kernel-release-image")
 
