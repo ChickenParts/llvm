@@ -44,6 +44,10 @@ foreach(pair PUBLIC_CLASSES:public LOCAL_CLASSES:local PRIVATE_CLASSES:private O
     if(qualifier)
       list(APPEND extra -fnext-pointer-target-qualifier-compat)
     endif()
+    string(JSON lvalue ERROR_VARIABLE missing_lvalue GET "${historical_json}" groups "${group}" "${name}" lvalue_casts)
+    if(NOT missing_lvalue AND lvalue)
+      list(APPEND extra -fgnu-lvalue-casts)
+    endif()
     set(source "${NEXT_SOURCE_ROOT}/appkit-105.2/${name}")
     set(object "${CMAKE_BINARY_DIR}/appkit-historical/${name}.o")
     add_custom_command(OUTPUT "${object}" "${object}.provenance.json" "${object}.provenance.json.sha256"

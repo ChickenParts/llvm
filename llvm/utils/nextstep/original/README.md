@@ -1029,8 +1029,8 @@ and from actual WindowServer or desktop startup.
 
 `-DNEXT_ENABLE_ORIGINAL_APPKIT_OBJECTS=ON` enables four independent Ninja
 targets named `nextstep-original-appkit-{public,local,private,other}-objects`.
-They compile 11, 4, 13 and 14 unchanged Makefile group members, respectively,
-at O0. This covers 42 of the 115 listed Objective-C sources; the complete
+They compile 12, 4, 13 and 14 unchanged Makefile group members, respectively,
+at O0. This covers 43 of the 115 listed Objective-C sources; the complete
 `nextstep-original-appkit-objects` target deliberately fails until the
 remaining generated inputs and compilation gaps are resolved. This is not a
 linked AppKit library or runtime acceptance.
@@ -1041,17 +1041,19 @@ original DPS and Mach archives. Pinned Objective-C and DPS headers are exposed
 by guarded build-directory symlinks to original files; both `objc/zone.h` and
 the root-level `zone.h` resolve to the same archived libc file. The original
 Makefile and selected source hashes and group membership are verified. The
-existing qualifier compatibility mode is scoped to the 34 sources that need it
-for the archived libc `abort` declarations. The sealed per-object receipts
+existing qualifier compatibility mode is scoped to the 35 sources that need it
+for the archived libc `abort` declarations. `TextFieldCell.m` also uses the
+existing GNU lvalue-cast mode. The sealed per-object receipts
 record the compiler, arguments, object hash and all compiler-read inputs;
 receipts and hashes are checked on every target invocation.
 
 The checked-in `appkit-compile-inventory-20261031.json` records the earlier
 115-source SDK-only baseline: six compiled and 98 first failed on missing
 root-level `zone.h`. Its `arguments` field is the common compiler prefix; each
-source was passed as `-c <source> -o <inventory>/<source>.o`. A second complete
-inventory under `/mnt/build/llvm/nextstep-bringup/appkit-build-20261031/historical-inventory`
-used the historical header profile and found the 42 sources above. First errors
+source was passed as `-c <source> -o <inventory>/<source>.o`. The checked-in `appkit-historical-inventory-20261031.json` records a second
+complete inventory using the historical header profile; it found 42 sources
+without the lvalue-cast mode. The additional `TextFieldCell.m` object uses
+that existing mode. First errors
 in other files include missing genuine wrap/MIG headers and additional Objective-C
 and compiler diagnostics. No Workspace-named source was found in a pathname
 search of the available `original-source` archive; differently named or

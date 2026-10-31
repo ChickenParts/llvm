@@ -74,6 +74,11 @@
       "SliderCell.m": {
         "sha256": "050ab50ff00613d9839decbba9881252f1fbc02f3da9c28dd59b35f1c6ccce5f",
         "qualifier_compat": true
+      },
+      "TextFieldCell.m": {
+        "sha256": "b8ace1635be719c981faaaa6a8954c7207ad4fc6073ca1defcaf3bcf3f981043",
+        "qualifier_compat": true,
+        "lvalue_casts": true
       }
     },
     "LOCAL_CLASSES": {
