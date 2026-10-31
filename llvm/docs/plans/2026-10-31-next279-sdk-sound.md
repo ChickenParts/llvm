@@ -170,3 +170,39 @@ A full, default-off source repair profile would need to:
 These are design gates, not a reviewed implementation. The retained binary
 has not yet been completely reverse-engineered for all stream and ownership
 operations, so no exact patch or equivalence claim follows from this outline.
+
+The sound task sets `kernel_ipc_space` false, so received port fields are
+sound-task names. Copyout can merge a received name with an existing right;
+`port_deallocate` operates on the task's right, not an independent per-message
+user reference. A generic cleanup that blindly deallocates every encountered
+port could invalidate an owner or region already using the same name. The
+archived `cmds-42/usr.etc/mach_init/bootstrap.c` has a received-message cleanup
+example, but it cannot be copied as-is: it does not round inline lengths to
+four bytes, and decrements the port count while walking before reusing it for
+out-of-line deallocation. A sound-specific design must use checked descriptor
+lengths, the IPC copyout alignment rule, and explicit ownership accounting;
+regions already transferred to a queue remain owned by the stream machinery.
+IPC copyin skips body translation when the incoming message is simple and may
+recompute this flag, so apparent descriptors in a simple body do not by
+themselves establish transferred resources. The reply port is handled
+separately. The source's RECORD_DATA validation also includes variable filename
+length whereas its later walks advance by the fixed structure size; a sound
+component walk cannot infer a reliable boundary after an unknown component.
+
+A retained 3.1 two-process control exercised that owner distinction through
+the public SDK. Each process acquired output before writing its own readiness
+barrier; neither could release until it saw the other's barrier. The first
+then released and wrote a release barrier. Only after that did the second call
+`snddriver_stream_setup` and release. Both acquisitions and releases, and the
+second setup, returned zero; both processes exited zero and the child halted
+cleanly. Port names printed by the two processes are task-local and do not
+establish identity across tasks. The executable SHA-256 is
+`806d732935eea94f6c691356ab3ad345fd30c3f07940c1d4505346428a9b4bad`;
+the stopped-disk receipt in `next279-sdk-sound-20261031-ownerlife` is
+`004c7f7d1219a3c3b623dc82d63d784e801bdc8b7877861d9822a8974ce8eb1a`.
+The fixture and guest runner are checked in as
+`llvm/utils/nextstep/original/sound-sdk-owner-control.c` and
+`sound-sdk-owner-control-run.sh`. The fixture was built at O0 with clang
+revision `52dbf1b91dcd27ba938fe00d4fdda5061ca29fe0` against the retained SDK.
+The control demonstrates survival after a peer's release, not simultaneous
+playback, owner death, or invalid-owner error behavior.
