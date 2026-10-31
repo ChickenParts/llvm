@@ -75,6 +75,7 @@ argv = ['xvfb-run', '-a', '-s', '-screen 0 1024x768x24', 'gdb', '-q', '-batch',
         '-C', out / '86box.cfg', '-L', out / '86box.log'].map(&:to_s)
 launch = { 'argv' => argv, 'requested_cpu' => { 'family' => '8086', 'type' => 2, 'is_nec' => 0, 'speed' => 8000000 },
            'image_sha256' => Digest::SHA256.file(image).hexdigest,
+           'config_sha256' => Digest::SHA256.file(out / '86box.cfg').hexdigest,
            'emulator_sha256' => Digest::SHA256.file(emulator).hexdigest,
            'firmware' => firmware, 'timeouts_used' => false }
 File.write(out / 'launch.json', JSON.pretty_generate(launch) + "\n")

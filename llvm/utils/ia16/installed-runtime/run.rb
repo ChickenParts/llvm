@@ -111,6 +111,9 @@ module IA16InstalledRuntime
         raise 'default model lost the legacy small runtime path' unless Pathname(query).cleanpath == expected
       end
       entry = { 'runtime' => expected.to_s, 'runtime_sha256' => Digest::SHA256.file(expected).hexdigest, 'lanes' => {} }
+      entry['sysroot_sha256'] = sysroot.glob('**/*').select(&:file?).sort.to_h do |path|
+        [path.relative_path_from(sysroot).to_s, Digest::SHA256.file(path).hexdigest]
+      end
       @manifest['models'][model] = entry
       @lto.each do |lto|
         tag = "#{model}-#{lto}"
@@ -129,8 +132,8 @@ module IA16InstalledRuntime
         driver_image = lane / (model == 'tiny' ? 'DRIVER.COM' : 'DRIVER.EXE')
         direct_image = lane / (model == 'tiny' ? 'DIRECT.COM' : 'DIRECT.EXE')
         libraries = ['-lc', "-ldos-#{MODELS.fetch(model)}", '-lm']
-        link = base + flags + ['-fuse-ld=lld', "--sysroot=#{sysroot}", "-Wl,-T,#{script}",
-                              '-Wl,--gc-sections', "-Wl,--oformat=#{model == 'tiny' ? 'binary' : 'mz'}",
+        link = base + flags + ['-femulated-tls', '-fuse-ld=lld', "--sysroot=#{sysroot}", "-Wl,-T,#{script}",
+                              "-Wl,-Map,#{lane}/driver.map", '-Wl,--gc-sections', "-Wl,--oformat=#{model == 'tiny' ? 'binary' : 'mz'}",
                               '-L', sysroot / 'lib', startup, object,
                               '-Wl,--start-group'] + libraries + ['-Wl,--end-group', '-o', driver_image]
         trace = command(link + ['-###'], "#{tag}-driver-plan").last
@@ -141,15 +144,20 @@ module IA16InstalledRuntime
         direct = [@ld, '-m', 'elf_ia16']
         direct << '--oformat=mz' unless model == 'tiny'
         direct += ['-plugin-opt=mcpu=8086', '-plugin-opt=-emulated-tls'] unless lto == 'native'
-        direct += ['-T', script, '--gc-sections', '-L', sysroot / 'lib', startup, object,
+        direct += ['-Map', lane / 'direct.map', '-T', script, '--gc-sections', '-L', sysroot / 'lib', startup, object,
                    '--start-group'] + libraries + [expected, '--end-group', '-o', direct_image]
         command(direct, "#{tag}-direct-link")
+        %w[driver direct].each do |kind|
+          map = lane / "#{kind}.map"
+          raise "#{tag}: #{kind} link discarded observable TLS" unless map.read.match?(/\b__emutls_get_address\b/)
+        end
         raise "#{tag}: driver and queried direct links differ" unless File.binread(driver_image) == File.binread(direct_image)
         raise "#{tag}: linker produced an empty image" unless driver_image.size.positive?
         mz = File.binread(driver_image, 2) == 'MZ'
         raise "#{tag}: incorrect COM/MZ format" unless mz == (model != 'tiny')
         entry['lanes'][lto] = { 'driver' => driver_image.to_s, 'direct' => direct_image.to_s,
-                               'bytes' => driver_image.size, 'sha256' => Digest::SHA256.file(driver_image).hexdigest }
+                               'source_sha256' => Digest::SHA256.file(source).hexdigest,
+                               'tls_resolver_live' => true, 'bytes' => driver_image.size, 'sha256' => Digest::SHA256.file(driver_image).hexdigest }
         save
       end
     end
