@@ -28,6 +28,8 @@ set(generator_manifest "${CMAKE_CURRENT_LIST_DIR}/appkit-generator-inputs.json")
 set(generator_compile "${CMAKE_CURRENT_LIST_DIR}/compile-libm-provider.rb")
 set(generator_sysnames "${CMAKE_CURRENT_LIST_DIR}/generate-appkit-sysnames.rb")
 set(generator_receipts "${CMAKE_CURRENT_LIST_DIR}/check-appkit-receipts.rb")
+add_custom_target(nextstep-original-appkit-receipts-test
+  COMMAND "${NEXT_RUBY}" "${CMAKE_CURRENT_LIST_DIR}/test-appkit-receipts.rb" VERBATIM)
 add_custom_target(nextstep-original-appkit-generator-inputs
   COMMAND "${NEXT_RUBY}" "${generator_check}" "${NEXT_SOURCE_ROOT}" "${NEXT_APPKIT_DPS_ROOT}" "${generator_manifest}" VERBATIM)
 set(sysnames "${generator_dir}/sysnames_gen.c")

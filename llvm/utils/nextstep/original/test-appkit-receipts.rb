@@ -54,6 +54,13 @@ class AppKitReceiptsTest < Minitest::Test
     refute ninja_check.success?
   end
 
+  def test_changed_compiler_with_preserved_mtime_fails
+    t = File.mtime(@compiler)
+    File.write(@compiler, 'changed compiler')
+    File.utime(t, t, @compiler)
+    refute ninja_check.success?
+  end
+
   def test_changed_receipt_fails
     File.open(@receipt, 'a') { |f| f.puts ' ' }
     refute ninja_check.success?
