@@ -1,6 +1,7 @@
 #!/usr/bin/env ruby
 # SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 require 'digest'
+require 'fileutils'
 require 'json'
 require 'minitest/autorun'
 require 'open3'
@@ -105,5 +106,35 @@ class AppKitReceiptsTest < Minitest::Test
       assert_equal 'unchanged', File.read(sentinel)
       File.unlink(link)
     end
+  end
+
+  def test_guest_runner_rejects_existing_results_failures_and_empty_outputs
+    runner = File.join(__dir__, 'run-appkit-pswrap-guest.sh')
+    work = File.join(@dir, 'payload')
+    Dir.mkdir(work)
+    stub = File.join(work, 'pswrap')
+    File.write(stub, <<~SH)
+      #!/bin/sh
+      while test $# -gt 0; do
+        case "$1" in
+          -h) shift; header=$1 ;;
+          -o) shift; output=$1 ;;
+        esac
+        shift
+      done
+      echo generated > "$header"
+      if test "$STUB_EMPTY" != 1; then echo generated > "$output"; fi
+      test "$STUB_FAIL" != 1
+    SH
+    File.chmod(0755, stub)
+    run = ->(env = {}) { Open3.capture3(env, 'sh', runner, chdir: work).last }
+    Dir.mkdir(File.join(work, 'results'))
+    refute run.call.success?
+    Dir.rmdir(File.join(work, 'results'))
+    refute run.call('STUB_FAIL' => '1').success?
+    FileUtils.remove_entry(File.join(work, 'results'))
+    refute run.call('STUB_EMPTY' => '1').success?
+    FileUtils.remove_entry(File.join(work, 'results'))
+    assert run.call.success?
   end
 end
