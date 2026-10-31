@@ -9,7 +9,10 @@
 # RUN: llvm-mc -triple=ia16-none-elf -mcpu=8086 -filetype=obj %t/collision.s -o %t/collision.o
 # RUN: ld.lld -m elf_ia16 --oformat=mz --gc-sections -T %t/collision.ld %t/collision.o -o %t/collision.exe
 # RUN: od -An -v -t x2 -j 0x630 -N 8 %t/collision.exe | FileCheck %s --check-prefix=COLLISION
+# RUN: llvm-mc -triple=ia16-none-elf -filetype=obj %t/undefined.s -o %t/undefined.o
+# RUN: not ld.lld -m elf_ia16 --oformat=mz %t/undefined.o -o /dev/null 2>&1 | FileCheck %s --check-prefix=UNDEFINED
 # CHECK: 0001
+# UNDEFINED: undefined symbol: missing_selector
 # COLLISION: 0000 0020 0000 0040
 # DOLLAR: 0020
 # A local-label selector still needs a DOS load relocation after its zero-sized
@@ -78,3 +81,11 @@ SECTIONS {
  .b 0 : AT(0x400) { *(.fartext.dupe$) }
  .data 0 : AT(0x600) { KEEP(*(.data)) }
 }
+
+#--- undefined.s
+.text
+.globl _start
+_start: ret
+.data
+.short 0
+.reloc .-2, R_386_SEG16, missing_selector
