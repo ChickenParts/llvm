@@ -13,7 +13,8 @@ expected = {
   'bsd/kern_fork.c' => 'acf3bbcf59c920cf3388670e6796eeab64a263cabb9be413bd445ae58519ee6d',
   'bsd/kern_prot.c' => 'ed338f906ebfdaf9ce9782754c1642f1e63df7d70769fe18ac3588f3ced9ce30',
   'bsd/init_sysent.c' => '8dd52764618e7f3ed95338230a2cb9cfafdefb27a96fd9fa3b0723159d9736db',
-  'kern/ipc_tt.c' => 'ddd663ec2897f89def38a78aca49adccaae1318268104ee66ecde495d997a478'
+  'kern/ipc_tt.c' => 'ddd663ec2897f89def38a78aca49adccaae1318268104ee66ecde495d997a478',
+  'vm/vm_unix.c' => 'ea3e3132514b7ae5395d3654a12c964c070bf2f8e12e2cf0251ea7e5921a5baf'
 }
 contents = expected.to_h do |path, digest|
   data = File.binread(File.join(root, path))
@@ -47,6 +48,7 @@ replace!(contents['bsd/init_sysent.c'], "\tsyss(machparam,2),\t\t/* 151 = machpa
 replace!(contents['kern/ipc_tt.c'], "#import <sys/user.h>\t\t/* for port_secure, uggh */", "#import <sys/user.h>\t\t/* for port_secure, uggh */\n#import <sys/proc.h>")
 replace!(contents['kern/ipc_tt.c'], "((sender->proc != 0) &&\n\t\t     (sender->u_address->uu_cred->cr_uid == 0))", "((sender->proc != 0) &&\n\t\t     (sender->proc->p_execflags & P_PRIVEXEC) &&\n\t\t     (sender->u_address->uu_cred->cr_uid == 0))")
 replace!(contents['kern/ipc_tt.c'], "else if ((task->proc != 0) && (task->u_address->uu_cred->cr_uid == 0))", "else if ((task->proc != 0) &&\n\t (task->proc->p_execflags & P_PRIVEXEC) &&\n\t (task->u_address->uu_cred->cr_uid == 0))")
+replace!(contents['vm/vm_unix.c'], "\t\t\t*t = p->task;\n\t\t\tunix_release();", "\t\t\t*t = p->task;\n\t\t\tif (suser() && current_task()->proc != (struct proc *)0)\n\t\t\t\tcurrent_task()->proc->p_execflags |= P_PRIVEXEC;\n\t\t\tunix_release();")
 # Refuse symlinks and hard links before writing any generated output.
 paths = contents.keys + ['receipt.json']
 paths.each do |path|

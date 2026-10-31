@@ -109,7 +109,7 @@ set(kernel_privexec_includes)
 if(NEXT_KERNEL_PRIVEXEC_FIX)
   set(kernel_privexec_dir "${CMAKE_BINARY_DIR}/source-fixes/privexec")
   set(kernel_privexec_paths sys/proc.h bsd/init_main.c bsd/kern_fork.c
-    bsd/kern_prot.c bsd/init_sysent.c kern/ipc_tt.c)
+    bsd/kern_prot.c bsd/init_sysent.c kern/ipc_tt.c vm/vm_unix.c)
   foreach(path IN LISTS kernel_privexec_paths)
     list(APPEND kernel_privexec_originals "${NEXT_MACH_ROOT}/${path}")
     list(APPEND kernel_privexec_outputs "${kernel_privexec_dir}/${path}")
@@ -126,6 +126,11 @@ if(NEXT_KERNEL_PRIVEXEC_FIX)
     DEPENDS ${kernel_privexec_outputs} "${kernel_privexec_helper}"
     VERBATIM)
 endif()
+add_custom_target(kernel-privexec-lookup-test
+  COMMAND "${RUBY}" "${CMAKE_CURRENT_LIST_DIR}/../privexec-lookup-test.rb"
+    "${NEXT_MACH_ROOT}" "${clang}"
+  DEPENDS "${CMAKE_CURRENT_LIST_DIR}/../privexec-lookup-test.rb" "${kernel_privexec_helper}"
+  VERBATIM)
 set(kernel_privexec_layout_source "${CMAKE_CURRENT_LIST_DIR}/../privexec-layout-test.c")
 set(kernel_privexec_layout_flags --target=m68k-next-nextstep -mcpu=M68040 -std=gnu89
   -nostdinc "-isystem${resource_dir}/include" "-I${NEXT_KERNEL_RELEASE_DIR}"
@@ -206,6 +211,8 @@ if(NEXT_KERNEL_PRIVEXEC_FIX)
     set(source "${kernel_privexec_dir}/bsd/init_sysent.c")
   elseif(object STREQUAL "ipc_tt.o")
     set(source "${kernel_privexec_dir}/kern/ipc_tt.c")
+  elseif(object STREQUAL "vm_unix.o")
+    set(source "${kernel_privexec_dir}/vm/vm_unix.c")
   endif()
 endif()
     next_release_c_object("${source}" "${object}")
