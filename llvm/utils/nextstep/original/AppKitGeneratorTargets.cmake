@@ -31,6 +31,7 @@ set(generator_receipts "${CMAKE_CURRENT_LIST_DIR}/check-appkit-receipts.rb")
 add_custom_target(nextstep-original-appkit-receipts-test
   COMMAND "${NEXT_RUBY}" "${CMAKE_CURRENT_LIST_DIR}/test-appkit-receipts.rb" VERBATIM)
 add_custom_target(nextstep-original-appkit-generator-inputs
+  COMMAND "${NEXT_RUBY}" "${CMAKE_CURRENT_LIST_DIR}/guard-appkit-output.rb" "${generator_dir}"
   COMMAND "${NEXT_RUBY}" "${generator_check}" "${NEXT_SOURCE_ROOT}" "${NEXT_APPKIT_DPS_ROOT}" "${generator_manifest}" VERBATIM)
 set(sysnames "${generator_dir}/sysnames_gen.c")
 add_custom_command(OUTPUT "${sysnames}" "${sysnames}.provenance.json" "${sysnames}.provenance.json.sha256"
@@ -99,7 +100,8 @@ if(NEXT_APPKIT_BOOTSTRAP_DIR)
   set(bootstrap_manifest "${CMAKE_CURRENT_LIST_DIR}/appkit-bootstrap-inputs.json")
   set(generator_link "${CMAKE_CURRENT_LIST_DIR}/link-appkit-generator.rb")
   add_custom_target(nextstep-original-appkit-bootstrap-inputs
-    COMMAND "${NEXT_RUBY}" "${bootstrap_check}" "${NEXT_APPKIT_BOOTSTRAP_DIR}" "${bootstrap_manifest}" VERBATIM)
+    COMMAND "${NEXT_RUBY}" "${bootstrap_check}" "${NEXT_APPKIT_BOOTSTRAP_DIR}" "${bootstrap_manifest}"
+    DEPENDS nextstep-original-appkit-generator-inputs VERBATIM)
   foreach(item lex-parser lex-vers yacc-vers)
     set(source "${NEXT_APPKIT_BOOTSTRAP_DIR}/${item}.c")
     set(object "${generator_dir}/${item}.o")

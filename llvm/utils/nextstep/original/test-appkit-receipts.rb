@@ -129,12 +129,18 @@ class AppKitReceiptsTest < Minitest::Test
     File.chmod(0755, stub)
     run = ->(env = {}) { Open3.capture3(env, 'sh', runner, chdir: work).last }
     Dir.mkdir(File.join(work, 'results'))
+    archive = File.join(@dir, 'appkit-pswrap-results.tar')
+    File.write(archive, 'stale')
     refute run.call.success?
+    refute File.exist?(archive)
     Dir.rmdir(File.join(work, 'results'))
     refute run.call('STUB_FAIL' => '1').success?
+    refute File.exist?(archive)
     FileUtils.remove_entry(File.join(work, 'results'))
     refute run.call('STUB_EMPTY' => '1').success?
+    refute File.exist?(archive)
     FileUtils.remove_entry(File.join(work, 'results'))
     assert run.call.success?
+    assert File.file?(archive)
   end
 end
