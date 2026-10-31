@@ -15,6 +15,8 @@ typedef struct __attribute__((packed)) { int x; } Packed;
 typedef struct { int x[3]; } Large;
 typedef struct {} Empty;
 typedef struct { char x; } ByteRecord;
+typedef union { char x; } ByteUnion;
+typedef struct { ByteRecord x; } ByteNested;
 typedef struct { ByteRecord x; char y; short z; } NestedByteRecord;
 typedef struct __attribute__((packed, aligned(2))) { int x; } AlignedPacked;
 #pragma pack(push, 1)
@@ -60,6 +62,16 @@ Packed packed(Packed x) { return x; }
 Large large(Large x) { return x; }
 // NEXT-LABEL: define{{.*}} void @empty(ptr{{.*}}sret
 Empty empty(Empty x) { return x; }
+// The archived compiler returns a single-char record in D0 as a 16-bit mode.
+// NEXT-LABEL: define{{.*}} i16 @byte_record(
+// OTHER-LABEL: define{{.*}} void @byte_record(ptr{{.*}}sret
+ByteRecord byte_record(ByteRecord x) { return x; }
+// NEXT-LABEL: define{{.*}} i16 @byte_union(
+// OTHER-LABEL: define{{.*}} void @byte_union(ptr{{.*}}sret
+ByteUnion byte_union(ByteUnion x) { return x; }
+// NEXT-LABEL: define{{.*}} i16 @byte_nested(
+// OTHER-LABEL: define{{.*}} void @byte_nested(ptr{{.*}}sret
+ByteNested byte_nested(ByteNested x) { return x; }
 // NEXT-LABEL: define{{.*}} void @nested_byte_record(ptr{{.*}}sret
 NestedByteRecord nested_byte_record(NestedByteRecord x) { return x; }
 // NEXT-LABEL: define{{.*}} void @aligned_packed(ptr{{.*}}sret

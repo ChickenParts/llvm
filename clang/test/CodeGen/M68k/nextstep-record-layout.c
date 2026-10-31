@@ -5,6 +5,7 @@ struct One { char c; };
 union U { char c; };
 struct Nested { char a; struct One b; char c; };
 struct Bits { unsigned short a:12; unsigned short b:8; };
+struct Zero { unsigned short a:3; unsigned short :0; unsigned short b:3; };
 int one_size = sizeof(struct One);
 int union_size = sizeof(union U);
 int one_align = __alignof__(struct One);
@@ -12,6 +13,7 @@ int union_align = __alignof__(union U);
 int nested_size = sizeof(struct Nested);
 int nested_offset = __builtin_offsetof(struct Nested, b);
 struct Bits bits = { 0xabc, 0x5a };
+struct Zero zero = { 5, 3 };
 // NEXT: @one_size ={{.*}}global i32 2
 // NEXT: @union_size ={{.*}}global i32 2
 // NEXT: @one_align ={{.*}}global i32 2
@@ -19,6 +21,7 @@ struct Bits bits = { 0xabc, 0x5a };
 // NEXT: @nested_size ={{.*}}global i32 6
 // NEXT: @nested_offset ={{.*}}global i32 2
 // NEXT: @bits ={{.*}}global {{.*}}i8 -85, i8 -59, i8 -96
+// NEXT: @zero ={{.*}}global {{.*}}i8 -96, i8 0, i8 96
 // LINUX: @one_size ={{.*}}global i32 1
 // LINUX: @union_size ={{.*}}global i32 1
 // LINUX: @one_align ={{.*}}global i32 1
@@ -26,6 +29,7 @@ struct Bits bits = { 0xabc, 0x5a };
 // LINUX: @nested_size ={{.*}}global i32 3
 // LINUX: @nested_offset ={{.*}}global i32 1
 // LINUX: @bits ={{.*}}global {{.*}}i8 -85, i8 -64, i8 90
+// LINUX: @zero ={{.*}}global {{.*}}i8 -96, i8 0, i8 96
 
 struct __attribute__((packed)) Packed { char c; };
 #pragma pack(push, 1)

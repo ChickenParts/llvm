@@ -49,3 +49,21 @@ The packing input failed with status 33 in both modes: this compiler rejected
 the attribute syntax, so its partial assembly is not packing qualification.
 Keep modern packed, pragma-pack and explicit-alignment behavior conservative
 until separately established. The guest and read-only exporter were stopped.
+
+The follow-up guest oracle returned zero for the independent layout probe at
+both optimization levels. It confirms a six-byte record uses A1; an ordinary
+one-char structure has size and alignment 2 and returns in D0; a zero-width
+field produces bytes `a0 00 60 00` in the probe. The archived compiler ignores
+`#pragma pack(1)` in this input (size 4 and short offset 2). Both attempted
+attribute spellings were rejected, so they are not evidence of supported
+packing semantics. The extracted oracle archive SHA256 is
+`38dfff2b15e284439124c60799992fa0cab480a6af71c0d5ed6eea8f17dd8d1f`.
+
+An independently assembled bridge linked with the source-built runtime tested
+both caller and callee paths for large results, a six-byte memory-mode result,
+layout and crossing bitfield reads and writes. The candidate exited zero with
+`NEXT_AGGREGATE_ABI_PASS`; the old compiler exited 11. Guest-extracted
+executables matched staged hashes. The result archive SHA256 is
+`273170e82a3c7d7d4f25e193913513805cdc2c8b05b7d1058d84c56d02e194bb`.
+This tested compiler was built from `84e309fd9fc1`; small char return
+qualification continues separately. The guest and exporter were reaped.

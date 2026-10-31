@@ -8,7 +8,6 @@
 
 #include "ABIInfoImpl.h"
 #include "TargetInfo.h"
-#include "clang/AST/RecordLayout.h"
 
 using namespace clang;
 using namespace clang::CodeGen;
@@ -32,11 +31,6 @@ class M68kABIInfo : public DefaultABIInfo {
       const RecordDecl *RD = RT->getDecl()->getDefinition();
       if (!RD || RD->hasFlexibleArrayMember() || RD->hasAttr<PackedAttr>() ||
           RD->hasAttr<MaxFieldAlignmentAttr>())
-        return false;
-      // Do not extend the register-result rule to byte-aligned member
-      // layouts until their original compiler return modes are qualified.
-      if (Context.getASTRecordLayout(RD).getUnadjustedAlignment() <
-          CharUnits::fromQuantity(2))
         return false;
       if (const auto *CXXRD = dyn_cast<CXXRecordDecl>(RD))
         if (CXXRD->getNumBases() || CXXRD->isDynamicClass())
