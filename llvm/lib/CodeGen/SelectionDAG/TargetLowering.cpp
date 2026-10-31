@@ -12216,8 +12216,10 @@ SDValue TargetLowering::LowerToTLSEmulatedModel(const GlobalAddressSDNode *GA,
                                                 SelectionDAG &DAG) const {
   // Access to address of TLS varialbe xyz is lowered to a function call:
   //   __emutls_get_address( address of global variable named "__emutls_v.xyz" )
-  EVT PtrVT = getPointerTy(DAG.getDataLayout());
-  PointerType *VoidPtrType = PointerType::get(*DAG.getContext(), 0);
+  const DataLayout &DL = DAG.getDataLayout();
+  unsigned AddressSpace = GA->getGlobal()->getAddressSpace();
+  EVT PtrVT = getPointerTy(DL, AddressSpace);
+  PointerType *VoidPtrType = PointerType::get(*DAG.getContext(), AddressSpace);
   SDLoc dl(GA);
 
   ArgListTy Args;
@@ -12231,7 +12233,8 @@ SDValue TargetLowering::LowerToTLSEmulatedModel(const GlobalAddressSDNode *GA,
   assert(EmuTlsVar && "Cannot find EmuTlsVar ");
   Args.emplace_back(DAG.getGlobalAddress(EmuTlsVar, dl, PtrVT), VoidPtrType);
 
-  SDValue EmuTlsGetAddr = DAG.getExternalSymbol("__emutls_get_address", PtrVT);
+  SDValue EmuTlsGetAddr = DAG.getExternalSymbol(
+      "__emutls_get_address", getPointerTy(DL, DL.getProgramAddressSpace()));
 
   TargetLowering::CallLoweringInfo CLI(DAG);
   CLI.setDebugLoc(dl).setChain(DAG.getEntryNode());

@@ -106,7 +106,11 @@ bool LowerEmuTLS::runOnModule(Module &M) {
 
 bool addEmuTlsVar(Module &M, const GlobalVariable *GV) {
   LLVMContext &C = M.getContext();
-  PointerType *VoidPtrType = PointerType::getUnqual(C);
+  // The control, its template and the resolver's data pointers must retain
+  // the TLS address space. In particular, IA-16 far data uses 32-bit 16:16
+  // pointers independently of the width of code pointers.
+  unsigned AddressSpace = GV->getAddressSpace();
+  PointerType *VoidPtrType = PointerType::get(C, AddressSpace);
 
   std::string EmuTlsVarName = ("__emutls_v." + GV->getName()).str();
   GlobalVariable *EmuTlsVar = M.getNamedGlobal(EmuTlsVarName);
@@ -134,11 +138,16 @@ bool addEmuTlsVar(Module &M, const GlobalVariable *GV) {
   //     void *ptr;   // initialized to 0; set at run time per thread.
   //     void *templ; // 0 or point to __emutls_t.*
   // sizeof(word) should be the same as sizeof(void*) on target.
-  IntegerType *WordType = DL.getIntPtrType(C);
-  PointerType *InitPtrType = PointerType::getUnqual(C);
+  IntegerType *WordType = DL.getIntPtrType(C, AddressSpace);
+  PointerType *InitPtrType = VoidPtrType;
   Type *ElementTypes[4] = {WordType, WordType, VoidPtrType, InitPtrType};
   StructType *EmuTlsVarType = StructType::create(ElementTypes);
-  EmuTlsVar = M.getOrInsertGlobal(EmuTlsVarName, EmuTlsVarType);
+  EmuTlsVar = M.getOrInsertGlobal(EmuTlsVarName, EmuTlsVarType, [&] {
+    return new GlobalVariable(M, EmuTlsVarType, false,
+                              GlobalVariable::ExternalLinkage, nullptr,
+                              EmuTlsVarName, nullptr,
+                              GlobalVariable::NotThreadLocal, AddressSpace);
+  });
   copyLinkageVisibility(M, GV, EmuTlsVar);
 
   // Define "__emutls_t.*" and "__emutls_v.*" only if GV is defined.
@@ -152,7 +161,12 @@ bool addEmuTlsVar(Module &M, const GlobalVariable *GV) {
   GlobalVariable *EmuTlsTmplVar = nullptr;
   if (InitValue) {
     std::string EmuTlsTmplName = ("__emutls_t." + GV->getName()).str();
-    EmuTlsTmplVar = M.getOrInsertGlobal(EmuTlsTmplName, GVType);
+    EmuTlsTmplVar = M.getOrInsertGlobal(EmuTlsTmplName, GVType, [&] {
+      return new GlobalVariable(M, GVType, true,
+                                GlobalVariable::ExternalLinkage, nullptr,
+                                EmuTlsTmplName, nullptr,
+                                GlobalVariable::NotThreadLocal, AddressSpace);
+    });
     assert(EmuTlsTmplVar && "Failed to create emualted TLS initializer");
     EmuTlsTmplVar->setConstant(true);
     EmuTlsTmplVar->setInitializer(const_cast<Constant*>(InitValue));

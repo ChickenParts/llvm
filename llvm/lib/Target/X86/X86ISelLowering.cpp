@@ -35293,6 +35293,15 @@ void X86TargetLowering::ReplaceNodeResults(SDNode *N,
     N->dump(&DAG);
 #endif
     llvm_unreachable("Do not know how to custom type legalize this operation!");
+  case ISD::GlobalTLSAddress:
+    // Far data pointers are i32 and reach type legalization before ordinary
+    // operation lowering. The emulated TLS resolver returns the complete
+    // offset:segment pair using the normal C return convention.
+    if (Subtarget.isIA16() && DAG.getTarget().useEmulatedTLS()) {
+      Results.push_back(LowerToTLSEmulatedModel(cast<GlobalAddressSDNode>(N), DAG));
+      return;
+    }
+    report_fatal_error("cannot legalize native TLS address for this target");
   case ISD::GlobalAddress: {
     assert(Subtarget.isIA16() && N->getValueType(0) == MVT::i32 &&
            "Only IA-16 far addresses require integer type legalization");
