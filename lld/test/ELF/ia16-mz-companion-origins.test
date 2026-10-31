@@ -6,6 +6,8 @@
 # RUN: ld.lld -m elf_ia16 --oformat=mz --no-check-sections -T %t/layout.ld %t/input.o -o %t/output.exe
 # RUN: od -An -v -t x2 -j 8 -N 2 %t/output.exe | FileCheck %s --check-prefix=HEADER
 # RUN: od -An -v -t x2 -j 0x251 -N 4 %t/output.exe | FileCheck %s --check-prefix=SEG16
+# RUN: ld.lld -m elf_ia16 --oformat=mz --no-check-sections -T %t/segmented.ld %t/input.o -o %t/segmented.exe
+# RUN: od -An -v -t x2 -j 0x251 -N 4 %t/segmented.exe | FileCheck %s --check-prefix=SEG16
 # RUN: not ld.lld -m elf_ia16 --oformat=mz %t/bad-bang.o -o /dev/null 2>&1 | FileCheck %s --check-prefix=BAD-BANG
 # RUN: not ld.lld -m elf_ia16 --oformat=mz %t/bad-amp.o -o /dev/null 2>&1 | FileCheck %s --check-prefix=BAD-AMP
 #
@@ -128,3 +130,13 @@ Symbols:
     Section: .text
     Binding: STB_GLOBAL
     Type: STT_FUNC
+
+#--- segmented.ld
+# Companion sink placement must not override the primary input section's
+# physical origin when sections spill independently between DOS segments.
+ENTRY(_start)
+SECTIONS {
+  .companions 0 : { *(.text.code_anchor!) *(.data.payload!) }
+  .text 0 : AT(0x220) { *(.text) *(.text.refs) *(.text.code_anchor) }
+  .data 0 : AT(0x430) { *(.data.payload) }
+}

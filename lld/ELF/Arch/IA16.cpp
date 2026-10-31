@@ -14,6 +14,7 @@
 //===----------------------------------------------------------------------===//
 
 #include "OutputSections.h"
+#include "InputFiles.h"
 #include "RelocScan.h"
 #include "SymbolTable.h"
 #include "Symbols.h"
@@ -90,7 +91,19 @@ getMZSegmentOrigin(Ctx &ctx, const Symbol &aux, const Symbol *target) {
   // input section directly. Unlike a named `foo!` symbol, it does not need a
   // target symbol lookup or a paired offset relocation.
   if (isMZSectionCompanion(aux)) {
-    OutputSection *osec = aux.getOutputSection();
+    const auto *defined = cast<Defined>(&aux);
+    const SectionBase *primary = nullptr;
+    // Companion sections are zero-sized metadata, often collected into a
+    // common sink. Their primary input section may have spilled into another
+    // output segment, so derive the origin from that section when present.
+    if (InputFile *file = defined->section->file)
+      for (InputSectionBase *sec : file->getSections())
+        if (sec && sec->name == defined->section->name.drop_back()) {
+          primary = sec;
+          break;
+        }
+    const OutputSection *osec =
+        primary ? primary->getOutputSection() : aux.getOutputSection();
     if (!osec || osec->getLMA() < osec->addr)
       return std::nullopt;
     return osec->getLMA() - osec->addr;

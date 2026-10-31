@@ -7,11 +7,16 @@
 //===----------------------------------------------------------------------===//
 
 #include "X86TargetObjectFile.h"
+#include "X86IA16CallUtils.h"
 #include "MCTargetDesc/X86MCAsmInfo.h"
 #include "llvm/BinaryFormat/Dwarf.h"
+#include "llvm/BinaryFormat/ELF.h"
+#include "llvm/IR/Comdat.h"
+#include "llvm/IR/GlobalVariable.h"
 #include "llvm/IR/GlobalObject.h"
 #include "llvm/MC/MCContext.h"
 #include "llvm/MC/MCExpr.h"
+#include "llvm/MC/MCSectionELF.h"
 #include "llvm/MC/MCValue.h"
 #include "llvm/Target/TargetMachine.h"
 
@@ -77,6 +82,38 @@ void X86IA16ELFTargetObjectFile::Initialize(MCContext &Ctx,
 
 MCSection *X86IA16ELFTargetObjectFile::SelectSectionForGlobal(
     const GlobalObject *GO, SectionKind Kind, const TargetMachine &TM) const {
+  // A far function or object must be independently placeable in a DOS
+  // segment. Do this here so native and LTO code generation agree even when
+  // function/data sections were not explicitly requested by the frontend.
+  if (TM.getTargetTriple().getOS() == Triple::MSDOS &&
+      TM.getTargetTriple().isOSBinFormatELF() &&
+      !Kind.isThreadLocal()) {
+    StringRef Prefix;
+    unsigned Type = ELF::SHT_PROGBITS;
+    unsigned Flags = ELF::SHF_ALLOC;
+    if (const auto *F = dyn_cast<Function>(GO)) {
+      if (isIA16FarFunction(*F)) {
+        Prefix = ".fartext.";
+        Flags |= ELF::SHF_EXECINSTR;
+      }
+    } else if (GO->getDataLayout().getPointerSizeInBits(GO->getAddressSpace()) ==
+               32) {
+      Prefix = Kind.isBSS() ? ".farbss." : ".fardata.";
+      if (Kind.isBSS())
+        Type = ELF::SHT_NOBITS;
+      if (!Kind.isReadOnly())
+        Flags |= ELF::SHF_WRITE;
+    }
+    if (!Prefix.empty()) {
+      StringRef Group;
+      if (const Comdat *C = GO->getComdat()) {
+        Group = C->getName();
+        Flags |= ELF::SHF_GROUP;
+      }
+      return getContext().getELFSection(Prefix + GO->getName(), Type, Flags, 0,
+                                        Group, GO->hasComdat());
+    }
+  }
   // On IA-16 (DOS), read-only data goes into .data (DGROUP), not .rodata.
   if (Kind.isReadOnly())
     return DataSection;
