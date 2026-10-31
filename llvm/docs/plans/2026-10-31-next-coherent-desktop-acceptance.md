@@ -40,7 +40,7 @@ no elapsed test deadline, and explicit halt/reap and read-only export steps.
 - [x] Inventory original AppKit/Workspace source closure and begin an external
   CMake/Ninja build without changing original makefiles or source inputs. Record
   missing source/generator inputs and genuine compiler failures independently.
-- [ ] Review provenance and results independently, integrate maintained changes
+- [x] Review provenance and results independently, integrate maintained changes
   by rebase, push every commit and update existing tracking issues. Preserve
   useful screenshots in the requested Windows Pictures/NeXT directory.
 
@@ -83,7 +83,41 @@ tool is the previously qualified libc generator, distinct from the rebuilt
 kernel's generator; its exact executable and preprocessing receipts are retained.
 All VM, NBD and debugger processes owned by this acceptance run are reaped.
 
-Thirteen selected screenshots were copied and hash-verified in the requested
+Sixteen selected screenshots were copied and hash-verified in the requested
 Windows Pictures/NeXT folder; shutdown and generator evidence are retained
 alongside them. #280 tracks the source AppKit framework bring-up, while #279 and
 #281 retain the separate SDK sound and received-message cleanup gates.
+
+## Reviewed AppKit and sound groundwork
+
+The AppKit checkpoint builds the original lex, yacc and pswrap tools, uses their
+actual guest output, and stages original MIG interfaces with pinned inputs and
+per-file receipts. The four maintained class targets validate 86 original
+translation units: public 29, local 6, private 23 and other 28. A separate target
+validates all eight generated wrapper objects. The complete 115-file diagnostic
+inventory records the other 29 first failures: one missing `ldsyms.h` and 28
+compiler or source diagnostics. This is compilation coverage, not AppKit linking
+or runtime acceptance. Original sources remain unchanged; existing compiler
+compatibility modes are scoped to the files that require them.
+
+Independent review found output-redirection and stale guest-output defects in
+the new helpers. The integrated fixes reject redirected output ancestors before
+Ninja mutations, require fresh complete guest output and propagate failures.
+Root independently reran the receipt suite (10 tests, 85 assertions), the actual
+configured Ninja redirection-negative fixture, all four class groups, the eight
+wrapper objects, the three generator binaries and the MIG receipt target.
+
+The SDK sound branch contributes real retained-kernel control fixtures, observed
+wire-layout decoding and reviewed owner/lifecycle primitives. Root reran the
+three C invariant executables, their freestanding M68040 compilation and the
+three Ruby model suites (14 tests, 53 assertions). These modules remain unlinked.
+They do not repair #279 or #281: ingress before Mach copyout, atomic resource
+handoff, per-owner queueing and shared-hardware arbitration still require live
+kernel implementation and acceptance. The retained overlap probe completed both
+streams but observed sequential PCM plateaus, so it establishes no general
+mixing contract.
+
+Integration uses root-owned rebased copies; contributor branches are preserved.
+This batch changes only the external NeXT build/test overlay and planning
+documents. LLVM/Clang/LLD implementation and the qualified shared compiler remain
+unchanged at the tested 52db compiler cohort.
