@@ -8,9 +8,10 @@ require 'optparse'
 require 'pathname'
 require 'rbconfig'
 require 'shellwords'
-options = {}
+options = { deduplicate_invocations: false }
 OptionParser.new do |parser|
   parser.banner = 'Usage: run-8086-matrix.rb --manifest PATH --dos-image DISK --out NEW_DIR --emulator DEBUG_86BOX --rom-root DIR'
+  parser.on('--deduplicate-invocations') { options[:deduplicate_invocations] = true }
   %i[manifest images_json dos_image out emulator rom_root].each do |key|
     parser.on("--#{key.to_s.tr('_', '-')} PATH") { |value| options[key] = value }
   end
@@ -97,7 +98,7 @@ groups.each_with_index do |(model, entries), index|
   run.call(['mformat', '-C', '-f', '360', '-B', out / 'boot-sector.bin', '-i', disk, '::'], "#{index}-format")
   %w[IO.SYS MSDOS.SYS COMMAND.COM].each { |name| run.call(['mcopy', '-i', disk, base / name, "::#{name}"], "#{index}-stage-#{name}") }
   %w[RECEIPT REJECT].each { |name| run.call(['mcopy', '-i', disk, out / "#{name}.COM", '::'], "#{index}-stage-#{name}") }
-  names, receipts = {}, []
+  names, receipts, invocations = {}, [], {}
   batch = ['@echo off']
   entries.each_with_index do |entry, n|
     sha = entry.fetch('sha256')
@@ -108,13 +109,21 @@ groups.each_with_index do |(model, entries), index|
       bytes, error, status = Open3.capture3('mtype', '-i', disk.to_s, "::#{names.fetch(sha)}")
       abort "staged image hash mismatch: #{error}" unless status.success? && Digest::SHA256.hexdigest(bytes) == sha
     end
-    receipt = format('R%03d.TXT', n)
     environment = entry.fetch('environment', {})
+    scenario = JSON.generate([sha, entry.fetch('expected'), entry.fetch('arguments', []), environment.sort])
+    if options[:deduplicate_invocations] && (previous = invocations[scenario])
+      receipts << entry.merge('guest_image' => names.fetch(sha), 'receipt' => previous.fetch('receipt'),
+                              'execution_index' => previous.fetch('execution_index'), 'shared_receipt' => true)
+      next
+    end
+    receipt = format('R%03d.TXT', n)
+    invocations[scenario] = { 'receipt' => receipt, 'execution_index' => n }
     environment.each { |name, value| batch << "set #{name}=#{value}" }
     arguments = entry.fetch('arguments', []).map { |argument| "\"#{argument}\"" }
     batch += [[names.fetch(sha), *arguments, '>', receipt].join(' '), 'if errorlevel 1 goto fail']
     environment.each_key { |name| batch << "set #{name}=" }
-    receipts << entry.merge('guest_image' => names.fetch(sha), 'receipt' => receipt)
+    receipts << entry.merge('guest_image' => names.fetch(sha), 'receipt' => receipt,
+                            'execution_index' => n, 'shared_receipt' => false)
   end
   batch += ['echo DONE> DONE.TXT', 'RECEIPT.COM', 'goto end', ':fail', 'echo FAIL> FAIL.TXT', 'REJECT.COM', ':end']
   File.binwrite(lane / 'AUTOEXEC.BAT', batch.join("\r\n") + "\r\n")
@@ -134,9 +143,10 @@ groups.each_with_index do |(model, entries), index|
   _text, _error, done = Open3.capture3('mtype', '-i', guest_disk.to_s, '::DONE.TXT')
   _text, _error, failed = Open3.capture3('mtype', '-i', guest_disk.to_s, '::FAIL.TXT')
   passed = status.success? && vm && vm.fetch('status') == 'pass' && done.success? && !failed.success? && receipts.all? { |entry| entry['status'] == 'pass' }
-  results << { 'status' => passed ? 'pass' : 'fail', 'model' => model, 'vm' => vm, 'images' => receipts }
+  results << { 'status' => passed ? 'pass' : 'fail', 'model' => model, 'vm' => vm,
+               'physical_invocations' => receipts.count { |entry| !entry.fetch('shared_receipt') }, 'images' => receipts }
   File.write(out / 'results.json', JSON.pretty_generate('status' => results.all? { |r| r['status'] == 'pass' } ? 'pass' : 'fail',
     'input_sha256' => input_sha256, 'dos_source_sha256' => Digest::SHA256.file(dos).hexdigest, 'groups' => results) + "\n")
   abort "8086 #{model} acceptance failed; inspect #{lane}" unless passed
-  puts "#{model}: #{receipts.length} exact installed images passed on Intel 8086"
+  puts "#{model}: #{receipts.length} exact installed images passed on Intel 8086 (#{receipts.count { |entry| !entry.fetch('shared_receipt') }} executions)"
 end
