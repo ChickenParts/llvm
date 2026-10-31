@@ -26,16 +26,20 @@ set(historical_object "${CMAKE_BINARY_DIR}/appkit-historical/rect.o")
 set(historical_helper "${CMAKE_CURRENT_LIST_DIR}/stage-appkit-historical-headers.rb")
 set(historical_manifest "${CMAKE_CURRENT_LIST_DIR}/appkit-historical-header-manifest.json")
 set(historical_compile "${CMAKE_CURRENT_LIST_DIR}/compile-libm-provider.rb")
+set(historical_receipts "${CMAKE_CURRENT_LIST_DIR}/check-appkit-receipts.rb")
 add_custom_target(nextstep-original-appkit-historical-headers
   COMMAND "${NEXT_RUBY}" "${historical_helper}" "${NEXT_SOURCE_ROOT}" "${NEXT_APPKIT_DPS_ROOT}" "${CMAKE_BINARY_DIR}" "${historical_manifest}" VERBATIM)
-add_custom_command(OUTPUT "${historical_object}" "${historical_object}.provenance.json"
+add_custom_command(OUTPUT "${historical_object}" "${historical_object}.provenance.json" "${historical_object}.provenance.json.sha256"
   COMMAND "${CMAKE_COMMAND}" -E make_directory "${CMAKE_BINARY_DIR}/appkit-historical"
-  COMMAND "${CMAKE_COMMAND}" -E rm -f "${historical_object}" "${historical_object}.provenance.json"
+  COMMAND "${CMAKE_COMMAND}" -E rm -f "${historical_object}" "${historical_object}.provenance.json" "${historical_object}.provenance.json.sha256"
   COMMAND "${NEXT_RUBY}" "${historical_compile}" "${historical_object}.provenance.json" "${historical_object}" "${NEXT_CLANG}"
     --target=m68k-next-nextstep "--sysroot=${NEXT_SYSROOT}" "-I${NEXT_SOURCE_ROOT}/appkit-105.2"
     "-I${historical_stage}" "-I${NEXT_SOURCE_ROOT}/libc-34.1/usr.include" "-I${NEXT_APPKIT_KERNEL_ROOT}"
     -fnext-pointer-target-qualifier-compat $<TARGET_PROPERTY:next_original_common_policy,INTERFACE_COMPILE_OPTIONS>
     -MD -MF "${historical_object}.d" -c "${historical_source}" -o "${historical_object}"
-  DEPENDS "${historical_source}" "${NEXT_CLANG}" "${historical_compile}" nextstep-original-appkit-historical-headers
+  COMMAND "${NEXT_RUBY}" "${historical_receipts}" --seal "${historical_object}"
+  DEPENDS "${historical_source}" "${NEXT_CLANG}" "${historical_compile}" "${historical_receipts}" nextstep-original-appkit-historical-headers
   DEPFILE "${historical_object}.d" COMMAND_EXPAND_LISTS VERBATIM)
-add_custom_target(nextstep-original-appkit-historical-rect DEPENDS "${historical_object}" "${historical_object}.provenance.json")
+add_custom_target(nextstep-original-appkit-historical-rect
+  COMMAND "${NEXT_RUBY}" "${historical_receipts}" --check "${historical_object}"
+  DEPENDS "${historical_object}" VERBATIM)

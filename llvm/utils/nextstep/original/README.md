@@ -1061,8 +1061,8 @@ members compile.
 
 The baseline `appkit-compile-inventory-20261031.json` records an actual O0
 object compilation attempt for each of the Makefile's 115 Objective-C group
-members, with the first diagnostic, source hash, and exact compiler arguments.
-It uses the initial SDK profile above, without generated wrap headers or
+members, with the first diagnostic, source hash, and common compiler argument prefix.
+Each source was passed as `-c <source> -o <inventory>/<source>.o`. It uses the initial SDK profile above, without generated wrap headers or
 historical header overlays. At that profile, six compiled: three private and
 three other files; 98 first failed on missing root-level `zone.h`, five on
 `sys/port.h`, two on `sys/message.h`, two on `imageWraps.h`, and one each on

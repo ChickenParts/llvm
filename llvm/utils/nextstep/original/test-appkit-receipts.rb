@@ -1,0 +1,61 @@
+#!/usr/bin/env ruby
+# SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+require 'digest'
+require 'json'
+require 'minitest/autorun'
+require 'open3'
+require 'tmpdir'
+
+class AppKitReceiptsTest < Minitest::Test
+  def setup
+    @dir = Dir.mktmpdir('appkit-receipts-', '/mnt/build/llvm')
+    @header = File.join(@dir, 'header.h')
+    @compiler = File.join(@dir, 'clang')
+    @object = File.join(@dir, 'object.o')
+    [@header, @compiler, @object].each { |p| File.write(p, p) }
+    @receipt = @object + '.provenance.json'
+    hash = ->(p) { Digest::SHA256.file(p).hexdigest }
+    File.write(@receipt, JSON.generate('compiler' => {'path' => @compiler, 'sha256' => hash.call(@compiler)},
+                                        'inputs' => {@header => hash.call(@header)},
+                                        'object_sha256' => hash.call(@object)))
+    assert check('--seal', @object).success?
+    checker = File.join(__dir__, 'check-appkit-receipts.rb')
+    File.write(File.join(@dir, 'build.ninja'), "rule verify\n  command = ruby #{checker} --check $in\nbuild verify: verify #{@object}\n")
+  end
+
+  def teardown
+    require 'fileutils'
+    FileUtils.remove_entry(@dir)
+  end
+
+  def check(*args)
+    _out, _err, status = Open3.capture3('ruby', File.join(__dir__, 'check-appkit-receipts.rb'), *args)
+    status
+  end
+
+  def ninja_check
+    _out, _err, status = Open3.capture3('ninja', '-C', @dir, 'verify')
+    status
+  end
+
+  def test_unmodified_receipt_passes
+    assert ninja_check.success?
+  end
+
+  def test_changed_header_with_preserved_mtime_fails
+    t = File.mtime(@header)
+    File.write(@header, 'changed header')
+    File.utime(t, t, @header)
+    refute ninja_check.success?
+  end
+
+  def test_changed_object_fails
+    File.write(@object, 'changed object')
+    refute ninja_check.success?
+  end
+
+  def test_changed_receipt_fails
+    File.open(@receipt, 'a') { |f| f.puts ' ' }
+    refute ninja_check.success?
+  end
+end
