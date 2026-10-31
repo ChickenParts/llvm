@@ -206,7 +206,7 @@ void IA16::scanSectionImpl(InputSectionBase &sec, Relocs<RelTy> rels,
     // section. Keep only that exact IA-16 relocation family for the ordered
     // evaluator below; ordinary undefined symbols retain generic diagnostics.
     if (isUndefinedSegmentAux(type, sym) ||
-        (ctx.arg.oFormatMZ &&
+        (ctx.arg.oFormatMZ && sym.isDefined() &&
          (type == R_386_SEG16 || type == R_386_SEGRELATIVE))) {
       const uint64_t offset = it->r_offset;
       const RelExpr expr =
