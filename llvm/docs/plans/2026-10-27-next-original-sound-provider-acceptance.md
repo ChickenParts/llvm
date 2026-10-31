@@ -93,3 +93,82 @@ complete archive and actual load/lookup/call/unload guest qualification. Sound
 still needs file/playback/failure/completion/cleanup acceptance with explicit
 sound-device and DSP-resource capabilities. Issues #264/#265/#217/#98/#82
 remain open for their respective later gates.
+
+## Source WindowServer direct-playback guest qualification
+
+A disposable source-kernel guest exercised the deployed calibrated-color
+WindowServer through the retained system `pft` client. The client used an
+explicit local host and public server name, waited for successful name lookup,
+and held its input context open. Its PostScript first invoked `playsound` with
+an absent absolute pathname and then with an explicit stereo linear-16 sound
+file. The client connected, the operator sequence returned, and the server
+wrote the expected marker. The server's operator discards sound API return
+codes, so this marker alone is not playback or error-status evidence.
+
+The server, kernel, and PS.VM extracted from the stopped guest had these
+SHA-256 values, respectively:
+
+- `33d4682fced82a0803979437e7eb88df05d05ab64fb8466462599b596d43c9f8`
+- `33f6a7ace6725d0ee194d130b59b721a164dd991062b0ab197e28d26cdc852d0`
+- `540ef86075081365a5d589a51d5dd507796be6a42e1f1322b3904ddbcf48a586`
+
+The server's saved link receipt and extraction map bind the sound library
+archive SHA-256
+`0a3e9529088c5fc82c18c547b66310fe5459e91808e3e6b31b74299bed186981`
+to `utilsound.o`, `filesound.o`, `sounddriver.o`, `accesssound.o`, and
+`performsound.o`. A fresh independent O0 build reproduced that archive hash.
+The traced guest script and input sound bytes also matched their host payloads.
+
+The repaired QEMU sound model was used with an explicit WAV backend. The
+captured payload contained the entire expected 44,096-byte PCM sequence,
+including stereo samples duplicated from 22.05 kHz to the backend's 44.1 kHz,
+at byte offset 62,720. The WAV file SHA-256 was
+`36d0433edf5d0cb8ab66840a7e2d1af6ab66eb0c3c7587a6ecbe14ed54532f03`.
+QEMU did not finalize the RIFF size fields; the comparison reads the captured
+PCM payload rather than treating the container as a finalized WAV file.
+
+External M68k remote-protocol breakpoints recorded both pathnames at
+`SNDPlaySoundfile` and matched readable guest instruction samples at every
+traced entry/return location against the extracted server. An initial
+`SNDStartPlaying` memory read returned `E14`; that retained failed sample is
+excluded from code-identity evidence, and the subsequent sample at the same
+address matched. For the valid request, `SNDStartPlaying`
+received sound/tag `0x002ce000` and end callback `SNDFree`. The completion
+handler and `SNDFree` received the same pointer. The original `SNDFree` path
+called `vm_deallocate` for 22,076 bytes at that address, with a zero return;
+the callback also returned zero. The separate source-linked C fixture checked
+the missing-file error, explicit file read, start return, begin and end
+callbacks, wait, and `SNDFree`, all with exit status zero. Its waveform also
+matched in full. These are bounded direct-output results, not general sound
+hardware or every failure-path qualification.
+
+All fifteen sound-33 shipped DSP `.snd` inputs were independently checked
+against the pinned manifest, copied into the disposable guest with its existing
+files backed up, and verified there after the run. The tested stereo direct
+output path does not execute those DSP programs; neither their execution nor
+regeneration is claimed. Owned QEMU, debugger, and read-only disk exporter
+processes were stopped.
+
+Coordinator verification reran the evidence checker and independently opened
+the stopped final image read-only. All fifteen installed DSP asset hashes
+matched the archived sound-33 files, and the disk remained byte-identical.
+
+Local evidence is under the `next265-windowserver-sound-20261031` experiment:
+`RESULT.json`, `verify.rb`, `rsp5.log`, `resources5.json`, `sound5.wav`, and
+the extracted guest payload and logs. Running `ruby verify.rb` checks the
+identity, operator paths, guest code bytes, callback/deallocation data,
+resource pins, and complete PCM sequence. The source-linked fixture and its
+independent build are in `next265-sound-trace-20261031`.
+
+The archived SDK control is separate: after a successful direct GET_STREAM
+send and expected reply, a direct SDK NDMA probe returned `SEND_INVALID_PORT`,
+and an SDK setup control did not return in a separate run. This diagnostic
+does not prove the precise cause of the SDK setup stall; it does not negate
+the observed source-built provider playback and must not be described as a
+compiler defect without further isolation.
+
+A later O0 Ninja test in the historical provider build regenerated its live
+receipt using the current compiler while preserving the archive bytes. The
+old server link receipt remains evidence of the originally pinned receipt,
+not a claim that the present live receipt retains the old hash. Subsequent
+consumer link plans must qualify and pin a coherent fresh cohort.
