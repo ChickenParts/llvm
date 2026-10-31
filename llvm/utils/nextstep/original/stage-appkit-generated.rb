@@ -18,7 +18,12 @@ abort 'guest results tar changed' unless hash.call(tar) == '2f1f80a6c64ef7d986fe
 abort 'guest extraction receipt changed' unless hash.call(extraction_receipt) == '76eb5d04d43794d20d8f80ffb04a9c767fc72751b260075786b7243b130975ee'
 paths = [source, lex, yacc, tar, extraction_receipt, *recipe_inputs].map { |p| File.realpath(p) }
 inputs = paths.to_h { |p| [p, hash.call(p)] }
-FileUtils.mkdir_p(File.dirname(output))
+dir = File.dirname(output)
+abort 'refusing symlinked generated stage' if File.symlink?(dir)
+FileUtils.mkdir_p(dir)
+[output, output + '.provenance.json', output + '.provenance.json.sha256'].each do |path|
+  abort "unsafe generated stage entry: #{path}" if File.symlink?(path) || (File.exist?(path) && !File.file?(path))
+end
 FileUtils.cp(source, output)
 abort 'input changed while staging' unless inputs.all? { |path, h| hash.call(path) == h }
 File.write(output + '.provenance.json', JSON.pretty_generate('inputs' => inputs, 'output_sha256' => hash.call(output)) + "\n")
