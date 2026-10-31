@@ -550,8 +550,16 @@ private:
   static Value *offsetBytePointer(IRBuilder<> &Builder, Value *Ptr,
                                   Value *Idx, const Twine &Name) {
     unsigned AS = cast<PointerType>(Ptr->getType())->getAddressSpace();
-    if (AS != HugeDataAS)
-      return Builder.CreateGEP(Builder.getInt8Ty(), Ptr, Idx, Name);
+    if (AS != HugeDataAS) {
+      // Memory lengths and their induction variables are unsigned. GEP
+      // otherwise sign-extends an i16 counter into a far pointer's i32 index,
+      // changing its selector once the byte offset reaches 32768.
+      const DataLayout &DL =
+          Builder.GetInsertBlock()->getModule()->getDataLayout();
+      Value *Index = Builder.CreateZExtOrTrunc(
+          Idx, Builder.getIntNTy(DL.getIndexSizeInBits(AS)), Name + ".index");
+      return Builder.CreateGEP(Builder.getInt8Ty(), Ptr, Index, Name);
+    }
 
     Value *Linear = linearizeHugePointer(Builder, Ptr, Name);
     Value *Index = Builder.CreateZExtOrTrunc(Idx, Builder.getInt32Ty(),
