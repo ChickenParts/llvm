@@ -43,6 +43,22 @@ if(NOT NEXT_CONFIG_GENERATED_DIR)
   find_program(FLEX flex REQUIRED)
 endif()
 set(clang "${NEXT_TOOLCHAIN_ROOT}/bin/clang")
+add_custom_target(kernel-sound279-owner-state-test
+  COMMAND "${clang}" -std=gnu89 -Wall -Wextra -Werror
+    "-I${CMAKE_CURRENT_SOURCE_DIR}"
+    "${CMAKE_CURRENT_SOURCE_DIR}/sound279-owner-state.c"
+    "${CMAKE_CURRENT_SOURCE_DIR}/sound279-owner-state-test.c"
+    -o "${CMAKE_BINARY_DIR}/sound279-owner-state-test"
+  COMMAND "${CMAKE_BINARY_DIR}/sound279-owner-state-test"
+  COMMAND "${clang}" --target=m68k-next-nextstep -mcpu=M68040 -std=gnu89
+    -Wall -Wextra -Werror -ffreestanding -nostdinc
+    "-I${CMAKE_CURRENT_SOURCE_DIR}" -c
+    "${CMAKE_CURRENT_SOURCE_DIR}/sound279-owner-state.c"
+    -o "${CMAKE_BINARY_DIR}/sound279-owner-state.m68k.o"
+  DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/sound279-owner-state.c"
+    "${CMAKE_CURRENT_SOURCE_DIR}/sound279-owner-state.h"
+    "${CMAKE_CURRENT_SOURCE_DIR}/sound279-owner-state-test.c"
+  VERBATIM)
 set(inventory "${CMAKE_CURRENT_SOURCE_DIR}/inventory.rb")
 set(receipt "${CMAKE_BINARY_DIR}/source-inventory.json")
 # Preserve the first receipt across incremental reconfiguration.
