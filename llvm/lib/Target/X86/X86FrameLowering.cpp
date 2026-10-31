@@ -268,8 +268,14 @@ getCalleeSavedSpillRC(MCRegister Reg, const X86Subtarget &STI,
 
 X86FrameLowering::X86FrameLowering(const X86Subtarget &STI,
                                    MaybeAlign StackAlignOverride)
+    // IA-16 cannot realign the entire frame (see canRealignStack). Advertising
+    // that capability here would let SelectionDAG assign over-aligned locals
+    // to BP-relative slots without aligning the incoming stack. Instead, lower
+    // those locals as individually aligned dynamic allocations; BP continues
+    // to anchor arguments and spills across changes to SP.
     : TargetFrameLowering(StackGrowsDown, StackAlignOverride.valueOrOne(),
-                          STI.is64Bit() ? -8 : (STI.isIA16() ? -2 : -4)),
+                          STI.is64Bit() ? -8 : (STI.isIA16() ? -2 : -4),
+                          Align(1), !STI.isIA16()),
       STI(STI), TII(*STI.getInstrInfo()), TRI(STI.getRegisterInfo()) {
   // Cache a bunch of frame-related predicates for this subtarget.
   SlotSize = TRI->getSlotSize();

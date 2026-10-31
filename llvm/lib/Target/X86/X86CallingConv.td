@@ -1131,7 +1131,11 @@ def CC_IA16 : CallingConv<[
   CCIfType<[i1, i8], CCPromoteToType<i16>>,
   CCIfType<[i16], CCAssignToStack<2, 2>>,
   CCIfType<[i32], CCAssignToStack<4, 2>>,
-  CCIfType<[i64], CCAssignToStack<8, 2>>
+  CCIfType<[i64], CCAssignToStack<8, 2>>,
+  // x87-capable CPUs can keep floating arguments legal. They still follow
+  // IA-16 stack alignment rather than falling through to the 32-bit ABI.
+  CCIfType<[f32], CCAssignToStack<4, 2>>,
+  CCIfType<[f64], CCAssignToStack<8, 2>>
 ]>;
 
 // IA-16 __pascal: same stack layout as CC_IA16, but arguments are pushed
