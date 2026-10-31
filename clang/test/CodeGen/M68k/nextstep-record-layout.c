@@ -1,4 +1,5 @@
 // RUN: %clang_cc1 -triple m68k-next-nextstep -emit-llvm -o - %s | FileCheck %s --check-prefix=NEXT
+// RUN: %clang_cc1 -triple m68k-next-nextstep -fpack-struct=2 -emit-llvm -o - %s | FileCheck %s --check-prefix=PACK2
 // RUN: %clang_cc1 -triple m68k-unknown-linux-gnu -emit-llvm -o - %s | FileCheck %s --check-prefix=LINUX
 // The initialized bitfield bytes and ordinary record sizes are from cc-31.1.
 struct One { char c; };
@@ -14,6 +15,8 @@ int nested_size = sizeof(struct Nested);
 int nested_offset = __builtin_offsetof(struct Nested, b);
 struct Bits bits = { 0xabc, 0x5a };
 struct Zero zero = { 5, 3 };
+// PACK2: @one_size ={{.*}}global i32 2
+// PACK2: @one_align ={{.*}}global i32 2
 // NEXT: @one_size ={{.*}}global i32 2
 // NEXT: @union_size ={{.*}}global i32 2
 // NEXT: @one_align ={{.*}}global i32 2
@@ -50,3 +53,17 @@ int lower_align = __alignof__(struct LowerAlign);
 int packed_overalign = __alignof__(struct PackedOveralign);
 // NEXT: @lower_align ={{.*}}global i32 2
 // NEXT: @packed_overalign ={{.*}}global i32 4
+#pragma pack(push, 2)
+struct Pack2 { char c; };
+#pragma pack(pop)
+#pragma pack(push, 4)
+struct Pack4 { char c; };
+#pragma pack(pop)
+int pack2_size = sizeof(struct Pack2);
+int pack2_align = __alignof__(struct Pack2);
+int pack4_size = sizeof(struct Pack4);
+int pack4_align = __alignof__(struct Pack4);
+// NEXT: @pack2_size ={{.*}}global i32 2
+// NEXT: @pack2_align ={{.*}}global i32 2
+// NEXT: @pack4_size ={{.*}}global i32 2
+// NEXT: @pack4_align ={{.*}}global i32 2
