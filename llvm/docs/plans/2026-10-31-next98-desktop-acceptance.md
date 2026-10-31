@@ -31,14 +31,14 @@ manual credential acceptance.
 - [x] Create an isolated branch and fresh copy-on-write guest.
 - [x] Export kernel, server, VM, application/runtime and startup identities
   read-only; verify that the parent remains unchanged.
-- [ ] Boot the exact source kernel explicitly to single-user, then multiuser;
+- [x] Boot the exact source kernel explicitly to single-user, then multiuser;
   capture full-resolution screenshots and verify Workspace startup.
 - [ ] Repeat the repaired keyboard interaction. Launch retained applications,
   exercise text/rendering, window focus/movement and normal close/quit.
-- [ ] Preserve real failures and classify their cause before proposing changes.
+- [x] Preserve real failures and classify their cause before proposing changes.
   Retest an original DPS client where useful; markers alone do not prove
   rendering or final process completion.
-- [ ] Stop the headless guest, export durable logs/results read-only, verify
+- [x] Stop the headless guest, export durable logs/results read-only, verify
   tested executable and parent hashes, and reap all owned exporters.
 - [ ] Commit/push findings and repeatable acceptance inputs; update #98 without
   claiming unfinished manual-login, ABI, sound or OS coverage.
@@ -46,3 +46,25 @@ manual credential acceptance.
 At most two owned guests run concurrently, each on a separate disposable child.
 Ninja owns preparation and launch targets. No elapsed deadline ends a test,
 and no host desktop window is opened.
+
+## Qualified desktop checkpoint
+
+The #268 source-rebuilt server and corrected matching calibrated-color VM reach
+Workspace on the accepted SPL272 source kernel. Retained Edit was launched from
+the dock, created a document, rendered typed text, saved to a user-writable
+location, closed and reopened it. Read-only disk extraction verifies the RTF and
+the exact kernel/server/VM/application/runtime hashes. See the final consumer
+qualification in [the ABI plan](2026-10-30-next268-aggregate-abi.md).
+
+The early scripted Edit launch failed to connect despite successful name lookup;
+that is not counted as application acceptance. The normal UI launch succeeds.
+An attempted save in the root-owned test directory correctly failed with
+permission denied; the accepted save used the temporary directory. The guest
+was stopped with QMP quit, so its final disk is evidence rather than a
+clean-shutdown boot handoff. Screenshots and the extracted saved document are
+bound by `ACCEPTANCE.json` in the isolated run artifacts.
+
+Remaining checks include Terminal after #278's syscall and lifecycle/security
+qualification, additional retained applications, deliberate window movement and
+normal desktop logout/shutdown. Manual credentials, source-built applications
+and frameworks, and complete OS acceptance remain separate.

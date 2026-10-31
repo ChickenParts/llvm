@@ -67,3 +67,41 @@ executables matched staged hashes. The result archive SHA256 is
 `273170e82a3c7d7d4f25e193913513805cdc2c8b05b7d1058d84c56d02e194bb`.
 This tested compiler was built from `84e309fd9fc1`; small char return
 qualification continues separately. The guest and exporter were reaped.
+
+## Final compiler and consumer qualification
+
+Candidate `1b7273cda752` additionally qualifies char-only structures, unions and
+nested scalar results in D0, and preserves the historical two-byte record
+minimum under modern packing caps of two or more. Explicit byte packing and
+the conservative packed/bitfield return exclusions remain intact. Independent
+review and focused frontend/backend tests cover NeXT C/C++, Linux controls,
+static-chain A0 alongside sret A1, variadic calls and classic Pascal controls.
+The final compiler reproduces the guest-tested interoperability executable
+byte-for-byte.
+
+The affected consumer cohort was rebuilt from source: compiler-rt, all 241 raw
+libc members with genuine guest archive ordering/indirections, all 18
+WindowServer archive groups, and the original support providers. Fresh runtime
+ABI smoke, native VM generation and arithmetic restore returned zero. The
+server SHA-256 is
+`efb9b7ddcc425ef6b62de140d8bab5e2ce213cf196d3bbc9a7f80be23553b388`.
+
+The initial generic VM bundle omitted the separately approved calibrated-color
+initializer. Its missing `nxsetgray` and desktop restart failures were preserved
+as invalid desktop qualification. Regenerating with the maintained explicit
+calibrated-color bundle restored the initializer and passed both color probes;
+no compiler or archived-source workaround was added. The corrected matched VM
+SHA-256 is
+`4d0279b5805d460507d0827252cb6c58e1d03ebe70a44b6c439043ebc760c693`.
+A separate replay with the frozen integrated linker reproduced the same server
+and all 72 guest-bundle payload hashes, preserving the earlier receipts.
+
+On the accepted SPL272 source kernel, that exact server/VM pair reaches
+Workspace. Retained Edit creates a document, renders keyboard input, saves it,
+closes it and reopens it through the normal desktop UI. Read-only extraction
+confirms the saved RTF content and SHA-256
+`ede892b90b7f66f52692ca25fa9a4d01587f6c6e8acaae320c40df537c996011`.
+Kernel, server, VM, retained Edit and shared-runtime hashes match the tested
+inputs, and the parent image is unchanged. The owned headless guest and exporter
+are stopped. This is bounded mixed-binary desktop acceptance, not a complete
+source-built OS or Terminal acceptance; #278 remains separate.
