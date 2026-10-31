@@ -1,0 +1,117 @@
+# Retained SDK sound interoperability investigation
+
+Issue #279 remains open. This investigation locates the stalled call and the
+protocol difference; it does not establish a compatible repair or a passing
+SDK playback test. Original source files, SDK libraries and accepted parent
+images were not modified.
+
+## Pinned inputs and reproduction
+
+The public-API `sound265-low-sdk` fixture (SHA-256
+`45b74be4c0302b8e4aa15ff8e3584c9c783a60189caca909ea69d10db900d390`)
+was previously compiled with LLVM revision `dc066c0237d4` and the 3.1 SDK.
+It links the SDK `libsys_s.a` (SHA-256
+`eb1633fe1680453f0051982faff0430b4abff0c76ab5b2f4b578a6e74a15d9ad`)
+and loads the retained fixed-VM library (SHA-256
+`d3bdf5a56af31d98936b7d8a3501c6fd75b3e10c27976e6c91a9a6e887283ebb`).
+The fixture source SHA-256 is
+`754f1a91fdcc07245478cc257af7e83c9d5fef45b3c66227c95e80c2a7f91b98`.
+The source-kernel child booted `mach.final278` (SHA-256
+`0cc5c9871729f91aa72383a0a77794b93544e97c1776cba8c6e7a610345a2a44`),
+with the accepted #268 server and VM on its parent. The retained-kernel
+control booted Mach 3.1 `mach_kernel` (SHA-256
+`5e226380df0ba887f2308c3103f24199489c46d5110d568f933eddac28fc58a4`).
+Both used QEMU SHA-256
+`f5065c5164d037d44985cd0ccd59afbcfbb7cfd1d6dd74cefce23d17ac9fa226`.
+Both were fresh disposable children of cleanly halted parents; the fixture
+waited for bootstrap publication of `sound` before execution. The library
+hash was verified from both stopped children.
+
+In the source child, the fixture read its sound and `SNDAcquire` returned
+zero; it then entered `snddriver_stream_setup` without returning. The actual
+SDK `snddriver_get_stream` RPC returned zero, reply ID 304, and stream port
+13; the SDK passed port 13 to `snddriver_stream_ndma`. A separate trace
+observed the resulting 56-byte stream message at the actual SDK RPC call and
+at entry to the kernel stream handler. The SDK message includes a typed port
+at offsets 32–39 followed by the NDMA component. The received port was
+translated by IPC. The source handler did not return, nor did the SDK RPC.
+The earlier separate wire probe's invalid port does not describe this call.
+
+The archived `mk-108.1/nextdev/snd_msgs.h` defines the old stream header as
+32 bytes; the original `sound-33/snddriver_client.c` constructs that format.
+The older source handler interprets the next word as the first component and
+finds an unknown type. Its first pass sets `SND_BAD_MSG`; the error-cleanup
+pass encounters the same unknown component. Its default case only asserts,
+so with assertions disabled it neither advances nor exits. Two independent
+live CPU samples were in this cleanup loop. This explains the observed hang;
+it is not evidence of a compiler miscompile.
+
+The retained 3.1 kernel's disassembly reads the port at offset 36, searches a
+direction-specific owner list with `snd_get_owner`, rejects a missing owner
+with status 107, and starts processing components at offset 40. Its semantics
+are therefore more than padding: ignoring the extra field would bypass an
+owner check. The old source keeps singleton ownership state, whereas the
+retained binary has owner lists. The precise lifetime and access semantics
+must be established before designing a compatibility profile.
+
+The retained control published `sound` but `SNDAcquire` returned 31
+(`SND_ERR_CANNOT_ACCESS`) and the probe exited 4. A second trace showed
+SDK initialization and port status succeeded; the retained kernel returned
+105 from the output-owner request because its `__NXAudioSndoutDevice` was
+null. The audio function pointers still pointed to `_snd_audio_not_loaded`.
+The symbolic `SND_PORT_BUSY` status does not establish an occupied owner in
+this case. `/dev/snd*` was absent;
+the startup console reported that WindowServer could not load its display
+driver. Thus this first control did not match device state.
+
+A fresh retained child explicitly loaded the original `audio_reloc` (SHA-256
+`44901ea2d521b1edd4f1e404c6d1b289e73ddc5598225f9c6e4d98e09f6c54fa`)
+through `kl_util`; the loader reported both audio ports and success. The same
+SDK fixture then returned zero for acquire, setup, write and release, and
+exited zero. The actual SDK NDMA RPC and retained handler returned zero and
+100 respectively. This supplies a successful setup comparison with the sound
+device active in each kernel. The low-level fixture releases immediately, and
+the host audio backend was disabled: it does not prove playback completion,
+callbacks, or a PCM match.
+
+## Evidence and next gates
+
+Evidence directories are `next279-sdk-sound-20261031-rpc`,
+`next279-sdk-sound-20261031-retained`, `next279-sdk-sound-20261031-acquire`,
+and `next279-sdk-sound-20261031-audio`. The driver-qualified retained
+stopped-disk receipt SHA-256 is
+`5105d36ddc9bc746392244fb49f0eb9ab803fab029530c228ed2de99b301bbd7`; its
+trace SHA-256 is
+`a4bb51c7be2ce94a48a1c71c8aed3f5747b39d1fe6d734ffffc3f13ee01003fc`.
+The first two read-only stopped-disk receipts
+have SHA-256 respectively
+`81c13fa80c5965a3eec8b1cbbe6dcaed553bd8c04d911e3e1cc361ac7fc085ca` and
+`c8b0af040395c8a0fbeaf08a5a10581298d87423bbc56ad4ef26f0e809d23969`.
+The source `trace.log` SHA-256 is
+`53f9d4e4bb9972caf92d318a6fae371673e239eacc599b1eb7e10ba66029b3e5`;
+`stall-regs.txt` is
+`b633b5d13be640d9ddeaf0111010fc19a31f78b93be5d2e8da4d732c71c69fd4`.
+The original kernel `snd_server.c` SHA-256 is
+`029b6063478f95b81670d1cb2b700b0cb72a2227ba0f1e3e06c619b943c2acf5`;
+its `snd_msgs.h` is
+`37899961ef5fa120c78720e84cb48b5e3ab7ba7beb8b8f80161e8a989d3ba618`.
+
+A minimal candidate for the separate spin is to add `size = 0;` after
+`ASSERT(0)` in the default arm of the error-cleanup loop. Control would then
+reach the existing `return error` and the server's existing illegal-message
+reply. A regression must send a malformed stream component, observe the
+existing error reply, and show that a later valid request is serviced. This
+alone is not a compatibility fix: cleanup and rights for any unparsed trailing
+data still need analysis. No patch is proposed as safe yet.
+
+1. Extend the retained control to completion, callbacks and PCM; verify
+   ownership and device state for the specific comparison being made.
+2. Establish owner validation, notification and right lifetimes on the 3.1
+   path, including missing/wrong owner and release behavior, and compare the
+   old source's ownership model. Design a default-off, hash-verified source
+   profile only after these semantics are understood and independently reviewed.
+3. Design malformed-message cleanup that terminates and preserves resources;
+   verify the existing error reply without claiming SDK interoperability.
+4. On a separately validated candidate, exercise old and new message formats,
+   setup, playback, callbacks, completion, release and PCM matching. Repeat on
+   the final qualified kernel/server/VM cohort before acceptance.
