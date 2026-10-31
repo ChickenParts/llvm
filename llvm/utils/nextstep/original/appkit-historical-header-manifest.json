@@ -139,6 +139,24 @@
         "sha256": "f53a5fd72c05865c4847ec49dd98a601074e64e1c24c6a70a117090c1cb19407",
         "qualifier_compat": true,
         "requires_wraps": true
+      },
+      "ClipView.m": {
+        "sha256": "7308a732086e17a0e39b33664f50cb79ba09acc95a93a442f045fbb91f15b778",
+        "qualifier_compat": true,
+        "requires_wraps": true,
+        "lvalue_casts": true
+      },
+      "Matrix.m": {
+        "sha256": "c681341570e74248a60008e36f5b1a607ec58eb997da899f31a635fce99a3b68",
+        "qualifier_compat": true,
+        "requires_wraps": true,
+        "lvalue_casts": true
+      },
+      "NXImageRep.m": {
+        "sha256": "6060005e67978e714fe026f55767c71674d29db8f414b5665fe1f5750936a066",
+        "qualifier_compat": true,
+        "requires_wraps": true,
+        "lvalue_casts": true
       }
     },
     "LOCAL_CLASSES": {
