@@ -65,6 +65,12 @@ cmake -C /mnt/build/llvm/metachicken-source/clang/cmake/caches/IA16Builtins.cmak
   -B /path/to/llvm-build
 ```
 
+For an existing build adopting the expanded model matrix, reapply the cache
+profile once with the same source/build path spellings already recorded in
+its CMake cache. Ninja's automatic CMake regeneration does not reload initial
+`-C` cache files. This adds the four new instances to existing Rooster/NeXT
+entries; subsequent `builtins` and install targets maintain them normally.
+
 This uses the normal `LLVM_BUILTIN_TARGETS` machinery. The aggregate `builtins`
 and `install-builtins` targets maintain every configured target, including
 five independent IA-16 8086 ABI builds. Each depends on the newly built Clang
