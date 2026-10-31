@@ -40,3 +40,30 @@ _asm_six:
   move.w #3,(4,%a1)
   move.l %a1,%d0
   rts
+.globl _asm_one
+.globl _asm_union
+.globl _asm_nested
+_asm_one:
+_asm_union:
+_asm_nested:
+  move.w #0x5a00,%d0
+  rts
+.globl _asm_call_small
+_asm_call_small:
+  jsr _c_one
+  andi.l #0xff00,%d0
+  cmpi.l #0x5a00,%d0
+  bne .Lsmall_bad
+  jsr _c_union
+  andi.l #0xff00,%d0
+  cmpi.l #0x5a00,%d0
+  bne .Lsmall_bad
+  jsr _c_nested
+  andi.l #0xff00,%d0
+  cmpi.l #0x5a00,%d0
+  bne .Lsmall_bad
+  moveq #0,%d0
+  rts
+.Lsmall_bad:
+  moveq #1,%d0
+  rts
