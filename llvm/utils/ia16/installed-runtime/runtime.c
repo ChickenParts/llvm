@@ -3,7 +3,8 @@
 static volatile unsigned long long numerator = 0x123456789ULL;
 static volatile unsigned long long denominator = 17;
 static volatile double value = 1.5;
-static _Thread_local unsigned tls = 23;
+static _Thread_local volatile unsigned tls = 23;
+static _Thread_local volatile unsigned zero_tls;
 static unsigned initialized;
 static int add_three(int x) { return x + 3; }
 static int (*volatile callback)(int) = add_three;
@@ -116,7 +117,12 @@ int main(int argc, char **argv, char **envp) {
   CHECK_HELPER(argc == 1);
   CHECK_HELPER(argv && argv[0] && argv[1] == 0);
   CHECK_HELPER(envp != 0);
-  okay = okay && initialized == 42 && callback(39) == 42 && tls == 23 &&
+  CHECK_HELPER(tls == 23);
+  CHECK_HELPER(zero_tls == 0);
+  tls += 19;
+  zero_tls = tls;
+  CHECK_HELPER(tls == 42 && zero_tls == 42);
+  okay = okay && initialized == 42 && callback(39) == 42 &&
              numerator / denominator == 0x11223344ULL && value * 2.0 == 3.0;
   (void)write(1, okay ? pass : fail, okay ? sizeof(pass) - 1 : sizeof(fail) - 1);
   return okay ? 0 : 23;

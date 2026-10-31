@@ -21,6 +21,7 @@ abort 'select exactly one --manifest or --images-json' unless options.key?(:mani
 out = Pathname(options[:out]).expand_path
 abort "output directory already exists: #{out}" if out.exist?
 dos = Pathname(options[:dos_image]).realpath
+input_sha256 = Digest::SHA256.file(options[:manifest] || options[:images_json]).hexdigest
 inputs = if options[:manifest]
   manifest = JSON.parse(File.read(options[:manifest]))
   abort 'compile/link acceptance has not passed' unless manifest.fetch('status') == 'pass'
@@ -39,6 +40,18 @@ inputs.each do |entry|
   abort "image changed: #{path}" unless Digest::SHA256.file(path).hexdigest == entry.fetch('sha256')
   entry['path'] = path.to_s
   entry.fetch('expected')
+  # This is a DOS batch command, so reject shell syntax rather than attempting
+  # host-shell escaping. Quoted arguments retain spaces for the CRT parser.
+  arguments = entry.fetch('arguments', [])
+  abort 'arguments must be an array' unless arguments.is_a?(Array)
+  arguments.each do |argument|
+    abort 'unsupported DOS argument' unless argument.is_a?(String) && !argument.match?(/["\r\n<>|%&]/)
+  end
+  environment = entry.fetch('environment', {})
+  abort 'environment must be an object' unless environment.is_a?(Hash)
+  environment.each do |name, value|
+    abort 'unsupported DOS environment entry' unless name.match?(/\A[A-Za-z_][A-Za-z_0-9]*\z/) && value.is_a?(String) && !value.match?(/["\r\n<>|%&]/)
+  end
 end
 out.mkpath
 commands = []
@@ -89,13 +102,18 @@ groups.each_with_index do |(model, entries), index|
   entries.each_with_index do |entry, n|
     sha = entry.fetch('sha256')
     unless names.key?(sha)
-      names[sha] = format('P%03d.%s', names.length, model == 'tiny' ? 'COM' : 'EXE')
+      extension = File.binread(entry.fetch('path'), 2) == 'MZ' ? 'EXE' : 'COM'
+      names[sha] = format('P%03d.%s', names.length, extension)
       run.call(['mcopy', '-i', disk, entry.fetch('path'), "::#{names.fetch(sha)}"], "#{index}-stage-program-#{n}")
       bytes, error, status = Open3.capture3('mtype', '-i', disk.to_s, "::#{names.fetch(sha)}")
       abort "staged image hash mismatch: #{error}" unless status.success? && Digest::SHA256.hexdigest(bytes) == sha
     end
     receipt = format('R%03d.TXT', n)
-    batch += ["#{names.fetch(sha)} > #{receipt}", 'if errorlevel 1 goto fail']
+    environment = entry.fetch('environment', {})
+    environment.each { |name, value| batch << "set #{name}=#{value}" }
+    arguments = entry.fetch('arguments', []).map { |argument| "\"#{argument}\"" }
+    batch += [[names.fetch(sha), *arguments, '>', receipt].join(' '), 'if errorlevel 1 goto fail']
+    environment.each_key { |name| batch << "set #{name}=" }
     receipts << entry.merge('guest_image' => names.fetch(sha), 'receipt' => receipt)
   end
   batch += ['echo DONE> DONE.TXT', 'RECEIPT.COM', 'goto end', ':fail', 'echo FAIL> FAIL.TXT', 'REJECT.COM', ':end']
@@ -118,7 +136,7 @@ groups.each_with_index do |(model, entries), index|
   passed = status.success? && vm && vm.fetch('status') == 'pass' && done.success? && !failed.success? && receipts.all? { |entry| entry['status'] == 'pass' }
   results << { 'status' => passed ? 'pass' : 'fail', 'model' => model, 'vm' => vm, 'images' => receipts }
   File.write(out / 'results.json', JSON.pretty_generate('status' => results.all? { |r| r['status'] == 'pass' } ? 'pass' : 'fail',
-    'dos_source_sha256' => Digest::SHA256.file(dos).hexdigest, 'groups' => results) + "\n")
+    'input_sha256' => input_sha256, 'dos_source_sha256' => Digest::SHA256.file(dos).hexdigest, 'groups' => results) + "\n")
   abort "8086 #{model} acceptance failed; inspect #{lane}" unless passed
   puts "#{model}: #{receipts.length} exact installed images passed on Intel 8086"
 end

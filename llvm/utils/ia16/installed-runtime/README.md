@@ -33,14 +33,18 @@ Images must be nonempty COM files for tiny and MZ files for other models.
 Small also checks the default model's legacy root archive path.
 
 The fixture exercises startup constructors, indirect calls, initialized
-emulated TLS, 64-bit integer division, soft float and Newlib's DOS write/exit
-path. `run-guest.rb` checks recorded hashes before executing both link variants
+and zero-initialized volatile emulated TLS, 64-bit integer division, soft float
+and Newlib's DOS write/exit
+path. Each link map must retain `__emutls_get_address`; the fixture reads and
+writes both TLS objects so LTO cannot fold the checks away. `run-guest.rb` checks recorded hashes before executing both link
+variants
 in headless DOSBox. Every program must print `PASS installed 276` and return
 zero. The runner records a separate DOS completion marker, per-image output,
 emulator hashes and emulator exit/signal. It stops only its own process group
 after a guest receipt and waits for cleanup.
 
-`acceptance.json` records compile/link evidence; `results.json` records guest
+`acceptance.json` records compile/link evidence and hashes each staged sysroot
+file, source fixture, compiler, linker and model archive; `results.json` records guest
 evidence. Neither receipt alone establishes full acceptance. DOSBox uses a
 386 CPU model; this runner does not establish physical 8086 CPU behavior or
 code/data segment overflow coverage. Those require the separate memory-model
@@ -74,7 +78,10 @@ The current debugger capture targets a Linux x86-64 host with 86Box symbols.
 
 `--images-json` can replace `--manifest` for other exact executable fixtures.
 Its array entries require `model`, `path`, `sha256` and `expected` output;
-optional fields such as `lto` and `link` are retained in the receipt.
+optional `arguments` (an array of DOS arguments) and `environment` (an object
+of variables) set the command line and environment for each invocation. DOS
+batch metacharacters are rejected. Other fields such as `lto` and `link` are
+retained in the receipt.
 
 The installed fixture also calls every IA-16 integer assembly provider and
 32/64-bit signed/unsigned float-conversion entry point with volatile inputs.
