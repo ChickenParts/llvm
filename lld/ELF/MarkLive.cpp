@@ -20,6 +20,7 @@
 //===----------------------------------------------------------------------===//
 
 #include "MarkLive.h"
+#include "IA16Segelf.h"
 #include "InputFiles.h"
 #include "InputSection.h"
 #include "LinkerScript.h"
@@ -137,6 +138,19 @@ void MarkLive<ELFT, TrackWhyLive>::resolveReloc(InputSectionBase &sec,
     auto *relSec = dyn_cast_or_null<InputSectionBase>(d->section);
     if (!relSec)
       return;
+
+    // A live SEGELF selector can refer only to its companion, with no offset
+    // relocation naming the primary. Preserve that primary so the selector
+    // continues to have a physical segment origin after section GC. Merely
+    // KEEP-ing metadata does not retain otherwise unreferenced primaries.
+    if (ctx.arg.isIA16 && !fromFDE)
+      for (InputSectionBase *primary : getIA16SegelfPrimarySections(*relSec)) {
+        if (auto *ms = dyn_cast<MergeInputSection>(primary))
+          for (SectionPiece &piece : ms->pieces)
+            enqueue(primary, piece.inputOff, nullptr, reason);
+        else
+          enqueue(primary, 0, nullptr, reason);
+      }
 
     uint64_t offset = d->value;
     if (d->isSection()) {
@@ -537,6 +551,18 @@ static void processSectionEdges(
       sym.setFlags(USED);
     if (auto *d = dyn_cast<Defined>(&sym)) {
       if (auto *relSec = dyn_cast_or_null<InputSectionBase>(d->section)) {
+        if (ctx.arg.isIA16)
+          for (InputSectionBase *primary : getIA16SegelfPrimarySections(*relSec)) {
+            if (auto *ms = dyn_cast<MergeInputSection>(primary))
+              for (SectionPiece &piece : ms->pieces) {
+                auto *word = reinterpret_cast<std::atomic<uint32_t> *>(
+                    &piece.inputOff + 1);
+                constexpr uint32_t liveBit =
+                    sys::IsBigEndianHost ? (1U << 31) : 1U;
+                word->fetch_or(liveBit, std::memory_order_relaxed);
+              }
+            fn(primary, 0);
+          }
         uint64_t offset = d->value;
         if (d->isSection()) {
           if constexpr (std::is_same_v<std::decay_t<decltype(rel)>, Relocation>)

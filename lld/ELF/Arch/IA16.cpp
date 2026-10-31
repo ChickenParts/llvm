@@ -14,13 +14,14 @@
 //===----------------------------------------------------------------------===//
 
 #include "OutputSections.h"
-#include "InputFiles.h"
+#include "IA16Segelf.h"
 #include "RelocScan.h"
 #include "SymbolTable.h"
 #include "Symbols.h"
 #include "Target.h"
 #include "llvm/ADT/DenseMap.h"
 #include "llvm/BinaryFormat/ELF.h"
+#include "llvm/BinaryFormat/IA16.h"
 #include "llvm/Support/Endian.h"
 #include <cassert>
 #include <optional>
@@ -87,23 +88,35 @@ static bool isMZSegmentCompanion(const Symbol &sym) {
 // the 16-bit near offset. Absolute companions retain ordinary GNU arithmetic.
 static std::optional<uint64_t>
 getMZSegmentOrigin(Ctx &ctx, const Symbol &aux, const Symbol *target) {
+  // A paired offset relocation identifies the actual primary even when more
+  // than one input section shares a SEGELF companion spelling.
+  if (target && target->isDefined() &&
+      (aux.isUndefined() || aux.getOutputSection())) {
+    if (OutputSection *osec = target->getOutputSection())
+      if (osec->getLMA() >= osec->addr)
+        return osec->getLMA() - osec->addr;
+  }
   // Section-backed companions also include local-label auxiliaries emitted
   // by explicit .reloc directives. They need no global target lookup or
   // paired offset relocation; GC may have removed the original label.
   if (isMZSectionCompanion(aux)) {
     const auto *defined = cast<Defined>(&aux);
-    const SectionBase *primary = nullptr;
-    // Companion sections are zero-sized metadata, often collected into a
-    // common sink. Their primary input section may have spilled into another
-    // output segment, so derive the origin from that section when present.
-    if (InputFile *file = defined->section->file)
-      for (InputSectionBase *sec : file->getSections())
-        if (sec && sec->name == defined->section->name.drop_back()) {
-          primary = sec;
-          break;
-        }
-    const OutputSection *osec =
-        primary ? primary->getOutputSection() : aux.getOutputSection();
+    // A companion denotes a primary section boundary, rather than the sink
+    // that happens to contain the zero-sized metadata. Use the same explicit
+    // association as section GC, including GNU's terminal '$' convention.
+    auto Primaries = getIA16SegelfPrimarySections(*defined->section);
+    const OutputSection *osec = nullptr;
+    for (const InputSectionBase *primary : Primaries) {
+      const OutputSection *candidate = primary->getOutputSection();
+      if (!candidate)
+        continue;
+      if (osec && osec->getLMA() - osec->addr !=
+                      candidate->getLMA() - candidate->addr)
+        return std::nullopt;
+      osec = candidate;
+    }
+    if (!osec && Primaries.empty())
+      osec = aux.getOutputSection();
     if (!osec || osec->getLMA() < osec->addr)
       return std::nullopt;
     return osec->getLMA() - osec->addr;
@@ -274,13 +287,15 @@ void IA16::relocateAlloc(InputSection &sec, uint8_t *buf) const {
   auto cacheSyntheticAux = [&](const Relocation &target,
                                const Relocation &aux)
       -> std::optional<uint64_t> {
-    if (!aux.sym || !aux.sym->getName().ends_with("!") || !target.sym)
+    if (!aux.sym || !target.sym ||
+        !(aux.sym->getName().ends_with("!") ||
+          (ctx.arg.oFormatMZ && isMZSectionCompanion(*aux.sym))))
       return std::nullopt;
 
     if (ctx.arg.oFormatMZ) {
       if (std::optional<uint64_t> origin =
               getMZSegmentOrigin(ctx, *aux.sym, target.sym)) {
-        syntheticMZAuxOrigins.try_emplace(aux.sym, *origin);
+        syntheticMZAuxOrigins[aux.sym] = *origin;
         // The near base for this MZ companion is zero: the target's VMA is
         // already its segment-relative offset. Cache the physical origin
         // separately for the SEG16 relocation that follows.
@@ -302,8 +317,15 @@ void IA16::relocateAlloc(InputSection &sec, uint8_t *buf) const {
     if (!ctx.arg.oFormatMZ || !rel.sym)
       return std::nullopt;
     if (auto it = syntheticMZAuxOrigins.find(rel.sym);
-        it != syntheticMZAuxOrigins.end())
-      return it->second;
+        it != syntheticMZAuxOrigins.end()) {
+      uint64_t origin = it->second;
+      // A paired selector consumes this association. Another primary may
+      // share its canonical companion spelling (foo and foo$), so a later
+      // unpaired selector must derive its own origin rather than reuse it.
+      if (rel.type == R_386_SEG16 || rel.type == R_386_SEGRELATIVE)
+        syntheticMZAuxOrigins.erase(it);
+      return origin;
+    }
     return getMZSegmentOrigin(ctx, *rel.sym, nullptr);
   };
 
@@ -353,7 +375,7 @@ void IA16::relocateAlloc(InputSection &sec, uint8_t *buf) const {
         uint64_t subVal;
         if (sub.sym &&
             (isUndefinedSegmentAux(sub.type, *sub.sym) ||
-             (ctx.arg.oFormatMZ && sub.sym->getName().ends_with("!")))) {
+             (ctx.arg.oFormatMZ && isMZSegmentCompanion(*sub.sym)))) {
           std::optional<uint64_t> synthetic =
               cacheSyntheticAux(rel, sub);
           if (!synthetic) {

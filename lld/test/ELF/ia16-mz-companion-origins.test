@@ -8,6 +8,8 @@
 # RUN: od -An -v -t x2 -j 0x251 -N 4 %t/output.exe | FileCheck %s --check-prefix=SEG16
 # RUN: ld.lld -m elf_ia16 --oformat=mz --no-check-sections -T %t/segmented.ld %t/input.o -o %t/segmented.exe
 # RUN: od -An -v -t x2 -j 0x251 -N 4 %t/segmented.exe | FileCheck %s --check-prefix=SEG16
+# RUN: ld.lld -m elf_ia16 --oformat=mz --gc-sections --no-check-sections -T %t/layout.ld %t/input.o -o %t/gc.exe
+# RUN: od -An -v -t x2 -j 0x251 -N 4 %t/gc.exe | FileCheck %s --check-prefix=SEG16
 # RUN: not ld.lld -m elf_ia16 --oformat=mz %t/bad-bang.o -o /dev/null 2>&1 | FileCheck %s --check-prefix=BAD-BANG
 # RUN: not ld.lld -m elf_ia16 --oformat=mz %t/bad-amp.o -o /dev/null 2>&1 | FileCheck %s --check-prefix=BAD-AMP
 #
@@ -77,7 +79,7 @@ ENTRY(_start)
 SECTIONS {
   .text 0 : AT(0x220) {
     *(.text)
-    *(.text.refs)
+    KEEP(*(.text.refs))
     *(.text.code_anchor!)
     *(.text.code_anchor)
   }

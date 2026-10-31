@@ -3,7 +3,15 @@
 # RUN: llvm-mc -triple=ia16-none-elf -mcpu=8086 -filetype=obj %t/input.s -o %t/input.o
 # RUN: ld.lld -m elf_ia16 --oformat=mz --gc-sections -T %t/layout.ld %t/input.o -o %t/output.exe
 # RUN: od -An -v -t x2 -j 6 -N 2 %t/output.exe | FileCheck %s
+# RUN: llvm-mc -triple=ia16-none-elf -mcpu=8086 -filetype=obj %t/dollar.s -o %t/dollar.o
+# RUN: ld.lld -m elf_ia16 --oformat=mz --gc-sections -T %t/dollar.ld %t/dollar.o -o %t/dollar.exe
+# RUN: od -An -v -t x2 -j 0x422 -N 2 %t/dollar.exe | FileCheck %s --check-prefix=DOLLAR
+# RUN: llvm-mc -triple=ia16-none-elf -mcpu=8086 -filetype=obj %t/collision.s -o %t/collision.o
+# RUN: ld.lld -m elf_ia16 --oformat=mz --gc-sections -T %t/collision.ld %t/collision.o -o %t/collision.exe
+# RUN: od -An -v -t x2 -j 0x630 -N 8 %t/collision.exe | FileCheck %s --check-prefix=COLLISION
 # CHECK: 0001
+# COLLISION: 0000 0020 0000 0040
+# DOLLAR: 0020
 # A local-label selector still needs a DOS load relocation after its zero-sized
 # companion section has been collected into a metadata sink by section GC.
 #--- input.s
@@ -22,4 +30,51 @@ SECTIONS {
   .companions 0 (NOLOAD) : { KEEP(*(".text!" ".text&")) }
   .text 0 : { *(.text) }
   .data 0 : AT(0x100) { KEEP(*(.ctors)) }
+}
+
+#--- dollar.s
+.section .text,"ax",@progbits
+.globl _start
+_start:
+  ret
+.section .fartext.assembly$,"ax",@progbits
+.Lcallback:
+  lret
+.section .ctors,"aw",@progbits
+.short .Lcallback, 0
+.reloc .-2, R_386_SEG16, ".Lcallback!"
+#--- dollar.ld
+ENTRY(_start)
+SECTIONS {
+  .companions 0 (NOLOAD) : { KEEP(*(".*!" ".*&")) }
+  .text 0 : { *(.text) }
+  .fartext 0 : AT(0x200) { *(.fartext.*) }
+  .data 0 : AT(0x400) { KEEP(*(.ctors)) }
+}
+
+#--- collision.s
+.section .text,"ax",@progbits
+.globl _start
+_start: ret
+.section .fartext.dupe,"ax",@progbits
+first: lret
+.section .fartext.dupe$,"ax",@progbits
+second: lret
+.section .data,"aw",@progbits
+.short 0,0,0,0
+.reloc 0,R_386_16,".fartext.dupe"
+.reloc 0,R_386_SUB16,".fartext.dupe!"
+.reloc 2,R_386_SEG16,".fartext.dupe!"
+.reloc 4,R_386_16,".fartext.dupe$"
+.reloc 4,R_386_SUB16,".fartext.dupe!"
+.reloc 6,R_386_SEG16,".fartext.dupe!"
+
+#--- collision.ld
+ENTRY(_start)
+SECTIONS {
+ .companions 0 (NOLOAD) : { KEEP(*(".*!" ".*&")) }
+ .text 0 : { *(.text) }
+ .a 0 : AT(0x200) { *(.fartext.dupe) }
+ .b 0 : AT(0x400) { *(.fartext.dupe$) }
+ .data 0 : AT(0x600) { KEEP(*(.data)) }
 }

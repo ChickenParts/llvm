@@ -10,6 +10,7 @@
 #include "llvm/ADT/SmallString.h"
 #include "llvm/ADT/SmallVector.h"
 #include "llvm/BinaryFormat/ELF.h"
+#include "llvm/BinaryFormat/IA16.h"
 #include "llvm/MC/MCAssembler.h"
 #include "llvm/MC/MCContext.h"
 #include "llvm/MC/MCExpr.h"
@@ -45,20 +46,6 @@ static SmallString<128> getIA16SegelfAuxSymbolName(const MCSymbolELF &Symbol,
     if (Tail == Suffix)
       return AuxName;
     if (Tail == getIA16SegelfOppositeSuffix(Suffix))
-      AuxName.pop_back();
-  }
-  AuxName.push_back(Suffix);
-  return AuxName;
-}
-
-static SmallString<128> getIA16SegelfAuxSectionName(StringRef Name,
-                                                    char Suffix) {
-  SmallString<128> AuxName(Name);
-  if (!AuxName.empty()) {
-    const char Tail = AuxName.back();
-    if (Tail == Suffix)
-      return AuxName;
-    if (Tail == '$' || Tail == getIA16SegelfOppositeSuffix(Suffix))
       AuxName.pop_back();
   }
   AuxName.push_back(Suffix);
