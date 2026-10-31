@@ -937,7 +937,8 @@ SDValue M68kTargetLowering::LowerCall(TargetLowering::CallLoweringInfo &CLI,
   if (M68k::isCalleePop(CallConv, IsVarArg,
                         DAG.getTarget().Options.GuaranteedTailCallOpt)) {
     NumBytesForCalleeToPop = NumBytes; // Callee pops everything
-  } else if (!canGuaranteeTCO(CallConv) && SR == StackStructReturn) {
+  } else if (!canGuaranteeTCO(CallConv) && SR == StackStructReturn &&
+             !(Subtarget.isOSNextStep() && CallConv == CallingConv::C)) {
     // If this is a call to a struct-return function, the callee
     // pops the hidden struct pointer, so we have to push it back.
     NumBytesForCalleeToPop = 4;
@@ -1173,7 +1174,9 @@ SDValue M68kTargetLowering::LowerFormalArguments(
   } else {
     MMFI->setBytesToPopOnReturn(0); // Callee pops nothing.
     // If this is an sret function, the return should pop the hidden pointer.
-    if (!canGuaranteeTCO(CCID) && argsAreStructReturn(Ins) == StackStructReturn)
+    if (!canGuaranteeTCO(CCID) &&
+        !(Subtarget.isOSNextStep() && CCID == CallingConv::C) &&
+        argsAreStructReturn(Ins) == StackStructReturn)
       MMFI->setBytesToPopOnReturn(4);
   }
 

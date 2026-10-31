@@ -147,6 +147,12 @@ def CC_M68k_RTD : CallingConv<[
 def CC_M68k : CallingConv<[
   CCIfCC<"CallingConv::Fast", CCDelegateTo<CC_M68k_Fast>>,
   CCIfCC<"CallingConv::M68k_RTD", CCDelegateTo<CC_M68k_RTD>>,
+  // NeXT's memory-mode aggregate result address is passed in A1.
+  CCIfCC<"CallingConv::C", CCIfSubtarget<"isOSNextStep()",
+                CCIfSRet<CCAssignToReg<[A1]>>>>,
+  // The NeXT static chain uses A0, so it can coexist with A1 sret.
+  CCIfCC<"CallingConv::C", CCIfSubtarget<"isOSNextStep()",
+                CCIfNest<CCAssignToReg<[A0]>>>>,
   CCDelegateTo<CC_M68k_C>
 ]>;
 
