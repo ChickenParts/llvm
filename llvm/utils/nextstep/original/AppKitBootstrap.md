@@ -55,3 +55,14 @@ pinned original `ps-45.8/include/imagemessage.h` under its historical
 `windowserver` namespace; the shared-library include comes from the pinned
 `libNeXT-52.2/shlib.h`. These eight generated-source objects are separate from
 the 83 original `.m` files counted above.
+
+`appkit-wrap-lvalue-inventory-20261031.json` records the separate diagnostic
+pass over all 115 original files with guest wrap headers, historical headers,
+qualified MIG inputs, and both existing qualifier and lvalue compatibility
+modes enabled for the entire probe. It records 83 successes and 32 first
+failures: seven need `pbs.h`, one needs `ss.h`, and 24 stop at compiler or
+source diagnostics. Those are first errors, so further blockers may appear
+when they are resolved. The maintained targets enable compatibility modes only
+for the individual files that need them. The original AppKit `pbs.defs` and
+`ss.defs` are available, but their genuine generated outputs have not yet been
+qualified for this build.
