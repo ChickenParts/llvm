@@ -149,7 +149,8 @@ if(NEXT_APPKIT_BOOTSTRAP_DIR)
         COMMAND "${NEXT_RUBY}" "${stage}" "${output}" "${source}" "${generator_dir}/lex" "${generator_dir}/yacc"
           "${NEXT_APPKIT_GENERATED_TAR}" "${NEXT_APPKIT_GENERATED_RECEIPT}" ${recipe_inputs}
         DEPENDS "${source}" "${stage}" "${generator_receipts}" "${NEXT_APPKIT_GENERATED_TAR}" "${NEXT_APPKIT_GENERATED_RECEIPT}"
-          ${recipe_inputs} nextstep-original-appkit-lex nextstep-original-appkit-yacc VERBATIM)
+          "${generator_dir}/lex" "${generator_dir}/yacc" ${recipe_inputs}
+          nextstep-original-appkit-lex nextstep-original-appkit-yacc VERBATIM)
       list(APPEND staged "${output}")
     endforeach()
     foreach(name lexer pswparser)
@@ -183,7 +184,7 @@ if(NEXT_APPKIT_BOOTSTRAP_DIR)
     endforeach()
     add_custom_command(OUTPUT "${guest_tar}" "${guest_tar}.provenance.json" "${guest_tar}.provenance.json.sha256"
       COMMAND "${NEXT_RUBY}" "${package}" "${guest_tar}" "${executable}" "${NEXT_SOURCE_ROOT}/appkit-105.2" "${runner}"
-      DEPENDS ${wrap_inputs} "${package}" "${runner}" nextstep-original-appkit-pswrap VERBATIM)
+      DEPENDS ${wrap_inputs} "${package}" "${runner}" "${executable}" nextstep-original-appkit-pswrap VERBATIM)
     add_custom_target(nextstep-original-appkit-pswrap-guest-payload
       COMMAND "${NEXT_RUBY}" "${generator_receipts}" --check "${guest_tar}"
       DEPENDS "${guest_tar}" VERBATIM)
