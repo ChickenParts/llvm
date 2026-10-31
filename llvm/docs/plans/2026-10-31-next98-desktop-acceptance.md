@@ -1,0 +1,48 @@
+# NeXTSTEP desktop acceptance plan
+
+Status: in progress. This extends #98 beyond login-panel and isolated DPS
+rendering checks. Full OS (#97), general ABI (#268) and source-provider sound
+playback (#265) remain separate acceptance gates.
+
+## Verified starting point
+
+Read-only extraction of the stopped accepted desktop parent establishes:
+
+| Input | SHA-256 |
+| --- | --- |
+| SPL272 source kernel | `33f6a7ace6725d0ee194d130b59b721a164dd991062b0ab197e28d26cdc852d0` |
+| Active source-built WindowServer | `33d4682fced82a0803979437e7eb88df05d05ab64fb8466462599b596d43c9f8` |
+| Matched PS.VM | `540ef86075081365a5d589a51d5dd507796be6a42e1f1322b3904ddbcf48a586` |
+| Repaired QEMU | `f5065c5164d037d44985cd0ccd59afbcfbb7cfd1d6dd74cefce23d17ac9fa226` |
+
+The installed WindowServer entry is a diagnostic wrapper. Its exec target
+matches the approved #271 link and VM-generation receipts. Existing approved
+dictionary, image and calibrated-color profiles remain explicit; this work
+introduces no consumer-source repairs.
+
+Retained Terminal, Edit, Preferences, pft, libNeXT_s.C and libsys_s.B binaries
+are inventoried separately. Their success establishes interoperability, not
+source-built application/framework coverage. Auto-login is distinct from
+manual credential acceptance.
+
+## Execution
+
+- [x] Inspect current issues and canonical commits; preserve the accepted parent.
+- [x] Create an isolated branch and fresh copy-on-write guest.
+- [x] Export kernel, server, VM, application/runtime and startup identities
+  read-only; verify that the parent remains unchanged.
+- [ ] Boot the exact source kernel explicitly to single-user, then multiuser;
+  capture full-resolution screenshots and verify Workspace startup.
+- [ ] Repeat the repaired keyboard interaction. Launch retained applications,
+  exercise text/rendering, window focus/movement and normal close/quit.
+- [ ] Preserve real failures and classify their cause before proposing changes.
+  Retest an original DPS client where useful; markers alone do not prove
+  rendering or final process completion.
+- [ ] Stop the headless guest, export durable logs/results read-only, verify
+  tested executable and parent hashes, and reap all owned exporters.
+- [ ] Commit/push findings and repeatable acceptance inputs; update #98 without
+  claiming unfinished manual-login, ABI, sound or OS coverage.
+
+At most two owned guests run concurrently, each on a separate disposable child.
+Ninja owns preparation and launch targets. No elapsed deadline ends a test,
+and no host desktop window is opened.
