@@ -1343,12 +1343,13 @@ void ItaniumRecordLayoutBuilder::InitializeLayout(const Decl *D) {
 
   // NeXT M68k's STRUCTURE_SIZE_BOUNDARY gives ordinary records and unions
   // a two-byte minimum, including records containing only character fields.
-  // Retain explicit modern packing behavior, which is not covered by the
-  // historical compiler's attribute and pragma support.
+  // A modern packing cap of one byte still permits byte alignment, while a
+  // cap of two bytes or more does not suppress the historical minimum.
   const llvm::Triple &Triple = Context.getTargetInfo().getTriple();
   if (isa<RecordDecl>(D) && Triple.getArch() == llvm::Triple::m68k &&
       Triple.isOSNextStep() && !Packed && !IsMsStruct && !IsMac68kAlign &&
-      MaxFieldAlignment.isZero())
+      (MaxFieldAlignment.isZero() ||
+       MaxFieldAlignment >= CharUnits::fromQuantity(2)))
     UpdateAlignment(CharUnits::fromQuantity(2));
 
   HandledFirstNonOverlappingEmptyField =
