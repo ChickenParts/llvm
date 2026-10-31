@@ -1,9 +1,11 @@
+#include "assembly.h"
+
 // __mulsi3: 32-bit multiply for IA-16 (i16 pairs)
 // Arguments: on stack per CC_IA16 (all args in 2-byte stack slots)
 //   [BP+4] = a_lo, [BP+6] = a_hi, [BP+8] = b_lo, [BP+10] = b_hi
 // Result: DX:AX = a * b (low 32 bits)
     .code16
-    .text
+    IA16_TEXT(__mulsi3)
     .globl __mulsi3
 __mulsi3:
     pushw   %bp
@@ -11,9 +13,9 @@ __mulsi3:
     pushw   %si
     pushw   %bx             // BX is callee-saved in the IA-16 C ABI
 
-    movw    4(%bp), %ax     // a_lo
-    movw    6(%bp), %si     // a_hi
-    movw    8(%bp), %cx     // b_lo
+    movw    IA16_ARG(4)(%bp), %ax     // a_lo
+    movw    IA16_ARG(6)(%bp), %si     // a_hi
+    movw    IA16_ARG(8)(%bp), %cx     // b_lo
 
     // result_lo = a_lo * b_lo (using 16-bit MUL: DX:AX = AX * operand)
     mulw    %cx             // DX:AX = a_lo * b_lo
@@ -25,8 +27,8 @@ __mulsi3:
     addw    %ax, %bx
 
     // result_hi += a_lo * b_hi
-    movw    4(%bp), %ax     // a_lo
-    mulw    10(%bp)          // ax = lo(a_lo * b_hi)
+    movw    IA16_ARG(4)(%bp), %ax     // a_lo
+    mulw    IA16_ARG(10)(%bp)          // ax = lo(a_lo * b_hi)
     addw    %ax, %bx
 
     movw    %si, %ax         // result_lo
@@ -35,4 +37,4 @@ __mulsi3:
     popw    %bx
     popw    %si
     popw    %bp
-    retw
+    IA16_RET

@@ -1,3 +1,5 @@
+#include "assembly.h"
+
 // __udivsi3: 32-bit unsigned divide for IA-16
 // Arguments: [BP+4]=dividend_lo, [BP+6]=dividend_hi,
 //            [BP+8]=divisor_lo,  [BP+10]=divisor_hi
@@ -7,7 +9,7 @@
 // non-zero divisor; unlike repeated subtraction this cannot take billions of
 // iterations for values such as UINT32_MAX / 1.
     .code16
-    .text
+    IA16_TEXT(__udivsi3)
     .globl __udivsi3
 __udivsi3:
     pushw   %bp
@@ -18,9 +20,9 @@ __udivsi3:
     //   [BP-12:BP-10] shifting dividend
     //   [BP-8 :BP-6 ] quotient
     //   [BP-4 :BP-2 ] remainder
-    movw    4(%bp), %ax
+    movw    IA16_ARG(4)(%bp), %ax
     movw    %ax, -12(%bp)
-    movw    6(%bp), %ax
+    movw    IA16_ARG(6)(%bp), %ax
     movw    %ax, -10(%bp)
     xorw    %ax, %ax
     movw    %ax, -8(%bp)
@@ -29,8 +31,8 @@ __udivsi3:
     movw    %ax, -2(%bp)
 
     // Division by zero is undefined in C; return zero deterministically.
-    movw    8(%bp), %ax
-    orw     10(%bp), %ax
+    movw    IA16_ARG(8)(%bp), %ax
+    orw     IA16_ARG(10)(%bp), %ax
     jz      .Ludiv32_done
 
     movw    $32, %cx
@@ -51,16 +53,16 @@ __udivsi3:
 
     // if (remainder >= divisor) { remainder -= divisor; quotient |= 1; }
     movw    -2(%bp), %ax
-    cmpw    10(%bp), %ax
+    cmpw    IA16_ARG(10)(%bp), %ax
     ja      .Ludiv32_sub
     jb      .Ludiv32_next
     movw    -4(%bp), %ax
-    cmpw    8(%bp), %ax
+    cmpw    IA16_ARG(8)(%bp), %ax
     jb      .Ludiv32_next
 .Ludiv32_sub:
-    movw    8(%bp), %ax
+    movw    IA16_ARG(8)(%bp), %ax
     subw    %ax, -4(%bp)
-    movw    10(%bp), %ax
+    movw    IA16_ARG(10)(%bp), %ax
     sbbw    %ax, -2(%bp)
     orw     $1, -8(%bp)
 
@@ -73,4 +75,4 @@ __udivsi3:
     movw    -6(%bp), %dx
     movw    %bp, %sp
     popw    %bp
-    retw
+    IA16_RET

@@ -1,3 +1,5 @@
+#include "assembly.h"
+
 // __udivdi3: 64-bit unsigned divide for IA-16
 // Arguments: [BP+4..BP+11] = dividend, [BP+12..BP+19] = divisor
 // Result: BX:CX:DX:AX = dividend / divisor
@@ -12,7 +14,7 @@
 //   BP-16 .. BP-9 = quotient (4 words, little-endian)
 //   BP-18         = loop counter
     .code16
-    .text
+    IA16_TEXT(__udivdi3)
     .globl __udivdi3
 __udivdi3:
     pushw   %bp
@@ -31,10 +33,10 @@ __udivdi3:
     movw    %ax, -16(%bp)   // quotient word 0
 
     // Check for division by zero
-    movw    12(%bp), %ax
-    orw     14(%bp), %ax
-    orw     16(%bp), %ax
-    orw     18(%bp), %ax
+    movw    IA16_ARG(12)(%bp), %ax
+    orw     IA16_ARG(14)(%bp), %ax
+    orw     IA16_ARG(16)(%bp), %ax
+    orw     IA16_ARG(18)(%bp), %ax
     jz      .Ludiv_done     // divisor == 0, return 0
 
     movw    $64, -18(%bp)   // loop counter: 64 iterations
@@ -48,16 +50,16 @@ __udivdi3:
 
     // remainder |= (dividend >> 63) & 1
     // We extract the MSB of dividend by testing bit 15 of word 3
-    testw   $0x8000, 10(%bp)
+    testw   $0x8000, IA16_ARG(10)(%bp)
     jz      .Ludiv_no_bit
     orw     $1, -8(%bp)
 .Ludiv_no_bit:
 
     // dividend = dividend << 1
-    shlw    $1, 4(%bp)
-    rclw    $1, 6(%bp)
-    rclw    $1, 8(%bp)
-    rclw    $1, 10(%bp)
+    shlw    $1, IA16_ARG(4)(%bp)
+    rclw    $1, IA16_ARG(6)(%bp)
+    rclw    $1, IA16_ARG(8)(%bp)
+    rclw    $1, IA16_ARG(10)(%bp)
 
     // quotient = quotient << 1
     shlw    $1, -16(%bp)
@@ -68,30 +70,30 @@ __udivdi3:
     // Compare remainder >= divisor (unsigned 64-bit compare)
     // Compare from MSW to LSW
     movw    -2(%bp), %ax    // remainder word 3
-    cmpw    18(%bp), %ax    // vs divisor word 3
+    cmpw    IA16_ARG(18)(%bp), %ax    // vs divisor word 3
     ja      .Ludiv_sub
     jb      .Ludiv_next
     movw    -4(%bp), %ax    // remainder word 2
-    cmpw    16(%bp), %ax    // vs divisor word 2
+    cmpw    IA16_ARG(16)(%bp), %ax    // vs divisor word 2
     ja      .Ludiv_sub
     jb      .Ludiv_next
     movw    -6(%bp), %ax    // remainder word 1
-    cmpw    14(%bp), %ax    // vs divisor word 1
+    cmpw    IA16_ARG(14)(%bp), %ax    // vs divisor word 1
     ja      .Ludiv_sub
     jb      .Ludiv_next
     movw    -8(%bp), %ax    // remainder word 0
-    cmpw    12(%bp), %ax    // vs divisor word 0
+    cmpw    IA16_ARG(12)(%bp), %ax    // vs divisor word 0
     jb      .Ludiv_next
 
 .Ludiv_sub:
     // remainder -= divisor
-    movw    12(%bp), %ax
+    movw    IA16_ARG(12)(%bp), %ax
     subw    %ax, -8(%bp)
-    movw    14(%bp), %ax
+    movw    IA16_ARG(14)(%bp), %ax
     sbbw    %ax, -6(%bp)
-    movw    16(%bp), %ax
+    movw    IA16_ARG(16)(%bp), %ax
     sbbw    %ax, -4(%bp)
-    movw    18(%bp), %ax
+    movw    IA16_ARG(18)(%bp), %ax
     sbbw    %ax, -2(%bp)
 
     // quotient |= 1
@@ -110,4 +112,4 @@ __udivdi3:
 
     movw    %bp, %sp
     popw    %bp
-    retw
+    IA16_RET

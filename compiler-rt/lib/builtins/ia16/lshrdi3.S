@@ -1,19 +1,21 @@
+#include "assembly.h"
+
 // __lshrdi3: 64-bit logical right shift for IA-16
 // Arguments: [BP+4..BP+11] = val (4 words, little-endian), [BP+12] = shift count
 // Result: BX:CX:DX:AX = val >> count (logical, zero-extending)
     .code16
-    .text
+    IA16_TEXT(__lshrdi3)
     .globl __lshrdi3
 __lshrdi3:
     pushw   %bp
     movw    %sp, %bp
     pushw   %si
 
-    movw    4(%bp), %ax     // val word 0 (LSW)
-    movw    6(%bp), %dx     // val word 1
-    movw    8(%bp), %cx     // val word 2
-    movw    10(%bp), %bx    // val word 3 (MSW)
-    movw    12(%bp), %si    // shift count
+    movw    IA16_ARG(4)(%bp), %ax     // val word 0 (LSW)
+    movw    IA16_ARG(6)(%bp), %dx     // val word 1
+    movw    IA16_ARG(8)(%bp), %cx     // val word 2
+    movw    IA16_ARG(10)(%bp), %bx    // val word 3 (MSW)
+    movw    IA16_ARG(12)(%bp), %si    // shift count
     andw    $63, %si
     jz      .Ldone_shr64
 
@@ -28,4 +30,4 @@ __lshrdi3:
 .Ldone_shr64:
     popw    %si
     popw    %bp
-    retw
+    IA16_RET
