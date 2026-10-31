@@ -1,13 +1,40 @@
 # IA-16 current status
 
-_Updated 2026-09-15 (UTC) against retained real-tool evidence._
+_Updated 2026-10-30 (UTC); earlier acceptance records are retained below._
 
 This is an engineering index, not an acceptance certificate. A workflow's
 success or failure must be read together with its candidate SHA, stage results,
 and preserved logs. A successful build is not a successful release suite.
 
-The subsequent hosted tiny/small DOS runtime acceptance closed issue #37;
-see `IA16DOSRuntime.md` for its newer tool/package identities and limitations.
+## Completed all-model DOS runtime (#276)
+
+The maintained DOS runtime now supports tiny, small, medium (far code), compact
+(far data) and large (far code and data). Native, Full LTO and Thin LTO work
+through both normal Clang-driver and direct LLD links, with matching startup,
+Newlib/libgloss/libm and compiler-rt builtins for every model.
+
+The public source pins are
+[LLVM `dc066c0237d4`](https://github.com/ChickenParts/llvm/commit/dc066c0237d403834601cd94f4da82d11877846a)
+and [ia16-newlib `259e74f44`](https://github.com/ChickenParts/ia16-newlib/commit/259e74f44fd779df21198f8dc92fedd44cce69f1).
+Use the current Newlib
+[`metachicken` build instructions](https://github.com/ChickenParts/ia16-newlib/blob/metachicken/libgloss/ia16/README.clang-build.md),
+the [current runtime/profile recipe](IA16DOSRuntime.md#current-all-model-handoff-276),
+and [SharedBuild.md](SharedBuild.md#ia-16-compiler-rt-builtins). Generated profiles
+use ordinary driver links and model-specific archive queries instead of a
+hardcoded builtins path.
+
+Qualification passed 60 logical helper/runtime scenarios through 25 distinct
+executions under verified Intel 8086 emulation in 86Box, with exact image,
+output, argument, environment and DOS-exit checks. Medium/large execute more
+than 64KB of live code; compact/large use more than 64KB of live data and heap
+allocations. Separate tests cover complete 65536-byte (64KB) static objects.
+These results establish the emulated 8086 gate, not physical-hardware testing.
+
+The historical tiny/small runtime acceptance closed #37; #241 and #243 later
+repaired their recorded snapshots. Those immutable prefixes retain their
+original limits and do not acquire #276 far-model support. The older compiler
+and consumer checkpoints below likewise retain their original scope.
+
 The active expansion roadmap is `IA16WatcomParity.md`. Broader Watcom parity
 and 32-bit DOS/DPMI support are separate from these completed acceptance gates.
 
@@ -174,7 +201,7 @@ physical run that fails remains release-blocking.
 The old `diagnostics/ia16-86box-runtime-67` skipped record is not a runtime pass.
 Neither historical chat summaries nor branch names establish validation.
 
-## Next release work
+## Historical next-release work (September checkpoint)
 
 Complete the invocation/format repair, reproduce the remaining frontend,
 backend, MC, and linker failures on the resulting immutable checkpoint, and

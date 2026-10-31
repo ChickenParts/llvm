@@ -1,10 +1,75 @@
 # IA16 DOS runtime handoff
 
-The maintained near-pointer DOS runtime is the ChickenParts IA16 newlib port.
+The maintained DOS runtime is the ChickenParts IA16 newlib port. Completed
+issue #276 supports all five memory models: tiny, small, medium, compact and
+large, with native, Full LTO and Thin LTO compile/link lanes.
 Consumers use its target headers, startup objects, libraries and complete
 compiler-rt builtins together. Preen uses this runtime rather than a private libc.
 
-## Current small-model LTO handoff (#243)
+## Current all-model handoff (#276)
+
+The public source pins are
+[LLVM `dc066c0237d4`](https://github.com/ChickenParts/llvm/commit/dc066c0237d403834601cd94f4da82d11877846a)
+and [ia16-newlib `259e74f44`](https://github.com/ChickenParts/ia16-newlib/commit/259e74f44fd779df21198f8dc92fedd44cce69f1).
+Use the current Newlib
+[`metachicken` build instructions](https://github.com/ChickenParts/ia16-newlib/blob/metachicken/libgloss/ia16/README.clang-build.md)
+for the Ruby/Ninja sysroot builder and
+[SharedBuild.md](SharedBuild.md#ia-16-compiler-rt-builtins) for the maintained
+five-model builtins build, installation and compiler handoff. The
+[pinned Newlib instructions](https://github.com/ChickenParts/ia16-newlib/blob/259e74f44fd779df21198f8dc92fedd44cce69f1/libgloss/ia16/README.clang-build.md)
+retain this release's recipe.
+
+| Model | Code pointers | Data pointers | DOS image |
+| --- | --- | --- | --- |
+| tiny | near | near | COM |
+| small | near | near | MZ |
+| medium | far | near | MZ |
+| compact | near | far | MZ |
+| large | far | far | MZ |
+
+Source the newly generated profile for the matching compiler and sysroots.
+Its `ia16_link_<model>` functions invoke the normal Clang driver, which selects
+the matching compiler-rt archive automatically. The profile supplies the model's
+CRT, linker script, Newlib, libgloss and libm:
+
+```sh
+. /path/to/ia16-dos-install/profile.sh
+ia16_clang_medium -c application.c -o application.o
+ia16_link_medium -Wl,--gc-sections application.o -o APPLICATION.EXE
+```
+
+The same helpers exist for all five model names; tiny produces a COM image.
+For Full LTO add `-flto` to both compile and Clang link commands; for Thin LTO
+use `-flto=thin` on both. The current profile carries the 8086 and emulated-TLS
+backend settings through both link routes. Its `ia16_direct_link_<model>`
+functions invoke LLD directly and query Clang for the matching archive:
+
+```sh
+ia16_direct_link_medium --gc-sections application.o -o DIRECT.EXE
+/path/to/installed-compiler/bin/clang --target=ia16-pc-msdos -march=8086 \
+  -mmemory-model=medium --rtlib=compiler-rt -print-libgcc-file-name
+```
+
+The query uses the installed resource layout described in `SharedBuild.md`;
+substitute the selected model rather than hardcoding an archive path. Omitting
+`-mmemory-model` retains the small/default archive.
+
+Qualification covers 60 logical helper/runtime scenarios through 25 distinct
+executions under verified Intel 8086 emulation in 86Box, with exact image hashes,
+output, arguments, environment and DOS exit receipts. Native, Full LTO and
+Thin LTO use both driver and direct linking. Medium/large execute more than
+64KB of live code; compact/large use more than 64KB of live static data and
+simultaneous heap allocations. Separate compact/large programs also pass with
+one complete 65536-byte (64KB) static object. These are verified emulation
+results, not physical-hardware qualification. The pinned Newlib instructions
+describe the per-segment and far-heap allocation bounds.
+
+The records below are historical snapshots. Their immutable prefixes retain
+their original model, LTO and loader limitations; #276 does not add far-model
+support to those old installations. Adopt #276 through a new compiler/runtime
+build and its generated profile.
+
+## Historical small-model LTO handoff (#243)
 
 The sealed, read-only replacement prefix is
 `/mnt/build/llvm/issue243-runtime-script-candidate` (the staging name is retained
@@ -57,7 +122,7 @@ exactly. See [IA16LTO.md](IA16LTO.md) and the
 limits, including the binary script's handling of arbitrary SEGELF companions.
 This does not claim full Watcom parity, far-model runtime or graphical output.
 
-## Previous CPU-classifier repair (#241)
+## Historical CPU-classifier repair (#241)
 
 The replacement runtime is
 `/mnt/build/llvm/handoffs/ia16-dos-b850f444af6b-cpu241-20261024`.
@@ -151,7 +216,7 @@ LLD SHA-256 is
 The complete builtins archive has SHA-256
 `5e7a276f83dba0f1eef57e0c5c129f39adfe9ce154c5d1d73b3ebcec123ef23e`.
 
-## Build and use
+## Historical baseline build and use
 
 The runtime's `libgloss/ia16/tools/build-clang-sysroot.py` rebuilds from checked-in
 configure scripts into new build/install directories and records every command,
@@ -180,7 +245,7 @@ newlib, libm and complete compiler-rt archive. Clang-mode scripts retain
 constructor/destructor boundaries. Normal file, load-address and applicable
 virtual-overlap checks remain enabled.
 
-## Validation and coverage
+## Historical baseline validation and coverage
 
 The committed package passed these DOSBox-X 8086 checks:
 
@@ -204,7 +269,7 @@ Maintained runtime tests live under newlib's `libgloss/ia16/tests`, including
 Earlier guarded setjmp/register restoration and negative controls supplement
 this package validation; they do not establish far-code ABI support.
 
-## Limits
+## Historical baseline limits
 
 Tiny/small near-code and near-data spaces are each bounded by 64 KB; the near
 heap shares its data segment with static data and the stack. Minimum-size
