@@ -1,6 +1,11 @@
 ; RUN: llc -mtriple=m68k-linux-gnu -mcpu=M68040 -verify-machineinstrs < %s | FileCheck %s
 
 ; CHECK-LABEL: f:
+; CHECK: add.l #573372
+; CHECK: addx.l
+; CHECK: add.l #719468
+; CHECK: addx.l
+; CHECK: jsr {{.*}}__divdi3
 ; CHECK: rts
 define i32 @f(i32 %x) {
   %wide = sext i32 %x to i64
