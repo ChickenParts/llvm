@@ -4492,6 +4492,19 @@ default is 256.
 
 ## Objective-C Language Features
 
+:::{option} -fnext-legacy-objc
+
+Enable the historical NeXT Objective-C behavior needed by original sources.
+Class methods use an object-compatible `self` and can access the class's
+instance variables through its instance layout. C helpers may access fields
+of the most recent implementation's class; that context remains after `@end`
+until another implementation starts. The runtime lookup functions
+`objc_getClass` and `objc_getMetaClass` are implicitly declared as returning
+`id` without a prototype when no declaration is visible. Visible declarations
+retain their normal type checking. This mode is disabled by default and is
+available only in Objective-C without ARC.
+:::
+
 (objcxx)=
 
 ## Objective-C++ Language Features

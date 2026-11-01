@@ -17859,8 +17859,12 @@ void Sema::ActOnFinishDelayedAttribute(Scope *S, Decl *D,
 
 NamedDecl *Sema::ImplicitlyDefineFunction(SourceLocation Loc,
                                           IdentifierInfo &II, Scope *S) {
-  // It is not valid to implicitly define a function in C23.
-  assert(LangOpts.implicitFunctionsAllowed() &&
+  // C23 does not permit implicit functions, except for the explicitly
+  // requested historical runtime lookup declarations.
+  bool LegacyObjCLookup =
+      LangOpts.NextLegacyObjC &&
+      (II.isStr("objc_getClass") || II.isStr("objc_getMetaClass"));
+  assert((LangOpts.implicitFunctionsAllowed() || LegacyObjCLookup) &&
          "Implicit function declarations aren't allowed in this language mode");
 
   // Find the scope in which the identifier is injected and the corresponding
@@ -17905,6 +17909,29 @@ NamedDecl *Sema::ImplicitlyDefineFunction(SourceLocation Loc,
       Diag(ExternCPrev->getLocation(), diag::note_previous_declaration);
       return ExternCPrev;
     }
+  }
+
+  // The historical runtime lookup declarations are injected lazily, without
+  // a prototype, so their calls use the ordinary C default promotions.
+  if (LegacyObjCLookup) {
+    if (ExternCPrev) {
+      Diag(Loc, diag::ext_use_out_of_scope_declaration)
+          << ExternCPrev << !getLangOpts().C99;
+      Diag(ExternCPrev->getLocation(), diag::note_previous_declaration);
+      return ExternCPrev;
+    }
+    QualType Ty = Context.getFunctionNoProtoType(Context.getObjCIdType());
+    FunctionDecl *FD = FunctionDecl::Create(
+        Context, Context.getTranslationUnitDecl(), Loc, Loc, &II, Ty,
+        /*TInfo=*/nullptr, SC_Extern, getCurFPFeatures().isFPConstrained(),
+        /*isInlineSpecified=*/false, /*hasWrittenPrototype=*/false);
+    FD->setImplicit();
+    RegisterLocallyScopedExternCDecl(FD, TUScope);
+    {
+      ContextRAII TUContext(*this, Context.getTranslationUnitDecl());
+      PushOnScopeChains(FD, TUScope);
+    }
+    return FD;
   }
 
   // Extension in C99 (defaults to error). Legal in C89, but warn about it.
