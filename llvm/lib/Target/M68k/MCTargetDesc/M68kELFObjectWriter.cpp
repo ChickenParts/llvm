@@ -148,6 +148,7 @@ unsigned M68kELFObjectWriter::getRelocType(const MCFixup &Fixup,
       return IsPCRel ? ELF::R_68K_PC8 : ELF::R_68K_8;
     }
     llvm_unreachable("Unrecognized size");
+  case M68k::S_GOTPC:
   case M68k::S_GOTPCREL:
     switch (Type) {
     case RT_32:
@@ -169,6 +170,7 @@ unsigned M68kELFObjectWriter::getRelocType(const MCFixup &Fixup,
       return ELF::R_68K_GOTOFF8;
     }
     llvm_unreachable("Unrecognized size");
+  case M68k::S_PLTPC:
   case M68k::S_PLT:
     switch (Type) {
     case RT_32:
