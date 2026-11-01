@@ -650,6 +650,8 @@ def BKPT : MxInst<(outs), (ins MxBkptimm:$vect), "bkpt\t$vect", []> {
   let Inst = (descend 0b0100, 0b1000, 0b0100, 0b1 , (operand "$vect", 3));
 }
 
-def ILLEGAL : MxInst<(outs), (ins), "illegal", []> {
+def ILLEGAL : MxInst<(outs), (ins), "illegal", [(trap)]> {
   let Inst = (descend 0b0100, 0b1010, 0b1111, 0b1100);
 }
+
+def : Pat<(debugtrap), (ILLEGAL)>;
