@@ -777,6 +777,9 @@ static int64_t getTlsTpOffset(Ctx &ctx, const Symbol &s) {
   case EM_AARCH64:
     return s.getVA(ctx, 0) + ctx.arg.wordsize * 2 +
            ((tls->p_vaddr - ctx.arg.wordsize * 2) & (tls->p_align - 1));
+  case EM_68K:
+    // The M68k ABI measures TP offsets from the TLS segment start plus 0x7000.
+    return s.getVA(ctx, 0) - 0x7000;
   case EM_MIPS:
   case EM_PPC:
   case EM_PPC64:
