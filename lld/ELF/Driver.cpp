@@ -177,6 +177,7 @@ static std::tuple<ELFKind, uint16_t, uint8_t> parseEmulation(Ctx &ctx,
           .Case("elf64_sparc", {ELF64BEKind, EM_SPARCV9})
           .Case("elf32vax", {ELF32LEKind, EM_VAX})
           .Case("m68kelf", {ELF32BEKind, EM_68K})
+          .Case("m68kchickenos", {ELF32BEKind, EM_68K})
           .Case("msp430elf", {ELF32LEKind, EM_MSP430})
           .Case("elf_ia16", {ELF32LEKind, EM_386})
           .Case("elf64_amdgpu", {ELF64LEKind, EM_AMDGPU})

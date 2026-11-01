@@ -31,6 +31,7 @@ public:
   int64_t getImplicitAddend(const uint8_t *buf, RelType type) const override;
   void writeGotPltHeader(uint8_t *buf) const override;
   void writeGotPlt(uint8_t *buf, const Symbol &sym) const override;
+  void writeIplt(uint8_t *buf, const Symbol &sym, uint64_t addr) const override;
   void writePltHeader(uint8_t *buf) const override;
   void writePlt(uint8_t *buf, const Symbol &sym, uint64_t addr) const override;
   void relocate(uint8_t *loc, const Relocation &rel,
@@ -50,6 +51,9 @@ M68k::M68k(Ctx &ctx) : TargetInfo(ctx) {
   gotEntrySize = 4;
   pltHeaderSize = 20;
   pltEntrySize = 20;
+  ipltEntrySize = 8;
+  if (ctx.arg.emulation == "m68kchickenos")
+    iRelativeRel = R_68K_CHICKENOS_IRELATIVE;
 
   copyRel = R_68K_COPY;
   gotRel = R_68K_GLOB_DAT;
@@ -71,7 +75,19 @@ void M68k::scanSectionImpl(InputSectionBase &sec, Relocs<RelTy> rels,
     RelType type = rel.getType(false);
     int64_t addend = rs.getAddend<ELFT>(rel, type);
     Symbol &target = sec.getFile<ELFT>()->getSymbol(rel.getSymbol(false));
-    if (type != R_68K_NONE && target.isGnuIFunc()) {
+    // The generic ifunc-noplt path can emit a symbol-zero R_68K_32 for a
+    // local ifunc, which neither identifies the resolver nor is valid here.
+    if (type != R_68K_NONE && target.isGnuIFunc() && ctx.arg.zIfuncNoplt) {
+      Err(ctx) << "M68k does not support -z ifunc-noplt";
+      continue;
+    }
+    if (type != R_68K_NONE && target.isGnuIFunc() &&
+        !target.isPreemptible && ctx.arg.androidPackDynRelocs) {
+      Err(ctx) << "M68k IFUNC does not support Android packed relocations";
+      continue;
+    }
+    if (type != R_68K_NONE && target.isGnuIFunc() &&
+        !target.isPreemptible && !iRelativeRel) {
       Err(ctx) << "M68k does not support GNU IFUNC symbol " << &target;
       continue;
     }
@@ -227,6 +243,13 @@ void M68k::writePltHeader(uint8_t *buf) const {
   uint64_t plt = ctx.in.plt->getVA(), got = ctx.in.gotPlt->getVA();
   write32be(buf + 4, got + 4 - (plt + 2));
   write32be(buf + 12, got + 8 - (plt + 10));
+}
+
+void M68k::writeIplt(uint8_t *buf, const Symbol &sym, uint64_t addr) const {
+  // JMP ([PC + 32-bit displacement]); the IGOT slot is resolved eagerly.
+  const uint8_t code[] = {0x4e, 0xfb, 0x01, 0x71, 0, 0, 0, 0};
+  memcpy(buf, code, sizeof(code));
+  write32be(buf + 4, sym.getGotPltVA(ctx) - (addr + 2));
 }
 
 void M68k::writePlt(uint8_t *buf, const Symbol &sym, uint64_t addr) const {
