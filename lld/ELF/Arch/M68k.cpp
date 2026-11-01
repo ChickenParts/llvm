@@ -79,6 +79,9 @@ void M68k::scanSectionImpl(InputSectionBase &sec, Relocs<RelTy> rels,
     if (sym.isUndefined() && symIdx != 0 &&
         rs.maybeReportUndefined(cast<Undefined>(sym), rel.r_offset))
       continue;
+    // These relocations address GOT entries, not the TLS object plus the
+    // input addend. The M68k ABI ignores their addends; LDO/LE retain theirs.
+    addend = 0;
     // There is no instruction relaxation here: keep the GOT-based sequences.
     if (isIE)
       rs.handleTlsIe<false>(R_GOT_OFF, type, rel.r_offset, addend, sym);
