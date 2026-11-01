@@ -6,7 +6,7 @@ declare dso_local void @main()
 define dso_local void @naked() naked "frame-pointer"="all" {
 ; CHECK-LABEL: naked:
 ; CHECK:         .cfi_startproc
-; CHECK-NEXT:  ; %bb.0:
+; CHECK-NEXT:  | %bb.0:
 ; CHECK-NEXT:    jsr main
   call void @main()
   unreachable
@@ -15,7 +15,7 @@ define dso_local void @naked() naked "frame-pointer"="all" {
 define dso_local void @normal() "frame-pointer"="all" {
 ; CHECK-LABEL: normal:
 ; CHECK:         .cfi_startproc
-; CHECK-NEXT:  ; %bb.0:
+; CHECK-NEXT:  | %bb.0:
 ; CHECK-NEXT:    link.w %a6, #0
 ; CHECK-NEXT:    .cfi_def_cfa_offset -8
 ; CHECK-NEXT:    .cfi_offset %a6, -8

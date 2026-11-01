@@ -7,13 +7,13 @@
 
 define i8 @atomic_load_i8_unordered(ptr %a) nounwind {
 ; NO-ATOMIC-LABEL: atomic_load_i8_unordered:
-; NO-ATOMIC:       ; %bb.0:
+; NO-ATOMIC:       | %bb.0:
 ; NO-ATOMIC-NEXT:    move.l (4,%sp), %a0
 ; NO-ATOMIC-NEXT:    move.b (%a0), %d0
 ; NO-ATOMIC-NEXT:    rts
 ;
 ; ATOMIC-LABEL: atomic_load_i8_unordered:
-; ATOMIC:       ; %bb.0:
+; ATOMIC:       | %bb.0:
 ; ATOMIC-NEXT:    move.l (4,%sp), %a0
 ; ATOMIC-NEXT:    move.b (%a0), %d0
 ; ATOMIC-NEXT:    rts
@@ -23,13 +23,13 @@ define i8 @atomic_load_i8_unordered(ptr %a) nounwind {
 
 define i8 @atomic_load_i8_monotonic(ptr %a) nounwind {
 ; NO-ATOMIC-LABEL: atomic_load_i8_monotonic:
-; NO-ATOMIC:       ; %bb.0:
+; NO-ATOMIC:       | %bb.0:
 ; NO-ATOMIC-NEXT:    move.l (4,%sp), %a0
 ; NO-ATOMIC-NEXT:    move.b (%a0), %d0
 ; NO-ATOMIC-NEXT:    rts
 ;
 ; ATOMIC-LABEL: atomic_load_i8_monotonic:
-; ATOMIC:       ; %bb.0:
+; ATOMIC:       | %bb.0:
 ; ATOMIC-NEXT:    move.l (4,%sp), %a0
 ; ATOMIC-NEXT:    move.b (%a0), %d0
 ; ATOMIC-NEXT:    rts
@@ -39,13 +39,13 @@ define i8 @atomic_load_i8_monotonic(ptr %a) nounwind {
 
 define i8 @atomic_load_i8_acquire(ptr %a) nounwind {
 ; NO-ATOMIC-LABEL: atomic_load_i8_acquire:
-; NO-ATOMIC:       ; %bb.0:
+; NO-ATOMIC:       | %bb.0:
 ; NO-ATOMIC-NEXT:    move.l (4,%sp), %a0
 ; NO-ATOMIC-NEXT:    move.b (%a0), %d0
 ; NO-ATOMIC-NEXT:    rts
 ;
 ; ATOMIC-LABEL: atomic_load_i8_acquire:
-; ATOMIC:       ; %bb.0:
+; ATOMIC:       | %bb.0:
 ; ATOMIC-NEXT:    move.l (4,%sp), %a0
 ; ATOMIC-NEXT:    move.b (%a0), %d0
 ; ATOMIC-NEXT:    rts
@@ -55,13 +55,13 @@ define i8 @atomic_load_i8_acquire(ptr %a) nounwind {
 
 define i8 @atomic_load_i8_seq_cst(ptr %a) nounwind {
 ; NO-ATOMIC-LABEL: atomic_load_i8_seq_cst:
-; NO-ATOMIC:       ; %bb.0:
+; NO-ATOMIC:       | %bb.0:
 ; NO-ATOMIC-NEXT:    move.l (4,%sp), %a0
 ; NO-ATOMIC-NEXT:    move.b (%a0), %d0
 ; NO-ATOMIC-NEXT:    rts
 ;
 ; ATOMIC-LABEL: atomic_load_i8_seq_cst:
-; ATOMIC:       ; %bb.0:
+; ATOMIC:       | %bb.0:
 ; ATOMIC-NEXT:    move.l (4,%sp), %a0
 ; ATOMIC-NEXT:    move.b (%a0), %d0
 ; ATOMIC-NEXT:    rts
@@ -71,13 +71,13 @@ define i8 @atomic_load_i8_seq_cst(ptr %a) nounwind {
 
 define i16 @atomic_load_i16_unordered(ptr %a) nounwind {
 ; NO-ATOMIC-LABEL: atomic_load_i16_unordered:
-; NO-ATOMIC:       ; %bb.0:
+; NO-ATOMIC:       | %bb.0:
 ; NO-ATOMIC-NEXT:    move.l (4,%sp), %a0
 ; NO-ATOMIC-NEXT:    move.w (%a0), %d0
 ; NO-ATOMIC-NEXT:    rts
 ;
 ; ATOMIC-LABEL: atomic_load_i16_unordered:
-; ATOMIC:       ; %bb.0:
+; ATOMIC:       | %bb.0:
 ; ATOMIC-NEXT:    move.l (4,%sp), %a0
 ; ATOMIC-NEXT:    move.w (%a0), %d0
 ; ATOMIC-NEXT:    rts
@@ -87,13 +87,13 @@ define i16 @atomic_load_i16_unordered(ptr %a) nounwind {
 
 define i16 @atomic_load_i16_monotonic(ptr %a) nounwind {
 ; NO-ATOMIC-LABEL: atomic_load_i16_monotonic:
-; NO-ATOMIC:       ; %bb.0:
+; NO-ATOMIC:       | %bb.0:
 ; NO-ATOMIC-NEXT:    move.l (4,%sp), %a0
 ; NO-ATOMIC-NEXT:    move.w (%a0), %d0
 ; NO-ATOMIC-NEXT:    rts
 ;
 ; ATOMIC-LABEL: atomic_load_i16_monotonic:
-; ATOMIC:       ; %bb.0:
+; ATOMIC:       | %bb.0:
 ; ATOMIC-NEXT:    move.l (4,%sp), %a0
 ; ATOMIC-NEXT:    move.w (%a0), %d0
 ; ATOMIC-NEXT:    rts
@@ -103,13 +103,13 @@ define i16 @atomic_load_i16_monotonic(ptr %a) nounwind {
 
 define i16 @atomic_load_i16_acquire(ptr %a) nounwind {
 ; NO-ATOMIC-LABEL: atomic_load_i16_acquire:
-; NO-ATOMIC:       ; %bb.0:
+; NO-ATOMIC:       | %bb.0:
 ; NO-ATOMIC-NEXT:    move.l (4,%sp), %a0
 ; NO-ATOMIC-NEXT:    move.w (%a0), %d0
 ; NO-ATOMIC-NEXT:    rts
 ;
 ; ATOMIC-LABEL: atomic_load_i16_acquire:
-; ATOMIC:       ; %bb.0:
+; ATOMIC:       | %bb.0:
 ; ATOMIC-NEXT:    move.l (4,%sp), %a0
 ; ATOMIC-NEXT:    move.w (%a0), %d0
 ; ATOMIC-NEXT:    rts
@@ -119,13 +119,13 @@ define i16 @atomic_load_i16_acquire(ptr %a) nounwind {
 
 define i16 @atomic_load_i16_seq_cst(ptr %a) nounwind {
 ; NO-ATOMIC-LABEL: atomic_load_i16_seq_cst:
-; NO-ATOMIC:       ; %bb.0:
+; NO-ATOMIC:       | %bb.0:
 ; NO-ATOMIC-NEXT:    move.l (4,%sp), %a0
 ; NO-ATOMIC-NEXT:    move.w (%a0), %d0
 ; NO-ATOMIC-NEXT:    rts
 ;
 ; ATOMIC-LABEL: atomic_load_i16_seq_cst:
-; ATOMIC:       ; %bb.0:
+; ATOMIC:       | %bb.0:
 ; ATOMIC-NEXT:    move.l (4,%sp), %a0
 ; ATOMIC-NEXT:    move.w (%a0), %d0
 ; ATOMIC-NEXT:    rts
@@ -135,13 +135,13 @@ define i16 @atomic_load_i16_seq_cst(ptr %a) nounwind {
 
 define i32 @atomic_load_i32_unordered(ptr %a) nounwind {
 ; NO-ATOMIC-LABEL: atomic_load_i32_unordered:
-; NO-ATOMIC:       ; %bb.0:
+; NO-ATOMIC:       | %bb.0:
 ; NO-ATOMIC-NEXT:    move.l (4,%sp), %a0
 ; NO-ATOMIC-NEXT:    move.l (%a0), %d0
 ; NO-ATOMIC-NEXT:    rts
 ;
 ; ATOMIC-LABEL: atomic_load_i32_unordered:
-; ATOMIC:       ; %bb.0:
+; ATOMIC:       | %bb.0:
 ; ATOMIC-NEXT:    move.l (4,%sp), %a0
 ; ATOMIC-NEXT:    move.l (%a0), %d0
 ; ATOMIC-NEXT:    rts
@@ -151,13 +151,13 @@ define i32 @atomic_load_i32_unordered(ptr %a) nounwind {
 
 define i32 @atomic_load_i32_monotonic(ptr %a) nounwind {
 ; NO-ATOMIC-LABEL: atomic_load_i32_monotonic:
-; NO-ATOMIC:       ; %bb.0:
+; NO-ATOMIC:       | %bb.0:
 ; NO-ATOMIC-NEXT:    move.l (4,%sp), %a0
 ; NO-ATOMIC-NEXT:    move.l (%a0), %d0
 ; NO-ATOMIC-NEXT:    rts
 ;
 ; ATOMIC-LABEL: atomic_load_i32_monotonic:
-; ATOMIC:       ; %bb.0:
+; ATOMIC:       | %bb.0:
 ; ATOMIC-NEXT:    move.l (4,%sp), %a0
 ; ATOMIC-NEXT:    move.l (%a0), %d0
 ; ATOMIC-NEXT:    rts
@@ -167,13 +167,13 @@ define i32 @atomic_load_i32_monotonic(ptr %a) nounwind {
 
 define i32 @atomic_load_i32_acquire(ptr %a) nounwind {
 ; NO-ATOMIC-LABEL: atomic_load_i32_acquire:
-; NO-ATOMIC:       ; %bb.0:
+; NO-ATOMIC:       | %bb.0:
 ; NO-ATOMIC-NEXT:    move.l (4,%sp), %a0
 ; NO-ATOMIC-NEXT:    move.l (%a0), %d0
 ; NO-ATOMIC-NEXT:    rts
 ;
 ; ATOMIC-LABEL: atomic_load_i32_acquire:
-; ATOMIC:       ; %bb.0:
+; ATOMIC:       | %bb.0:
 ; ATOMIC-NEXT:    move.l (4,%sp), %a0
 ; ATOMIC-NEXT:    move.l (%a0), %d0
 ; ATOMIC-NEXT:    rts
@@ -183,13 +183,13 @@ define i32 @atomic_load_i32_acquire(ptr %a) nounwind {
 
 define i32 @atomic_load_i32_seq_cst(ptr %a) nounwind {
 ; NO-ATOMIC-LABEL: atomic_load_i32_seq_cst:
-; NO-ATOMIC:       ; %bb.0:
+; NO-ATOMIC:       | %bb.0:
 ; NO-ATOMIC-NEXT:    move.l (4,%sp), %a0
 ; NO-ATOMIC-NEXT:    move.l (%a0), %d0
 ; NO-ATOMIC-NEXT:    rts
 ;
 ; ATOMIC-LABEL: atomic_load_i32_seq_cst:
-; ATOMIC:       ; %bb.0:
+; ATOMIC:       | %bb.0:
 ; ATOMIC-NEXT:    move.l (4,%sp), %a0
 ; ATOMIC-NEXT:    move.l (%a0), %d0
 ; ATOMIC-NEXT:    rts
@@ -199,7 +199,7 @@ define i32 @atomic_load_i32_seq_cst(ptr %a) nounwind {
 
 define i64 @atomic_load_i64_unordered(ptr %a) nounwind {
 ; NO-ATOMIC-LABEL: atomic_load_i64_unordered:
-; NO-ATOMIC:       ; %bb.0:
+; NO-ATOMIC:       | %bb.0:
 ; NO-ATOMIC-NEXT:    suba.l #12, %sp
 ; NO-ATOMIC-NEXT:    move.l (16,%sp), %d0
 ; NO-ATOMIC-NEXT:    move.l %d0, (%sp)
@@ -209,7 +209,7 @@ define i64 @atomic_load_i64_unordered(ptr %a) nounwind {
 ; NO-ATOMIC-NEXT:    rts
 ;
 ; ATOMIC-LABEL: atomic_load_i64_unordered:
-; ATOMIC:       ; %bb.0:
+; ATOMIC:       | %bb.0:
 ; ATOMIC-NEXT:    suba.l #12, %sp
 ; ATOMIC-NEXT:    move.l (16,%sp), %d0
 ; ATOMIC-NEXT:    move.l %d0, (%sp)
@@ -223,7 +223,7 @@ define i64 @atomic_load_i64_unordered(ptr %a) nounwind {
 
 define i64 @atomic_load_i64_monotonic(ptr %a) nounwind {
 ; NO-ATOMIC-LABEL: atomic_load_i64_monotonic:
-; NO-ATOMIC:       ; %bb.0:
+; NO-ATOMIC:       | %bb.0:
 ; NO-ATOMIC-NEXT:    suba.l #12, %sp
 ; NO-ATOMIC-NEXT:    move.l (16,%sp), %d0
 ; NO-ATOMIC-NEXT:    move.l %d0, (%sp)
@@ -233,7 +233,7 @@ define i64 @atomic_load_i64_monotonic(ptr %a) nounwind {
 ; NO-ATOMIC-NEXT:    rts
 ;
 ; ATOMIC-LABEL: atomic_load_i64_monotonic:
-; ATOMIC:       ; %bb.0:
+; ATOMIC:       | %bb.0:
 ; ATOMIC-NEXT:    suba.l #12, %sp
 ; ATOMIC-NEXT:    move.l (16,%sp), %d0
 ; ATOMIC-NEXT:    move.l %d0, (%sp)
@@ -247,7 +247,7 @@ define i64 @atomic_load_i64_monotonic(ptr %a) nounwind {
 
 define i64 @atomic_load_i64_acquire(ptr %a) nounwind {
 ; NO-ATOMIC-LABEL: atomic_load_i64_acquire:
-; NO-ATOMIC:       ; %bb.0:
+; NO-ATOMIC:       | %bb.0:
 ; NO-ATOMIC-NEXT:    suba.l #12, %sp
 ; NO-ATOMIC-NEXT:    move.l (16,%sp), %d0
 ; NO-ATOMIC-NEXT:    move.l %d0, (%sp)
@@ -257,7 +257,7 @@ define i64 @atomic_load_i64_acquire(ptr %a) nounwind {
 ; NO-ATOMIC-NEXT:    rts
 ;
 ; ATOMIC-LABEL: atomic_load_i64_acquire:
-; ATOMIC:       ; %bb.0:
+; ATOMIC:       | %bb.0:
 ; ATOMIC-NEXT:    suba.l #12, %sp
 ; ATOMIC-NEXT:    move.l (16,%sp), %d0
 ; ATOMIC-NEXT:    move.l %d0, (%sp)
@@ -271,7 +271,7 @@ define i64 @atomic_load_i64_acquire(ptr %a) nounwind {
 
 define i64 @atomic_load_i64_seq_cst(ptr %a) nounwind {
 ; NO-ATOMIC-LABEL: atomic_load_i64_seq_cst:
-; NO-ATOMIC:       ; %bb.0:
+; NO-ATOMIC:       | %bb.0:
 ; NO-ATOMIC-NEXT:    suba.l #12, %sp
 ; NO-ATOMIC-NEXT:    move.l (16,%sp), %d0
 ; NO-ATOMIC-NEXT:    move.l %d0, (%sp)
@@ -281,7 +281,7 @@ define i64 @atomic_load_i64_seq_cst(ptr %a) nounwind {
 ; NO-ATOMIC-NEXT:    rts
 ;
 ; ATOMIC-LABEL: atomic_load_i64_seq_cst:
-; ATOMIC:       ; %bb.0:
+; ATOMIC:       | %bb.0:
 ; ATOMIC-NEXT:    suba.l #12, %sp
 ; ATOMIC-NEXT:    move.l (16,%sp), %d0
 ; ATOMIC-NEXT:    move.l %d0, (%sp)
@@ -295,14 +295,14 @@ define i64 @atomic_load_i64_seq_cst(ptr %a) nounwind {
 
 define void @atomic_store_i8_unordered(ptr %a, i8 %val) nounwind {
 ; NO-ATOMIC-LABEL: atomic_store_i8_unordered:
-; NO-ATOMIC:       ; %bb.0:
+; NO-ATOMIC:       | %bb.0:
 ; NO-ATOMIC-NEXT:    move.b (11,%sp), %d0
 ; NO-ATOMIC-NEXT:    move.l (4,%sp), %a0
 ; NO-ATOMIC-NEXT:    move.b %d0, (%a0)
 ; NO-ATOMIC-NEXT:    rts
 ;
 ; ATOMIC-LABEL: atomic_store_i8_unordered:
-; ATOMIC:       ; %bb.0:
+; ATOMIC:       | %bb.0:
 ; ATOMIC-NEXT:    move.b (11,%sp), %d0
 ; ATOMIC-NEXT:    move.l (4,%sp), %a0
 ; ATOMIC-NEXT:    move.b %d0, (%a0)
@@ -313,14 +313,14 @@ define void @atomic_store_i8_unordered(ptr %a, i8 %val) nounwind {
 
 define void @atomic_store_i8_monotonic(ptr %a, i8 %val) nounwind {
 ; NO-ATOMIC-LABEL: atomic_store_i8_monotonic:
-; NO-ATOMIC:       ; %bb.0:
+; NO-ATOMIC:       | %bb.0:
 ; NO-ATOMIC-NEXT:    move.b (11,%sp), %d0
 ; NO-ATOMIC-NEXT:    move.l (4,%sp), %a0
 ; NO-ATOMIC-NEXT:    move.b %d0, (%a0)
 ; NO-ATOMIC-NEXT:    rts
 ;
 ; ATOMIC-LABEL: atomic_store_i8_monotonic:
-; ATOMIC:       ; %bb.0:
+; ATOMIC:       | %bb.0:
 ; ATOMIC-NEXT:    move.b (11,%sp), %d0
 ; ATOMIC-NEXT:    move.l (4,%sp), %a0
 ; ATOMIC-NEXT:    move.b %d0, (%a0)
@@ -331,14 +331,14 @@ define void @atomic_store_i8_monotonic(ptr %a, i8 %val) nounwind {
 
 define void @atomic_store_i8_release(ptr %a, i8 %val) nounwind {
 ; NO-ATOMIC-LABEL: atomic_store_i8_release:
-; NO-ATOMIC:       ; %bb.0:
+; NO-ATOMIC:       | %bb.0:
 ; NO-ATOMIC-NEXT:    move.b (11,%sp), %d0
 ; NO-ATOMIC-NEXT:    move.l (4,%sp), %a0
 ; NO-ATOMIC-NEXT:    move.b %d0, (%a0)
 ; NO-ATOMIC-NEXT:    rts
 ;
 ; ATOMIC-LABEL: atomic_store_i8_release:
-; ATOMIC:       ; %bb.0:
+; ATOMIC:       | %bb.0:
 ; ATOMIC-NEXT:    move.b (11,%sp), %d0
 ; ATOMIC-NEXT:    move.l (4,%sp), %a0
 ; ATOMIC-NEXT:    move.b %d0, (%a0)
@@ -349,14 +349,14 @@ define void @atomic_store_i8_release(ptr %a, i8 %val) nounwind {
 
 define void @atomic_store_i8_seq_cst(ptr %a, i8 %val) nounwind {
 ; NO-ATOMIC-LABEL: atomic_store_i8_seq_cst:
-; NO-ATOMIC:       ; %bb.0:
+; NO-ATOMIC:       | %bb.0:
 ; NO-ATOMIC-NEXT:    move.b (11,%sp), %d0
 ; NO-ATOMIC-NEXT:    move.l (4,%sp), %a0
 ; NO-ATOMIC-NEXT:    move.b %d0, (%a0)
 ; NO-ATOMIC-NEXT:    rts
 ;
 ; ATOMIC-LABEL: atomic_store_i8_seq_cst:
-; ATOMIC:       ; %bb.0:
+; ATOMIC:       | %bb.0:
 ; ATOMIC-NEXT:    move.b (11,%sp), %d0
 ; ATOMIC-NEXT:    move.l (4,%sp), %a0
 ; ATOMIC-NEXT:    move.b %d0, (%a0)
@@ -367,14 +367,14 @@ define void @atomic_store_i8_seq_cst(ptr %a, i8 %val) nounwind {
 
 define void @atomic_store_i16_unordered(ptr %a, i16 %val) nounwind {
 ; NO-ATOMIC-LABEL: atomic_store_i16_unordered:
-; NO-ATOMIC:       ; %bb.0:
+; NO-ATOMIC:       | %bb.0:
 ; NO-ATOMIC-NEXT:    move.w (10,%sp), %d0
 ; NO-ATOMIC-NEXT:    move.l (4,%sp), %a0
 ; NO-ATOMIC-NEXT:    move.w %d0, (%a0)
 ; NO-ATOMIC-NEXT:    rts
 ;
 ; ATOMIC-LABEL: atomic_store_i16_unordered:
-; ATOMIC:       ; %bb.0:
+; ATOMIC:       | %bb.0:
 ; ATOMIC-NEXT:    move.w (10,%sp), %d0
 ; ATOMIC-NEXT:    move.l (4,%sp), %a0
 ; ATOMIC-NEXT:    move.w %d0, (%a0)
@@ -385,14 +385,14 @@ define void @atomic_store_i16_unordered(ptr %a, i16 %val) nounwind {
 
 define void @atomic_store_i16_monotonic(ptr %a, i16 %val) nounwind {
 ; NO-ATOMIC-LABEL: atomic_store_i16_monotonic:
-; NO-ATOMIC:       ; %bb.0:
+; NO-ATOMIC:       | %bb.0:
 ; NO-ATOMIC-NEXT:    move.w (10,%sp), %d0
 ; NO-ATOMIC-NEXT:    move.l (4,%sp), %a0
 ; NO-ATOMIC-NEXT:    move.w %d0, (%a0)
 ; NO-ATOMIC-NEXT:    rts
 ;
 ; ATOMIC-LABEL: atomic_store_i16_monotonic:
-; ATOMIC:       ; %bb.0:
+; ATOMIC:       | %bb.0:
 ; ATOMIC-NEXT:    move.w (10,%sp), %d0
 ; ATOMIC-NEXT:    move.l (4,%sp), %a0
 ; ATOMIC-NEXT:    move.w %d0, (%a0)
@@ -403,14 +403,14 @@ define void @atomic_store_i16_monotonic(ptr %a, i16 %val) nounwind {
 
 define void @atomic_store_i16_release(ptr %a, i16 %val) nounwind {
 ; NO-ATOMIC-LABEL: atomic_store_i16_release:
-; NO-ATOMIC:       ; %bb.0:
+; NO-ATOMIC:       | %bb.0:
 ; NO-ATOMIC-NEXT:    move.w (10,%sp), %d0
 ; NO-ATOMIC-NEXT:    move.l (4,%sp), %a0
 ; NO-ATOMIC-NEXT:    move.w %d0, (%a0)
 ; NO-ATOMIC-NEXT:    rts
 ;
 ; ATOMIC-LABEL: atomic_store_i16_release:
-; ATOMIC:       ; %bb.0:
+; ATOMIC:       | %bb.0:
 ; ATOMIC-NEXT:    move.w (10,%sp), %d0
 ; ATOMIC-NEXT:    move.l (4,%sp), %a0
 ; ATOMIC-NEXT:    move.w %d0, (%a0)
@@ -421,14 +421,14 @@ define void @atomic_store_i16_release(ptr %a, i16 %val) nounwind {
 
 define void @atomic_store_i16_seq_cst(ptr %a, i16 %val) nounwind {
 ; NO-ATOMIC-LABEL: atomic_store_i16_seq_cst:
-; NO-ATOMIC:       ; %bb.0:
+; NO-ATOMIC:       | %bb.0:
 ; NO-ATOMIC-NEXT:    move.w (10,%sp), %d0
 ; NO-ATOMIC-NEXT:    move.l (4,%sp), %a0
 ; NO-ATOMIC-NEXT:    move.w %d0, (%a0)
 ; NO-ATOMIC-NEXT:    rts
 ;
 ; ATOMIC-LABEL: atomic_store_i16_seq_cst:
-; ATOMIC:       ; %bb.0:
+; ATOMIC:       | %bb.0:
 ; ATOMIC-NEXT:    move.w (10,%sp), %d0
 ; ATOMIC-NEXT:    move.l (4,%sp), %a0
 ; ATOMIC-NEXT:    move.w %d0, (%a0)
@@ -439,14 +439,14 @@ define void @atomic_store_i16_seq_cst(ptr %a, i16 %val) nounwind {
 
 define void @atomic_store_i32_unordered(ptr %a, i32 %val) nounwind {
 ; NO-ATOMIC-LABEL: atomic_store_i32_unordered:
-; NO-ATOMIC:       ; %bb.0:
+; NO-ATOMIC:       | %bb.0:
 ; NO-ATOMIC-NEXT:    move.l (8,%sp), %d0
 ; NO-ATOMIC-NEXT:    move.l (4,%sp), %a0
 ; NO-ATOMIC-NEXT:    move.l %d0, (%a0)
 ; NO-ATOMIC-NEXT:    rts
 ;
 ; ATOMIC-LABEL: atomic_store_i32_unordered:
-; ATOMIC:       ; %bb.0:
+; ATOMIC:       | %bb.0:
 ; ATOMIC-NEXT:    move.l (8,%sp), %d0
 ; ATOMIC-NEXT:    move.l (4,%sp), %a0
 ; ATOMIC-NEXT:    move.l %d0, (%a0)
@@ -457,14 +457,14 @@ define void @atomic_store_i32_unordered(ptr %a, i32 %val) nounwind {
 
 define void @atomic_store_i32_monotonic(ptr %a, i32 %val) nounwind {
 ; NO-ATOMIC-LABEL: atomic_store_i32_monotonic:
-; NO-ATOMIC:       ; %bb.0:
+; NO-ATOMIC:       | %bb.0:
 ; NO-ATOMIC-NEXT:    move.l (8,%sp), %d0
 ; NO-ATOMIC-NEXT:    move.l (4,%sp), %a0
 ; NO-ATOMIC-NEXT:    move.l %d0, (%a0)
 ; NO-ATOMIC-NEXT:    rts
 ;
 ; ATOMIC-LABEL: atomic_store_i32_monotonic:
-; ATOMIC:       ; %bb.0:
+; ATOMIC:       | %bb.0:
 ; ATOMIC-NEXT:    move.l (8,%sp), %d0
 ; ATOMIC-NEXT:    move.l (4,%sp), %a0
 ; ATOMIC-NEXT:    move.l %d0, (%a0)
@@ -475,14 +475,14 @@ define void @atomic_store_i32_monotonic(ptr %a, i32 %val) nounwind {
 
 define void @atomic_store_i32_release(ptr %a, i32 %val) nounwind {
 ; NO-ATOMIC-LABEL: atomic_store_i32_release:
-; NO-ATOMIC:       ; %bb.0:
+; NO-ATOMIC:       | %bb.0:
 ; NO-ATOMIC-NEXT:    move.l (8,%sp), %d0
 ; NO-ATOMIC-NEXT:    move.l (4,%sp), %a0
 ; NO-ATOMIC-NEXT:    move.l %d0, (%a0)
 ; NO-ATOMIC-NEXT:    rts
 ;
 ; ATOMIC-LABEL: atomic_store_i32_release:
-; ATOMIC:       ; %bb.0:
+; ATOMIC:       | %bb.0:
 ; ATOMIC-NEXT:    move.l (8,%sp), %d0
 ; ATOMIC-NEXT:    move.l (4,%sp), %a0
 ; ATOMIC-NEXT:    move.l %d0, (%a0)
@@ -493,14 +493,14 @@ define void @atomic_store_i32_release(ptr %a, i32 %val) nounwind {
 
 define void @atomic_store_i32_seq_cst(ptr %a, i32 %val) nounwind {
 ; NO-ATOMIC-LABEL: atomic_store_i32_seq_cst:
-; NO-ATOMIC:       ; %bb.0:
+; NO-ATOMIC:       | %bb.0:
 ; NO-ATOMIC-NEXT:    move.l (8,%sp), %d0
 ; NO-ATOMIC-NEXT:    move.l (4,%sp), %a0
 ; NO-ATOMIC-NEXT:    move.l %d0, (%a0)
 ; NO-ATOMIC-NEXT:    rts
 ;
 ; ATOMIC-LABEL: atomic_store_i32_seq_cst:
-; ATOMIC:       ; %bb.0:
+; ATOMIC:       | %bb.0:
 ; ATOMIC-NEXT:    move.l (8,%sp), %d0
 ; ATOMIC-NEXT:    move.l (4,%sp), %a0
 ; ATOMIC-NEXT:    move.l %d0, (%a0)
@@ -511,7 +511,7 @@ define void @atomic_store_i32_seq_cst(ptr %a, i32 %val) nounwind {
 
 define void @atomic_store_i64_unordered(ptr %a, i64 %val) nounwind {
 ; NO-ATOMIC-LABEL: atomic_store_i64_unordered:
-; NO-ATOMIC:       ; %bb.0:
+; NO-ATOMIC:       | %bb.0:
 ; NO-ATOMIC-NEXT:    suba.l #20, %sp
 ; NO-ATOMIC-NEXT:    move.l (32,%sp), %d0
 ; NO-ATOMIC-NEXT:    move.l %d0, (8,%sp)
@@ -525,7 +525,7 @@ define void @atomic_store_i64_unordered(ptr %a, i64 %val) nounwind {
 ; NO-ATOMIC-NEXT:    rts
 ;
 ; ATOMIC-LABEL: atomic_store_i64_unordered:
-; ATOMIC:       ; %bb.0:
+; ATOMIC:       | %bb.0:
 ; ATOMIC-NEXT:    suba.l #20, %sp
 ; ATOMIC-NEXT:    move.l (32,%sp), %d0
 ; ATOMIC-NEXT:    move.l %d0, (8,%sp)
@@ -543,7 +543,7 @@ define void @atomic_store_i64_unordered(ptr %a, i64 %val) nounwind {
 
 define void @atomic_store_i64_monotonic(ptr %a, i64 %val) nounwind {
 ; NO-ATOMIC-LABEL: atomic_store_i64_monotonic:
-; NO-ATOMIC:       ; %bb.0:
+; NO-ATOMIC:       | %bb.0:
 ; NO-ATOMIC-NEXT:    suba.l #20, %sp
 ; NO-ATOMIC-NEXT:    move.l (32,%sp), %d0
 ; NO-ATOMIC-NEXT:    move.l %d0, (8,%sp)
@@ -557,7 +557,7 @@ define void @atomic_store_i64_monotonic(ptr %a, i64 %val) nounwind {
 ; NO-ATOMIC-NEXT:    rts
 ;
 ; ATOMIC-LABEL: atomic_store_i64_monotonic:
-; ATOMIC:       ; %bb.0:
+; ATOMIC:       | %bb.0:
 ; ATOMIC-NEXT:    suba.l #20, %sp
 ; ATOMIC-NEXT:    move.l (32,%sp), %d0
 ; ATOMIC-NEXT:    move.l %d0, (8,%sp)
@@ -575,7 +575,7 @@ define void @atomic_store_i64_monotonic(ptr %a, i64 %val) nounwind {
 
 define void @atomic_store_i64_release(ptr %a, i64 %val) nounwind {
 ; NO-ATOMIC-LABEL: atomic_store_i64_release:
-; NO-ATOMIC:       ; %bb.0:
+; NO-ATOMIC:       | %bb.0:
 ; NO-ATOMIC-NEXT:    suba.l #20, %sp
 ; NO-ATOMIC-NEXT:    move.l (32,%sp), %d0
 ; NO-ATOMIC-NEXT:    move.l %d0, (8,%sp)
@@ -589,7 +589,7 @@ define void @atomic_store_i64_release(ptr %a, i64 %val) nounwind {
 ; NO-ATOMIC-NEXT:    rts
 ;
 ; ATOMIC-LABEL: atomic_store_i64_release:
-; ATOMIC:       ; %bb.0:
+; ATOMIC:       | %bb.0:
 ; ATOMIC-NEXT:    suba.l #20, %sp
 ; ATOMIC-NEXT:    move.l (32,%sp), %d0
 ; ATOMIC-NEXT:    move.l %d0, (8,%sp)
@@ -607,7 +607,7 @@ define void @atomic_store_i64_release(ptr %a, i64 %val) nounwind {
 
 define void @atomic_store_i64_seq_cst(ptr %a, i64 %val) nounwind {
 ; NO-ATOMIC-LABEL: atomic_store_i64_seq_cst:
-; NO-ATOMIC:       ; %bb.0:
+; NO-ATOMIC:       | %bb.0:
 ; NO-ATOMIC-NEXT:    suba.l #20, %sp
 ; NO-ATOMIC-NEXT:    move.l (32,%sp), %d0
 ; NO-ATOMIC-NEXT:    move.l %d0, (8,%sp)
@@ -621,7 +621,7 @@ define void @atomic_store_i64_seq_cst(ptr %a, i64 %val) nounwind {
 ; NO-ATOMIC-NEXT:    rts
 ;
 ; ATOMIC-LABEL: atomic_store_i64_seq_cst:
-; ATOMIC:       ; %bb.0:
+; ATOMIC:       | %bb.0:
 ; ATOMIC-NEXT:    suba.l #20, %sp
 ; ATOMIC-NEXT:    move.l (32,%sp), %d0
 ; ATOMIC-NEXT:    move.l %d0, (8,%sp)
@@ -640,7 +640,7 @@ define void @atomic_store_i64_seq_cst(ptr %a, i64 %val) nounwind {
 define void @store_arid(ptr nonnull align 4 %a) {
 ; NO-ATOMIC-LABEL: store_arid:
 ; NO-ATOMIC:         .cfi_startproc
-; NO-ATOMIC-NEXT:  ; %bb.0: ; %start
+; NO-ATOMIC-NEXT:  | %bb.0: | %start
 ; NO-ATOMIC-NEXT:    moveq #1, %d0
 ; NO-ATOMIC-NEXT:    move.l (4,%sp), %a0
 ; NO-ATOMIC-NEXT:    move.l %d0, (32,%a0)
@@ -648,7 +648,7 @@ define void @store_arid(ptr nonnull align 4 %a) {
 ;
 ; ATOMIC-LABEL: store_arid:
 ; ATOMIC:         .cfi_startproc
-; ATOMIC-NEXT:  ; %bb.0: ; %start
+; ATOMIC-NEXT:  | %bb.0: | %start
 ; ATOMIC-NEXT:    moveq #1, %d0
 ; ATOMIC-NEXT:    move.l (4,%sp), %a0
 ; ATOMIC-NEXT:    move.l %d0, (32,%a0)
@@ -665,14 +665,14 @@ exit:                                              ; preds = %start
 define i32 @load_arid(ptr nonnull align 4 %a) {
 ; NO-ATOMIC-LABEL: load_arid:
 ; NO-ATOMIC:         .cfi_startproc
-; NO-ATOMIC-NEXT:  ; %bb.0: ; %start
+; NO-ATOMIC-NEXT:  | %bb.0: | %start
 ; NO-ATOMIC-NEXT:    move.l (4,%sp), %a0
 ; NO-ATOMIC-NEXT:    move.l (32,%a0), %d0
 ; NO-ATOMIC-NEXT:    rts
 ;
 ; ATOMIC-LABEL: load_arid:
 ; ATOMIC:         .cfi_startproc
-; ATOMIC-NEXT:  ; %bb.0: ; %start
+; ATOMIC-NEXT:  | %bb.0: | %start
 ; ATOMIC-NEXT:    move.l (4,%sp), %a0
 ; ATOMIC-NEXT:    move.l (32,%a0), %d0
 ; ATOMIC-NEXT:    rts
@@ -689,14 +689,14 @@ exit:                                              ; preds = %start
 
 define void @test0() nounwind {
 ; NO-ATOMIC-LABEL: test0:
-; NO-ATOMIC:       ; %bb.0: ; %entry
+; NO-ATOMIC:       | %bb.0: | %entry
 ; NO-ATOMIC-NEXT:    moveq #0, %d0
 ; NO-ATOMIC-NEXT:    lea (dst,%pc), %a0
 ; NO-ATOMIC-NEXT:    move.l %d0, (%a0)
 ; NO-ATOMIC-NEXT:    rts
 ;
 ; ATOMIC-LABEL: test0:
-; ATOMIC:       ; %bb.0: ; %entry
+; ATOMIC:       | %bb.0: | %entry
 ; ATOMIC-NEXT:    moveq #0, %d0
 ; ATOMIC-NEXT:    lea (dst,%pc), %a0
 ; ATOMIC-NEXT:    move.l %d0, (%a0)

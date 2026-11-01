@@ -1,7 +1,7 @@
-; RUN: not llvm-mc -triple=m68k -mcpu=M68020 -show-encoding %s 2>&1 | FileCheck %s
+# RUN: not llvm-mc -triple=m68k -mcpu=M68020 -show-encoding %s 2>&1 | FileCheck %s
 
-; Keep the width, register-class, and EOR direction restrictions explicit.
-; CHECK-COUNT-7: error:
+# Keep the width, register-class, and EOR direction restrictions explicit.
+# CHECK-COUNT-7: error:
 muls.l %a0, %d0
 tst.b %a0
 adda.b %d0, %a0

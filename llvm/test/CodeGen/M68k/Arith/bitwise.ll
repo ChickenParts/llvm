@@ -5,7 +5,7 @@
 
 define zeroext i8 @andb(i8 zeroext %a, i8 zeroext %b) nounwind {
 ; CHECK-LABEL: andb:
-; CHECK:       ; %bb.0:
+; CHECK:       | %bb.0:
 ; CHECK-NEXT:    move.b (11,%sp), %d0
 ; CHECK-NEXT:    move.b (7,%sp), %d1
 ; CHECK-NEXT:    and.b %d0, %d1
@@ -18,7 +18,7 @@ define zeroext i8 @andb(i8 zeroext %a, i8 zeroext %b) nounwind {
 
 define zeroext i16 @andw(i16 zeroext %a, i16 zeroext %b) nounwind {
 ; CHECK-LABEL: andw:
-; CHECK:       ; %bb.0:
+; CHECK:       | %bb.0:
 ; CHECK-NEXT:    move.w (10,%sp), %d0
 ; CHECK-NEXT:    move.w (6,%sp), %d1
 ; CHECK-NEXT:    and.w %d0, %d1
@@ -31,7 +31,7 @@ define zeroext i16 @andw(i16 zeroext %a, i16 zeroext %b) nounwind {
 
 define i32 @andl(i32 %a, i32 %b) nounwind {
 ; CHECK-LABEL: andl:
-; CHECK:       ; %bb.0:
+; CHECK:       | %bb.0:
 ; CHECK-NEXT:    move.l (8,%sp), %d1
 ; CHECK-NEXT:    move.l (4,%sp), %d0
 ; CHECK-NEXT:    and.l %d1, %d0
@@ -42,7 +42,7 @@ define i32 @andl(i32 %a, i32 %b) nounwind {
 
 define zeroext i8 @orb(i8 zeroext %a, i8 zeroext %b) nounwind {
 ; CHECK-LABEL: orb:
-; CHECK:       ; %bb.0:
+; CHECK:       | %bb.0:
 ; CHECK-NEXT:    move.b (11,%sp), %d0
 ; CHECK-NEXT:    move.b (7,%sp), %d1
 ; CHECK-NEXT:    or.b %d0, %d1
@@ -55,7 +55,7 @@ define zeroext i8 @orb(i8 zeroext %a, i8 zeroext %b) nounwind {
 
 define zeroext i16 @orw(i16 zeroext %a, i16 zeroext %b) nounwind {
 ; CHECK-LABEL: orw:
-; CHECK:       ; %bb.0:
+; CHECK:       | %bb.0:
 ; CHECK-NEXT:    move.w (10,%sp), %d0
 ; CHECK-NEXT:    move.w (6,%sp), %d1
 ; CHECK-NEXT:    or.w %d0, %d1
@@ -68,7 +68,7 @@ define zeroext i16 @orw(i16 zeroext %a, i16 zeroext %b) nounwind {
 
 define i32 @orl(i32 %a, i32 %b) nounwind {
 ; CHECK-LABEL: orl:
-; CHECK:       ; %bb.0:
+; CHECK:       | %bb.0:
 ; CHECK-NEXT:    move.l (8,%sp), %d1
 ; CHECK-NEXT:    move.l (4,%sp), %d0
 ; CHECK-NEXT:    or.l %d1, %d0
@@ -79,7 +79,7 @@ define i32 @orl(i32 %a, i32 %b) nounwind {
 
 define zeroext i8 @eorb(i8 zeroext %a, i8 zeroext %b) nounwind {
 ; CHECK-LABEL: eorb:
-; CHECK:       ; %bb.0:
+; CHECK:       | %bb.0:
 ; CHECK-NEXT:    move.b (11,%sp), %d0
 ; CHECK-NEXT:    move.b (7,%sp), %d1
 ; CHECK-NEXT:    eor.b %d0, %d1
@@ -92,7 +92,7 @@ define zeroext i8 @eorb(i8 zeroext %a, i8 zeroext %b) nounwind {
 
 define zeroext i16 @eorw(i16 zeroext %a, i16 zeroext %b) nounwind {
 ; CHECK-LABEL: eorw:
-; CHECK:       ; %bb.0:
+; CHECK:       | %bb.0:
 ; CHECK-NEXT:    move.w (10,%sp), %d0
 ; CHECK-NEXT:    move.w (6,%sp), %d1
 ; CHECK-NEXT:    eor.w %d0, %d1
@@ -105,7 +105,7 @@ define zeroext i16 @eorw(i16 zeroext %a, i16 zeroext %b) nounwind {
 
 define i32 @eorl(i32 %a, i32 %b) nounwind {
 ; CHECK-LABEL: eorl:
-; CHECK:       ; %bb.0:
+; CHECK:       | %bb.0:
 ; CHECK-NEXT:    move.l (8,%sp), %d1
 ; CHECK-NEXT:    move.l (4,%sp), %d0
 ; CHECK-NEXT:    eor.l %d1, %d0
@@ -119,7 +119,7 @@ define i32 @eorl(i32 %a, i32 %b) nounwind {
 
 define void @andib(ptr %a) nounwind {
 ; CHECK-LABEL: andib:
-; CHECK:       ; %bb.0:
+; CHECK:       | %bb.0:
 ; CHECK-NEXT:    move.l (4,%sp), %a0
 ; CHECK-NEXT:    move.b (%a0), %d0
 ; CHECK-NEXT:    and.b #18, %d0
@@ -133,7 +133,7 @@ define void @andib(ptr %a) nounwind {
 
 define void @andiw(ptr %a) nounwind {
 ; CHECK-LABEL: andiw:
-; CHECK:       ; %bb.0:
+; CHECK:       | %bb.0:
 ; CHECK-NEXT:    move.l (4,%sp), %a0
 ; CHECK-NEXT:    move.w (%a0), %d0
 ; CHECK-NEXT:    and.w #4660, %d0
@@ -147,7 +147,7 @@ define void @andiw(ptr %a) nounwind {
 
 define i32 @andil(i32 %a) nounwind {
 ; CHECK-LABEL: andil:
-; CHECK:       ; %bb.0:
+; CHECK:       | %bb.0:
 ; CHECK-NEXT:    move.l (4,%sp), %d0
 ; CHECK-NEXT:    and.l #305419896, %d0
 ; CHECK-NEXT:    rts
@@ -157,7 +157,7 @@ define i32 @andil(i32 %a) nounwind {
 
 define void @orib(ptr %a) nounwind {
 ; CHECK-LABEL: orib:
-; CHECK:       ; %bb.0:
+; CHECK:       | %bb.0:
 ; CHECK-NEXT:    move.l (4,%sp), %a0
 ; CHECK-NEXT:    move.b (%a0), %d0
 ; CHECK-NEXT:    or.b #18, %d0
@@ -171,7 +171,7 @@ define void @orib(ptr %a) nounwind {
 
 define void @oriw(ptr %a) nounwind {
 ; CHECK-LABEL: oriw:
-; CHECK:       ; %bb.0:
+; CHECK:       | %bb.0:
 ; CHECK-NEXT:    move.l (4,%sp), %a0
 ; CHECK-NEXT:    move.w (%a0), %d0
 ; CHECK-NEXT:    or.w #4660, %d0
@@ -185,7 +185,7 @@ define void @oriw(ptr %a) nounwind {
 
 define i32 @oril(i32 %a) nounwind {
 ; CHECK-LABEL: oril:
-; CHECK:       ; %bb.0:
+; CHECK:       | %bb.0:
 ; CHECK-NEXT:    move.l (4,%sp), %d0
 ; CHECK-NEXT:    or.l #305419896, %d0
 ; CHECK-NEXT:    rts
@@ -195,7 +195,7 @@ define i32 @oril(i32 %a) nounwind {
 
 define void @eorib(ptr %a) nounwind {
 ; CHECK-LABEL: eorib:
-; CHECK:       ; %bb.0:
+; CHECK:       | %bb.0:
 ; CHECK-NEXT:    move.l (4,%sp), %a0
 ; CHECK-NEXT:    move.b (%a0), %d0
 ; CHECK-NEXT:    eori.b #18, %d0
@@ -209,7 +209,7 @@ define void @eorib(ptr %a) nounwind {
 
 define void @eoriw(ptr %a) nounwind {
 ; CHECK-LABEL: eoriw:
-; CHECK:       ; %bb.0:
+; CHECK:       | %bb.0:
 ; CHECK-NEXT:    move.l (4,%sp), %a0
 ; CHECK-NEXT:    move.w (%a0), %d0
 ; CHECK-NEXT:    eori.w #4660, %d0
@@ -223,7 +223,7 @@ define void @eoriw(ptr %a) nounwind {
 
 define i32 @eoril(i32 %a) nounwind {
 ; CHECK-LABEL: eoril:
-; CHECK:       ; %bb.0:
+; CHECK:       | %bb.0:
 ; CHECK-NEXT:    move.l (4,%sp), %d0
 ; CHECK-NEXT:    eori.l #305419896, %d0
 ; CHECK-NEXT:    rts
@@ -233,15 +233,15 @@ define i32 @eoril(i32 %a) nounwind {
 
 define i64 @lshr64(i64 %a, i64 %b) nounwind {
 ; CHECK-LABEL: lshr64:
-; CHECK:       ; %bb.0:
+; CHECK:       | %bb.0:
 ; CHECK-NEXT:    suba.l #12, %sp
-; CHECK-NEXT:    movem.l %d2-%d4, (0,%sp) ; 16-byte Folded Spill
+; CHECK-NEXT:    movem.l %d2-%d4, (0,%sp) | 16-byte Folded Spill
 ; CHECK-NEXT:    move.l (28,%sp), %d3
 ; CHECK-NEXT:    move.l (16,%sp), %d2
 ; CHECK-NEXT:    move.l %d3, %d1
 ; CHECK-NEXT:    add.l #-32, %d1
 ; CHECK-NEXT:    bmi .LBB18_1
-; CHECK-NEXT:  ; %bb.2:
+; CHECK-NEXT:  | %bb.2:
 ; CHECK-NEXT:    moveq #0, %d0
 ; CHECK-NEXT:    bra .LBB18_3
 ; CHECK-NEXT:  .LBB18_1:
@@ -251,7 +251,7 @@ define i64 @lshr64(i64 %a, i64 %b) nounwind {
 ; CHECK-NEXT:    move.l %d3, %d4
 ; CHECK-NEXT:    add.l #-32, %d4
 ; CHECK-NEXT:    bmi .LBB18_4
-; CHECK-NEXT:  ; %bb.5:
+; CHECK-NEXT:  | %bb.5:
 ; CHECK-NEXT:    lsr.l %d1, %d2
 ; CHECK-NEXT:    move.l %d2, %d1
 ; CHECK-NEXT:    bra .LBB18_6
@@ -264,7 +264,7 @@ define i64 @lshr64(i64 %a, i64 %b) nounwind {
 ; CHECK-NEXT:    lsr.l %d3, %d1
 ; CHECK-NEXT:    or.l %d2, %d1
 ; CHECK-NEXT:  .LBB18_6:
-; CHECK-NEXT:    movem.l (0,%sp), %d2-%d4 ; 16-byte Folded Reload
+; CHECK-NEXT:    movem.l (0,%sp), %d2-%d4 | 16-byte Folded Reload
 ; CHECK-NEXT:    adda.l #12, %sp
 ; CHECK-NEXT:    rts
   %1 = lshr i64 %a, %b
@@ -273,9 +273,9 @@ define i64 @lshr64(i64 %a, i64 %b) nounwind {
 
 define i64 @ashr64(i64 %a, i64 %b) nounwind {
 ; CHECK-LABEL: ashr64:
-; CHECK:       ; %bb.0:
+; CHECK:       | %bb.0:
 ; CHECK-NEXT:    suba.l #8, %sp
-; CHECK-NEXT:    movem.l %d2-%d3, (0,%sp) ; 12-byte Folded Spill
+; CHECK-NEXT:    movem.l %d2-%d3, (0,%sp) | 12-byte Folded Spill
 ; CHECK-NEXT:    move.l (24,%sp), %d2
 ; CHECK-NEXT:    move.l (12,%sp), %d0
 ; CHECK-NEXT:    move.l %d2, %d3
@@ -283,7 +283,7 @@ define i64 @ashr64(i64 %a, i64 %b) nounwind {
 ; CHECK-NEXT:    move.l %d2, %d1
 ; CHECK-NEXT:    add.l #-32, %d1
 ; CHECK-NEXT:    bmi .LBB19_1
-; CHECK-NEXT:  ; %bb.2:
+; CHECK-NEXT:  | %bb.2:
 ; CHECK-NEXT:    move.l %d0, %d1
 ; CHECK-NEXT:    asr.l %d3, %d1
 ; CHECK-NEXT:    bra .LBB19_3
@@ -300,11 +300,11 @@ define i64 @ashr64(i64 %a, i64 %b) nounwind {
 ; CHECK-NEXT:    move.l %d2, %d3
 ; CHECK-NEXT:    add.l #-32, %d3
 ; CHECK-NEXT:    bmi .LBB19_5
-; CHECK-NEXT:  ; %bb.4:
+; CHECK-NEXT:  | %bb.4:
 ; CHECK-NEXT:    moveq #31, %d2
 ; CHECK-NEXT:  .LBB19_5:
 ; CHECK-NEXT:    asr.l %d2, %d0
-; CHECK-NEXT:    movem.l (0,%sp), %d2-%d3 ; 12-byte Folded Reload
+; CHECK-NEXT:    movem.l (0,%sp), %d2-%d3 | 12-byte Folded Reload
 ; CHECK-NEXT:    adda.l #8, %sp
 ; CHECK-NEXT:    rts
   %1 = ashr i64 %a, %b
@@ -313,15 +313,15 @@ define i64 @ashr64(i64 %a, i64 %b) nounwind {
 
 define i64 @shl64(i64 %a, i64 %b) nounwind {
 ; CHECK-LABEL: shl64:
-; CHECK:       ; %bb.0:
+; CHECK:       | %bb.0:
 ; CHECK-NEXT:    suba.l #12, %sp
-; CHECK-NEXT:    movem.l %d2-%d4, (0,%sp) ; 16-byte Folded Spill
+; CHECK-NEXT:    movem.l %d2-%d4, (0,%sp) | 16-byte Folded Spill
 ; CHECK-NEXT:    move.l (28,%sp), %d3
 ; CHECK-NEXT:    move.l (20,%sp), %d2
 ; CHECK-NEXT:    move.l %d3, %d0
 ; CHECK-NEXT:    add.l #-32, %d0
 ; CHECK-NEXT:    bmi .LBB20_1
-; CHECK-NEXT:  ; %bb.2:
+; CHECK-NEXT:  | %bb.2:
 ; CHECK-NEXT:    moveq #0, %d1
 ; CHECK-NEXT:    bra .LBB20_3
 ; CHECK-NEXT:  .LBB20_1:
@@ -331,7 +331,7 @@ define i64 @shl64(i64 %a, i64 %b) nounwind {
 ; CHECK-NEXT:    move.l %d3, %d4
 ; CHECK-NEXT:    add.l #-32, %d4
 ; CHECK-NEXT:    bmi .LBB20_4
-; CHECK-NEXT:  ; %bb.5:
+; CHECK-NEXT:  | %bb.5:
 ; CHECK-NEXT:    lsl.l %d0, %d2
 ; CHECK-NEXT:    move.l %d2, %d0
 ; CHECK-NEXT:    bra .LBB20_6
@@ -344,7 +344,7 @@ define i64 @shl64(i64 %a, i64 %b) nounwind {
 ; CHECK-NEXT:    lsl.l %d3, %d0
 ; CHECK-NEXT:    or.l %d2, %d0
 ; CHECK-NEXT:  .LBB20_6:
-; CHECK-NEXT:    movem.l (0,%sp), %d2-%d4 ; 16-byte Folded Reload
+; CHECK-NEXT:    movem.l (0,%sp), %d2-%d4 | 16-byte Folded Reload
 ; CHECK-NEXT:    adda.l #12, %sp
 ; CHECK-NEXT:    rts
   %1 = shl i64 %a, %b

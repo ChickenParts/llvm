@@ -9,7 +9,7 @@
 define i32 @my_access_global_a() #0 {
 ; CHECK-LABEL: my_access_global_a:
 ; CHECK:         .cfi_startproc
-; CHECK-NEXT:  ; %bb.0: ; %entry
+; CHECK-NEXT:  | %bb.0: | %entry
 ; CHECK-NEXT:    move.l (a@GOTPCREL,%pc), %a0
 ; CHECK-NEXT:    move.l (%a0), %d0
 ; CHECK-NEXT:    rts
@@ -24,7 +24,7 @@ entry:
 define i32 @my_access_global_b() #0 {
 ; CHECK-LABEL: my_access_global_b:
 ; CHECK:         .cfi_startproc
-; CHECK-NEXT:  ; %bb.0: ; %entry
+; CHECK-NEXT:  | %bb.0: | %entry
 ; CHECK-NEXT:    move.l (b@GOTPCREL,%pc), %a0
 ; CHECK-NEXT:    move.l (%a0), %d0
 ; CHECK-NEXT:    rts
@@ -39,7 +39,7 @@ entry:
 define i32 @my_access_global_c() #0 {
 ; CHECK-LABEL: my_access_global_c:
 ; CHECK:         .cfi_startproc
-; CHECK-NEXT:  ; %bb.0: ; %entry
+; CHECK-NEXT:  | %bb.0: | %entry
 ; CHECK-NEXT:    lea (_GLOBAL_OFFSET_TABLE_@GOTPCREL,%pc), %a0
 ; CHECK-NEXT:    move.l #c@GOTOFF, %d0
 ; CHECK-NEXT:    move.l (0,%a0,%d0), %d0
@@ -55,7 +55,7 @@ entry:
 define i32 @my_access_global_load_d() #0 {
 ; CHECK-LABEL: my_access_global_load_d:
 ; CHECK:         .cfi_startproc
-; CHECK-NEXT:  ; %bb.0: ; %entry
+; CHECK-NEXT:  | %bb.0: | %entry
 ; CHECK-NEXT:    move.l (d@GOTPCREL,%pc), %a0
 ; CHECK-NEXT:    move.l (%a0), %d0
 ; CHECK-NEXT:    rts
@@ -68,7 +68,7 @@ entry:
 define i32 @my_access_global_store_d() #0 {
 ; CHECK-LABEL: my_access_global_store_d:
 ; CHECK:         .cfi_startproc
-; CHECK-NEXT:  ; %bb.0: ; %entry
+; CHECK-NEXT:  | %bb.0: | %entry
 ; CHECK-NEXT:    move.l (d@GOTPCREL,%pc), %a0
 ; CHECK-NEXT:    move.l #2, (%a0)
 ; CHECK-NEXT:    moveq #0, %d0
@@ -85,7 +85,7 @@ declare i32 @foo()
 define i32 @my_access_fp_foo() #0 {
 ; CHECK-LABEL: my_access_fp_foo:
 ; CHECK:         .cfi_startproc
-; CHECK-NEXT:  ; %bb.0: ; %entry
+; CHECK-NEXT:  | %bb.0: | %entry
 ; CHECK-NEXT:    suba.l #4, %sp
 ; CHECK-NEXT:    .cfi_def_cfa_offset -8
 ; CHECK-NEXT:    move.l (foo@GOTPCREL,%pc), %d0
@@ -105,7 +105,7 @@ $bar = comdat any
 define linkonce_odr i32 @bar() comdat {
 ; CHECK-LABEL: bar:
 ; CHECK:         .cfi_startproc
-; CHECK-NEXT:  ; %bb.0: ; %entry
+; CHECK-NEXT:  | %bb.0: | %entry
 ; CHECK-NEXT:    moveq #0, %d0
 ; CHECK-NEXT:    rts
 entry:
@@ -115,7 +115,7 @@ entry:
 define i32 @my_access_fp_bar() #0 {
 ; CHECK-LABEL: my_access_fp_bar:
 ; CHECK:         .cfi_startproc
-; CHECK-NEXT:  ; %bb.0: ; %entry
+; CHECK-NEXT:  | %bb.0: | %entry
 ; CHECK-NEXT:    suba.l #4, %sp
 ; CHECK-NEXT:    .cfi_def_cfa_offset -8
 ; CHECK-NEXT:    move.l (bar@GOTPCREL,%pc), %d0

@@ -9,7 +9,7 @@ declare i32 @llvm.fshl.i32(i32, i32, i32)
 
 define zeroext i8 @rolb(i8 zeroext %a, i8 zeroext %b) nounwind {
 ; CHECK-LABEL: rolb:
-; CHECK:       ; %bb.0:
+; CHECK:       | %bb.0:
 ; CHECK-NEXT:    move.b (11,%sp), %d0
 ; CHECK-NEXT:    move.b (7,%sp), %d1
 ; CHECK-NEXT:    rol.b %d0, %d1
@@ -22,7 +22,7 @@ define zeroext i8 @rolb(i8 zeroext %a, i8 zeroext %b) nounwind {
 
 define zeroext i16 @rolw(i16 zeroext %a, i16 zeroext %b) nounwind {
 ; CHECK-LABEL: rolw:
-; CHECK:       ; %bb.0:
+; CHECK:       | %bb.0:
 ; CHECK-NEXT:    move.w (10,%sp), %d0
 ; CHECK-NEXT:    move.w (6,%sp), %d1
 ; CHECK-NEXT:    rol.w %d0, %d1
@@ -35,7 +35,7 @@ define zeroext i16 @rolw(i16 zeroext %a, i16 zeroext %b) nounwind {
 
 define i32 @roll(i32 %a, i32 %b) nounwind {
 ; CHECK-LABEL: roll:
-; CHECK:       ; %bb.0:
+; CHECK:       | %bb.0:
 ; CHECK-NEXT:    move.l (8,%sp), %d1
 ; CHECK-NEXT:    move.l (4,%sp), %d0
 ; CHECK-NEXT:    rol.l %d1, %d0
@@ -48,7 +48,7 @@ define i32 @roll(i32 %a, i32 %b) nounwind {
 
 define zeroext i8 @rolib(i8 zeroext %a) nounwind {
 ; CHECK-LABEL: rolib:
-; CHECK:       ; %bb.0:
+; CHECK:       | %bb.0:
 ; CHECK-NEXT:    move.b (7,%sp), %d0
 ; CHECK-NEXT:    rol.b #3, %d0
 ; CHECK-NEXT:    and.l #255, %d0
@@ -59,7 +59,7 @@ define zeroext i8 @rolib(i8 zeroext %a) nounwind {
 
 define zeroext i16 @roliw(i16 zeroext %a) nounwind {
 ; CHECK-LABEL: roliw:
-; CHECK:       ; %bb.0:
+; CHECK:       | %bb.0:
 ; CHECK-NEXT:    move.w (6,%sp), %d0
 ; CHECK-NEXT:    rol.w #5, %d0
 ; CHECK-NEXT:    swap %d0
@@ -72,7 +72,7 @@ define zeroext i16 @roliw(i16 zeroext %a) nounwind {
 
 define i32 @rolil(i32 %a) nounwind {
 ; CHECK-LABEL: rolil:
-; CHECK:       ; %bb.0:
+; CHECK:       | %bb.0:
 ; CHECK-NEXT:    move.l (4,%sp), %d0
 ; CHECK-NEXT:    rol.l #7, %d0
 ; CHECK-NEXT:    rts
@@ -83,7 +83,7 @@ define i32 @rolil(i32 %a) nounwind {
 ; Rotating 16 bits should lower to SWAP
 define i32 @rolswap(i32 %a) nounwind {
 ; CHECK-LABEL: rolswap:
-; CHECK:       ; %bb.0:
+; CHECK:       | %bb.0:
 ; CHECK-NEXT:    move.l (4,%sp), %d0
 ; CHECK-NEXT:    swap %d0
 ; CHECK-NEXT:    rts

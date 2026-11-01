@@ -1,9 +1,9 @@
-; RUN: not llvm-mc -triple=m68k -mcpu=M68020 -show-encoding %s 2>&1 | FileCheck %s
+# RUN: not llvm-mc -triple=m68k -mcpu=M68020 -show-encoding %s 2>&1 | FileCheck %s
 
-; Static bit-field selectors and d16(An) displacements must remain in their
-; architectural ranges; this feature does not widen to dynamic-displaced or
-; undisplaced static operands.
-; CHECK-COUNT-12: error:
+# Static bit-field selectors and d16(An) displacements must remain in their
+# architectural ranges; this feature does not widen to dynamic-displaced or
+# undisplaced static operands.
+# CHECK-COUNT-12: error:
 bfextu 0(%a0){-1:1}, %d0
 bfextu 0(%a0){32:1}, %d0
 bfextu 0(%a0){0:0}, %d0

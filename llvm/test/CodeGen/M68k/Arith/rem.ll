@@ -5,7 +5,7 @@
 
 define zeroext i16 @test1(i16 zeroext %a, i16 zeroext %b) nounwind {
 ; CHECK-LABEL: test1:
-; CHECK:       ; %bb.0: ; %entry
+; CHECK:       | %bb.0: | %entry
 ; CHECK-NEXT:    move.w (6,%sp), %d0
 ; CHECK-NEXT:    swap %d0
 ; CHECK-NEXT:    clr.w %d0
@@ -24,7 +24,7 @@ entry:
 
 define zeroext i16 @test2(i16 zeroext %a, i16 zeroext %b) nounwind {
 ; CHECK-LABEL: test2:
-; CHECK:       ; %bb.0: ; %entry
+; CHECK:       | %bb.0: | %entry
 ; CHECK-NEXT:    move.w (6,%sp), %d0
 ; CHECK-NEXT:    ext.l %d0
 ; CHECK-NEXT:    move.w (10,%sp), %d1
@@ -41,7 +41,7 @@ entry:
 
 define zeroext i8 @test3(i8 zeroext %a, i8 zeroext %b) nounwind {
 ; CHECK-LABEL: test3:
-; CHECK:       ; %bb.0: ; %entry
+; CHECK:       | %bb.0: | %entry
 ; CHECK-NEXT:    move.b (11,%sp), %d0
 ; CHECK-NEXT:    and.w #255, %d0
 ; CHECK-NEXT:    move.b (7,%sp), %d1
@@ -58,7 +58,7 @@ entry:
 
 define zeroext i8 @test4(i8 zeroext %a, i8 zeroext %b) nounwind {
 ; CHECK-LABEL: test4:
-; CHECK:       ; %bb.0: ; %entry
+; CHECK:       | %bb.0: | %entry
 ; CHECK-NEXT:    move.b (11,%sp), %d0
 ; CHECK-NEXT:    ext.w %d0
 ; CHECK-NEXT:    move.b (7,%sp), %d1

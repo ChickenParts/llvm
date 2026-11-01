@@ -5,17 +5,17 @@
 ; compare instruction; it should be eliminated by CSE.
 define i1 @cse(ptr %y) nounwind {
 ; CHECK-LABEL: cse:
-; CHECK:       ; %bb.0:
+; CHECK:       | %bb.0:
 ; CHECK-NEXT:    move.l (4,%sp), %a0
 ; CHECK-NEXT:    move.w (%a0), %d0
 ; CHECK-NEXT:    cmpi.w #0, %d0
 ; CHECK-NEXT:    bmi .LBB0_2
-; CHECK-NEXT:  ; %bb.1: ; %cmp2
+; CHECK-NEXT:  | %bb.1: | %cmp2
 ; CHECK-NEXT:    beq .LBB0_3
-; CHECK-NEXT:  .LBB0_2: ; %yes
+; CHECK-NEXT:  .LBB0_2: | %yes
 ; CHECK-NEXT:    moveq #1, %d0
 ; CHECK-NEXT:    rts
-; CHECK-NEXT:  .LBB0_3: ; %no
+; CHECK-NEXT:  .LBB0_3: | %no
 ; CHECK-NEXT:    clr.b %d0
 ; CHECK-NEXT:    rts
   %1 = load i16, ptr %y
@@ -36,18 +36,18 @@ no:
 ; The compare condition is different and therefore not eliminated by CSE.
 define i1 @no_cse(ptr %y) nounwind {
 ; CHECK-LABEL: no_cse:
-; CHECK:       ; %bb.0:
+; CHECK:       | %bb.0:
 ; CHECK-NEXT:    move.l (4,%sp), %a0
 ; CHECK-NEXT:    move.w (%a0), %d0
 ; CHECK-NEXT:    cmpi.w #0, %d0
 ; CHECK-NEXT:    bmi .LBB1_2
-; CHECK-NEXT:  ; %bb.1: ; %cmp2
+; CHECK-NEXT:  | %bb.1: | %cmp2
 ; CHECK-NEXT:    cmpi.w #10, %d0
 ; CHECK-NEXT:    bne .LBB1_2
-; CHECK-NEXT:  ; %bb.3: ; %no
+; CHECK-NEXT:  | %bb.3: | %no
 ; CHECK-NEXT:    clr.b %d0
 ; CHECK-NEXT:    rts
-; CHECK-NEXT:  .LBB1_2: ; %yes
+; CHECK-NEXT:  .LBB1_2: | %yes
 ; CHECK-NEXT:    moveq #1, %d0
 ; CHECK-NEXT:    rts
   %1 = load i16, ptr %y

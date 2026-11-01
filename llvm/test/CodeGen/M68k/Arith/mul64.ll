@@ -5,7 +5,7 @@
 ; yields saner expansion for i64 mul
 define i64 @foo(i64 %t, i64 %u) nounwind {
 ; CHECK-LABEL: foo:
-; CHECK:       ; %bb.0:
+; CHECK:       | %bb.0:
 ; CHECK-NEXT:    suba.l #20, %sp
 ; CHECK-NEXT:    move.l (36,%sp), %d0
 ; CHECK-NEXT:    move.l %d0, (12,%sp)

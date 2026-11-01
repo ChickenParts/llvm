@@ -4,7 +4,7 @@
 define i32 @mul32(i32 %A, i32 %B) {
 ; CHECK-LABEL: mul32:
 ; CHECK:         .cfi_startproc
-; CHECK-NEXT:  ; %bb.0:
+; CHECK-NEXT:  | %bb.0:
 ; CHECK-NEXT:    move.l (8,%sp), %d1
 ; CHECK-NEXT:    move.l (4,%sp), %d0
 ; CHECK-NEXT:    muls.l %d1, %d0
@@ -16,7 +16,7 @@ define i32 @mul32(i32 %A, i32 %B) {
 define i32 @sdiv_32(i32 %A, i32 %B) {
 ; CHECK-LABEL: sdiv_32:
 ; CHECK:         .cfi_startproc
-; CHECK-NEXT:  ; %bb.0:
+; CHECK-NEXT:  | %bb.0:
 ; CHECK-NEXT:    move.l (8,%sp), %d1
 ; CHECK-NEXT:    move.l (4,%sp), %d0
 ; CHECK-NEXT:    divs.l %d1, %d0
@@ -28,7 +28,7 @@ define i32 @sdiv_32(i32 %A, i32 %B) {
 define i32 @udiv32(i32 %A, i32 %B) {
 ; CHECK-LABEL: udiv32:
 ; CHECK:         .cfi_startproc
-; CHECK-NEXT:  ; %bb.0:
+; CHECK-NEXT:  | %bb.0:
 ; CHECK-NEXT:    move.l (8,%sp), %d1
 ; CHECK-NEXT:    move.l (4,%sp), %d0
 ; CHECK-NEXT:    divu.l %d1, %d0

@@ -3,7 +3,7 @@
 
 define i64 @test1(i64 %A, i32 %B) nounwind {
 ; CHECK-LABEL: test1:
-; CHECK:       ; %bb.0:
+; CHECK:       | %bb.0:
 ; CHECK-NEXT:    move.l (12,%sp), %d0
 ; CHECK-NEXT:    add.l (4,%sp), %d0
 ; CHECK-NEXT:    move.l (8,%sp), %d1
@@ -16,7 +16,7 @@ define i64 @test1(i64 %A, i32 %B) nounwind {
 
 define void @test2(ptr inreg %a) nounwind {
 ; CHECK-LABEL: test2:
-; CHECK:       ; %bb.0:
+; CHECK:       | %bb.0:
 ; CHECK-NEXT:    move.l %d0, %a0
 ; CHECK-NEXT:    add.l #128, (%a0)
 ; CHECK-NEXT:    rts
@@ -28,7 +28,7 @@ define void @test2(ptr inreg %a) nounwind {
 
 define fastcc void @test2_fast(ptr inreg %a) nounwind {
 ; CHECK-LABEL: test2_fast:
-; CHECK:       ; %bb.0:
+; CHECK:       | %bb.0:
 ; CHECK-NEXT:    add.l #128, (%a0)
 ; CHECK-NEXT:    rts
   %aa = load i32, ptr %a
@@ -39,9 +39,9 @@ define fastcc void @test2_fast(ptr inreg %a) nounwind {
 
 define fastcc void @test3(ptr inreg %a) nounwind {
 ; CHECK-LABEL: test3:
-; CHECK:       ; %bb.0:
+; CHECK:       | %bb.0:
 ; CHECK-NEXT:    suba.l #4, %sp
-; CHECK-NEXT:    movem.l %d2, (0,%sp) ; 8-byte Folded Spill
+; CHECK-NEXT:    movem.l %d2, (0,%sp) | 8-byte Folded Spill
 ; CHECK-NEXT:    move.l (%a0), %d0
 ; CHECK-NEXT:    moveq #0, %d1
 ; CHECK-NEXT:    move.l #-2147483648, %d2
@@ -49,7 +49,7 @@ define fastcc void @test3(ptr inreg %a) nounwind {
 ; CHECK-NEXT:    addx.l %d0, %d1
 ; CHECK-NEXT:    move.l %d2, (4,%a0)
 ; CHECK-NEXT:    move.l %d1, (%a0)
-; CHECK-NEXT:    movem.l (0,%sp), %d2 ; 8-byte Folded Reload
+; CHECK-NEXT:    movem.l (0,%sp), %d2 | 8-byte Folded Reload
 ; CHECK-NEXT:    adda.l #4, %sp
 ; CHECK-NEXT:    rts
   %aa = load i64, ptr %a
@@ -60,9 +60,9 @@ define fastcc void @test3(ptr inreg %a) nounwind {
 
 define fastcc void @test4(ptr inreg %a) nounwind {
 ; CHECK-LABEL: test4:
-; CHECK:       ; %bb.0:
+; CHECK:       | %bb.0:
 ; CHECK-NEXT:    suba.l #4, %sp
-; CHECK-NEXT:    movem.l %d2, (0,%sp) ; 8-byte Folded Spill
+; CHECK-NEXT:    movem.l %d2, (0,%sp) | 8-byte Folded Spill
 ; CHECK-NEXT:    move.l (%a0), %d0
 ; CHECK-NEXT:    moveq #0, %d1
 ; CHECK-NEXT:    moveq #127, %d2
@@ -71,7 +71,7 @@ define fastcc void @test4(ptr inreg %a) nounwind {
 ; CHECK-NEXT:    addx.l %d0, %d1
 ; CHECK-NEXT:    move.l %d2, (4,%a0)
 ; CHECK-NEXT:    move.l %d1, (%a0)
-; CHECK-NEXT:    movem.l (0,%sp), %d2 ; 8-byte Folded Reload
+; CHECK-NEXT:    movem.l (0,%sp), %d2 | 8-byte Folded Reload
 ; CHECK-NEXT:    adda.l #4, %sp
 ; CHECK-NEXT:    rts
   %aa = load i64, ptr %a
@@ -82,7 +82,7 @@ define fastcc void @test4(ptr inreg %a) nounwind {
 
 define fastcc i32 @test9(i32 %x, i32 %y) nounwind readnone {
 ; CHECK-LABEL: test9:
-; CHECK:       ; %bb.0:
+; CHECK:       | %bb.0:
 ; CHECK-NEXT:    cmpi.l #10, %d0
 ; CHECK-NEXT:    seq %d0
 ; CHECK-NEXT:    ext.w %d0

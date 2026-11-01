@@ -6,7 +6,7 @@
 define i8 @tls_arid(ptr noundef nonnull %0) unnamed_addr #2 {
 ; CHECK-LABEL: tls_arid:
 ; CHECK:         .cfi_startproc
-; CHECK-NEXT:  ; %bb.0: ; %start
+; CHECK-NEXT:  | %bb.0: | %start
 ; CHECK-NEXT:    suba.l #4, %sp
 ; CHECK-NEXT:    .cfi_def_cfa_offset -8
 ; CHECK-NEXT:    jsr __m68k_read_tp

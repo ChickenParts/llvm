@@ -3,11 +3,11 @@
 
 define i1 @t1(i64 %x) nounwind {
 ; CHECK-LABEL: t1:
-; CHECK:       ; %bb.0:
+; CHECK:       | %bb.0:
 ; CHECK-NEXT:    moveq #31, %d1
 ; CHECK-NEXT:    move.l (4,%sp), %d0
 ; CHECK-NEXT:    lsr.l %d1, %d0
-; CHECK-NEXT:    ; kill: def $bd0 killed $bd0 killed $d0
+; CHECK-NEXT:    | kill: def $bd0 killed $bd0 killed $d0
 ; CHECK-NEXT:    rts
   %B = icmp slt i64 %x, 0
   ret i1 %B
@@ -15,7 +15,7 @@ define i1 @t1(i64 %x) nounwind {
 
 define i1 @t2(i64 %x) nounwind {
 ; CHECK-LABEL: t2:
-; CHECK:       ; %bb.0:
+; CHECK:       | %bb.0:
 ; CHECK-NEXT:    cmpi.l #0, (4,%sp)
 ; CHECK-NEXT:    seq %d0
 ; CHECK-NEXT:    rts
@@ -25,7 +25,7 @@ define i1 @t2(i64 %x) nounwind {
 
 define i1 @t3(i32 %x) nounwind {
 ; CHECK-LABEL: t3:
-; CHECK:       ; %bb.0:
+; CHECK:       | %bb.0:
 ; CHECK-NEXT:    clr.b %d0
 ; CHECK-NEXT:    rts
   %tmp = icmp ugt i32 %x, -1

@@ -6,7 +6,7 @@ declare i32 @llvm.bswap.i32(i32)
 
 define zeroext i16 @bswap16(i16 zeroext %a) nounwind {
 ; CHECK-LABEL: bswap16:
-; CHECK:       ; %bb.0:
+; CHECK:       | %bb.0:
 ; CHECK-NEXT:    move.w (6,%sp), %d0
 ; CHECK-NEXT:    rol.w #8, %d0
 ; CHECK-NEXT:    swap %d0
@@ -19,7 +19,7 @@ define zeroext i16 @bswap16(i16 zeroext %a) nounwind {
 
 define zeroext i32 @bswap32(i32 zeroext %a) nounwind {
 ; CHECK-LABEL: bswap32:
-; CHECK:       ; %bb.0:
+; CHECK:       | %bb.0:
 ; CHECK-NEXT:    move.l (4,%sp), %d0
 ; CHECK-NEXT:    rol.w #8, %d0
 ; CHECK-NEXT:    swap %d0

@@ -6,12 +6,12 @@ declare {i32, i1} @llvm.uadd.with.overflow.i32(i32, i32)
 
 define fastcc i32 @test5(i32 %v1, i32 %v2, ptr %X) nounwind {
 ; CHECK-LABEL: test5:
-; CHECK:       ; %bb.0: ; %entry
+; CHECK:       | %bb.0: | %entry
 ; CHECK-NEXT:    add.l %d1, %d0
 ; CHECK-NEXT:    bvs .LBB0_2
-; CHECK-NEXT:  ; %bb.1: ; %normal
+; CHECK-NEXT:  | %bb.1: | %normal
 ; CHECK-NEXT:    clr.l (%a0)
-; CHECK-NEXT:  .LBB0_2: ; %overflow
+; CHECK-NEXT:  .LBB0_2: | %overflow
 ; CHECK-NEXT:    rts
 entry:
   %t = call {i32, i1} @llvm.sadd.with.overflow.i32(i32 %v1, i32 %v2)
@@ -29,12 +29,12 @@ overflow:
 
 define fastcc i1 @test6(i32 %v1, i32 %v2, ptr %X) nounwind {
 ; CHECK-LABEL: test6:
-; CHECK:       ; %bb.0: ; %entry
+; CHECK:       | %bb.0: | %entry
 ; CHECK-NEXT:    add.l %d1, %d0
 ; CHECK-NEXT:    bcs .LBB1_2
-; CHECK-NEXT:  ; %bb.1: ; %normal
+; CHECK-NEXT:  | %bb.1: | %normal
 ; CHECK-NEXT:    clr.l (%a0)
-; CHECK-NEXT:  .LBB1_2: ; %carry
+; CHECK-NEXT:  .LBB1_2: | %carry
 ; CHECK-NEXT:    clr.b %d0
 ; CHECK-NEXT:    rts
 entry:
@@ -53,7 +53,7 @@ carry:
 
 define {i32, i1} @test7(i32 %v1, i32 %v2) nounwind {
 ; CHECK-LABEL: test7:
-; CHECK:       ; %bb.0:
+; CHECK:       | %bb.0:
 ; CHECK-NEXT:    move.l (4,%sp), %d0
 ; CHECK-NEXT:    add.l (8,%sp), %d0
 ; CHECK-NEXT:    scs %d1
@@ -64,7 +64,7 @@ define {i32, i1} @test7(i32 %v1, i32 %v2) nounwind {
 
 define fastcc i1 @test10(i32 %x) nounwind {
 ; CHECK-LABEL: test10:
-; CHECK:       ; %bb.0: ; %entry
+; CHECK:       | %bb.0: | %entry
 ; CHECK-NEXT:    add.l #1, %d0
 ; CHECK-NEXT:    svs %d0
 ; CHECK-NEXT:    rts

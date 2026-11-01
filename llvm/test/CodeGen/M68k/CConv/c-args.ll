@@ -6,7 +6,7 @@
 
 define void @test1(ptr nocapture %out, i32 %in) nounwind {
 ; CHECK-LABEL: test1:
-; CHECK:       ; %bb.0: ; %entry
+; CHECK:       | %bb.0: | %entry
 ; CHECK-NEXT:    move.l (4,%sp), %a0
 ; CHECK-NEXT:    move.l (8,%sp), (%a0)
 ; CHECK-NEXT:    rts
@@ -17,7 +17,7 @@ entry:
 
 define void @test2(ptr nocapture %pOut, ptr nocapture %pIn) nounwind {
 ; CHECK-LABEL: test2:
-; CHECK:       ; %bb.0: ; %entry
+; CHECK:       | %bb.0: | %entry
 ; CHECK-NEXT:    move.l (8,%sp), %a0
 ; CHECK-NEXT:    move.l (4,%sp), %a1
 ; CHECK-NEXT:    move.l (%a0), (%a1)
@@ -30,7 +30,7 @@ entry:
 
 define void @test3(ptr nocapture %out, i8 %in) nounwind {
 ; CHECK-LABEL: test3:
-; CHECK:       ; %bb.0: ; %entry
+; CHECK:       | %bb.0: | %entry
 ; CHECK-NEXT:    move.l (4,%sp), %a0
 ; CHECK-NEXT:    move.b (11,%sp), (%a0)
 ; CHECK-NEXT:    rts
@@ -41,7 +41,7 @@ entry:
 
 define void @test4(ptr nocapture %out, i16 %in) nounwind {
 ; CHECK-LABEL: test4:
-; CHECK:       ; %bb.0: ; %entry
+; CHECK:       | %bb.0: | %entry
 ; CHECK-NEXT:    move.l (4,%sp), %a0
 ; CHECK-NEXT:    move.w (10,%sp), (%a0)
 ; CHECK-NEXT:    rts
@@ -52,7 +52,7 @@ entry:
 
 define i8 @test5(i8 %a, i8 %b) nounwind {
 ; CHECK-LABEL: test5:
-; CHECK:       ; %bb.0: ; %entry
+; CHECK:       | %bb.0: | %entry
 ; CHECK-NEXT:    move.b (7,%sp), %d0
 ; CHECK-NEXT:    add.b (11,%sp), %d0
 ; CHECK-NEXT:    rts
@@ -63,7 +63,7 @@ entry:
 
 define i16 @test6(i16 %a, i16 %b) nounwind {
 ; CHECK-LABEL: test6:
-; CHECK:       ; %bb.0: ; %entry
+; CHECK:       | %bb.0: | %entry
 ; CHECK-NEXT:    move.w (6,%sp), %d0
 ; CHECK-NEXT:    add.w (10,%sp), %d0
 ; CHECK-NEXT:    rts

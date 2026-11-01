@@ -4,7 +4,7 @@
 define i8 @mul255_8(i8 %A) {
 ; CHECK-LABEL: mul255_8:
 ; CHECK:         .cfi_startproc
-; CHECK-NEXT:  ; %bb.0:
+; CHECK-NEXT:  | %bb.0:
 ; CHECK-NEXT:    move.b	(7,%sp), %d0
 ; CHECK-NEXT:    neg.b	%d0
 ; CHECK-NEXT:    rts
@@ -15,7 +15,7 @@ define i8 @mul255_8(i8 %A) {
 define i16 @mul65535_16(i16 %A) {
 ; CHECK-LABEL: mul65535_16:
 ; CHECK:         .cfi_startproc
-; CHECK-NEXT:  ; %bb.0:
+; CHECK-NEXT:  | %bb.0:
 ; CHECK-NEXT:    move.w	(6,%sp), %d0
 ; CHECK-NEXT:    neg.w	%d0
 ; CHECK-NEXT:    rts
@@ -26,7 +26,7 @@ define i16 @mul65535_16(i16 %A) {
 define i32 @mul4294967295_32(i32 %A) {
 ; CHECK-LABEL: mul4294967295_32:
 ; CHECK:         .cfi_startproc
-; CHECK-NEXT:  ; %bb.0:
+; CHECK-NEXT:  | %bb.0:
 ; CHECK-NEXT:    move.l	(4,%sp), %d0
 ; CHECK-NEXT:    neg.l	%d0
 ; CHECK-NEXT:    rts
@@ -38,7 +38,7 @@ define i32 @mul4294967295_32(i32 %A) {
 define i64 @mul18446744073709551615_64(i64 %A) {
 ; CHECK-LABEL: mul18446744073709551615_64:
 ; CHECK:         .cfi_startproc
-; CHECK-NEXT:  ; %bb.0:
+; CHECK-NEXT:  | %bb.0:
 ; CHECK-NEXT:    move.l	(4,%sp), %d0
 ; CHECK-NEXT:    move.l	(8,%sp), %d1
 ; CHECK-NEXT:    neg.l	%d1

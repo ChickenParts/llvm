@@ -5,7 +5,7 @@
 
 define dso_local ptr @get_addr() nounwind {
 ; CHECK-LABEL: get_addr:
-; CHECK:       ; %bb.0: ; %entry
+; CHECK:       | %bb.0: | %entry
 ; CHECK-NEXT:    suba.l #4, %sp
 ; CHECK-NEXT:    jsr __m68k_read_tp
 ; CHECK-NEXT:    lea (myvar@TPOFF,%a0), %a0

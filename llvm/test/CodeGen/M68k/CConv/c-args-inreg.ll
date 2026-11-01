@@ -6,7 +6,7 @@
 
 define void @foo_inreg(ptr nocapture inreg %out, i32 inreg %in) nounwind {
 ; CHECK-LABEL: foo_inreg:
-; CHECK:       ; %bb.0: ; %entry
+; CHECK:       | %bb.0: | %entry
 ; CHECK-NEXT:    move.l %d0, %a0
 ; CHECK-NEXT:    move.l %d1, (%a0)
 ; CHECK-NEXT:    rts
@@ -17,7 +17,7 @@ entry:
 
 define void @bar_inreg(ptr nocapture inreg %pOut, ptr nocapture inreg %pIn) nounwind {
 ; CHECK-LABEL: bar_inreg:
-; CHECK:       ; %bb.0: ; %entry
+; CHECK:       | %bb.0: | %entry
 ; CHECK-NEXT:    move.l %d1, %a0
 ; CHECK-NEXT:    move.l %d0, %a1
 ; CHECK-NEXT:    move.l (%a0), (%a1)

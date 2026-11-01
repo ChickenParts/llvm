@@ -4,7 +4,7 @@
 define cc101 void @interrupt_handler() {
 ; CHECK-LABEL: interrupt_handler:
 ; CHECK:         .cfi_startproc
-; CHECK-NEXT:  ; %bb.0: ; %entry
+; CHECK-NEXT:  | %bb.0: | %entry
 ; CHECK-NEXT:    rte
 entry:
   ret void

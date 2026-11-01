@@ -17,7 +17,7 @@
 
 define i32 @cmpxchg_global(i32 %cmp, i32 %new) nounwind {
 ; ATOMIC-LABEL: cmpxchg_global:
-; ATOMIC:       ; %bb.0:
+; ATOMIC:       | %bb.0:
 ; ATOMIC-NEXT:    lea (g,%pc), %a0
 ; ATOMIC-NEXT:    move.l (8,%sp), %d1
 ; ATOMIC-NEXT:    move.l (4,%sp), %d0
@@ -30,7 +30,7 @@ define i32 @cmpxchg_global(i32 %cmp, i32 %new) nounwind {
 
 define i32 @cmpxchg_global_offset(i32 %cmp, i32 %new) nounwind {
 ; ATOMIC-LABEL: cmpxchg_global_offset:
-; ATOMIC:       ; %bb.0:
+; ATOMIC:       | %bb.0:
 ; ATOMIC-NEXT:    lea (s,%pc), %a0
 ; ATOMIC-NEXT:    move.l (8,%sp), %d1
 ; ATOMIC-NEXT:    move.l (4,%sp), %d0
@@ -43,7 +43,7 @@ define i32 @cmpxchg_global_offset(i32 %cmp, i32 %new) nounwind {
 
 define i32 @cmpxchg_array_element(i32 %cmp, i32 %new) nounwind {
 ; ATOMIC-LABEL: cmpxchg_array_element:
-; ATOMIC:       ; %bb.0:
+; ATOMIC:       | %bb.0:
 ; ATOMIC-NEXT:    lea (arr,%pc), %a0
 ; ATOMIC-NEXT:    move.l (8,%sp), %d1
 ; ATOMIC-NEXT:    move.l (4,%sp), %d0
@@ -58,15 +58,15 @@ define i32 @cmpxchg_array_element(i32 %cmp, i32 %new) nounwind {
 ; back to (d8,An,Xn) with the offset in an index register.
 define i32 @cmpxchg_far_offset(i32 %cmp, i32 %new) nounwind {
 ; ATOMIC-LABEL: cmpxchg_far_offset:
-; ATOMIC:       ; %bb.0:
+; ATOMIC:       | %bb.0:
 ; ATOMIC-NEXT:    suba.l #4, %sp
-; ATOMIC-NEXT:    movem.l %d2, (0,%sp) ; 8-byte Folded Spill
+; ATOMIC-NEXT:    movem.l %d2, (0,%sp) | 8-byte Folded Spill
 ; ATOMIC-NEXT:    move.l #120000, %d1
 ; ATOMIC-NEXT:    lea (big,%pc), %a0
 ; ATOMIC-NEXT:    move.l (12,%sp), %d2
 ; ATOMIC-NEXT:    move.l (8,%sp), %d0
 ; ATOMIC-NEXT:    cas.l %d0, %d2, (0,%a0,%d1)
-; ATOMIC-NEXT:    movem.l (0,%sp), %d2 ; 8-byte Folded Reload
+; ATOMIC-NEXT:    movem.l (0,%sp), %d2 | 8-byte Folded Reload
 ; ATOMIC-NEXT:    adda.l #4, %sp
 ; ATOMIC-NEXT:    rts
   %res = cmpxchg ptr getelementptr inbounds ([40000 x i32], ptr @big, i32 0, i32 30000), i32 %cmp, i32 %new monotonic monotonic
@@ -76,7 +76,7 @@ define i32 @cmpxchg_far_offset(i32 %cmp, i32 %new) nounwind {
 
 define i32 @cmpxchg_pointer(ptr %mem, i32 %cmp, i32 %new) nounwind {
 ; ATOMIC-LABEL: cmpxchg_pointer:
-; ATOMIC:       ; %bb.0:
+; ATOMIC:       | %bb.0:
 ; ATOMIC-NEXT:    move.l (4,%sp), %a0
 ; ATOMIC-NEXT:    move.l (12,%sp), %d1
 ; ATOMIC-NEXT:    move.l (8,%sp), %d0
@@ -89,7 +89,7 @@ define i32 @cmpxchg_pointer(ptr %mem, i32 %cmp, i32 %new) nounwind {
 
 define i16 @cmpxchg_global_offset_i16(i16 %cmp, i16 %new) nounwind {
 ; ATOMIC-LABEL: cmpxchg_global_offset_i16:
-; ATOMIC:       ; %bb.0:
+; ATOMIC:       | %bb.0:
 ; ATOMIC-NEXT:    lea (s,%pc), %a0
 ; ATOMIC-NEXT:    move.w (10,%sp), %d1
 ; ATOMIC-NEXT:    move.w (6,%sp), %d0
@@ -102,14 +102,14 @@ define i16 @cmpxchg_global_offset_i16(i16 %cmp, i16 %new) nounwind {
 
 define i32 @rmw_global_offset() nounwind {
 ; ATOMIC-LABEL: rmw_global_offset:
-; ATOMIC:       ; %bb.0:
+; ATOMIC:       | %bb.0:
 ; ATOMIC-NEXT:    suba.l #4, %sp
-; ATOMIC-NEXT:    movem.l %d2, (0,%sp) ; 8-byte Folded Spill
+; ATOMIC-NEXT:    movem.l %d2, (0,%sp) | 8-byte Folded Spill
 ; ATOMIC-NEXT:    move.l (s+12,%pc), %d1
 ; ATOMIC-NEXT:    lea (s,%pc), %a0
 ; ATOMIC-NEXT:    move.l %d1, %d0
-; ATOMIC-NEXT:  .LBB6_1: ; %atomicrmw.start
-; ATOMIC-NEXT:    ; =>This Inner Loop Header: Depth=1
+; ATOMIC-NEXT:  .LBB6_1: | %atomicrmw.start
+; ATOMIC-NEXT:    | =>This Inner Loop Header: Depth=1
 ; ATOMIC-NEXT:    move.l %d1, %d2
 ; ATOMIC-NEXT:    add.l #1, %d2
 ; ATOMIC-NEXT:    cas.l %d0, %d2, (12,%a0)
@@ -121,8 +121,8 @@ define i32 @rmw_global_offset() nounwind {
 ; ATOMIC-NEXT:    move.l %d0, %d1
 ; ATOMIC-NEXT:    move.w %d2, %ccr
 ; ATOMIC-NEXT:    beq .LBB6_1
-; ATOMIC-NEXT:  ; %bb.2: ; %atomicrmw.end
-; ATOMIC-NEXT:    movem.l (0,%sp), %d2 ; 8-byte Folded Reload
+; ATOMIC-NEXT:  | %bb.2: | %atomicrmw.end
+; ATOMIC-NEXT:    movem.l (0,%sp), %d2 | 8-byte Folded Reload
 ; ATOMIC-NEXT:    adda.l #4, %sp
 ; ATOMIC-NEXT:    rts
   %val = atomicrmw add ptr getelementptr inbounds (i8, ptr @s, i32 12), i32 1 monotonic
@@ -134,7 +134,7 @@ define i32 @rmw_global_offset() nounwind {
 
 define i32 @load_global_offset() nounwind {
 ; ATOMIC-LABEL: load_global_offset:
-; ATOMIC:       ; %bb.0:
+; ATOMIC:       | %bb.0:
 ; ATOMIC-NEXT:    move.l (s+8,%pc), %d0
 ; ATOMIC-NEXT:    rts
   %val = load i32, ptr getelementptr inbounds (i8, ptr @s, i32 8), align 4
@@ -143,7 +143,7 @@ define i32 @load_global_offset() nounwind {
 
 define i32 @load_atomic_global_offset() nounwind {
 ; ATOMIC-LABEL: load_atomic_global_offset:
-; ATOMIC:       ; %bb.0:
+; ATOMIC:       | %bb.0:
 ; ATOMIC-NEXT:    move.l (s+8,%pc), %d0
 ; ATOMIC-NEXT:    rts
   %val = load atomic i32, ptr getelementptr inbounds (i8, ptr @s, i32 8) monotonic, align 4
