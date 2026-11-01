@@ -8,6 +8,7 @@
 
 #include "RelocScan.h"
 #include "Symbols.h"
+#include "SyntheticSections.h"
 #include "Target.h"
 #include "lld/Common/ErrorHandler.h"
 #include "llvm/BinaryFormat/ELF.h"
@@ -26,6 +27,11 @@ public:
   M68k(Ctx &);
   RelExpr getRelExpr(RelType type, const Symbol &s,
                      const uint8_t *loc) const override;
+  RelType getDynRel(RelType type) const override;
+  void writeGotPltHeader(uint8_t *buf) const override;
+  void writeGotPlt(uint8_t *buf, const Symbol &sym) const override;
+  void writePltHeader(uint8_t *buf) const override;
+  void writePlt(uint8_t *buf, const Symbol &sym, uint64_t addr) const override;
   void relocate(uint8_t *loc, const Relocation &rel,
                 uint64_t val) const override;
   template <class ELFT, class RelTy>
@@ -41,6 +47,8 @@ M68k::M68k(Ctx &ctx) : TargetInfo(ctx) {
   // ILLEGAL; ILLEGAL
   trapInstr = {0x4a, 0xfc, 0x4a, 0xfc};
   gotEntrySize = 4;
+  pltHeaderSize = 20;
+  pltEntrySize = 20;
 
   copyRel = R_68K_COPY;
   gotRel = R_68K_GLOB_DAT;
@@ -50,9 +58,6 @@ M68k::M68k(Ctx &ctx) : TargetInfo(ctx) {
   tlsGotRel = R_68K_TLS_TPREL32;
   tlsModuleIndexRel = R_68K_TLS_DTPMOD32;
   tlsOffsetRel = R_68K_TLS_DTPREL32;
-
-  if (ctx.arg.shared || ctx.arg.pie)
-    Err(ctx) << "M68k ELF shared objects and PIE are not supported";
 }
 
 template <class ELFT, class RelTy>
@@ -64,6 +69,27 @@ void M68k::scanSectionImpl(InputSectionBase &sec, Relocs<RelTy> rels,
     const RelTy &rel = *it;
     RelType type = rel.getType(false);
     int64_t addend = rs.getAddend<ELFT>(rel, type);
+    if (type == R_68K_TLS_LE8 || type == R_68K_TLS_LE16 ||
+        type == R_68K_TLS_LE32) {
+      uint32_t symIdx = rel.getSymbol(false);
+      Symbol &sym = sec.getFile<ELFT>()->getSymbol(symIdx);
+      if (rs.checkTlsLe(rel.r_offset, sym, type))
+        continue;
+    }
+    // A symbol-free narrow absolute dynamic relocation cannot incorporate the
+    // load bias. Reject it rather than emitting a relocation against dynsym 0.
+    if (ctx.arg.isPic && (type == R_68K_8 || type == R_68K_16)) {
+      Symbol &sym = sec.getFile<ELFT>()->getSymbol(rel.getSymbol(false));
+      if (!sym.isPreemptible && !isAbsolute(sym)) {
+        Err(ctx) << "relocation " << type
+                 << " against a local symbol is not supported in PIC output";
+        continue;
+      }
+    }
+    // GOT32O/GOT16O/GOT8O select a symbol's slot; GNU ignores A.
+    if (type == R_68K_GOTOFF8 || type == R_68K_GOTOFF16 ||
+        type == R_68K_GOTOFF32)
+      addend = 0;
     bool isIE = type == R_68K_TLS_IE8 || type == R_68K_TLS_IE16 ||
                 type == R_68K_TLS_IE32;
     bool isGD = type == R_68K_TLS_GD8 || type == R_68K_TLS_GD16 ||
@@ -117,7 +143,7 @@ RelExpr M68k::getRelExpr(RelType type, const Symbol &s,
   case R_68K_GOTOFF8:
   case R_68K_GOTOFF16:
   case R_68K_GOTOFF32:
-    return R_GOTREL;
+    return R_GOT_OFF;
   case R_68K_PLT8:
   case R_68K_PLT16:
   case R_68K_PLT32:
@@ -139,6 +165,47 @@ RelExpr M68k::getRelExpr(RelType type, const Symbol &s,
              << type;
     return R_NONE;
   }
+}
+
+RelType M68k::getDynRel(RelType type) const {
+  switch (type) {
+  case R_68K_8:
+  case R_68K_16:
+  case R_68K_32:
+  case R_68K_PC8:
+  case R_68K_PC16:
+  case R_68K_PC32:
+    return type;
+  default:
+    return R_68K_NONE;
+  }
+}
+
+void M68k::writeGotPltHeader(uint8_t *buf) const {
+  write32be(buf, ctx.in.dynamic->getVA());
+}
+
+void M68k::writeGotPlt(uint8_t *buf, const Symbol &sym) const {
+  write32be(buf, sym.getPltVA(ctx) + 8);
+}
+
+void M68k::writePltHeader(uint8_t *buf) const {
+  // The PC base of each full extension word is at instruction + 2.
+  const uint8_t code[] = {0x2f, 0x3b, 0x01, 0x70, 0, 0, 0, 0, 0x4e, 0xfb,
+                          0x01, 0x71, 0,    0,    0, 0, 0, 0, 0,    0};
+  memcpy(buf, code, sizeof(code));
+  uint64_t plt = ctx.in.plt->getVA(), got = ctx.in.gotPlt->getVA();
+  write32be(buf + 4, got + 4 - (plt + 2));
+  write32be(buf + 12, got + 8 - (plt + 10));
+}
+
+void M68k::writePlt(uint8_t *buf, const Symbol &sym, uint64_t addr) const {
+  const uint8_t code[] = {0x4e, 0xfb, 0x01, 0x71, 0,    0,    0, 0, 0x2f, 0x3c,
+                          0,    0,    0,    0,    0x60, 0xff, 0, 0, 0,    0};
+  memcpy(buf, code, sizeof(code));
+  write32be(buf + 4, sym.getGotPltVA(ctx) - (addr + 2));
+  write32be(buf + 10, ctx.in.relaPlt->entsize * sym.getPltIdx(ctx));
+  write32be(buf + 16, ctx.in.plt->getVA() - (addr + 16));
 }
 
 void M68k::relocate(uint8_t *loc, const Relocation &rel, uint64_t val) const {
