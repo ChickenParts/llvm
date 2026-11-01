@@ -928,6 +928,19 @@ bool Sema::LookupBuiltin(LookupResult &R) {
       NameKind == Sema::LookupRedeclarationWithLinkage) {
     IdentifierInfo *II = R.getLookupName().getAsIdentifierInfo();
     if (II) {
+      // These runtime entry points have unprototyped historical declarations,
+      // rather than the modern builtin prototypes, when no declaration exists.
+      if (getLangOpts().NextLegacyObjC &&
+          (II->isStr("objc_getClass") || II->isStr("objc_getMetaClass"))) {
+        if (NameKind == Sema::LookupOrdinaryName && !R.isForRedeclaration()) {
+          Scope *S = getCurScope() ? getCurScope() : TUScope;
+          if (NamedDecl *D = ImplicitlyDefineFunction(R.getNameLoc(), *II, S)) {
+            R.addDecl(D);
+            return true;
+          }
+        }
+        return false;
+      }
       if (NameKind == Sema::LookupOrdinaryName) {
         if (getLangOpts().CPlusPlus) {
 #define BuiltinTemplate(BIName)
