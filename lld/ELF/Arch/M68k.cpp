@@ -86,9 +86,9 @@ void M68k::scanSectionImpl(InputSectionBase &sec, Relocs<RelTy> rels,
       Err(ctx) << "M68k IFUNC does not support Android packed relocations";
       continue;
     }
-    if (type != R_68K_NONE && target.isGnuIFunc() &&
-        !target.isPreemptible && !iRelativeRel) {
-      Err(ctx) << "M68k does not support GNU IFUNC symbol " << &target;
+    if (type != R_68K_NONE && target.isGnuIFunc() && !iRelativeRel) {
+      Err(ctx) << "M68k does not support GNU IFUNC symbol " << &target
+               << " without -m m68kchickenos and a matching runtime";
       continue;
     }
     if (type == R_68K_TLS_LE8 || type == R_68K_TLS_LE16 ||

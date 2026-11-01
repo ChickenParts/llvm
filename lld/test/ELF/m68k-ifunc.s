@@ -22,7 +22,8 @@
 # RUN: llvm-readelf -s %t.bounds | FileCheck %s --check-prefix=BOUNDS
 # RUN: ld.lld -m m68kchickenos -shared %t/defs.o %t/got.o %t/direct.o -o %t.refs.so
 # RUN: llvm-readelf -r -s %t.refs.so | FileCheck %s --check-prefix=REFS
-# RUN: ld.lld -m m68kelf -shared %t/preempt.o -o %t.preempt.so
+# RUN: not ld.lld -m m68kelf -shared %t/preempt.o -o /dev/null 2>&1 | FileCheck %s --check-prefix=GENERIC
+# RUN: ld.lld -m m68kchickenos -shared %t/preempt.o -o %t.preempt.so
 # RUN: llvm-readelf -r %t.preempt.so | FileCheck %s --check-prefix=PREEMPT
 # RUN: not ld.lld -m m68kchickenos -z notext -z ifunc-noplt -shared %t/defs.o %t/direct.o -o /dev/null 2>&1 | FileCheck %s --check-prefix=NOPLT
 # RUN: not ld.lld -m m68kchickenos --pack-dyn-relocs=android -shared %t/defs.o %t/plt.o -o /dev/null 2>&1 | FileCheck %s --check-prefix=ANDROID
@@ -33,6 +34,7 @@
 # PREEMPT: R_68K_GLOB_DAT {{.*}} exported
 # PREEMPT: R_68K_32 {{.*}} exported
 # PREEMPT: R_68K_JMP_SLOT {{.*}} exported
+# GENERIC: M68k does not support GNU IFUNC symbol exported
 # NOPLT: M68k does not support -z ifunc-noplt
 # ANDROID: M68k IFUNC does not support Android packed relocations
 # BOUNDS: {{[0-9a-f]+}} 0 NOTYPE LOCAL HIDDEN {{[0-9]+}} __rela_iplt_start

@@ -17,6 +17,9 @@ other IFUNC results or constructors have already run.  The IPLT jumps through
 an eagerly initialized indirect GOT slot.  For static non-PIE executables,
 ``__rela_iplt_start`` and ``__rela_iplt_end`` delimit the relocation entries;
 static PIE uses the dynamic relocation table.  Symbol-based relocations use
-normal M68k relocation numbers and require a loader that understands GNU IFUNC
-symbols.  ChickenOS mlibc currently binds PLT entries eagerly regardless of
-whether lazy binding is requested.
+normal M68k relocation numbers but still require a loader that understands GNU
+IFUNC symbols; upstream glibc's M68k relocator does not provide that support.
+LLD therefore rejects known IFUNC references in the ordinary ``m68kelf``
+emulation.  It cannot diagnose an undefined symbol whose IFUNC type is only
+discovered by the dynamic loader.  ChickenOS mlibc currently binds PLT entries
+eagerly regardless of whether lazy binding is requested.
