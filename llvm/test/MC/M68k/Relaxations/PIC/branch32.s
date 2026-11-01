@@ -3,8 +3,8 @@
 # RUN: llvm-mc -triple m68k --mcpu=M68020 -show-encoding --position-independent %s -o - \
 # RUN:   | FileCheck -check-prefix=INSTR %s
 
-# Branch relocations are relaxed as part of object layout, so -show-encoding still 
-# shows them as 1-byte relocactions 
+# Branch relocations are relaxed as part of object layout, so -show-encoding still
+# shows them as 1-byte relocactions
 
 # CHECK-LABEL: <TIGHT>:
 TIGHT:

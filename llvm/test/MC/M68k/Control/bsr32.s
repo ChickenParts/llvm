@@ -7,8 +7,8 @@
 	# CHECK-SAME: encoding: [0x61,0x00,A,A]
 	bsr.w	.LBB0_2
   # CHECK:     bsr.l   .LBB0_3
-  # CHECK-SAME: encoding: [0x61,0xff,A,A,A,A] 
-  bsr.l .LBB0_3  
+  # CHECK-SAME: encoding: [0x61,0xff,A,A,A,A]
+  bsr.l .LBB0_3
 .LBB0_1:
 	# CHECK:      add.l  #0, %d0
 	# CHECK-SAME: encoding: [0xd0,0xbc,0x00,0x00,0x00,0x00]
