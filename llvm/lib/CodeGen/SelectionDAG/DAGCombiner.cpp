@@ -31140,7 +31140,8 @@ SDValue DAGCombiner::foldSelectOfBinops(SDNode *N) {
 
   unsigned BinOpc = N1.getOpcode();
   if (!TLI.isBinOp(BinOpc) || (N2.getOpcode() != BinOpc) ||
-      (N1.getResNo() != N2.getResNo()))
+      (N1.getResNo() != N2.getResNo()) || N1->getNumOperands() != 2 ||
+      N2->getNumOperands() != 2)
     return SDValue();
 
   // The use checks are intentionally on SDNode because we may be dealing
