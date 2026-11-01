@@ -46,6 +46,8 @@ enum Specifier {
   S_TLSLD,
   S_TLSLDM,
   S_TPOFF,
+  S_GOTPC,
+  S_PLTPC,
 };
 }
 
