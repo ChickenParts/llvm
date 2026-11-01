@@ -1,6 +1,6 @@
 # Original GNU Objective-C frontend semantics for AppKit
 
-Status: proposed; no new compiler behavior is implemented or enabled.
+Status: user-approved 2026-11-01; implementation is being qualified separately.
 Tracker: #280. Baseline compiler: 52dbf1b91dcd; overlay: b74d5470185d.
 
 ## Established differences
@@ -16,10 +16,11 @@ The archived ccplus-32/cc/objc-actions.c provides concrete semantic evidence:
   through the current instance type. Constructors routinely assign a newly
   created instance to `self`, then initialize its fields in a class method.
   Modern Clang rejects those references and types class-method self as Class.
-- `is_public` allows a class's own implementation to access its instance fields
-  through C helper functions inside that implementation. The current Responder
-  and Text helper functions fail modern protected-access checks. This is not
-  evidence that arbitrary cross-class private access should be permitted.
+- `is_public` uses the retained actions-layer implementation context to allow
+  access to its instance fields. This context survives the parser's `@end`;
+  `finish_class` does not clear it. Responder and Text have C helpers after
+  `@end` that rely on this behavior. A later different implementation replaces
+  the context; this does not permit arbitrary cross-class private access.
 
 The existing frontend option `-fno-objc-infer-related-result-type` is currently
 ignored by the driver. Forwarding it with `-Xclang` compiles Button and Cursor
@@ -47,10 +48,11 @@ and self value. The mode does not prove that a program has replaced a Class
 object with an instance before accessing fields, and must not manufacture one.
 Explicitly typed unrelated object conversions remain diagnosed normally.
 
-The active implementation context may access its own fields from its C helpers,
-matching the archived implementation-context check. This does not grant access
-to fields belonging to an unrelated class. Inheritance and categories require
-reduced archived-compiler controls before broadening the exact rule.
+The retained implementation context may access its own instance layout from C
+helpers, including after `@end`, matching the archived implementation-context
+check. A differently typed receiver does not receive that exception. A later
+implementation replaces the retained context. Inheritance and categories remain
+bounded by reduced archived-compiler controls rather than blanket private access.
 
 The two historical class-lookup entry points receive object-returning implicit
 declarations only when no visible declaration exists. Genuine visible
@@ -75,3 +77,21 @@ This does not cover selector-address constant initializers, a local variable
 named super, non-scalar lvalue casts, static object redeclarations, old CPP
 `#ifdef 0`, AppKit linking, or runtime acceptance. Those differences require
 separate reductions and explicit tracking; they are not silently accepted here.
+
+## Archived execution controls
+
+The unchanged original frontend (SHA256 prefix `498cd83c165b`) was run on a
+disposable source-kernel guest with 15 reduced inputs preprocessed using the
+genuine objc-34/objc.h. Result archive SHA256:
+`c336968e7e84923bd63b7f9ba434e0635c5abb5601bd0a34817c8d8a4807af46`.
+Own-class helpers after `@end` and a same-class category pass; a helper after a
+different implementation and an unrelated-class helper reject with status 33.
+Self reassignment/ivar access and implicit class lookups pass. The old compiler
+also accepts a later incompatible lookup declaration; the approved narrow mode
+deliberately preserves modern incompatible-redeclaration diagnostics.
+
+The initial probe set used unsupported explicit `@private`/`@protected` markers
+and omitted the id typedef in some inputs. Those parse failures are setup
+failures, not access-rule or lookup-semantic evidence. Corrected input, compiler,
+kernel and result hashes are bound by the read-only guest extraction receipt.
+The guest was halted and the owned emulator reaped after the controls.
