@@ -1459,13 +1459,6 @@ static void buildM68kMultiGot(Ctx &ctx) {
         default:
           continue;
         }
-        // A canonical IFUNC GOT slot may be redirected to .igot.plt. It
-        // cannot be cloned like an ordinary address-valued GOT entry.
-        if (r.sym->isGnuIFunc()) {
-          Err(ctx) << "M68k multigot does not support IFUNC GOT entry "
-                   << r.sym;
-          continue;
-        }
         Key key{kind == GotSection::M68kLD ? nullptr : r.sym, kind};
         auto it = widths.find(key);
         if (it == widths.end())
@@ -1532,7 +1525,13 @@ static void buildM68kMultiGot(Ctx &ctx) {
       Symbol *sym = const_cast<Symbol *>(req.key.first);
       switch (req.key.second) {
       case GotSection::M68kSymbol:
-        if (sym->isPreemptible)
+        if (sym->gotInIgot) {
+          // The canonical slot is resolved through an IRELATIVE relocation.
+          // Every physical table slot needs the resolver result, not the
+          // address of its resolver or of an IPLT stub.
+          getIRelativeSection(ctx).addReloc(
+              {ctx.target->iRelativeRel, &got, off, false, *sym, 0, R_ABS});
+        } else if (sym->isPreemptible)
           ctx.in.relaDyn->addReloc(
               {ctx.target->gotRel, &got, off, true, *sym, 0, R_ADDEND});
         else if (!ctx.arg.isPic || isAbsolute(*sym))

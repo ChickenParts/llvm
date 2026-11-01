@@ -21,8 +21,11 @@ Retain per-file table/base and entry offsets through relocation application.
 Generate initial values and dynamic relocations for every physical slot using
 the same preemption, relative-relocation and bootstrap rules as the existing
 single GOT. Keep the primary GOT for unrelated consumers and PLT interactions.
-IFUNC's canonical IGOT slot needs explicit handling when the opt-in IFUNC work
-is integrated; never substitute a per-object uninitialized slot.
+For a non-preemptible IFUNC whose GOT access uses IGOT, emit a private
+IRELATIVE relocation for each physical table slot using the resolver address.
+A direct reference canonicalizes the symbol to its IPLT entry, and every table
+slot receives that same canonical address. Preemptible IFUNC slots use
+symbol-based GLOB_DAT relocations. Resolvers may run once per IRELATIVE slot.
 
 Validation: start with `lld/test/ELF/m68k-multigot.s`, which currently fails
 because the option does not exist. Exercise duplicate preemptible and hidden
@@ -62,9 +65,7 @@ can be linked with GNU M68k ld, `--got=multigot`, and the two section-start
 options, then run through the same harness. Both linkers produced those words
 on QEMU virt with a 68040. The harness exits and reaps the guest after reading
 its marker. Dynamic-loader, TLS execution, and IFUNC/multigot combinations
-still require separate runtime qualification. IFUNC GOT references are
-rejected in multigot mode because cloning an IGOT slot would change resolver
-and function-address semantics.
+still require separate runtime qualification.
 
 GNU ld also defines R_68K_PLTOFF relocations as offsets within `.plt`, with
 the input addend ignored. This change corrects that behavior for PLT entries
