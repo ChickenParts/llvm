@@ -14,7 +14,6 @@
 #include "MCTargetDesc/M68kBaseInfo.h"
 #include "MCTargetDesc/M68kFixupKinds.h"
 
-#include "llvm/ADT/StringSwitch.h"
 #include "llvm/BinaryFormat/ELF.h"
 #include "llvm/BinaryFormat/MachO.h"
 #include "llvm/MC/MCAsmBackend.h"
@@ -50,9 +49,7 @@ class M68kAsmBackend : public MCAsmBackend {
 public:
   M68kAsmBackend(const Target &T, const MCSubtargetInfo &STI)
       : MCAsmBackend(llvm::endianness::big),
-        Allows32BitBranch(llvm::StringSwitch<bool>(STI.getCPU())
-                              .CasesLower({"m68020", "m68030", "m68040"}, true)
-                              .Default(false)),
+        Allows32BitBranch(STI.hasFeature(M68k::FeatureISA20)),
         HasLongBranchExtensionSentinel(STI.hasFeature(M68k::FeatureISA20)) {}
 
   MCFixupKindInfo getFixupKindInfo(MCFixupKind Kind) const override;
@@ -278,12 +275,17 @@ static unsigned getRelaxedOpcodeBranch(unsigned Op) {
 }
 
 static unsigned getRelaxedOpcode(unsigned Opcode) {
-  // NOTE there will be some relaxations for PCD and ARD mem for x20
+  if (Opcode == M68k::CALLq)
+    return M68k::CALLl;
+  if (Opcode == M68k::LEA32q)
+    return M68k::LEA32l;
   return getRelaxedOpcodeBranch(Opcode);
 }
 
-static bool isWordBranchOpcode(unsigned Opcode) {
+static bool hasWordPCRelativeDisp(unsigned Opcode) {
   switch (Opcode) {
+  case M68k::CALLq:
+  case M68k::LEA32q:
   case M68k::BRA16:
   case M68k::BSR16:
   case M68k::Bcc16:
@@ -308,15 +310,13 @@ static bool isWordBranchOpcode(unsigned Opcode) {
 
 bool M68kAsmBackend::mayNeedRelaxation(unsigned Opcode, ArrayRef<MCOperand>,
                                        const MCSubtargetInfo &STI) const {
-  // M68000/M68010 have no long branch encoding. Keep unresolved branches at
-  // the largest supported width; resolved overflow is diagnosed when applying
-  // the word fixup.
-  if (!Allows32BitBranch && isWordBranchOpcode(Opcode))
+  // M68000/M68010 have no long PC-relative encoding. Keep unresolved
+  // references at the largest supported width; resolved overflow is diagnosed
+  // when applying the word fixup.
+  if (!Allows32BitBranch && hasWordPCRelativeDisp(Opcode))
     return false;
-  // Branches can always be relaxed in either mode.
+  // Branches, calls, and address calculations can grow on later CPUs.
   return getRelaxedOpcode(Opcode) != Opcode;
-
-  // NOTE will change for x20 mem
 }
 
 bool M68kAsmBackend::fixupNeedsRelaxationAdvanced(const MCFragment &,
@@ -364,6 +364,11 @@ void M68kAsmBackend::relaxInstruction(MCInst &Inst,
                                       const MCSubtargetInfo &STI) const {
   unsigned RelaxedOp = getRelaxedOpcode(Inst.getOpcode());
   assert(RelaxedOp != Inst.getOpcode());
+  if (Inst.getOpcode() == M68k::CALLq || Inst.getOpcode() == M68k::LEA32q) {
+    // The full PC-relative form has a suppressed index and a unit scale.
+    Inst.addOperand(MCOperand::createReg(0));
+    Inst.addOperand(MCOperand::createImm(1));
+  }
   Inst.setOpcode(RelaxedOp);
 }
 
