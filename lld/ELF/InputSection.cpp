@@ -812,10 +812,21 @@ uint64_t InputSectionBase::getRelocTargetVA(Ctx &ctx, const Relocation &r,
                                             uint64_t p) const {
   int64_t a = r.addend;
   // M68k PLTOFF relocations name the offset within .plt, and ignore A.
-  if (ctx.arg.emachine == EM_68K && r.expr == R_PLT_GOTREL &&
+  if (ctx.arg.emachine == EM_68K &&
       (r.type == R_68K_PLTOFF8 || r.type == R_68K_PLTOFF16 ||
-       r.type == R_68K_PLTOFF32))
-    return r.sym->getPltOffset(ctx);
+       r.type == R_68K_PLTOFF32)) {
+    if (r.expr == R_PLT_GOTREL)
+      return r.sym->getPltOffset(ctx);
+    if (r.expr == R_GOTREL) {
+      uint64_t base = ctx.in.got->getVA();
+      if (ctx.arg.m68kMultiGot) {
+        auto it = ctx.in.got->m68kFileTables.find(file);
+        if (it != ctx.in.got->m68kFileTables.end())
+          base += ctx.in.got->m68kTables[it->second].base;
+      }
+      return r.sym->getVA(ctx) - base;
+    }
+  }
   if (ctx.arg.emachine == EM_68K && ctx.arg.m68kMultiGot) {
     auto tableIt = ctx.in.got->m68kFileTables.find(file);
     if (tableIt != ctx.in.got->m68kFileTables.end()) {

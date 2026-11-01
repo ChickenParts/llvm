@@ -1,0 +1,49 @@
+# REQUIRES: m68k
+# RUN: yaml2obj %s -o %t.o
+# RUN: ld.lld -shared --section-start=.text=0x1000 --section-start=.got=0x3000 %t.o -o %t.single.so
+# RUN: llvm-objdump -s -j .text %t.single.so | FileCheck --check-prefix=SINGLE %s
+# RUN: ld.lld --got=multigot -shared --section-start=.text=0x1000 --section-start=.got=0x3000 %t.o -o %t.multi.so
+# RUN: llvm-objdump -s -j .text %t.multi.so | FileCheck --check-prefix=MULTI %s
+# SINGLE: 1000 00002000 0004ffff e000
+# MULTI: 1000 00002008 0000ffff dff8
+## For a local symbol the existing direct fallback is relative to the selected
+## GOT base, and, as for other PLTOFF relocations, the addend is ignored.
+--- !ELF
+FileHeader:
+  Class: ELFCLASS32
+  Data: ELFDATA2MSB
+  Type: ET_REL
+  Machine: EM_68K
+Sections:
+  - Name: .text
+    Type: SHT_PROGBITS
+    Flags: [ SHF_ALLOC, SHF_EXECINSTR ]
+    AddressAlign: 4
+    Content: '00000000000000000000'
+  - Name: .data
+    Type: SHT_PROGBITS
+    Flags: [ SHF_WRITE, SHF_ALLOC ]
+    Content: '00000000'
+  - Name: .rela.text
+    Type: SHT_RELA
+    Info: .text
+    Relocations:
+      - Symbol: _GLOBAL_OFFSET_TABLE_
+        Type: R_68K_GOTPCREL32
+      - Offset: 4
+        Symbol: thing
+        Type: R_68K_GOTOFF16
+      - Offset: 6
+        Symbol: fn
+        Type: R_68K_PLTOFF32
+        Addend: 42
+Symbols:
+  - Name: fn
+    Section: .text
+    Binding: STB_LOCAL
+  - Name: _GLOBAL_OFFSET_TABLE_
+    Binding: STB_GLOBAL
+  - Name: thing
+    Section: .data
+    Binding: STB_GLOBAL
+...

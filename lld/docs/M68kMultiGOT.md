@@ -15,7 +15,7 @@ After relocation scanning, gather live slot requests per input object keyed by
 symbol and slot kind (ordinary, initial-exec, global-dynamic pair, local-dynamic
 pair), recording the narrowest width. Merge compatible object sets, duplicating
 slots when sets cannot share a table. Lay out narrow slots closest to each
-base, include both words of TLS pairs when checking ranges, and report genuine
+base, check the referenced first word of each TLS pair, and report genuine
 single-object overflow. Wide-only entries need not consume narrow capacity.
 Retain per-file table/base and entry offsets through relocation application.
 Generate initial values and dynamic relocations for every physical slot using
@@ -70,3 +70,7 @@ GNU ld also defines R_68K_PLTOFF relocations as offsets within `.plt`, with
 the input addend ignored. This change corrects that behavior for PLT entries
 in both single and multiple GOT mode; it does not alter `.got.plt` loader
 metadata or the PLT stub encoding.
+
+For a local PLTOFF target with no PLT entry, LLD retains its direct
+symbol-minus-selected-GOT fallback and ignores the input addend. GNU ld 2.45
+aborts on this case, so there is no GNU result to compare.
