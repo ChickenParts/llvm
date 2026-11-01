@@ -14,7 +14,8 @@ assembler that replaces a local symbol with a section symbol plus an addend
 cannot use GOT32O to distinguish that symbol from the section base. Producers
 must preserve the symbol for that use.
 
-The PLT uses the 68020 full-extension PC-relative sequence: PLT0 pushes
+The PLT requires a 68020 or later compatible CPU and uses its full-extension
+PC-relative sequence: PLT0 pushes
 GOTPLT[1] and jumps through GOTPLT[2]; each entry initially jumps through its
 slot, then pushes its byte offset in `.rela.plt` and branches to PLT0. GOTPLT
 slots initially contain the link-time address of their entry's resolver stub.
@@ -30,3 +31,9 @@ multiple GOTs or GOT-size partitioning; narrow references are range checked.
 Narrow absolute dynamic relocations against local symbols are rejected because
 they cannot be represented by the generic symbol-free relative relocation.
 Runtime loader and operating-system integration require separate validation.
+
+GNU IFUNC relocations are not supported and references to IFUNC symbols are
+rejected. RELA addends are also written into their relocation targets by
+default, so the dynamic loader can use local GOT entries before relocating
+itself. `--no-apply-dynamic-relocs` disables these initial values and is unsafe
+for a loader that needs them during bootstrap.

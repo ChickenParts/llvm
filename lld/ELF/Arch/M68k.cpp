@@ -28,6 +28,7 @@ public:
   RelExpr getRelExpr(RelType type, const Symbol &s,
                      const uint8_t *loc) const override;
   RelType getDynRel(RelType type) const override;
+  int64_t getImplicitAddend(const uint8_t *buf, RelType type) const override;
   void writeGotPltHeader(uint8_t *buf) const override;
   void writeGotPlt(uint8_t *buf, const Symbol &sym) const override;
   void writePltHeader(uint8_t *buf) const override;
@@ -69,6 +70,11 @@ void M68k::scanSectionImpl(InputSectionBase &sec, Relocs<RelTy> rels,
     const RelTy &rel = *it;
     RelType type = rel.getType(false);
     int64_t addend = rs.getAddend<ELFT>(rel, type);
+    Symbol &target = sec.getFile<ELFT>()->getSymbol(rel.getSymbol(false));
+    if (type != R_68K_NONE && target.isGnuIFunc()) {
+      Err(ctx) << "M68k does not support GNU IFUNC symbol " << &target;
+      continue;
+    }
     if (type == R_68K_TLS_LE8 || type == R_68K_TLS_LE16 ||
         type == R_68K_TLS_LE32) {
       uint32_t symIdx = rel.getSymbol(false);
@@ -178,6 +184,30 @@ RelType M68k::getDynRel(RelType type) const {
     return type;
   default:
     return R_68K_NONE;
+  }
+}
+
+int64_t M68k::getImplicitAddend(const uint8_t *buf, RelType type) const {
+  switch (type) {
+  case R_68K_NONE:
+  case R_68K_GLOB_DAT:
+  case R_68K_JMP_SLOT:
+    return 0;
+  case R_68K_8:
+  case R_68K_PC8:
+    return SignExtend64<8>(*buf);
+  case R_68K_16:
+  case R_68K_PC16:
+    return SignExtend64<16>(read16be(buf));
+  case R_68K_32:
+  case R_68K_PC32:
+  case R_68K_RELATIVE:
+  case R_68K_TLS_DTPMOD32:
+  case R_68K_TLS_DTPREL32:
+  case R_68K_TLS_TPREL32:
+    return SignExtend64<32>(read32be(buf));
+  default:
+    return TargetInfo::getImplicitAddend(buf, type);
   }
 }
 
