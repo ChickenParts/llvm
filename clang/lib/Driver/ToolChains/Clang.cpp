@@ -4501,7 +4501,9 @@ static void RenderObjCOptions(const ToolChain &TC, const Driver &D,
 
   // -fobjc-infer-related-result-type is the default, except in the Objective-C
   // rewriter.
-  if (InferCovariantReturns)
+  if (!Args.hasFlag(options::OPT_fobjc_infer_related_result_type,
+                    options::OPT_fno_objc_infer_related_result_type,
+                    !InferCovariantReturns))
     CmdArgs.push_back("-fno-objc-infer-related-result-type");
 
   // Pass down -fobjc-weak or -fno-objc-weak if present.
