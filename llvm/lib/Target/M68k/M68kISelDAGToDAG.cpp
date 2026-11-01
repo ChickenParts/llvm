@@ -786,6 +786,33 @@ void M68kDAGToDAGISel::Select(SDNode *Node) {
   default:
     break;
 
+  case ISD::BSWAP: {
+    assert(Node->getValueType(0) == MVT::i32 && "unexpected BSWAP type");
+    // A word rotate leaves the high half unchanged. Keep that half live
+    // through each rotate; SUBREG_TO_REG would leave it undefined.
+    SDValue Input = Node->getOperand(0);
+    SDValue SubIdx =
+        CurDAG->getTargetConstant(M68k::MxSubRegIndex16Lo, DL, MVT::i32);
+    SDValue Eight = CurDAG->getTargetConstant(8, DL, MVT::i16);
+    auto RotateLowWord = [&](SDValue Value) {
+      SDValue Low(CurDAG->getMachineNode(TargetOpcode::EXTRACT_SUBREG, DL,
+                                         MVT::i16, Value, SubIdx),
+                  0);
+      SDValue Rot(CurDAG->getMachineNode(M68k::ROL16di, DL, MVT::i16, MVT::i8,
+                                         Low, Eight),
+                  0);
+      return SDValue(CurDAG->getMachineNode(TargetOpcode::INSERT_SUBREG, DL,
+                                            MVT::i32, Value, Rot, SubIdx),
+                     0);
+    };
+
+    SDValue First = RotateLowWord(Input);
+    SDValue Swapped(
+        CurDAG->getMachineNode(M68k::SWAP, DL, MVT::i32, MVT::i8, First), 0);
+    ReplaceNode(Node, RotateLowWord(Swapped).getNode());
+    return;
+  }
+
   case ISD::GLOBAL_OFFSET_TABLE: {
     SDValue GOT = CurDAG->getTargetExternalSymbol(
         "_GLOBAL_OFFSET_TABLE_", MVT::i32, M68kII::MO_GOTPCREL);
