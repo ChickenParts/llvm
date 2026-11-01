@@ -26,13 +26,16 @@ before calls; the emitted stubs remain valid in both modes.
 TLS uses the existing unrelaxed local-exec, initial-exec, general-dynamic, and
 local-dynamic sequences. Local-exec is invalid in shared objects. TP offsets
 use the M68k 0x7000 bias and DTP offsets use 0x8000. The dynamic loader must
-apply the matching TLS relocation semantics. This support does not implement
-multiple GOTs or GOT-size partitioning; narrow references are range checked.
+apply the matching TLS relocation semantics. Single-GOT output remains the
+default. Explicit `--got=multigot` enables per-object partitioning as described
+in [M68k multiple GOTs](../M68kMultiGOT.md); narrow references are range checked.
 Narrow absolute dynamic relocations against local symbols are rejected because
 they cannot be represented by the generic symbol-free relative relocation.
 Runtime loader and operating-system integration require separate validation.
 
-GNU IFUNC relocations are not supported and references to IFUNC symbols are
-rejected. Local GOT slots contain their link-time addresses even when the
+Ordinary M68k emulation rejects known GNU IFUNC references. Explicit
+`-m m68kchickenos` selects this fork's private IFUNC ABI and requires its paired
+runtime; see [the ABI contract](../../../llvm/docs/M68kChickenOSIFunc.rst).
+Local GOT slots contain their link-time addresses even when the
 corresponding `R_68K_RELATIVE` uses RELA. This lets the dynamic loader use its
 GOT before relocating itself, including with `--no-apply-dynamic-relocs`.

@@ -64,8 +64,12 @@ The expected marker words are `0x11223344 0x55667788`. The same object files
 can be linked with GNU M68k ld, `--got=multigot`, and the two section-start
 options, then run through the same harness. Both linkers produced those words
 on QEMU virt with a 68040. The harness exits and reaps the guest after reading
-its marker. Dynamic-loader, TLS execution, and IFUNC/multigot combinations
-still require separate runtime qualification.
+its marker. Additional M68k QEMU user-mode execution with the paired mlibc
+runtime has qualified dynamic loading, TLS, and IFUNC/multigot combinations
+under Linux sysdeps, including distinct per-object bases and pointer identity.
+ChickenOS kernel execution remains a separate acceptance requirement; see
+`llvm/docs/plans/2026-11-01-m68k-ifunc-multigot-qualification.md` for the exact
+cohort and remaining checks.
 
 GNU ld also defines R_68K_PLTOFF relocations as offsets within `.plt`, with
 the input addend ignored. This change corrects that behavior for PLT entries

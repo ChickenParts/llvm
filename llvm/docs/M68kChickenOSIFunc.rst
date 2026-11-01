@@ -11,7 +11,9 @@ within this fork, and may conflict with future external M68k ABIs.
 ``R_68K_CHICKENOS_IRELATIVE`` is a 32-bit big-endian RELA dynamic relocation.
 Its symbol index is zero.  The loader calls the no-argument function at load
 bias plus addend and stores the returned function address at load bias plus
-relocation offset.  Resolvers run after ordinary relocations and TLS setup,
+relocation offset.  The resolver returns a function pointer using the M68k
+pointer-return ABI in A0; reading the integer-return register D0 is incorrect.
+Resolvers run after ordinary relocations and TLS setup,
 before initializers.  As with other IFUNC ABIs, resolvers must not assume that
 other IFUNC results or constructors have already run.  The IPLT jumps through
 an eagerly initialized indirect GOT slot.  For static non-PIE executables,
