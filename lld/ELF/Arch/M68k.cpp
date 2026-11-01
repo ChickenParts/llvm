@@ -48,6 +48,8 @@ M68k::M68k(Ctx &ctx) : TargetInfo(ctx) {
   relativeRel = R_68K_RELATIVE;
   symbolicRel = R_68K_32;
   tlsGotRel = R_68K_TLS_TPREL32;
+  tlsModuleIndexRel = R_68K_TLS_DTPMOD32;
+  tlsOffsetRel = R_68K_TLS_DTPREL32;
 
   if (ctx.arg.shared || ctx.arg.pie)
     Err(ctx) << "M68k ELF shared objects and PIE are not supported";
@@ -62,8 +64,13 @@ void M68k::scanSectionImpl(InputSectionBase &sec, Relocs<RelTy> rels,
     const RelTy &rel = *it;
     RelType type = rel.getType(false);
     int64_t addend = rs.getAddend<ELFT>(rel, type);
-    if (type != R_68K_TLS_IE8 && type != R_68K_TLS_IE16 &&
-        type != R_68K_TLS_IE32) {
+    bool isIE = type == R_68K_TLS_IE8 || type == R_68K_TLS_IE16 ||
+                type == R_68K_TLS_IE32;
+    bool isGD = type == R_68K_TLS_GD8 || type == R_68K_TLS_GD16 ||
+                type == R_68K_TLS_GD32;
+    bool isLD = type == R_68K_TLS_LDM8 || type == R_68K_TLS_LDM16 ||
+                type == R_68K_TLS_LDM32;
+    if (!isIE && !isGD && !isLD) {
       rs.scan<ELFT, RelTy>(it, type, addend);
       continue;
     }
@@ -72,8 +79,16 @@ void M68k::scanSectionImpl(InputSectionBase &sec, Relocs<RelTy> rels,
     if (sym.isUndefined() && symIdx != 0 &&
         rs.maybeReportUndefined(cast<Undefined>(sym), rel.r_offset))
       continue;
-    // There is no instruction relaxation here: keep the GOT-based sequence.
-    rs.handleTlsIe<false>(R_GOT_OFF, type, rel.r_offset, addend, sym);
+    // There is no instruction relaxation here: keep the GOT-based sequences.
+    if (isIE)
+      rs.handleTlsIe<false>(R_GOT_OFF, type, rel.r_offset, addend, sym);
+    else if (isGD)
+      rs.handleTlsGd(R_TLSGD_GOT, R_NONE, R_NONE, type, rel.r_offset, addend,
+                     sym);
+    else {
+      ctx.needsTlsLd.store(true, std::memory_order_relaxed);
+      sec.addReloc({R_TLSLD_GOT, type, rel.r_offset, addend, &sym});
+    }
   }
 }
 
@@ -112,6 +127,10 @@ RelExpr M68k::getRelExpr(RelType type, const Symbol &s,
   case R_68K_TLS_LE16:
   case R_68K_TLS_LE32:
     return R_TPREL;
+  case R_68K_TLS_LDO8:
+  case R_68K_TLS_LDO16:
+  case R_68K_TLS_LDO32:
+    return R_DTPREL;
   default:
     Err(ctx) << getErrorLoc(ctx, loc) << "unsupported M68k relocation "
              << type;
@@ -142,6 +161,8 @@ void M68k::relocate(uint8_t *loc, const Relocation &rel, uint64_t val) const {
   case R_68K_PC8:
   case R_68K_TLS_LE8:
   case R_68K_TLS_IE8:
+  case R_68K_TLS_GD8:
+  case R_68K_TLS_LDM8:
   case R_68K_GOTPCREL8:
   case R_68K_GOTOFF8:
   case R_68K_PLT8:
@@ -152,6 +173,8 @@ void M68k::relocate(uint8_t *loc, const Relocation &rel, uint64_t val) const {
   case R_68K_PC16:
   case R_68K_TLS_LE16:
   case R_68K_TLS_IE16:
+  case R_68K_TLS_GD16:
+  case R_68K_TLS_LDM16:
   case R_68K_GOTPCREL16:
   case R_68K_GOTOFF16:
   case R_68K_PLT16:
@@ -162,10 +185,28 @@ void M68k::relocate(uint8_t *loc, const Relocation &rel, uint64_t val) const {
   case R_68K_PC32:
   case R_68K_TLS_LE32:
   case R_68K_TLS_IE32:
+  case R_68K_TLS_GD32:
+  case R_68K_TLS_LDM32:
   case R_68K_GOTPCREL32:
   case R_68K_GOTOFF32:
   case R_68K_PLT32:
   case R_68K_PLTOFF32:
+    checkInt(ctx, loc, val, 32, rel);
+    write32be(loc, val);
+    return;
+  case R_68K_TLS_LDO8:
+    val -= 0x8000;
+    checkInt(ctx, loc, val, 8, rel);
+    *loc = val;
+    return;
+  case R_68K_TLS_LDO16:
+    val -= 0x8000;
+    checkInt(ctx, loc, val, 16, rel);
+    write16be(loc, val);
+    return;
+  case R_68K_TLS_LDO32:
+  case R_68K_TLS_DTPREL32:
+    val -= 0x8000;
     checkInt(ctx, loc, val, 32, rel);
     write32be(loc, val);
     return;
