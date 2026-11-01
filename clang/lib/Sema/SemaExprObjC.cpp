@@ -4923,10 +4923,10 @@ DeclResult SemaObjC::LookupIvarInObjCMethod(LookupResult &Lookup, Scope *S,
   // a global variable).  In these two cases, we do a lookup for an ivar with
   // this name, if the lookup sucedes, we replace it our current decl.
 
-  // If we're in a class method, we don't normally want to look for
-  // ivars.  But if we don't find anything else, and there's an
-  // ivar, that's an error.
-  bool IsClassMethod = CurMethod->isClassMethod();
+  // Class methods normally diagnose bare ivar references. In the NeXT
+  // compatibility mode, resolve them as instance ivars instead.
+  bool IsClassMethod =
+      CurMethod->isClassMethod() && !getLangOpts().NextLegacyObjC;
 
   bool LookForIvars;
   if (Lookup.empty())
@@ -5003,7 +5003,8 @@ ExprResult SemaObjC::BuildIvarRefExpr(Scope *S, SourceLocation Loc,
                                       ObjCIvarDecl *IV) {
   ASTContext &Context = getASTContext();
   ObjCMethodDecl *CurMethod = SemaRef.getCurMethodDecl();
-  assert(CurMethod && CurMethod->isInstanceMethod() &&
+  assert(CurMethod && (CurMethod->isInstanceMethod() ||
+                       getLangOpts().NextLegacyObjC) &&
          "should not reference ivar from this context");
 
   ObjCInterfaceDecl *IFace = CurMethod->getClassInterface();

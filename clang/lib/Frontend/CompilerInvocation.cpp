@@ -4064,6 +4064,9 @@ bool CompilerInvocation::ParseLangArgs(LangOptions &Opts, ArgList &Args,
   if (IK.getFormat() == InputKind::Precompiled ||
       IK.getLanguage() == Language::LLVM_IR ||
       IK.getLanguage() == Language::CIR) {
+    if (Args.hasArg(OPT_fnext_legacy_objc))
+      Diags.Report(diag::err_drv_argument_only_allowed_with)
+          << "-fnext-legacy-objc" << "Objective-C without C++";
     // ObjCAAutoRefCount and Sanitize LangOpts are used to setup the
     // PassManager in BackendUtil.cpp. They need to be initialized no matter
     // what the input type is.
@@ -4315,6 +4318,15 @@ bool CompilerInvocation::ParseLangArgs(LangOptions &Opts, ArgList &Args,
     if (Args.hasArg(OPT_fobjc_subscripting_legacy_runtime))
       Opts.ObjCSubscriptingLegacyRuntime =
         (Opts.ObjCRuntime.getKind() == ObjCRuntime::FragileMacOSX);
+  }
+
+  if (Opts.NextLegacyObjC) {
+    if (!Opts.ObjC || Opts.CPlusPlus)
+      Diags.Report(diag::err_drv_argument_only_allowed_with)
+          << "-fnext-legacy-objc" << "Objective-C without C++";
+    if (Opts.ObjCAutoRefCount)
+      Diags.Report(diag::err_drv_argument_not_allowed_with)
+          << "-fnext-legacy-objc" << "-fobjc-arc";
   }
 
   if (Arg *A = Args.getLastArg(options::OPT_fgnuc_version_EQ)) {

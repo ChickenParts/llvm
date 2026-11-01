@@ -22,10 +22,12 @@
 
 #include "clang/AST/ASTContext.h"
 #include "clang/AST/Availability.h"
+#include "clang/AST/DeclObjC.h"
 #include "clang/AST/ExprCXX.h"
 #include "clang/AST/LocInfoType.h"
 #include "clang/Basic/PrettyStackTrace.h"
 #include "clang/Lex/LiteralSupport.h"
+#include "clang/Lex/PreprocessorOptions.h"
 #include "clang/Parse/Parser.h"
 #include "clang/Parse/RAIIObjectsForParser.h"
 #include "clang/Sema/DeclSpec.h"
@@ -2047,11 +2049,39 @@ Parser::ParsePostfixExpressionSuffix(ExprResult LHS) {
         LHS = ExprError();
       }
 
-      if (!LHS.isInvalid())
+      if (!LHS.isInvalid()) {
+        Decl *Impl = CurParsedObjCImpl ? CurParsedObjCImpl->Dcl : nullptr;
+        // A PCH can contain the most recent implementation. Restore that
+        // context once, after the external AST has been loaded.
+        if (!Impl && !LastObjCImplementation &&
+            getLangOpts().NextLegacyObjC && !CheckedLegacyPCHImplementation) {
+          CheckedLegacyPCHImplementation = true;
+          if (!PP.getPreprocessorOpts().ImplicitPCHInclude.empty())
+            for (Decl *D :
+                 Actions.getASTContext().getTranslationUnitDecl()->decls())
+              if (D->isFromASTFile() && !D->getOwningModule() &&
+                  isa<ObjCImplDecl>(D))
+                LastObjCImplementation = D;
+        }
+        if (!Impl && LastObjCImplementation) {
+          QualType BaseType = LHS.get()->getType();
+          if (OpKind == tok::arrow) {
+            if (const auto *Ptr = BaseType->getAs<PointerType>())
+              BaseType = Ptr->getPointeeType();
+            else if (const auto *Ptr = BaseType->getAs<ObjCObjectPointerType>())
+              BaseType = Ptr->getPointeeType();
+          }
+          if (const auto *Obj = BaseType->getAs<ObjCObjectType>()) {
+            auto *Last = cast<ObjCImplDecl>(LastObjCImplementation);
+            if (declaresSameEntity(Obj->getInterface(),
+                                   Last->getClassInterface()))
+              Impl = Last;
+          }
+        }
         LHS = Actions.ActOnMemberAccessExpr(getCurScope(), LHS.get(), OpLoc,
                                             OpKind, SS, TemplateKWLoc, Name,
-                                 CurParsedObjCImpl ? CurParsedObjCImpl->Dcl
-                                                   : nullptr);
+                                            Impl);
+      }
       if (!LHS.isInvalid()) {
         if (Tok.is(tok::less))
           checkPotentialAngleBracket(LHS);

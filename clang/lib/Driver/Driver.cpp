@@ -1906,6 +1906,17 @@ Compilation *Driver::BuildCompilation(ArrayRef<const char *> ArgList) {
     }
   }
 
+  // Assembler inputs bypass cc1's language-option validation.
+  if (TranslatedArgs->hasArg(options::OPT_fnext_legacy_objc)) {
+    for (const auto &Input : Inputs) {
+      if (Input.first == types::TY_Asm || Input.first == types::TY_PP_Asm) {
+        Diag(diag::err_drv_argument_only_allowed_with)
+            << "-fnext-legacy-objc" << "Objective-C";
+        break;
+      }
+    }
+  }
+
   // Populate the tool chains for the offloading devices, if any.
   CreateOffloadingDeviceToolChains(*C, Inputs);
 

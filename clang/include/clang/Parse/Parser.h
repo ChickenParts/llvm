@@ -5731,6 +5731,9 @@ private:
     bool Finished;
   };
   ObjCImplParsingDataRAII *CurParsedObjCImpl;
+  // The historical NeXT frontend retains the last implementation after @end.
+  Decl *LastObjCImplementation = nullptr;
+  bool CheckedLegacyPCHImplementation = false;
 
   /// StashAwayMethodOrFunctionBodyTokens -  Consume the tokens and store them
   /// for later parsing.
