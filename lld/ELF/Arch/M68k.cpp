@@ -6,6 +6,7 @@
 //
 //===----------------------------------------------------------------------===//
 
+#include "RelocScan.h"
 #include "Symbols.h"
 #include "Target.h"
 #include "lld/Common/ErrorHandler.h"
@@ -27,6 +28,12 @@ public:
                      const uint8_t *loc) const override;
   void relocate(uint8_t *loc, const Relocation &rel,
                 uint64_t val) const override;
+  template <class ELFT, class RelTy>
+  void scanSectionImpl(InputSectionBase &sec, Relocs<RelTy> rels,
+                       unsigned shard);
+  void scanSection(InputSectionBase &sec, unsigned shard) override {
+    elf::scanSection1<M68k, ELF32BE>(*this, sec, shard);
+  }
 };
 } // namespace
 
@@ -40,9 +47,34 @@ M68k::M68k(Ctx &ctx) : TargetInfo(ctx) {
   pltRel = R_68K_JMP_SLOT;
   relativeRel = R_68K_RELATIVE;
   symbolicRel = R_68K_32;
+  tlsGotRel = R_68K_TLS_TPREL32;
 
   if (ctx.arg.shared || ctx.arg.pie)
     Err(ctx) << "M68k ELF shared objects and PIE are not supported";
+}
+
+template <class ELFT, class RelTy>
+void M68k::scanSectionImpl(InputSectionBase &sec, Relocs<RelTy> rels,
+                           unsigned shard) {
+  RelocScan rs(ctx, &sec, shard);
+  sec.relocations.reserve(rels.size());
+  for (auto it = rels.begin(); it != rels.end(); ++it) {
+    const RelTy &rel = *it;
+    RelType type = rel.getType(false);
+    int64_t addend = rs.getAddend<ELFT>(rel, type);
+    if (type != R_68K_TLS_IE8 && type != R_68K_TLS_IE16 &&
+        type != R_68K_TLS_IE32) {
+      rs.scan<ELFT, RelTy>(it, type, addend);
+      continue;
+    }
+    uint32_t symIdx = rel.getSymbol(false);
+    Symbol &sym = sec.getFile<ELFT>()->getSymbol(symIdx);
+    if (sym.isUndefined() && symIdx != 0 &&
+        rs.maybeReportUndefined(cast<Undefined>(sym), rel.r_offset))
+      continue;
+    // There is no instruction relaxation here: keep the GOT-based sequence.
+    rs.handleTlsIe<false>(R_GOT_OFF, type, rel.r_offset, addend, sym);
+  }
 }
 
 RelExpr M68k::getRelExpr(RelType type, const Symbol &s,
@@ -109,6 +141,7 @@ void M68k::relocate(uint8_t *loc, const Relocation &rel, uint64_t val) const {
 
   case R_68K_PC8:
   case R_68K_TLS_LE8:
+  case R_68K_TLS_IE8:
   case R_68K_GOTPCREL8:
   case R_68K_GOTOFF8:
   case R_68K_PLT8:
@@ -118,6 +151,7 @@ void M68k::relocate(uint8_t *loc, const Relocation &rel, uint64_t val) const {
     return;
   case R_68K_PC16:
   case R_68K_TLS_LE16:
+  case R_68K_TLS_IE16:
   case R_68K_GOTPCREL16:
   case R_68K_GOTOFF16:
   case R_68K_PLT16:
@@ -127,6 +161,7 @@ void M68k::relocate(uint8_t *loc, const Relocation &rel, uint64_t val) const {
     return;
   case R_68K_PC32:
   case R_68K_TLS_LE32:
+  case R_68K_TLS_IE32:
   case R_68K_GOTPCREL32:
   case R_68K_GOTOFF32:
   case R_68K_PLT32:
