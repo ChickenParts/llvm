@@ -44,7 +44,14 @@ abort 'defaults header mismatch' unless Digest::SHA256.file(defaults).hexdigest 
 shlib = File.realpath(File.join(source, 'libNeXT-52.2/shlib.h'))
 abort 'shlib header mismatch' unless Digest::SHA256.file(shlib).hexdigest == expected.fetch('shlib_sha256')
 links['defaults.h'] = defaults
-abort 'unexpected staged namespace' unless (Dir.children(stage) - roots.keys - ['defaults.h']).empty?
+ldsyms = File.realpath(File.join(source, 'cc-31.1/include/ldsyms.h'))
+abort 'ldsyms header mismatch' unless Digest::SHA256.file(ldsyms).hexdigest == expected.fetch('ldsyms_sha256')
+links['ldsyms.h'] = ldsyms
+libnext_makefile = File.join(source, 'libNeXT-52.2/Makefile')
+abort 'libNeXT recipe mismatch' unless Digest::SHA256.file(libnext_makefile).hexdigest == expected.fetch('libnext_makefile_sha256')
+minor_version = File.basename(File.dirname(libnext_makefile)).split('-', 2).last
+abort 'libNeXT minor version mismatch' unless minor_version == expected.fetch('minor_version_string')
+abort 'unexpected staged namespace' unless (Dir.children(stage) - roots.keys - ['defaults.h', 'ldsyms.h']).empty?
 roots.each_key do |namespace|
   dir = File.join(stage, namespace)
   next unless File.directory?(dir) && !File.symlink?(dir)

@@ -44,7 +44,7 @@ results and evidence to enable `nextstep-original-appkit-wraps` and 20 more
 historical AppKit classes. Each generated file is byte-staged with its own
 receipt covering the source wrap, pswrap executable, status log, tar, and
 extraction receipt; the object targets recheck these receipts on every run.
-With the qualified MIG inputs, the four historical object groups compile 86 of
+With the qualified MIG inputs, the four historical object groups compile 89 of
 the original 115 `.m` files. This is object compilation, not an AppKit link or
 runtime acceptance. The remaining sources require further original interfaces
 or resolution of compiler/source diagnostics.
@@ -54,7 +54,7 @@ source-built pswrap outputs as separate objects. The image wrapper uses the
 pinned original `ps-45.8/include/imagemessage.h` under its historical
 `windowserver` namespace; the shared-library include comes from the pinned
 `libNeXT-52.2/shlib.h`. These eight generated-source objects are separate from
-the 86 original `.m` files counted above.
+the 89 original `.m` files counted above.
 
 `appkit-wrap-lvalue-inventory-20261031.json` records the separate diagnostic
 pass over all 115 original files with guest wrap headers, historical headers,
@@ -82,3 +82,13 @@ more original classes compile. `appkit-wrap-mig-inventory-20261031.json`
 records the updated diagnostic probe of all 115: 86 successes and 29 first
 failures. One stops on missing `ldsyms.h`; 28 stop on compiler or source
 diagnostics. Further blockers may appear after those are addressed.
+
+The 2026-11-01 maintained build additionally exposes the byte-pinned original
+`cc-31.1/include/ldsyms.h` and reproduces the parent `libNeXT-52.2/Makefile`
+directory-derived `MINOR_VERS_STRING` input. This compiles `systemUtils.m`.
+`Button.m` and `Cursor.m` explicitly disable modern Objective-C related-result
+inference using the existing frontend option, without suppressing diagnostics.
+The current driver drops its ordinary spelling (#283), so those two entries
+temporarily forward it with `-Xclang`. Together these establish 89 maintained
+original translation units plus the eight generated wrapper objects. The
+earlier diagnostic inventories above remain unchanged historical checkpoints.

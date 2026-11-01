@@ -60,6 +60,10 @@ set(historical_compile "${CMAKE_CURRENT_LIST_DIR}/compile-libm-provider.rb")
 set(historical_receipts "${CMAKE_CURRENT_LIST_DIR}/check-appkit-receipts.rb")
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${historical_manifest}")
 file(READ "${historical_manifest}" historical_json)
+string(JSON appkit_minor_version GET "${historical_json}" minor_version_string)
+if(NOT appkit_minor_version MATCHES "^[0-9]+[.][0-9]+$")
+  message(FATAL_ERROR "Invalid pinned original libNeXT minor version")
+endif()
 set(NEXT_APPKIT_WRAP_RESULTS_DIR "" CACHE PATH "Guest pswrap result files")
 set(NEXT_APPKIT_WRAP_RESULTS_TAR "" CACHE FILEPATH "Guest pswrap result tar")
 set(NEXT_APPKIT_WRAP_RECEIPT "" CACHE FILEPATH "Guest pswrap extraction receipt")
@@ -158,6 +162,15 @@ foreach(pair PUBLIC_CLASSES:public LOCAL_CLASSES:local PRIVATE_CLASSES:private O
     endif()
     if(qualifier)
       list(APPEND extra -fnext-pointer-target-qualifier-compat)
+    endif()
+    # The parent libNeXT Makefile passes its directory-derived version to the
+    # original AppKit CFLAGS. Keep that recipe input explicit and source-pinned.
+    list(APPEND extra "-DMINOR_VERS_STRING=\"${appkit_minor_version}\"")
+    string(JSON infer_related ERROR_VARIABLE missing_infer_related GET "${historical_json}" groups "${group}" "${name}" infer_related_result_type)
+    if(NOT missing_infer_related AND NOT infer_related)
+      # The current driver drops this existing frontend option. Forward it
+      # explicitly until the driver regression is repaired.
+      list(APPEND extra -Xclang -fno-objc-infer-related-result-type)
     endif()
     string(JSON lvalue ERROR_VARIABLE missing_lvalue GET "${historical_json}" groups "${group}" "${name}" lvalue_casts)
     if(NOT missing_lvalue AND lvalue)

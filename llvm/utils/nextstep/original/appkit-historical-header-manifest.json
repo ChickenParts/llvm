@@ -164,6 +164,17 @@
         "requires_wraps": true,
         "requires_appkit_mig": true,
         "lvalue_casts": true
+      },
+      "Button.m": {
+        "sha256": "011e07b70fc6ff5c95f553df8372bade74641ad56df4da065f82e299d2b272e5",
+        "qualifier_compat": true,
+        "infer_related_result_type": false
+      },
+      "Cursor.m": {
+        "sha256": "8d1316cdc677756547bdbefba6a0b6ea79516b199bb6eb53ed86a7486816b922",
+        "qualifier_compat": true,
+        "infer_related_result_type": false,
+        "requires_wraps": true
       }
     },
     "LOCAL_CLASSES": {
@@ -425,6 +436,12 @@
         "qualifier_compat": true,
         "requires_wraps": true,
         "requires_appkit_mig": true
+      },
+      "systemUtils.m": {
+        "sha256": "5a92d407d861058d2afa69679ae1738876b92815a8cc90e32067de22034da20d",
+        "qualifier_compat": true,
+        "requires_appkit_mig": true,
+        "requires_mig": true
       }
     }
   },
@@ -432,5 +449,8 @@
   "windowserver": {
     "imagemessage.h": "e284cfc56374c6ce774b39cf4db350386f9a402da4111d811a491c7d51f0a67d"
   },
-  "shlib_sha256": "ec22331172f7f11b70091405ced4eafac9c92aad3e175b04d9a511cd18afa50d"
+  "shlib_sha256": "ec22331172f7f11b70091405ced4eafac9c92aad3e175b04d9a511cd18afa50d",
+  "ldsyms_sha256": "0bb903e94e25ab00720957f4a07be135b62e6f5ecc22e80d63eaf1a25c8ea778",
+  "libnext_makefile_sha256": "95bd2c56546dc0df0747e9c099d79fa53ba67240c750e44b7e4437ad21d20716",
+  "minor_version_string": "52.2"
 }
