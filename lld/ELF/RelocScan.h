@@ -22,6 +22,9 @@ using namespace llvm::object;
 
 namespace lld::elf {
 
+// Validate M68k IFUNC relocation policies for ordinary and EH relocations.
+bool validateM68kIfunc(Ctx &ctx, RelType type, const Symbol &sym);
+
 // Build a bitmask with one bit set for each 64 subset of RelExpr.
 inline constexpr uint64_t buildMask() { return 0; }
 

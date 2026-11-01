@@ -7,6 +7,7 @@
 # RUN: llvm-mc -triple=m68k -mcpu=M68020 -filetype=obj %t/local.s -o %t/local.o
 # RUN: llvm-mc -triple=m68k -mcpu=M68020 -filetype=obj %t/preempt.s -o %t/preempt.o
 # RUN: llvm-mc -triple=m68k -mcpu=M68020 -filetype=obj %t/bounds.s -o %t/bounds.o
+# RUN: llvm-mc -triple=m68k -mcpu=M68020 -filetype=obj %t/eh.s -o %t/eh.o
 # RUN: not ld.lld -shared %t/defs.o %t/plt.o -o /dev/null 2>&1 | FileCheck %s
 # RUN: not ld.lld -pie %t/defs.o %t/got.o -o /dev/null 2>&1 | FileCheck %s
 # RUN: not ld.lld %t/defs.o %t/direct.o -o /dev/null 2>&1 | FileCheck %s
@@ -27,6 +28,11 @@
 # RUN: llvm-readelf -r %t.preempt.so | FileCheck %s --check-prefix=PREEMPT
 # RUN: not ld.lld -m m68kchickenos -z notext -z ifunc-noplt -shared %t/defs.o %t/direct.o -o /dev/null 2>&1 | FileCheck %s --check-prefix=NOPLT
 # RUN: not ld.lld -m m68kchickenos --pack-dyn-relocs=android -shared %t/defs.o %t/plt.o -o /dev/null 2>&1 | FileCheck %s --check-prefix=ANDROID
+# RUN: not ld.lld -m m68kelf -shared %t/eh.o -o /dev/null 2>&1 | FileCheck %s --check-prefix=CHECK
+# RUN: not ld.lld -m m68kchickenos -z notext -z ifunc-noplt -shared %t/eh.o -o /dev/null 2>&1 | FileCheck %s --check-prefix=NOPLT
+# RUN: not ld.lld -m m68kchickenos --pack-dyn-relocs=android -shared %t/eh.o -o /dev/null 2>&1 | FileCheck %s --check-prefix=ANDROID
+# RUN: ld.lld -m m68kchickenos -shared %t/eh.o -o %t.eh.so
+# RUN: llvm-readelf -x .rela.dyn %t.eh.so | FileCheck %s --check-prefix=PRIVATE
 # PRIVATE: {{0x[0-9a-f]+}} {{[0-9a-f]+}} 0000002b
 # IPLT: {{0x[0-9a-f]+}} 4efb0171
 # PIE: (RELA)
@@ -75,3 +81,16 @@ exported: rts
 .data
 .long __rela_iplt_start
 .long __rela_iplt_end
+#--- eh.s
+.text
+.globl resolver
+.hidden resolver
+.type resolver,@gnu_indirect_function
+resolver: rts
+.globl func
+.type func,@function
+func:
+.cfi_startproc
+.cfi_personality 0x1b, resolver
+ rts
+.cfi_endproc

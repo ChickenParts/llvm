@@ -23,3 +23,13 @@ LLD therefore rejects known IFUNC references in the ordinary ``m68kelf``
 emulation.  It cannot diagnose an undefined symbol whose IFUNC type is only
 discovered by the dynamic loader.  ChickenOS mlibc currently binds PLT entries
 eagerly regardless of whether lazy binding is requested.
+
+For the existing Linux-targeted ChickenOS consumer toolchain, static PIE can
+be linked with a sysroot containing the matching runtime and startup files::
+
+  clang --target=m68k-linux-gnu -static-pie --sysroot=<sysroot> \
+    --ld-path=<path-to-ld.lld> -Wl,-m,m68kchickenos ...
+
+The GNU driver selects ``rcrt1.o`` for this mode.  The sysroot must provide the
+matching static-PIE startup, C library, compiler runtime, and remaining startup
+objects; selecting the emulation alone does not provide those components.

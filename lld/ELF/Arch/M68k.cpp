@@ -65,6 +65,27 @@ M68k::M68k(Ctx &ctx) : TargetInfo(ctx) {
   tlsOffsetRel = R_68K_TLS_DTPREL32;
 }
 
+bool elf::validateM68kIfunc(Ctx &ctx, RelType type, const Symbol &target) {
+  if (type == R_68K_NONE || !target.isGnuIFunc())
+    return true;
+  // The generic ifunc-noplt path can emit a symbol-zero relocation for a
+  // local ifunc, which neither identifies the resolver nor is valid here.
+  if (ctx.arg.zIfuncNoplt) {
+    Err(ctx) << "M68k does not support -z ifunc-noplt";
+    return false;
+  }
+  if (!target.isPreemptible && ctx.arg.androidPackDynRelocs) {
+    Err(ctx) << "M68k IFUNC does not support Android packed relocations";
+    return false;
+  }
+  if (!ctx.target->iRelativeRel) {
+    Err(ctx) << "M68k does not support GNU IFUNC symbol " << &target
+             << " without -m m68kchickenos and a matching runtime";
+    return false;
+  }
+  return true;
+}
+
 template <class ELFT, class RelTy>
 void M68k::scanSectionImpl(InputSectionBase &sec, Relocs<RelTy> rels,
                            unsigned shard) {
@@ -75,22 +96,8 @@ void M68k::scanSectionImpl(InputSectionBase &sec, Relocs<RelTy> rels,
     RelType type = rel.getType(false);
     int64_t addend = rs.getAddend<ELFT>(rel, type);
     Symbol &target = sec.getFile<ELFT>()->getSymbol(rel.getSymbol(false));
-    // The generic ifunc-noplt path can emit a symbol-zero R_68K_32 for a
-    // local ifunc, which neither identifies the resolver nor is valid here.
-    if (type != R_68K_NONE && target.isGnuIFunc() && ctx.arg.zIfuncNoplt) {
-      Err(ctx) << "M68k does not support -z ifunc-noplt";
+    if (!validateM68kIfunc(ctx, type, target))
       continue;
-    }
-    if (type != R_68K_NONE && target.isGnuIFunc() &&
-        !target.isPreemptible && ctx.arg.androidPackDynRelocs) {
-      Err(ctx) << "M68k IFUNC does not support Android packed relocations";
-      continue;
-    }
-    if (type != R_68K_NONE && target.isGnuIFunc() && !iRelativeRel) {
-      Err(ctx) << "M68k does not support GNU IFUNC symbol " << &target
-               << " without -m m68kchickenos and a matching runtime";
-      continue;
-    }
     if (type == R_68K_TLS_LE8 || type == R_68K_TLS_LE16 ||
         type == R_68K_TLS_LE32) {
       uint32_t symIdx = rel.getSymbol(false);

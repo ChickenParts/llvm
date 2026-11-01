@@ -1176,6 +1176,8 @@ void RelocScan::scanEhSection(EhInputSection &s) {
     if (offset == uint64_t(-1))
       continue;
     Symbol *sym = r.sym;
+    if (ctx.arg.emachine == EM_68K && !validateM68kIfunc(ctx, r.type, *sym))
+      continue;
     if (sym->isUndefined() &&
         maybeReportUndefined(cast<Undefined>(*sym), offset))
       continue;
