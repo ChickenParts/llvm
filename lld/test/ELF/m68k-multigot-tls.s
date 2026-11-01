@@ -8,18 +8,18 @@
 # RUN: ld.lld --got=multigot -shared --pack-dyn-relocs=relr --section-start=.text=0x1000 --section-start=.got=0x3000 --section-start=.data=0x5000 %t.o -o %t.relr.so
 # RUN: llvm-objdump -s -j .text -j .got %t.relr.so | FileCheck --check-prefix=DATA %s
 
-## The GOTPC value is 0x302c - 0x1000. The following slot offsets point to
-## 0x3020, 0x3024, 0x3028, 0x302c and 0x3034 respectively.
+## The GOTPC value is 0x3028 - 0x1000. The following slot offsets point to
+## 0x301c, 0x3020, 0x3024, 0x3028 and 0x3030 respectively.
 # DATA: Contents of section .text:
-# DATA-NEXT: 1000 0000202c fff4fff8 fffc0000 0008
+# DATA-NEXT: 1000 00002028 fff4fff8 fffc0000 0008
 # DATA: Contents of section .got:
-# DATA: 3020 00000000 00005000 00000000 00000000
-# REL: 0x3024 R_68K_RELATIVE - 0x5000
-# REL: 0x3034 R_68K_TLS_DTPMOD32 - 0x0
-# REL: 0x3020 R_68K_GLOB_DAT shared 0x0
-# REL: 0x3028 R_68K_TLS_TPREL32 tls 0x0
-# REL: 0x302C R_68K_TLS_DTPMOD32 tls 0x0
-# REL: 0x3030 R_68K_TLS_DTPREL32 tls 0x0
+# DATA: 3020 00005000 00000000 00000000 00000000
+# REL: 0x3020 R_68K_RELATIVE - 0x5000
+# REL: 0x3030 R_68K_TLS_DTPMOD32 - 0x0
+# REL: 0x301C R_68K_GLOB_DAT shared 0x0
+# REL: 0x3024 R_68K_TLS_TPREL32 tls 0x0
+# REL: 0x3028 R_68K_TLS_DTPMOD32 tls 0x0
+# REL: 0x302C R_68K_TLS_DTPREL32 tls 0x0
 .text
 .globl f
 f:

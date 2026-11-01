@@ -4,8 +4,8 @@
 # RUN: llvm-objdump -s -j .text %t.single.so | FileCheck --check-prefix=SINGLE %s
 # RUN: ld.lld --got=multigot -shared --section-start=.text=0x1000 --section-start=.got=0x3000 %t.o -o %t.multi.so
 # RUN: llvm-objdump -s -j .text %t.multi.so | FileCheck --check-prefix=MULTI %s
-# SINGLE: 1000 00002000 0004ffff e000
-# MULTI: 1000 00002008 0000ffff dff8
+# SINGLE: 1000 00002000 0000ffff e000
+# MULTI: 1000 00002004 0000ffff dffc
 ## For a local symbol the existing direct fallback is relative to the selected
 ## GOT base, and, as for other PLTOFF relocations, the addend is ignored.
 --- !ELF

@@ -837,7 +837,8 @@ uint64_t InputSectionBase::getRelocTargetVA(Ctx &ctx, const Relocation &r,
       case R_68K_GOTPCREL8:
       case R_68K_GOTPCREL16:
       case R_68K_GOTPCREL32:
-        if (r.sym == ctx.sym.globalOffsetTable)
+        // R_GOTONLY_PC materializes this input object's assigned GOT base.
+        if (r.expr == R_GOTONLY_PC)
           return ctx.in.got->getVA() + table.base + a - p;
         pc = true;
         break;

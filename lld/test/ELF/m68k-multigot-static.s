@@ -6,12 +6,13 @@
 # RUN: llvm-objdump -s -j .text -j .got %t.pie | FileCheck %s
 # RUN: llvm-readobj -r %t.pie | FileCheck --check-prefix=PIE %s
 # CHECK: Contents of section .text:
-# CHECK-NEXT: 1000 0000202c fff4fff8 fffc0000 0008
+# CHECK-NEXT: 1000 00002028 fff4fff8 fffc0000 0008
 # CHECK: Contents of section .got:
-# CHECK: 3020 00005000 00005004 ffff9000 00000001
-# CHECK-NEXT: 3030 ffff8000 00000001 00000000
-# PIE: 0x3020 R_68K_RELATIVE - 0x5000
-# PIE: 0x3024 R_68K_RELATIVE - 0x5004
+# CHECK: 3010 ffff8000 ffff9000 00005000 00005000
+# CHECK-NEXT: 3020 00005004 ffff9000 00000001 ffff8000
+# CHECK-NEXT: 3030 00000001 00000000
+# PIE: 0x301C R_68K_RELATIVE - 0x5000
+# PIE: 0x3020 R_68K_RELATIVE - 0x5004
 .text
 .globl _start
 _start:

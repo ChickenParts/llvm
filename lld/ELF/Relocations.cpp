@@ -1420,7 +1420,7 @@ static void buildM68kMultiGot(Ctx &ctx) {
         case R_68K_GOTPCREL8:
         case R_68K_GOTPCREL16:
         case R_68K_GOTPCREL32:
-          if (r.sym == ctx.sym.globalOffsetTable)
+          if (r.expr == R_GOTONLY_PC)
             continue;
           break;
         case R_68K_TLS_IE8:
