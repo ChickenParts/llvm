@@ -6,7 +6,7 @@
 
 define i32 @test1() nounwind {
 ; CHECK-LABEL: test1:
-; CHECK:       ; %bb.0: ; %entry
+; CHECK:       | %bb.0: | %entry
 ; CHECK-NEXT:    suba.l #20, %sp
 ; CHECK-NEXT:    move.l #5, (16,%sp)
 ; CHECK-NEXT:    move.l #4, (12,%sp)
@@ -26,7 +26,7 @@ declare void @test1_callee(i32 %a, i32 %b, i32 %c, i32 %d, i32 %e);
 
 define i16 @test2() nounwind {
 ; CHECK-LABEL: test2:
-; CHECK:       ; %bb.0: ; %entry
+; CHECK:       | %bb.0: | %entry
 ; CHECK-NEXT:    suba.l #20, %sp
 ; CHECK-NEXT:    move.l #5, (16,%sp)
 ; CHECK-NEXT:    move.l #4, (12,%sp)
@@ -46,7 +46,7 @@ declare void @test2_callee(i16 %a, i16 %b, i16 %c, i16 %d, i16 %e);
 
 define i8 @test3() nounwind {
 ; CHECK-LABEL: test3:
-; CHECK:       ; %bb.0: ; %entry
+; CHECK:       | %bb.0: | %entry
 ; CHECK-NEXT:    suba.l #20, %sp
 ; CHECK-NEXT:    move.l #5, (16,%sp)
 ; CHECK-NEXT:    move.l #4, (12,%sp)

@@ -1,13 +1,13 @@
-; RUN: not llvm-mc -triple=m68k -mcpu=M68040 -show-encoding %s 2>&1 | FileCheck %s
+# RUN: not llvm-mc -triple=m68k -mcpu=M68040 -show-encoding %s 2>&1 | FileCheck %s
 
-; Source-format arithmetic requires an effective-address source, and the
-; destination must remain an FPU data register.
+# Source-format arithmetic requires an effective-address source, and the
+# destination must remain an FPU data register.
 fadd.s %fp0, %fp1
-; CHECK: error: invalid operand for instruction
+# CHECK: error: invalid operand for instruction
 fadd.l #9, %d2
-; CHECK: error: invalid operand for instruction
+# CHECK: error: invalid operand for instruction
 
-; This bounded batch supports D-register and immediate integer sources;
-; byte memory sources remain outside its MC surface.
+# This bounded batch supports D-register and immediate integer sources;
+# byte memory sources remain outside its MC surface.
 fadd.b (%a0), %fp1
-; CHECK: error: invalid operand for instruction
+# CHECK: error: invalid operand for instruction

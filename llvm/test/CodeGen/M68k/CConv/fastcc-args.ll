@@ -5,7 +5,7 @@
 ; C Call passes all arguments on stack ...
 define fastcc void @test1(ptr nocapture %out, i32 %in) nounwind {
 ; CHECK-LABEL: test1:
-; CHECK:       ; %bb.0: ; %entry
+; CHECK:       | %bb.0: | %entry
 ; CHECK-NEXT:    move.l %d0, (%a0)
 ; CHECK-NEXT:    rts
 entry:
@@ -15,7 +15,7 @@ entry:
 
 define fastcc void @test2(ptr nocapture %pOut, ptr nocapture %pIn) nounwind {
 ; CHECK-LABEL: test2:
-; CHECK:       ; %bb.0: ; %entry
+; CHECK:       | %bb.0: | %entry
 ; CHECK-NEXT:    move.l (%a1), (%a0)
 ; CHECK-NEXT:    rts
 entry:
@@ -26,7 +26,7 @@ entry:
 
 define fastcc i32 @test3(i32 %a, i32 %b, i32 %c, i32 %d, i32 %e) nounwind {
 ; CHECK-LABEL: test3:
-; CHECK:       ; %bb.0:
+; CHECK:       | %bb.0:
 ; CHECK-NEXT:    add.l %d1, %d0
 ; CHECK-NEXT:    add.l %a0, %d0
 ; CHECK-NEXT:    add.l %a1, %d0

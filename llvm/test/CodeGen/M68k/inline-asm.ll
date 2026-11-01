@@ -9,64 +9,64 @@
 define void @constant_constraints() {
 ; CHECK-LABEL: constant_constraints:
 ; CHECK:         .cfi_startproc
-; CHECK-NEXT:  ; %bb.0: ; %entry
-; CHECK-NEXT:    ;APP
+; CHECK-NEXT:  | %bb.0: | %entry
+; CHECK-NEXT:    |APP
 ; CHECK-NEXT:    move.l #1, %d1
-; CHECK-NEXT:    ;NO_APP
-; CHECK-NEXT:    ;APP
+; CHECK-NEXT:    |NO_APP
+; CHECK-NEXT:    |APP
 ; CHECK-NEXT:    move.l #8, %d1
-; CHECK-NEXT:    ;NO_APP
-; CHECK-NEXT:    ;APP
+; CHECK-NEXT:    |NO_APP
+; CHECK-NEXT:    |APP
 ; CHECK-NEXT:    move.l #-32768, %d1
-; CHECK-NEXT:    ;NO_APP
-; CHECK-NEXT:    ;APP
+; CHECK-NEXT:    |NO_APP
+; CHECK-NEXT:    |APP
 ; CHECK-NEXT:    move.l #32767, %d1
-; CHECK-NEXT:    ;NO_APP
-; CHECK-NEXT:    ;APP
+; CHECK-NEXT:    |NO_APP
+; CHECK-NEXT:    |APP
 ; CHECK-NEXT:    move.l #-129, %d1
-; CHECK-NEXT:    ;NO_APP
-; CHECK-NEXT:    ;APP
+; CHECK-NEXT:    |NO_APP
+; CHECK-NEXT:    |APP
 ; CHECK-NEXT:    move.l #128, %d1
-; CHECK-NEXT:    ;NO_APP
-; CHECK-NEXT:    ;APP
+; CHECK-NEXT:    |NO_APP
+; CHECK-NEXT:    |APP
 ; CHECK-NEXT:    move.l #-8, %d1
-; CHECK-NEXT:    ;NO_APP
-; CHECK-NEXT:    ;APP
+; CHECK-NEXT:    |NO_APP
+; CHECK-NEXT:    |APP
 ; CHECK-NEXT:    move.l #-1, %d1
-; CHECK-NEXT:    ;NO_APP
-; CHECK-NEXT:    ;APP
+; CHECK-NEXT:    |NO_APP
+; CHECK-NEXT:    |APP
 ; CHECK-NEXT:    move.l #-257, %d1
-; CHECK-NEXT:    ;NO_APP
-; CHECK-NEXT:    ;APP
+; CHECK-NEXT:    |NO_APP
+; CHECK-NEXT:    |APP
 ; CHECK-NEXT:    move.l #256, %d1
-; CHECK-NEXT:    ;NO_APP
-; CHECK-NEXT:    ;APP
+; CHECK-NEXT:    |NO_APP
+; CHECK-NEXT:    |APP
 ; CHECK-NEXT:    move.l #24, %d1
-; CHECK-NEXT:    ;NO_APP
-; CHECK-NEXT:    ;APP
+; CHECK-NEXT:    |NO_APP
+; CHECK-NEXT:    |APP
 ; CHECK-NEXT:    move.l #31, %d1
-; CHECK-NEXT:    ;NO_APP
-; CHECK-NEXT:    ;APP
+; CHECK-NEXT:    |NO_APP
+; CHECK-NEXT:    |APP
 ; CHECK-NEXT:    move.l #16, %d1
-; CHECK-NEXT:    ;NO_APP
-; CHECK-NEXT:    ;APP
+; CHECK-NEXT:    |NO_APP
+; CHECK-NEXT:    |APP
 ; CHECK-NEXT:    move.l #8, %d1
-; CHECK-NEXT:    ;NO_APP
-; CHECK-NEXT:    ;APP
+; CHECK-NEXT:    |NO_APP
+; CHECK-NEXT:    |APP
 ; CHECK-NEXT:    move.l #15, %d1
-; CHECK-NEXT:    ;NO_APP
-; CHECK-NEXT:    ;APP
+; CHECK-NEXT:    |NO_APP
+; CHECK-NEXT:    |APP
 ; CHECK-NEXT:    move.l #0, %d1
-; CHECK-NEXT:    ;NO_APP
-; CHECK-NEXT:    ;APP
+; CHECK-NEXT:    |NO_APP
+; CHECK-NEXT:    |APP
 ; CHECK-NEXT:    move.l #1, %d1
-; CHECK-NEXT:    ;NO_APP
-; CHECK-NEXT:    ;APP
+; CHECK-NEXT:    |NO_APP
+; CHECK-NEXT:    |APP
 ; CHECK-NEXT:    move.l #-32769, %d1
-; CHECK-NEXT:    ;NO_APP
-; CHECK-NEXT:    ;APP
+; CHECK-NEXT:    |NO_APP
+; CHECK-NEXT:    |APP
 ; CHECK-NEXT:    move.l #32768, %d1
-; CHECK-NEXT:    ;NO_APP
+; CHECK-NEXT:    |NO_APP
 ; CHECK-NEXT:    rts
 entry:
   call void asm sideeffect "move.l $0, %d1", "I"(i32 1)
@@ -94,20 +94,20 @@ entry:
 define void @register_constraints() {
 ; CHECK-LABEL: register_constraints:
 ; CHECK:         .cfi_startproc
-; CHECK-NEXT:  ; %bb.0: ; %entry
+; CHECK-NEXT:  | %bb.0: | %entry
 ; CHECK-NEXT:    suba.l #4, %sp
 ; CHECK-NEXT:    .cfi_def_cfa_offset -8
-; CHECK-NEXT:    ;APP
+; CHECK-NEXT:    |APP
 ; CHECK-NEXT:    move.l #94, %d0
-; CHECK-NEXT:    ;NO_APP
+; CHECK-NEXT:    |NO_APP
 ; CHECK-NEXT:    move.l %d0, (0,%sp)
-; CHECK-NEXT:    ;APP
+; CHECK-NEXT:    |APP
 ; CHECK-NEXT:    move.l #87, %d0
-; CHECK-NEXT:    ;NO_APP
+; CHECK-NEXT:    |NO_APP
 ; CHECK-NEXT:    move.l %d0, (0,%sp)
-; CHECK-NEXT:    ;APP
+; CHECK-NEXT:    |APP
 ; CHECK-NEXT:    move.l #66, %a0
-; CHECK-NEXT:    ;NO_APP
+; CHECK-NEXT:    |NO_APP
 ; CHECK-NEXT:    move.l %a0, (0,%sp)
 ; CHECK-NEXT:    adda.l #4, %sp
 ; CHECK-NEXT:    rts
@@ -125,22 +125,22 @@ entry:
 define void @memory_constraints() {
 ; CHECK-LABEL: memory_constraints:
 ; CHECK:         .cfi_startproc
-; CHECK-NEXT:  ; %bb.0: ; %entry
+; CHECK-NEXT:  | %bb.0: | %entry
 ; CHECK-NEXT:    suba.l #4, %sp
 ; CHECK-NEXT:    .cfi_def_cfa_offset -8
-; CHECK-NEXT:    ;APP
+; CHECK-NEXT:    |APP
 ; CHECK-NEXT:    move.l (0,%sp), %d1
-; CHECK-NEXT:    ;NO_APP
-; CHECK-NEXT:    ;APP
+; CHECK-NEXT:    |NO_APP
+; CHECK-NEXT:    |APP
 ; CHECK-NEXT:    move.l (g,%pc), %d2
-; CHECK-NEXT:    ;NO_APP
+; CHECK-NEXT:    |NO_APP
 ; CHECK-NEXT:    lea (0,%sp), %a0
-; CHECK-NEXT:    ;APP
+; CHECK-NEXT:    |APP
 ; CHECK-NEXT:    move.l (%a0), %d3
-; CHECK-NEXT:    ;NO_APP
-; CHECK-NEXT:    ;APP
+; CHECK-NEXT:    |NO_APP
+; CHECK-NEXT:    |APP
 ; CHECK-NEXT:    move.l (0,%sp), %d4
-; CHECK-NEXT:    ;NO_APP
+; CHECK-NEXT:    |NO_APP
 ; CHECK-NEXT:    adda.l #4, %sp
 ; CHECK-NEXT:    rts
 entry:
@@ -155,13 +155,13 @@ entry:
 define void @move_immediate_to_status_registers() {
 ; CHECK-LABEL: move_immediate_to_status_registers:
 ; CHECK:         .cfi_startproc
-; CHECK-NEXT:  ; %bb.0: ; %entry
-; CHECK-NEXT:    ;APP
+; CHECK-NEXT:  | %bb.0: | %entry
+; CHECK-NEXT:    |APP
 ; CHECK-NEXT:    move.w #9984, %sr
-; CHECK-NEXT:    ;NO_APP
-; CHECK-NEXT:    ;APP
+; CHECK-NEXT:    |NO_APP
+; CHECK-NEXT:    |APP
 ; CHECK-NEXT:    move.w #1235, %ccr
-; CHECK-NEXT:    ;NO_APP
+; CHECK-NEXT:    |NO_APP
 ; CHECK-NEXT:    rts
 entry:
   call void asm sideeffect "move.w #0x2700,%sr", ""()

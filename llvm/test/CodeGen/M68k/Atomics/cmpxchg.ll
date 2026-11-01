@@ -7,9 +7,9 @@
 
 define i1 @cmpxchg_i8_monotonic_monotonic(i8 %cmp, i8 %new, ptr %mem) nounwind {
 ; NO-ATOMIC-LABEL: cmpxchg_i8_monotonic_monotonic:
-; NO-ATOMIC:       ; %bb.0:
+; NO-ATOMIC:       | %bb.0:
 ; NO-ATOMIC-NEXT:    suba.l #20, %sp
-; NO-ATOMIC-NEXT:    movem.l %d2, (16,%sp) ; 8-byte Folded Spill
+; NO-ATOMIC-NEXT:    movem.l %d2, (16,%sp) | 8-byte Folded Spill
 ; NO-ATOMIC-NEXT:    moveq #0, %d0
 ; NO-ATOMIC-NEXT:    move.b (31,%sp), %d0
 ; NO-ATOMIC-NEXT:    move.l %d0, (8,%sp)
@@ -22,14 +22,14 @@ define i1 @cmpxchg_i8_monotonic_monotonic(i8 %cmp, i8 %new, ptr %mem) nounwind {
 ; NO-ATOMIC-NEXT:    jsr __sync_val_compare_and_swap_1
 ; NO-ATOMIC-NEXT:    cmp.b %d2, %d0
 ; NO-ATOMIC-NEXT:    seq %d0
-; NO-ATOMIC-NEXT:    movem.l (16,%sp), %d2 ; 8-byte Folded Reload
+; NO-ATOMIC-NEXT:    movem.l (16,%sp), %d2 | 8-byte Folded Reload
 ; NO-ATOMIC-NEXT:    adda.l #20, %sp
 ; NO-ATOMIC-NEXT:    rts
 ;
 ; ATOMIC-LABEL: cmpxchg_i8_monotonic_monotonic:
-; ATOMIC:       ; %bb.0:
+; ATOMIC:       | %bb.0:
 ; ATOMIC-NEXT:    suba.l #4, %sp
-; ATOMIC-NEXT:    movem.l %d2, (0,%sp) ; 8-byte Folded Spill
+; ATOMIC-NEXT:    movem.l %d2, (0,%sp) | 8-byte Folded Spill
 ; ATOMIC-NEXT:    move.l (16,%sp), %a0
 ; ATOMIC-NEXT:    move.b (15,%sp), %d0
 ; ATOMIC-NEXT:    move.b (11,%sp), %d1
@@ -37,7 +37,7 @@ define i1 @cmpxchg_i8_monotonic_monotonic(i8 %cmp, i8 %new, ptr %mem) nounwind {
 ; ATOMIC-NEXT:    cas.b %d2, %d0, (%a0)
 ; ATOMIC-NEXT:    cmp.b %d1, %d2
 ; ATOMIC-NEXT:    seq %d0
-; ATOMIC-NEXT:    movem.l (0,%sp), %d2 ; 8-byte Folded Reload
+; ATOMIC-NEXT:    movem.l (0,%sp), %d2 | 8-byte Folded Reload
 ; ATOMIC-NEXT:    adda.l #4, %sp
 ; ATOMIC-NEXT:    rts
   %res = cmpxchg ptr %mem, i8 %cmp, i8 %new monotonic monotonic
@@ -47,7 +47,7 @@ define i1 @cmpxchg_i8_monotonic_monotonic(i8 %cmp, i8 %new, ptr %mem) nounwind {
 
 define i16 @cmpxchg_i16_release_monotonic(i16 %cmp, i16 %new, ptr %mem) nounwind {
 ; NO-ATOMIC-LABEL: cmpxchg_i16_release_monotonic:
-; NO-ATOMIC:       ; %bb.0:
+; NO-ATOMIC:       | %bb.0:
 ; NO-ATOMIC-NEXT:    suba.l #12, %sp
 ; NO-ATOMIC-NEXT:    moveq #0, %d0
 ; NO-ATOMIC-NEXT:    move.w (22,%sp), %d0
@@ -62,7 +62,7 @@ define i16 @cmpxchg_i16_release_monotonic(i16 %cmp, i16 %new, ptr %mem) nounwind
 ; NO-ATOMIC-NEXT:    rts
 ;
 ; ATOMIC-LABEL: cmpxchg_i16_release_monotonic:
-; ATOMIC:       ; %bb.0:
+; ATOMIC:       | %bb.0:
 ; ATOMIC-NEXT:    move.l (12,%sp), %a0
 ; ATOMIC-NEXT:    move.w (10,%sp), %d1
 ; ATOMIC-NEXT:    move.w (6,%sp), %d0
@@ -75,7 +75,7 @@ define i16 @cmpxchg_i16_release_monotonic(i16 %cmp, i16 %new, ptr %mem) nounwind
 
 define i32 @cmpxchg_i32_release_acquire(i32 %cmp, i32 %new, ptr %mem) nounwind {
 ; NO-ATOMIC-LABEL: cmpxchg_i32_release_acquire:
-; NO-ATOMIC:       ; %bb.0:
+; NO-ATOMIC:       | %bb.0:
 ; NO-ATOMIC-NEXT:    suba.l #12, %sp
 ; NO-ATOMIC-NEXT:    move.l (20,%sp), %d0
 ; NO-ATOMIC-NEXT:    move.l %d0, (8,%sp)
@@ -88,7 +88,7 @@ define i32 @cmpxchg_i32_release_acquire(i32 %cmp, i32 %new, ptr %mem) nounwind {
 ; NO-ATOMIC-NEXT:    rts
 ;
 ; ATOMIC-LABEL: cmpxchg_i32_release_acquire:
-; ATOMIC:       ; %bb.0:
+; ATOMIC:       | %bb.0:
 ; ATOMIC-NEXT:    move.l (12,%sp), %a0
 ; ATOMIC-NEXT:    move.l (8,%sp), %d1
 ; ATOMIC-NEXT:    move.l (4,%sp), %d0
@@ -101,7 +101,7 @@ define i32 @cmpxchg_i32_release_acquire(i32 %cmp, i32 %new, ptr %mem) nounwind {
 
 define i64 @cmpxchg_i64_seqcst_seqcst(i64 %cmp, i64 %new, ptr %mem) nounwind {
 ; NO-ATOMIC-LABEL: cmpxchg_i64_seqcst_seqcst:
-; NO-ATOMIC:       ; %bb.0:
+; NO-ATOMIC:       | %bb.0:
 ; NO-ATOMIC-NEXT:    suba.l #36, %sp
 ; NO-ATOMIC-NEXT:    move.l (44,%sp), (32,%sp)
 ; NO-ATOMIC-NEXT:    move.l (40,%sp), (28,%sp)
@@ -122,7 +122,7 @@ define i64 @cmpxchg_i64_seqcst_seqcst(i64 %cmp, i64 %new, ptr %mem) nounwind {
 ; NO-ATOMIC-NEXT:    rts
 ;
 ; ATOMIC-LABEL: cmpxchg_i64_seqcst_seqcst:
-; ATOMIC:       ; %bb.0:
+; ATOMIC:       | %bb.0:
 ; ATOMIC-NEXT:    suba.l #36, %sp
 ; ATOMIC-NEXT:    move.l (44,%sp), (32,%sp)
 ; ATOMIC-NEXT:    move.l (40,%sp), (28,%sp)

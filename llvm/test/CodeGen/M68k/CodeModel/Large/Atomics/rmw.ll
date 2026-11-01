@@ -13,7 +13,7 @@
 define i8 @atomicrmw_add_i8(i8 %val, ptr %ptr) {
 ; NO-ATOMIC-000-LABEL: atomicrmw_add_i8:
 ; NO-ATOMIC-000:         .cfi_startproc
-; NO-ATOMIC-000-NEXT:  ; %bb.0:
+; NO-ATOMIC-000-NEXT:  | %bb.0:
 ; NO-ATOMIC-000-NEXT:    suba.l #12, %sp
 ; NO-ATOMIC-000-NEXT:    .cfi_def_cfa_offset -16
 ; NO-ATOMIC-000-NEXT:    moveq #0, %d0
@@ -27,7 +27,7 @@ define i8 @atomicrmw_add_i8(i8 %val, ptr %ptr) {
 ;
 ; NO-ATOMIC-010-LABEL: atomicrmw_add_i8:
 ; NO-ATOMIC-010:         .cfi_startproc
-; NO-ATOMIC-010-NEXT:  ; %bb.0:
+; NO-ATOMIC-010-NEXT:  | %bb.0:
 ; NO-ATOMIC-010-NEXT:    suba.l #12, %sp
 ; NO-ATOMIC-010-NEXT:    .cfi_def_cfa_offset -16
 ; NO-ATOMIC-010-NEXT:    moveq #0, %d0
@@ -41,7 +41,7 @@ define i8 @atomicrmw_add_i8(i8 %val, ptr %ptr) {
 ;
 ; NO-ATOMIC-PIC-000-LABEL: atomicrmw_add_i8:
 ; NO-ATOMIC-PIC-000:         .cfi_startproc
-; NO-ATOMIC-PIC-000-NEXT:  ; %bb.0:
+; NO-ATOMIC-PIC-000-NEXT:  | %bb.0:
 ; NO-ATOMIC-PIC-000-NEXT:    suba.l #12, %sp
 ; NO-ATOMIC-PIC-000-NEXT:    .cfi_def_cfa_offset -16
 ; NO-ATOMIC-PIC-000-NEXT:    moveq #0, %d0
@@ -55,7 +55,7 @@ define i8 @atomicrmw_add_i8(i8 %val, ptr %ptr) {
 ;
 ; NO-ATOMIC-PIC-010-LABEL: atomicrmw_add_i8:
 ; NO-ATOMIC-PIC-010:         .cfi_startproc
-; NO-ATOMIC-PIC-010-NEXT:  ; %bb.0:
+; NO-ATOMIC-PIC-010-NEXT:  | %bb.0:
 ; NO-ATOMIC-PIC-010-NEXT:    suba.l #12, %sp
 ; NO-ATOMIC-PIC-010-NEXT:    .cfi_def_cfa_offset -16
 ; NO-ATOMIC-PIC-010-NEXT:    moveq #0, %d0
@@ -69,16 +69,16 @@ define i8 @atomicrmw_add_i8(i8 %val, ptr %ptr) {
 ;
 ; ATOMIC-LABEL: atomicrmw_add_i8:
 ; ATOMIC:         .cfi_startproc
-; ATOMIC-NEXT:  ; %bb.0:
+; ATOMIC-NEXT:  | %bb.0:
 ; ATOMIC-NEXT:    suba.l #8, %sp
 ; ATOMIC-NEXT:    .cfi_def_cfa_offset -12
-; ATOMIC-NEXT:    movem.l %d2-%d3, (0,%sp) ; 12-byte Folded Spill
+; ATOMIC-NEXT:    movem.l %d2-%d3, (0,%sp) | 12-byte Folded Spill
 ; ATOMIC-NEXT:    move.b (15,%sp), %d1
 ; ATOMIC-NEXT:    move.l (16,%sp), %a0
 ; ATOMIC-NEXT:    move.b (%a0), %d2
 ; ATOMIC-NEXT:    move.b %d2, %d0
-; ATOMIC-NEXT:  .LBB0_1: ; %atomicrmw.start
-; ATOMIC-NEXT:    ; =>This Inner Loop Header: Depth=1
+; ATOMIC-NEXT:  .LBB0_1: | %atomicrmw.start
+; ATOMIC-NEXT:    | =>This Inner Loop Header: Depth=1
 ; ATOMIC-NEXT:    move.b %d2, %d3
 ; ATOMIC-NEXT:    add.b %d1, %d3
 ; ATOMIC-NEXT:    cas.b %d0, %d3, (%a0)
@@ -90,23 +90,23 @@ define i8 @atomicrmw_add_i8(i8 %val, ptr %ptr) {
 ; ATOMIC-NEXT:    move.b %d0, %d2
 ; ATOMIC-NEXT:    move.w %d3, %ccr
 ; ATOMIC-NEXT:    beq .LBB0_1
-; ATOMIC-NEXT:  ; %bb.2: ; %atomicrmw.end
-; ATOMIC-NEXT:    movem.l (0,%sp), %d2-%d3 ; 12-byte Folded Reload
+; ATOMIC-NEXT:  | %bb.2: | %atomicrmw.end
+; ATOMIC-NEXT:    movem.l (0,%sp), %d2-%d3 | 12-byte Folded Reload
 ; ATOMIC-NEXT:    adda.l #8, %sp
 ; ATOMIC-NEXT:    rts
 ;
 ; ATOMIC-PIC-LABEL: atomicrmw_add_i8:
 ; ATOMIC-PIC:         .cfi_startproc
-; ATOMIC-PIC-NEXT:  ; %bb.0:
+; ATOMIC-PIC-NEXT:  | %bb.0:
 ; ATOMIC-PIC-NEXT:    suba.l #8, %sp
 ; ATOMIC-PIC-NEXT:    .cfi_def_cfa_offset -12
-; ATOMIC-PIC-NEXT:    movem.l %d2-%d3, (0,%sp) ; 12-byte Folded Spill
+; ATOMIC-PIC-NEXT:    movem.l %d2-%d3, (0,%sp) | 12-byte Folded Spill
 ; ATOMIC-PIC-NEXT:    move.b (15,%sp), %d1
 ; ATOMIC-PIC-NEXT:    move.l (16,%sp), %a0
 ; ATOMIC-PIC-NEXT:    move.b (%a0), %d2
 ; ATOMIC-PIC-NEXT:    move.b %d2, %d0
-; ATOMIC-PIC-NEXT:  .LBB0_1: ; %atomicrmw.start
-; ATOMIC-PIC-NEXT:    ; =>This Inner Loop Header: Depth=1
+; ATOMIC-PIC-NEXT:  .LBB0_1: | %atomicrmw.start
+; ATOMIC-PIC-NEXT:    | =>This Inner Loop Header: Depth=1
 ; ATOMIC-PIC-NEXT:    move.b %d2, %d3
 ; ATOMIC-PIC-NEXT:    add.b %d1, %d3
 ; ATOMIC-PIC-NEXT:    cas.b %d0, %d3, (%a0)
@@ -118,8 +118,8 @@ define i8 @atomicrmw_add_i8(i8 %val, ptr %ptr) {
 ; ATOMIC-PIC-NEXT:    move.b %d0, %d2
 ; ATOMIC-PIC-NEXT:    move.w %d3, %ccr
 ; ATOMIC-PIC-NEXT:    beq .LBB0_1
-; ATOMIC-PIC-NEXT:  ; %bb.2: ; %atomicrmw.end
-; ATOMIC-PIC-NEXT:    movem.l (0,%sp), %d2-%d3 ; 12-byte Folded Reload
+; ATOMIC-PIC-NEXT:  | %bb.2: | %atomicrmw.end
+; ATOMIC-PIC-NEXT:    movem.l (0,%sp), %d2-%d3 | 12-byte Folded Reload
 ; ATOMIC-PIC-NEXT:    adda.l #8, %sp
 ; ATOMIC-PIC-NEXT:    rts
   %old = atomicrmw add ptr %ptr, i8 %val monotonic
@@ -129,7 +129,7 @@ define i8 @atomicrmw_add_i8(i8 %val, ptr %ptr) {
 define i16 @atomicrmw_sub_i16(i16 %val, ptr %ptr) {
 ; NO-ATOMIC-000-LABEL: atomicrmw_sub_i16:
 ; NO-ATOMIC-000:         .cfi_startproc
-; NO-ATOMIC-000-NEXT:  ; %bb.0:
+; NO-ATOMIC-000-NEXT:  | %bb.0:
 ; NO-ATOMIC-000-NEXT:    suba.l #12, %sp
 ; NO-ATOMIC-000-NEXT:    .cfi_def_cfa_offset -16
 ; NO-ATOMIC-000-NEXT:    moveq #0, %d0
@@ -143,7 +143,7 @@ define i16 @atomicrmw_sub_i16(i16 %val, ptr %ptr) {
 ;
 ; NO-ATOMIC-010-LABEL: atomicrmw_sub_i16:
 ; NO-ATOMIC-010:         .cfi_startproc
-; NO-ATOMIC-010-NEXT:  ; %bb.0:
+; NO-ATOMIC-010-NEXT:  | %bb.0:
 ; NO-ATOMIC-010-NEXT:    suba.l #12, %sp
 ; NO-ATOMIC-010-NEXT:    .cfi_def_cfa_offset -16
 ; NO-ATOMIC-010-NEXT:    moveq #0, %d0
@@ -157,7 +157,7 @@ define i16 @atomicrmw_sub_i16(i16 %val, ptr %ptr) {
 ;
 ; NO-ATOMIC-PIC-000-LABEL: atomicrmw_sub_i16:
 ; NO-ATOMIC-PIC-000:         .cfi_startproc
-; NO-ATOMIC-PIC-000-NEXT:  ; %bb.0:
+; NO-ATOMIC-PIC-000-NEXT:  | %bb.0:
 ; NO-ATOMIC-PIC-000-NEXT:    suba.l #12, %sp
 ; NO-ATOMIC-PIC-000-NEXT:    .cfi_def_cfa_offset -16
 ; NO-ATOMIC-PIC-000-NEXT:    moveq #0, %d0
@@ -171,7 +171,7 @@ define i16 @atomicrmw_sub_i16(i16 %val, ptr %ptr) {
 ;
 ; NO-ATOMIC-PIC-010-LABEL: atomicrmw_sub_i16:
 ; NO-ATOMIC-PIC-010:         .cfi_startproc
-; NO-ATOMIC-PIC-010-NEXT:  ; %bb.0:
+; NO-ATOMIC-PIC-010-NEXT:  | %bb.0:
 ; NO-ATOMIC-PIC-010-NEXT:    suba.l #12, %sp
 ; NO-ATOMIC-PIC-010-NEXT:    .cfi_def_cfa_offset -16
 ; NO-ATOMIC-PIC-010-NEXT:    moveq #0, %d0
@@ -185,16 +185,16 @@ define i16 @atomicrmw_sub_i16(i16 %val, ptr %ptr) {
 ;
 ; ATOMIC-LABEL: atomicrmw_sub_i16:
 ; ATOMIC:         .cfi_startproc
-; ATOMIC-NEXT:  ; %bb.0:
+; ATOMIC-NEXT:  | %bb.0:
 ; ATOMIC-NEXT:    suba.l #8, %sp
 ; ATOMIC-NEXT:    .cfi_def_cfa_offset -12
-; ATOMIC-NEXT:    movem.l %d2-%d3, (0,%sp) ; 12-byte Folded Spill
+; ATOMIC-NEXT:    movem.l %d2-%d3, (0,%sp) | 12-byte Folded Spill
 ; ATOMIC-NEXT:    move.w (14,%sp), %d1
 ; ATOMIC-NEXT:    move.l (16,%sp), %a0
 ; ATOMIC-NEXT:    move.w (%a0), %d2
 ; ATOMIC-NEXT:    move.w %d2, %d0
-; ATOMIC-NEXT:  .LBB1_1: ; %atomicrmw.start
-; ATOMIC-NEXT:    ; =>This Inner Loop Header: Depth=1
+; ATOMIC-NEXT:  .LBB1_1: | %atomicrmw.start
+; ATOMIC-NEXT:    | =>This Inner Loop Header: Depth=1
 ; ATOMIC-NEXT:    move.w %d2, %d3
 ; ATOMIC-NEXT:    sub.w %d1, %d3
 ; ATOMIC-NEXT:    cas.w %d0, %d3, (%a0)
@@ -206,23 +206,23 @@ define i16 @atomicrmw_sub_i16(i16 %val, ptr %ptr) {
 ; ATOMIC-NEXT:    move.w %d0, %d2
 ; ATOMIC-NEXT:    move.w %d3, %ccr
 ; ATOMIC-NEXT:    beq .LBB1_1
-; ATOMIC-NEXT:  ; %bb.2: ; %atomicrmw.end
-; ATOMIC-NEXT:    movem.l (0,%sp), %d2-%d3 ; 12-byte Folded Reload
+; ATOMIC-NEXT:  | %bb.2: | %atomicrmw.end
+; ATOMIC-NEXT:    movem.l (0,%sp), %d2-%d3 | 12-byte Folded Reload
 ; ATOMIC-NEXT:    adda.l #8, %sp
 ; ATOMIC-NEXT:    rts
 ;
 ; ATOMIC-PIC-LABEL: atomicrmw_sub_i16:
 ; ATOMIC-PIC:         .cfi_startproc
-; ATOMIC-PIC-NEXT:  ; %bb.0:
+; ATOMIC-PIC-NEXT:  | %bb.0:
 ; ATOMIC-PIC-NEXT:    suba.l #8, %sp
 ; ATOMIC-PIC-NEXT:    .cfi_def_cfa_offset -12
-; ATOMIC-PIC-NEXT:    movem.l %d2-%d3, (0,%sp) ; 12-byte Folded Spill
+; ATOMIC-PIC-NEXT:    movem.l %d2-%d3, (0,%sp) | 12-byte Folded Spill
 ; ATOMIC-PIC-NEXT:    move.w (14,%sp), %d1
 ; ATOMIC-PIC-NEXT:    move.l (16,%sp), %a0
 ; ATOMIC-PIC-NEXT:    move.w (%a0), %d2
 ; ATOMIC-PIC-NEXT:    move.w %d2, %d0
-; ATOMIC-PIC-NEXT:  .LBB1_1: ; %atomicrmw.start
-; ATOMIC-PIC-NEXT:    ; =>This Inner Loop Header: Depth=1
+; ATOMIC-PIC-NEXT:  .LBB1_1: | %atomicrmw.start
+; ATOMIC-PIC-NEXT:    | =>This Inner Loop Header: Depth=1
 ; ATOMIC-PIC-NEXT:    move.w %d2, %d3
 ; ATOMIC-PIC-NEXT:    sub.w %d1, %d3
 ; ATOMIC-PIC-NEXT:    cas.w %d0, %d3, (%a0)
@@ -234,8 +234,8 @@ define i16 @atomicrmw_sub_i16(i16 %val, ptr %ptr) {
 ; ATOMIC-PIC-NEXT:    move.w %d0, %d2
 ; ATOMIC-PIC-NEXT:    move.w %d3, %ccr
 ; ATOMIC-PIC-NEXT:    beq .LBB1_1
-; ATOMIC-PIC-NEXT:  ; %bb.2: ; %atomicrmw.end
-; ATOMIC-PIC-NEXT:    movem.l (0,%sp), %d2-%d3 ; 12-byte Folded Reload
+; ATOMIC-PIC-NEXT:  | %bb.2: | %atomicrmw.end
+; ATOMIC-PIC-NEXT:    movem.l (0,%sp), %d2-%d3 | 12-byte Folded Reload
 ; ATOMIC-PIC-NEXT:    adda.l #8, %sp
 ; ATOMIC-PIC-NEXT:    rts
   %old = atomicrmw sub ptr %ptr, i16 %val acquire
@@ -245,7 +245,7 @@ define i16 @atomicrmw_sub_i16(i16 %val, ptr %ptr) {
 define i32 @atomicrmw_and_i32(i32 %val, ptr %ptr) {
 ; NO-ATOMIC-000-LABEL: atomicrmw_and_i32:
 ; NO-ATOMIC-000:         .cfi_startproc
-; NO-ATOMIC-000-NEXT:  ; %bb.0:
+; NO-ATOMIC-000-NEXT:  | %bb.0:
 ; NO-ATOMIC-000-NEXT:    suba.l #12, %sp
 ; NO-ATOMIC-000-NEXT:    .cfi_def_cfa_offset -16
 ; NO-ATOMIC-000-NEXT:    move.l (16,%sp), %d0
@@ -258,7 +258,7 @@ define i32 @atomicrmw_and_i32(i32 %val, ptr %ptr) {
 ;
 ; NO-ATOMIC-010-LABEL: atomicrmw_and_i32:
 ; NO-ATOMIC-010:         .cfi_startproc
-; NO-ATOMIC-010-NEXT:  ; %bb.0:
+; NO-ATOMIC-010-NEXT:  | %bb.0:
 ; NO-ATOMIC-010-NEXT:    suba.l #12, %sp
 ; NO-ATOMIC-010-NEXT:    .cfi_def_cfa_offset -16
 ; NO-ATOMIC-010-NEXT:    move.l (16,%sp), %d0
@@ -271,7 +271,7 @@ define i32 @atomicrmw_and_i32(i32 %val, ptr %ptr) {
 ;
 ; NO-ATOMIC-PIC-000-LABEL: atomicrmw_and_i32:
 ; NO-ATOMIC-PIC-000:         .cfi_startproc
-; NO-ATOMIC-PIC-000-NEXT:  ; %bb.0:
+; NO-ATOMIC-PIC-000-NEXT:  | %bb.0:
 ; NO-ATOMIC-PIC-000-NEXT:    suba.l #12, %sp
 ; NO-ATOMIC-PIC-000-NEXT:    .cfi_def_cfa_offset -16
 ; NO-ATOMIC-PIC-000-NEXT:    move.l (16,%sp), %d0
@@ -284,7 +284,7 @@ define i32 @atomicrmw_and_i32(i32 %val, ptr %ptr) {
 ;
 ; NO-ATOMIC-PIC-010-LABEL: atomicrmw_and_i32:
 ; NO-ATOMIC-PIC-010:         .cfi_startproc
-; NO-ATOMIC-PIC-010-NEXT:  ; %bb.0:
+; NO-ATOMIC-PIC-010-NEXT:  | %bb.0:
 ; NO-ATOMIC-PIC-010-NEXT:    suba.l #12, %sp
 ; NO-ATOMIC-PIC-010-NEXT:    .cfi_def_cfa_offset -16
 ; NO-ATOMIC-PIC-010-NEXT:    move.l (16,%sp), %d0
@@ -297,16 +297,16 @@ define i32 @atomicrmw_and_i32(i32 %val, ptr %ptr) {
 ;
 ; ATOMIC-LABEL: atomicrmw_and_i32:
 ; ATOMIC:         .cfi_startproc
-; ATOMIC-NEXT:  ; %bb.0:
+; ATOMIC-NEXT:  | %bb.0:
 ; ATOMIC-NEXT:    suba.l #8, %sp
 ; ATOMIC-NEXT:    .cfi_def_cfa_offset -12
-; ATOMIC-NEXT:    movem.l %d2-%d3, (0,%sp) ; 12-byte Folded Spill
+; ATOMIC-NEXT:    movem.l %d2-%d3, (0,%sp) | 12-byte Folded Spill
 ; ATOMIC-NEXT:    move.l (12,%sp), %d1
 ; ATOMIC-NEXT:    move.l (16,%sp), %a0
 ; ATOMIC-NEXT:    move.l (%a0), %d2
 ; ATOMIC-NEXT:    move.l %d2, %d0
-; ATOMIC-NEXT:  .LBB2_1: ; %atomicrmw.start
-; ATOMIC-NEXT:    ; =>This Inner Loop Header: Depth=1
+; ATOMIC-NEXT:  .LBB2_1: | %atomicrmw.start
+; ATOMIC-NEXT:    | =>This Inner Loop Header: Depth=1
 ; ATOMIC-NEXT:    move.l %d2, %d3
 ; ATOMIC-NEXT:    and.l %d1, %d3
 ; ATOMIC-NEXT:    cas.l %d0, %d3, (%a0)
@@ -318,23 +318,23 @@ define i32 @atomicrmw_and_i32(i32 %val, ptr %ptr) {
 ; ATOMIC-NEXT:    move.l %d0, %d2
 ; ATOMIC-NEXT:    move.w %d3, %ccr
 ; ATOMIC-NEXT:    beq .LBB2_1
-; ATOMIC-NEXT:  ; %bb.2: ; %atomicrmw.end
-; ATOMIC-NEXT:    movem.l (0,%sp), %d2-%d3 ; 12-byte Folded Reload
+; ATOMIC-NEXT:  | %bb.2: | %atomicrmw.end
+; ATOMIC-NEXT:    movem.l (0,%sp), %d2-%d3 | 12-byte Folded Reload
 ; ATOMIC-NEXT:    adda.l #8, %sp
 ; ATOMIC-NEXT:    rts
 ;
 ; ATOMIC-PIC-LABEL: atomicrmw_and_i32:
 ; ATOMIC-PIC:         .cfi_startproc
-; ATOMIC-PIC-NEXT:  ; %bb.0:
+; ATOMIC-PIC-NEXT:  | %bb.0:
 ; ATOMIC-PIC-NEXT:    suba.l #8, %sp
 ; ATOMIC-PIC-NEXT:    .cfi_def_cfa_offset -12
-; ATOMIC-PIC-NEXT:    movem.l %d2-%d3, (0,%sp) ; 12-byte Folded Spill
+; ATOMIC-PIC-NEXT:    movem.l %d2-%d3, (0,%sp) | 12-byte Folded Spill
 ; ATOMIC-PIC-NEXT:    move.l (12,%sp), %d1
 ; ATOMIC-PIC-NEXT:    move.l (16,%sp), %a0
 ; ATOMIC-PIC-NEXT:    move.l (%a0), %d2
 ; ATOMIC-PIC-NEXT:    move.l %d2, %d0
-; ATOMIC-PIC-NEXT:  .LBB2_1: ; %atomicrmw.start
-; ATOMIC-PIC-NEXT:    ; =>This Inner Loop Header: Depth=1
+; ATOMIC-PIC-NEXT:  .LBB2_1: | %atomicrmw.start
+; ATOMIC-PIC-NEXT:    | =>This Inner Loop Header: Depth=1
 ; ATOMIC-PIC-NEXT:    move.l %d2, %d3
 ; ATOMIC-PIC-NEXT:    and.l %d1, %d3
 ; ATOMIC-PIC-NEXT:    cas.l %d0, %d3, (%a0)
@@ -346,8 +346,8 @@ define i32 @atomicrmw_and_i32(i32 %val, ptr %ptr) {
 ; ATOMIC-PIC-NEXT:    move.l %d0, %d2
 ; ATOMIC-PIC-NEXT:    move.w %d3, %ccr
 ; ATOMIC-PIC-NEXT:    beq .LBB2_1
-; ATOMIC-PIC-NEXT:  ; %bb.2: ; %atomicrmw.end
-; ATOMIC-PIC-NEXT:    movem.l (0,%sp), %d2-%d3 ; 12-byte Folded Reload
+; ATOMIC-PIC-NEXT:  | %bb.2: | %atomicrmw.end
+; ATOMIC-PIC-NEXT:    movem.l (0,%sp), %d2-%d3 | 12-byte Folded Reload
 ; ATOMIC-PIC-NEXT:    adda.l #8, %sp
 ; ATOMIC-PIC-NEXT:    rts
   %old = atomicrmw and ptr %ptr, i32 %val seq_cst
@@ -357,7 +357,7 @@ define i32 @atomicrmw_and_i32(i32 %val, ptr %ptr) {
 define i64 @atomicrmw_xor_i64(i64 %val, ptr %ptr) {
 ; NO-ATOMIC-000-LABEL: atomicrmw_xor_i64:
 ; NO-ATOMIC-000:         .cfi_startproc
-; NO-ATOMIC-000-NEXT:  ; %bb.0:
+; NO-ATOMIC-000-NEXT:  | %bb.0:
 ; NO-ATOMIC-000-NEXT:    suba.l #20, %sp
 ; NO-ATOMIC-000-NEXT:    .cfi_def_cfa_offset -24
 ; NO-ATOMIC-000-NEXT:    move.l (28,%sp), %d0
@@ -373,7 +373,7 @@ define i64 @atomicrmw_xor_i64(i64 %val, ptr %ptr) {
 ;
 ; NO-ATOMIC-010-LABEL: atomicrmw_xor_i64:
 ; NO-ATOMIC-010:         .cfi_startproc
-; NO-ATOMIC-010-NEXT:  ; %bb.0:
+; NO-ATOMIC-010-NEXT:  | %bb.0:
 ; NO-ATOMIC-010-NEXT:    suba.l #20, %sp
 ; NO-ATOMIC-010-NEXT:    .cfi_def_cfa_offset -24
 ; NO-ATOMIC-010-NEXT:    move.l (28,%sp), %d0
@@ -389,7 +389,7 @@ define i64 @atomicrmw_xor_i64(i64 %val, ptr %ptr) {
 ;
 ; NO-ATOMIC-PIC-000-LABEL: atomicrmw_xor_i64:
 ; NO-ATOMIC-PIC-000:         .cfi_startproc
-; NO-ATOMIC-PIC-000-NEXT:  ; %bb.0:
+; NO-ATOMIC-PIC-000-NEXT:  | %bb.0:
 ; NO-ATOMIC-PIC-000-NEXT:    suba.l #20, %sp
 ; NO-ATOMIC-PIC-000-NEXT:    .cfi_def_cfa_offset -24
 ; NO-ATOMIC-PIC-000-NEXT:    move.l (28,%sp), %d0
@@ -405,7 +405,7 @@ define i64 @atomicrmw_xor_i64(i64 %val, ptr %ptr) {
 ;
 ; NO-ATOMIC-PIC-010-LABEL: atomicrmw_xor_i64:
 ; NO-ATOMIC-PIC-010:         .cfi_startproc
-; NO-ATOMIC-PIC-010-NEXT:  ; %bb.0:
+; NO-ATOMIC-PIC-010-NEXT:  | %bb.0:
 ; NO-ATOMIC-PIC-010-NEXT:    suba.l #20, %sp
 ; NO-ATOMIC-PIC-010-NEXT:    .cfi_def_cfa_offset -24
 ; NO-ATOMIC-PIC-010-NEXT:    move.l (28,%sp), %d0
@@ -421,7 +421,7 @@ define i64 @atomicrmw_xor_i64(i64 %val, ptr %ptr) {
 ;
 ; ATOMIC-LABEL: atomicrmw_xor_i64:
 ; ATOMIC:         .cfi_startproc
-; ATOMIC-NEXT:  ; %bb.0:
+; ATOMIC-NEXT:  | %bb.0:
 ; ATOMIC-NEXT:    suba.l #20, %sp
 ; ATOMIC-NEXT:    .cfi_def_cfa_offset -24
 ; ATOMIC-NEXT:    move.l (28,%sp), %d0
@@ -437,7 +437,7 @@ define i64 @atomicrmw_xor_i64(i64 %val, ptr %ptr) {
 ;
 ; ATOMIC-PIC-LABEL: atomicrmw_xor_i64:
 ; ATOMIC-PIC:         .cfi_startproc
-; ATOMIC-PIC-NEXT:  ; %bb.0:
+; ATOMIC-PIC-NEXT:  | %bb.0:
 ; ATOMIC-PIC-NEXT:    suba.l #20, %sp
 ; ATOMIC-PIC-NEXT:    .cfi_def_cfa_offset -24
 ; ATOMIC-PIC-NEXT:    move.l (28,%sp), %d0
@@ -457,7 +457,7 @@ define i64 @atomicrmw_xor_i64(i64 %val, ptr %ptr) {
 define i8 @atomicrmw_or_i8(i8 %val, ptr %ptr) {
 ; NO-ATOMIC-000-LABEL: atomicrmw_or_i8:
 ; NO-ATOMIC-000:         .cfi_startproc
-; NO-ATOMIC-000-NEXT:  ; %bb.0:
+; NO-ATOMIC-000-NEXT:  | %bb.0:
 ; NO-ATOMIC-000-NEXT:    suba.l #12, %sp
 ; NO-ATOMIC-000-NEXT:    .cfi_def_cfa_offset -16
 ; NO-ATOMIC-000-NEXT:    moveq #0, %d0
@@ -471,7 +471,7 @@ define i8 @atomicrmw_or_i8(i8 %val, ptr %ptr) {
 ;
 ; NO-ATOMIC-010-LABEL: atomicrmw_or_i8:
 ; NO-ATOMIC-010:         .cfi_startproc
-; NO-ATOMIC-010-NEXT:  ; %bb.0:
+; NO-ATOMIC-010-NEXT:  | %bb.0:
 ; NO-ATOMIC-010-NEXT:    suba.l #12, %sp
 ; NO-ATOMIC-010-NEXT:    .cfi_def_cfa_offset -16
 ; NO-ATOMIC-010-NEXT:    moveq #0, %d0
@@ -485,7 +485,7 @@ define i8 @atomicrmw_or_i8(i8 %val, ptr %ptr) {
 ;
 ; NO-ATOMIC-PIC-000-LABEL: atomicrmw_or_i8:
 ; NO-ATOMIC-PIC-000:         .cfi_startproc
-; NO-ATOMIC-PIC-000-NEXT:  ; %bb.0:
+; NO-ATOMIC-PIC-000-NEXT:  | %bb.0:
 ; NO-ATOMIC-PIC-000-NEXT:    suba.l #12, %sp
 ; NO-ATOMIC-PIC-000-NEXT:    .cfi_def_cfa_offset -16
 ; NO-ATOMIC-PIC-000-NEXT:    moveq #0, %d0
@@ -499,7 +499,7 @@ define i8 @atomicrmw_or_i8(i8 %val, ptr %ptr) {
 ;
 ; NO-ATOMIC-PIC-010-LABEL: atomicrmw_or_i8:
 ; NO-ATOMIC-PIC-010:         .cfi_startproc
-; NO-ATOMIC-PIC-010-NEXT:  ; %bb.0:
+; NO-ATOMIC-PIC-010-NEXT:  | %bb.0:
 ; NO-ATOMIC-PIC-010-NEXT:    suba.l #12, %sp
 ; NO-ATOMIC-PIC-010-NEXT:    .cfi_def_cfa_offset -16
 ; NO-ATOMIC-PIC-010-NEXT:    moveq #0, %d0
@@ -513,16 +513,16 @@ define i8 @atomicrmw_or_i8(i8 %val, ptr %ptr) {
 ;
 ; ATOMIC-LABEL: atomicrmw_or_i8:
 ; ATOMIC:         .cfi_startproc
-; ATOMIC-NEXT:  ; %bb.0:
+; ATOMIC-NEXT:  | %bb.0:
 ; ATOMIC-NEXT:    suba.l #8, %sp
 ; ATOMIC-NEXT:    .cfi_def_cfa_offset -12
-; ATOMIC-NEXT:    movem.l %d2-%d3, (0,%sp) ; 12-byte Folded Spill
+; ATOMIC-NEXT:    movem.l %d2-%d3, (0,%sp) | 12-byte Folded Spill
 ; ATOMIC-NEXT:    move.b (15,%sp), %d1
 ; ATOMIC-NEXT:    move.l (16,%sp), %a0
 ; ATOMIC-NEXT:    move.b (%a0), %d2
 ; ATOMIC-NEXT:    move.b %d2, %d0
-; ATOMIC-NEXT:  .LBB4_1: ; %atomicrmw.start
-; ATOMIC-NEXT:    ; =>This Inner Loop Header: Depth=1
+; ATOMIC-NEXT:  .LBB4_1: | %atomicrmw.start
+; ATOMIC-NEXT:    | =>This Inner Loop Header: Depth=1
 ; ATOMIC-NEXT:    move.b %d2, %d3
 ; ATOMIC-NEXT:    or.b %d1, %d3
 ; ATOMIC-NEXT:    cas.b %d0, %d3, (%a0)
@@ -534,23 +534,23 @@ define i8 @atomicrmw_or_i8(i8 %val, ptr %ptr) {
 ; ATOMIC-NEXT:    move.b %d0, %d2
 ; ATOMIC-NEXT:    move.w %d3, %ccr
 ; ATOMIC-NEXT:    beq .LBB4_1
-; ATOMIC-NEXT:  ; %bb.2: ; %atomicrmw.end
-; ATOMIC-NEXT:    movem.l (0,%sp), %d2-%d3 ; 12-byte Folded Reload
+; ATOMIC-NEXT:  | %bb.2: | %atomicrmw.end
+; ATOMIC-NEXT:    movem.l (0,%sp), %d2-%d3 | 12-byte Folded Reload
 ; ATOMIC-NEXT:    adda.l #8, %sp
 ; ATOMIC-NEXT:    rts
 ;
 ; ATOMIC-PIC-LABEL: atomicrmw_or_i8:
 ; ATOMIC-PIC:         .cfi_startproc
-; ATOMIC-PIC-NEXT:  ; %bb.0:
+; ATOMIC-PIC-NEXT:  | %bb.0:
 ; ATOMIC-PIC-NEXT:    suba.l #8, %sp
 ; ATOMIC-PIC-NEXT:    .cfi_def_cfa_offset -12
-; ATOMIC-PIC-NEXT:    movem.l %d2-%d3, (0,%sp) ; 12-byte Folded Spill
+; ATOMIC-PIC-NEXT:    movem.l %d2-%d3, (0,%sp) | 12-byte Folded Spill
 ; ATOMIC-PIC-NEXT:    move.b (15,%sp), %d1
 ; ATOMIC-PIC-NEXT:    move.l (16,%sp), %a0
 ; ATOMIC-PIC-NEXT:    move.b (%a0), %d2
 ; ATOMIC-PIC-NEXT:    move.b %d2, %d0
-; ATOMIC-PIC-NEXT:  .LBB4_1: ; %atomicrmw.start
-; ATOMIC-PIC-NEXT:    ; =>This Inner Loop Header: Depth=1
+; ATOMIC-PIC-NEXT:  .LBB4_1: | %atomicrmw.start
+; ATOMIC-PIC-NEXT:    | =>This Inner Loop Header: Depth=1
 ; ATOMIC-PIC-NEXT:    move.b %d2, %d3
 ; ATOMIC-PIC-NEXT:    or.b %d1, %d3
 ; ATOMIC-PIC-NEXT:    cas.b %d0, %d3, (%a0)
@@ -562,8 +562,8 @@ define i8 @atomicrmw_or_i8(i8 %val, ptr %ptr) {
 ; ATOMIC-PIC-NEXT:    move.b %d0, %d2
 ; ATOMIC-PIC-NEXT:    move.w %d3, %ccr
 ; ATOMIC-PIC-NEXT:    beq .LBB4_1
-; ATOMIC-PIC-NEXT:  ; %bb.2: ; %atomicrmw.end
-; ATOMIC-PIC-NEXT:    movem.l (0,%sp), %d2-%d3 ; 12-byte Folded Reload
+; ATOMIC-PIC-NEXT:  | %bb.2: | %atomicrmw.end
+; ATOMIC-PIC-NEXT:    movem.l (0,%sp), %d2-%d3 | 12-byte Folded Reload
 ; ATOMIC-PIC-NEXT:    adda.l #8, %sp
 ; ATOMIC-PIC-NEXT:    rts
   %old = atomicrmw or ptr %ptr, i8 %val monotonic
@@ -573,10 +573,10 @@ define i8 @atomicrmw_or_i8(i8 %val, ptr %ptr) {
 define i16 @atmoicrmw_nand_i16(i16 %val, ptr %ptr) {
 ; NO-ATOMIC-000-LABEL: atmoicrmw_nand_i16:
 ; NO-ATOMIC-000:         .cfi_startproc
-; NO-ATOMIC-000-NEXT:  ; %bb.0:
+; NO-ATOMIC-000-NEXT:  | %bb.0:
 ; NO-ATOMIC-000-NEXT:    suba.l #12, %sp
 ; NO-ATOMIC-000-NEXT:    .cfi_def_cfa_offset -16
-; NO-ATOMIC-000-NEXT:    movem.l %d2, (8,%sp) ; 8-byte Folded Spill
+; NO-ATOMIC-000-NEXT:    movem.l %d2, (8,%sp) | 8-byte Folded Spill
 ; NO-ATOMIC-000-NEXT:    move.w (18,%sp), %d2
 ; NO-ATOMIC-000-NEXT:    moveq #0, %d0
 ; NO-ATOMIC-000-NEXT:    move.w %d2, %d0
@@ -585,16 +585,16 @@ define i16 @atmoicrmw_nand_i16(i16 %val, ptr %ptr) {
 ; NO-ATOMIC-000-NEXT:    move.l %d0, (%sp)
 ; NO-ATOMIC-000-NEXT:    jsr __sync_fetch_and_nand_2
 ; NO-ATOMIC-000-NEXT:    move.w %d2, %d0
-; NO-ATOMIC-000-NEXT:    movem.l (8,%sp), %d2 ; 8-byte Folded Reload
+; NO-ATOMIC-000-NEXT:    movem.l (8,%sp), %d2 | 8-byte Folded Reload
 ; NO-ATOMIC-000-NEXT:    adda.l #12, %sp
 ; NO-ATOMIC-000-NEXT:    rts
 ;
 ; NO-ATOMIC-010-LABEL: atmoicrmw_nand_i16:
 ; NO-ATOMIC-010:         .cfi_startproc
-; NO-ATOMIC-010-NEXT:  ; %bb.0:
+; NO-ATOMIC-010-NEXT:  | %bb.0:
 ; NO-ATOMIC-010-NEXT:    suba.l #12, %sp
 ; NO-ATOMIC-010-NEXT:    .cfi_def_cfa_offset -16
-; NO-ATOMIC-010-NEXT:    movem.l %d2, (8,%sp) ; 8-byte Folded Spill
+; NO-ATOMIC-010-NEXT:    movem.l %d2, (8,%sp) | 8-byte Folded Spill
 ; NO-ATOMIC-010-NEXT:    move.w (18,%sp), %d2
 ; NO-ATOMIC-010-NEXT:    moveq #0, %d0
 ; NO-ATOMIC-010-NEXT:    move.w %d2, %d0
@@ -603,16 +603,16 @@ define i16 @atmoicrmw_nand_i16(i16 %val, ptr %ptr) {
 ; NO-ATOMIC-010-NEXT:    move.l %d0, (%sp)
 ; NO-ATOMIC-010-NEXT:    jsr __sync_fetch_and_nand_2
 ; NO-ATOMIC-010-NEXT:    move.w %d2, %d0
-; NO-ATOMIC-010-NEXT:    movem.l (8,%sp), %d2 ; 8-byte Folded Reload
+; NO-ATOMIC-010-NEXT:    movem.l (8,%sp), %d2 | 8-byte Folded Reload
 ; NO-ATOMIC-010-NEXT:    adda.l #12, %sp
 ; NO-ATOMIC-010-NEXT:    rts
 ;
 ; NO-ATOMIC-PIC-000-LABEL: atmoicrmw_nand_i16:
 ; NO-ATOMIC-PIC-000:         .cfi_startproc
-; NO-ATOMIC-PIC-000-NEXT:  ; %bb.0:
+; NO-ATOMIC-PIC-000-NEXT:  | %bb.0:
 ; NO-ATOMIC-PIC-000-NEXT:    suba.l #12, %sp
 ; NO-ATOMIC-PIC-000-NEXT:    .cfi_def_cfa_offset -16
-; NO-ATOMIC-PIC-000-NEXT:    movem.l %d2, (8,%sp) ; 8-byte Folded Spill
+; NO-ATOMIC-PIC-000-NEXT:    movem.l %d2, (8,%sp) | 8-byte Folded Spill
 ; NO-ATOMIC-PIC-000-NEXT:    move.w (18,%sp), %d2
 ; NO-ATOMIC-PIC-000-NEXT:    moveq #0, %d0
 ; NO-ATOMIC-PIC-000-NEXT:    move.w %d2, %d0
@@ -621,16 +621,16 @@ define i16 @atmoicrmw_nand_i16(i16 %val, ptr %ptr) {
 ; NO-ATOMIC-PIC-000-NEXT:    move.l %d0, (%sp)
 ; NO-ATOMIC-PIC-000-NEXT:    jsr (__sync_fetch_and_nand_2@PLT,%pc)
 ; NO-ATOMIC-PIC-000-NEXT:    move.w %d2, %d0
-; NO-ATOMIC-PIC-000-NEXT:    movem.l (8,%sp), %d2 ; 8-byte Folded Reload
+; NO-ATOMIC-PIC-000-NEXT:    movem.l (8,%sp), %d2 | 8-byte Folded Reload
 ; NO-ATOMIC-PIC-000-NEXT:    adda.l #12, %sp
 ; NO-ATOMIC-PIC-000-NEXT:    rts
 ;
 ; NO-ATOMIC-PIC-010-LABEL: atmoicrmw_nand_i16:
 ; NO-ATOMIC-PIC-010:         .cfi_startproc
-; NO-ATOMIC-PIC-010-NEXT:  ; %bb.0:
+; NO-ATOMIC-PIC-010-NEXT:  | %bb.0:
 ; NO-ATOMIC-PIC-010-NEXT:    suba.l #12, %sp
 ; NO-ATOMIC-PIC-010-NEXT:    .cfi_def_cfa_offset -16
-; NO-ATOMIC-PIC-010-NEXT:    movem.l %d2, (8,%sp) ; 8-byte Folded Spill
+; NO-ATOMIC-PIC-010-NEXT:    movem.l %d2, (8,%sp) | 8-byte Folded Spill
 ; NO-ATOMIC-PIC-010-NEXT:    move.w (18,%sp), %d2
 ; NO-ATOMIC-PIC-010-NEXT:    moveq #0, %d0
 ; NO-ATOMIC-PIC-010-NEXT:    move.w %d2, %d0
@@ -639,22 +639,22 @@ define i16 @atmoicrmw_nand_i16(i16 %val, ptr %ptr) {
 ; NO-ATOMIC-PIC-010-NEXT:    move.l %d0, (%sp)
 ; NO-ATOMIC-PIC-010-NEXT:    jsr (__sync_fetch_and_nand_2@PLT,%pc)
 ; NO-ATOMIC-PIC-010-NEXT:    move.w %d2, %d0
-; NO-ATOMIC-PIC-010-NEXT:    movem.l (8,%sp), %d2 ; 8-byte Folded Reload
+; NO-ATOMIC-PIC-010-NEXT:    movem.l (8,%sp), %d2 | 8-byte Folded Reload
 ; NO-ATOMIC-PIC-010-NEXT:    adda.l #12, %sp
 ; NO-ATOMIC-PIC-010-NEXT:    rts
 ;
 ; ATOMIC-LABEL: atmoicrmw_nand_i16:
 ; ATOMIC:         .cfi_startproc
-; ATOMIC-NEXT:  ; %bb.0:
+; ATOMIC-NEXT:  | %bb.0:
 ; ATOMIC-NEXT:    suba.l #8, %sp
 ; ATOMIC-NEXT:    .cfi_def_cfa_offset -12
-; ATOMIC-NEXT:    movem.l %d2-%d3, (0,%sp) ; 12-byte Folded Spill
+; ATOMIC-NEXT:    movem.l %d2-%d3, (0,%sp) | 12-byte Folded Spill
 ; ATOMIC-NEXT:    move.w (14,%sp), %d0
 ; ATOMIC-NEXT:    move.l (16,%sp), %a0
 ; ATOMIC-NEXT:    move.w (%a0), %d2
 ; ATOMIC-NEXT:    move.w %d2, %d1
-; ATOMIC-NEXT:  .LBB5_1: ; %atomicrmw.start
-; ATOMIC-NEXT:    ; =>This Inner Loop Header: Depth=1
+; ATOMIC-NEXT:  .LBB5_1: | %atomicrmw.start
+; ATOMIC-NEXT:    | =>This Inner Loop Header: Depth=1
 ; ATOMIC-NEXT:    move.w %d2, %d3
 ; ATOMIC-NEXT:    and.w %d0, %d3
 ; ATOMIC-NEXT:    not.w %d3
@@ -667,23 +667,23 @@ define i16 @atmoicrmw_nand_i16(i16 %val, ptr %ptr) {
 ; ATOMIC-NEXT:    move.w %d1, %d2
 ; ATOMIC-NEXT:    move.w %d3, %ccr
 ; ATOMIC-NEXT:    beq .LBB5_1
-; ATOMIC-NEXT:  ; %bb.2: ; %atomicrmw.end
-; ATOMIC-NEXT:    movem.l (0,%sp), %d2-%d3 ; 12-byte Folded Reload
+; ATOMIC-NEXT:  | %bb.2: | %atomicrmw.end
+; ATOMIC-NEXT:    movem.l (0,%sp), %d2-%d3 | 12-byte Folded Reload
 ; ATOMIC-NEXT:    adda.l #8, %sp
 ; ATOMIC-NEXT:    rts
 ;
 ; ATOMIC-PIC-LABEL: atmoicrmw_nand_i16:
 ; ATOMIC-PIC:         .cfi_startproc
-; ATOMIC-PIC-NEXT:  ; %bb.0:
+; ATOMIC-PIC-NEXT:  | %bb.0:
 ; ATOMIC-PIC-NEXT:    suba.l #8, %sp
 ; ATOMIC-PIC-NEXT:    .cfi_def_cfa_offset -12
-; ATOMIC-PIC-NEXT:    movem.l %d2-%d3, (0,%sp) ; 12-byte Folded Spill
+; ATOMIC-PIC-NEXT:    movem.l %d2-%d3, (0,%sp) | 12-byte Folded Spill
 ; ATOMIC-PIC-NEXT:    move.w (14,%sp), %d0
 ; ATOMIC-PIC-NEXT:    move.l (16,%sp), %a0
 ; ATOMIC-PIC-NEXT:    move.w (%a0), %d2
 ; ATOMIC-PIC-NEXT:    move.w %d2, %d1
-; ATOMIC-PIC-NEXT:  .LBB5_1: ; %atomicrmw.start
-; ATOMIC-PIC-NEXT:    ; =>This Inner Loop Header: Depth=1
+; ATOMIC-PIC-NEXT:  .LBB5_1: | %atomicrmw.start
+; ATOMIC-PIC-NEXT:    | =>This Inner Loop Header: Depth=1
 ; ATOMIC-PIC-NEXT:    move.w %d2, %d3
 ; ATOMIC-PIC-NEXT:    and.w %d0, %d3
 ; ATOMIC-PIC-NEXT:    not.w %d3
@@ -696,8 +696,8 @@ define i16 @atmoicrmw_nand_i16(i16 %val, ptr %ptr) {
 ; ATOMIC-PIC-NEXT:    move.w %d1, %d2
 ; ATOMIC-PIC-NEXT:    move.w %d3, %ccr
 ; ATOMIC-PIC-NEXT:    beq .LBB5_1
-; ATOMIC-PIC-NEXT:  ; %bb.2: ; %atomicrmw.end
-; ATOMIC-PIC-NEXT:    movem.l (0,%sp), %d2-%d3 ; 12-byte Folded Reload
+; ATOMIC-PIC-NEXT:  | %bb.2: | %atomicrmw.end
+; ATOMIC-PIC-NEXT:    movem.l (0,%sp), %d2-%d3 | 12-byte Folded Reload
 ; ATOMIC-PIC-NEXT:    adda.l #8, %sp
 ; ATOMIC-PIC-NEXT:    rts
   %old = atomicrmw nand ptr %ptr, i16 %val seq_cst
@@ -707,7 +707,7 @@ define i16 @atmoicrmw_nand_i16(i16 %val, ptr %ptr) {
 define i32 @atomicrmw_min_i32(i32 %val, ptr %ptr) {
 ; NO-ATOMIC-000-LABEL: atomicrmw_min_i32:
 ; NO-ATOMIC-000:         .cfi_startproc
-; NO-ATOMIC-000-NEXT:  ; %bb.0:
+; NO-ATOMIC-000-NEXT:  | %bb.0:
 ; NO-ATOMIC-000-NEXT:    suba.l #12, %sp
 ; NO-ATOMIC-000-NEXT:    .cfi_def_cfa_offset -16
 ; NO-ATOMIC-000-NEXT:    move.l (16,%sp), %d0
@@ -720,7 +720,7 @@ define i32 @atomicrmw_min_i32(i32 %val, ptr %ptr) {
 ;
 ; NO-ATOMIC-010-LABEL: atomicrmw_min_i32:
 ; NO-ATOMIC-010:         .cfi_startproc
-; NO-ATOMIC-010-NEXT:  ; %bb.0:
+; NO-ATOMIC-010-NEXT:  | %bb.0:
 ; NO-ATOMIC-010-NEXT:    suba.l #12, %sp
 ; NO-ATOMIC-010-NEXT:    .cfi_def_cfa_offset -16
 ; NO-ATOMIC-010-NEXT:    move.l (16,%sp), %d0
@@ -733,7 +733,7 @@ define i32 @atomicrmw_min_i32(i32 %val, ptr %ptr) {
 ;
 ; NO-ATOMIC-PIC-000-LABEL: atomicrmw_min_i32:
 ; NO-ATOMIC-PIC-000:         .cfi_startproc
-; NO-ATOMIC-PIC-000-NEXT:  ; %bb.0:
+; NO-ATOMIC-PIC-000-NEXT:  | %bb.0:
 ; NO-ATOMIC-PIC-000-NEXT:    suba.l #12, %sp
 ; NO-ATOMIC-PIC-000-NEXT:    .cfi_def_cfa_offset -16
 ; NO-ATOMIC-PIC-000-NEXT:    move.l (16,%sp), %d0
@@ -746,7 +746,7 @@ define i32 @atomicrmw_min_i32(i32 %val, ptr %ptr) {
 ;
 ; NO-ATOMIC-PIC-010-LABEL: atomicrmw_min_i32:
 ; NO-ATOMIC-PIC-010:         .cfi_startproc
-; NO-ATOMIC-PIC-010-NEXT:  ; %bb.0:
+; NO-ATOMIC-PIC-010-NEXT:  | %bb.0:
 ; NO-ATOMIC-PIC-010-NEXT:    suba.l #12, %sp
 ; NO-ATOMIC-PIC-010-NEXT:    .cfi_def_cfa_offset -16
 ; NO-ATOMIC-PIC-010-NEXT:    move.l (16,%sp), %d0
@@ -759,16 +759,16 @@ define i32 @atomicrmw_min_i32(i32 %val, ptr %ptr) {
 ;
 ; ATOMIC-LABEL: atomicrmw_min_i32:
 ; ATOMIC:         .cfi_startproc
-; ATOMIC-NEXT:  ; %bb.0:
+; ATOMIC-NEXT:  | %bb.0:
 ; ATOMIC-NEXT:    suba.l #8, %sp
 ; ATOMIC-NEXT:    .cfi_def_cfa_offset -12
-; ATOMIC-NEXT:    movem.l %d2-%d3, (0,%sp) ; 12-byte Folded Spill
+; ATOMIC-NEXT:    movem.l %d2-%d3, (0,%sp) | 12-byte Folded Spill
 ; ATOMIC-NEXT:    move.l (12,%sp), %d1
 ; ATOMIC-NEXT:    move.l (16,%sp), %a0
 ; ATOMIC-NEXT:    move.l (%a0), %d2
 ; ATOMIC-NEXT:    bra .LBB6_1
-; ATOMIC-NEXT:  .LBB6_3: ; %atomicrmw.start
-; ATOMIC-NEXT:    ; in Loop: Header=BB6_1 Depth=1
+; ATOMIC-NEXT:  .LBB6_3: | %atomicrmw.start
+; ATOMIC-NEXT:    | in Loop: Header=BB6_1 Depth=1
 ; ATOMIC-NEXT:    move.l %d2, %d0
 ; ATOMIC-NEXT:    cas.l %d0, %d3, (%a0)
 ; ATOMIC-NEXT:    cmp.l %d2, %d0
@@ -779,34 +779,34 @@ define i32 @atomicrmw_min_i32(i32 %val, ptr %ptr) {
 ; ATOMIC-NEXT:    move.l %d0, %d2
 ; ATOMIC-NEXT:    move.w %d3, %ccr
 ; ATOMIC-NEXT:    bne .LBB6_4
-; ATOMIC-NEXT:  .LBB6_1: ; %atomicrmw.start
-; ATOMIC-NEXT:    ; =>This Inner Loop Header: Depth=1
+; ATOMIC-NEXT:  .LBB6_1: | %atomicrmw.start
+; ATOMIC-NEXT:    | =>This Inner Loop Header: Depth=1
 ; ATOMIC-NEXT:    cmp.l %d1, %d2
 ; ATOMIC-NEXT:    move.w %ccr, %d0
 ; ATOMIC-NEXT:    move.l %d2, %d3
 ; ATOMIC-NEXT:    move.w %d0, %ccr
 ; ATOMIC-NEXT:    ble .LBB6_3
-; ATOMIC-NEXT:  ; %bb.2: ; %atomicrmw.start
-; ATOMIC-NEXT:    ; in Loop: Header=BB6_1 Depth=1
+; ATOMIC-NEXT:  | %bb.2: | %atomicrmw.start
+; ATOMIC-NEXT:    | in Loop: Header=BB6_1 Depth=1
 ; ATOMIC-NEXT:    move.l %d1, %d3
 ; ATOMIC-NEXT:    bra .LBB6_3
-; ATOMIC-NEXT:  .LBB6_4: ; %atomicrmw.end
-; ATOMIC-NEXT:    movem.l (0,%sp), %d2-%d3 ; 12-byte Folded Reload
+; ATOMIC-NEXT:  .LBB6_4: | %atomicrmw.end
+; ATOMIC-NEXT:    movem.l (0,%sp), %d2-%d3 | 12-byte Folded Reload
 ; ATOMIC-NEXT:    adda.l #8, %sp
 ; ATOMIC-NEXT:    rts
 ;
 ; ATOMIC-PIC-LABEL: atomicrmw_min_i32:
 ; ATOMIC-PIC:         .cfi_startproc
-; ATOMIC-PIC-NEXT:  ; %bb.0:
+; ATOMIC-PIC-NEXT:  | %bb.0:
 ; ATOMIC-PIC-NEXT:    suba.l #8, %sp
 ; ATOMIC-PIC-NEXT:    .cfi_def_cfa_offset -12
-; ATOMIC-PIC-NEXT:    movem.l %d2-%d3, (0,%sp) ; 12-byte Folded Spill
+; ATOMIC-PIC-NEXT:    movem.l %d2-%d3, (0,%sp) | 12-byte Folded Spill
 ; ATOMIC-PIC-NEXT:    move.l (12,%sp), %d1
 ; ATOMIC-PIC-NEXT:    move.l (16,%sp), %a0
 ; ATOMIC-PIC-NEXT:    move.l (%a0), %d2
 ; ATOMIC-PIC-NEXT:    bra .LBB6_1
-; ATOMIC-PIC-NEXT:  .LBB6_3: ; %atomicrmw.start
-; ATOMIC-PIC-NEXT:    ; in Loop: Header=BB6_1 Depth=1
+; ATOMIC-PIC-NEXT:  .LBB6_3: | %atomicrmw.start
+; ATOMIC-PIC-NEXT:    | in Loop: Header=BB6_1 Depth=1
 ; ATOMIC-PIC-NEXT:    move.l %d2, %d0
 ; ATOMIC-PIC-NEXT:    cas.l %d0, %d3, (%a0)
 ; ATOMIC-PIC-NEXT:    cmp.l %d2, %d0
@@ -817,19 +817,19 @@ define i32 @atomicrmw_min_i32(i32 %val, ptr %ptr) {
 ; ATOMIC-PIC-NEXT:    move.l %d0, %d2
 ; ATOMIC-PIC-NEXT:    move.w %d3, %ccr
 ; ATOMIC-PIC-NEXT:    bne .LBB6_4
-; ATOMIC-PIC-NEXT:  .LBB6_1: ; %atomicrmw.start
-; ATOMIC-PIC-NEXT:    ; =>This Inner Loop Header: Depth=1
+; ATOMIC-PIC-NEXT:  .LBB6_1: | %atomicrmw.start
+; ATOMIC-PIC-NEXT:    | =>This Inner Loop Header: Depth=1
 ; ATOMIC-PIC-NEXT:    cmp.l %d1, %d2
 ; ATOMIC-PIC-NEXT:    move.w %ccr, %d0
 ; ATOMIC-PIC-NEXT:    move.l %d2, %d3
 ; ATOMIC-PIC-NEXT:    move.w %d0, %ccr
 ; ATOMIC-PIC-NEXT:    ble .LBB6_3
-; ATOMIC-PIC-NEXT:  ; %bb.2: ; %atomicrmw.start
-; ATOMIC-PIC-NEXT:    ; in Loop: Header=BB6_1 Depth=1
+; ATOMIC-PIC-NEXT:  | %bb.2: | %atomicrmw.start
+; ATOMIC-PIC-NEXT:    | in Loop: Header=BB6_1 Depth=1
 ; ATOMIC-PIC-NEXT:    move.l %d1, %d3
 ; ATOMIC-PIC-NEXT:    bra .LBB6_3
-; ATOMIC-PIC-NEXT:  .LBB6_4: ; %atomicrmw.end
-; ATOMIC-PIC-NEXT:    movem.l (0,%sp), %d2-%d3 ; 12-byte Folded Reload
+; ATOMIC-PIC-NEXT:  .LBB6_4: | %atomicrmw.end
+; ATOMIC-PIC-NEXT:    movem.l (0,%sp), %d2-%d3 | 12-byte Folded Reload
 ; ATOMIC-PIC-NEXT:    adda.l #8, %sp
 ; ATOMIC-PIC-NEXT:    rts
   %old = atomicrmw min ptr %ptr, i32 %val acquire
@@ -839,10 +839,10 @@ define i32 @atomicrmw_min_i32(i32 %val, ptr %ptr) {
 define i64 @atomicrmw_max_i64(i64 %val, ptr %ptr) {
 ; NO-ATOMIC-000-LABEL: atomicrmw_max_i64:
 ; NO-ATOMIC-000:         .cfi_startproc
-; NO-ATOMIC-000-NEXT:  ; %bb.0:
+; NO-ATOMIC-000-NEXT:  | %bb.0:
 ; NO-ATOMIC-000-NEXT:    suba.l #52, %sp
 ; NO-ATOMIC-000-NEXT:    .cfi_def_cfa_offset -56
-; NO-ATOMIC-000-NEXT:    movem.l %d2-%d5/%a2, (32,%sp) ; 24-byte Folded Spill
+; NO-ATOMIC-000-NEXT:    movem.l %d2-%d5/%a2, (32,%sp) | 24-byte Folded Spill
 ; NO-ATOMIC-000-NEXT:    move.l (64,%sp), %d3
 ; NO-ATOMIC-000-NEXT:    move.l %d3, (%sp)
 ; NO-ATOMIC-000-NEXT:    clr.l (4,%sp)
@@ -851,8 +851,8 @@ define i64 @atomicrmw_max_i64(i64 %val, ptr %ptr) {
 ; NO-ATOMIC-000-NEXT:    jsr __atomic_load_8
 ; NO-ATOMIC-000-NEXT:    lea (24,%sp), %a2
 ; NO-ATOMIC-000-NEXT:    bra .LBB7_1
-; NO-ATOMIC-000-NEXT:  .LBB7_3: ; %atomicrmw.start
-; NO-ATOMIC-000-NEXT:    ; in Loop: Header=BB7_1 Depth=1
+; NO-ATOMIC-000-NEXT:  .LBB7_3: | %atomicrmw.start
+; NO-ATOMIC-000-NEXT:    | in Loop: Header=BB7_1 Depth=1
 ; NO-ATOMIC-000-NEXT:    move.l %d1, (12,%sp)
 ; NO-ATOMIC-000-NEXT:    move.l %d0, (8,%sp)
 ; NO-ATOMIC-000-NEXT:    move.l #5, (20,%sp)
@@ -863,8 +863,8 @@ define i64 @atomicrmw_max_i64(i64 %val, ptr %ptr) {
 ; NO-ATOMIC-000-NEXT:    move.l (24,%sp), %d0
 ; NO-ATOMIC-000-NEXT:    cmpi.b #0, %d2
 ; NO-ATOMIC-000-NEXT:    bne .LBB7_4
-; NO-ATOMIC-000-NEXT:  .LBB7_1: ; %atomicrmw.start
-; NO-ATOMIC-000-NEXT:    ; =>This Inner Loop Header: Depth=1
+; NO-ATOMIC-000-NEXT:  .LBB7_1: | %atomicrmw.start
+; NO-ATOMIC-000-NEXT:    | =>This Inner Loop Header: Depth=1
 ; NO-ATOMIC-000-NEXT:    move.l %d0, (24,%sp)
 ; NO-ATOMIC-000-NEXT:    move.l %d1, (28,%sp)
 ; NO-ATOMIC-000-NEXT:    move.l %d3, (%sp)
@@ -878,22 +878,22 @@ define i64 @atomicrmw_max_i64(i64 %val, ptr %ptr) {
 ; NO-ATOMIC-000-NEXT:    slt %d2
 ; NO-ATOMIC-000-NEXT:    cmpi.b #0, %d2
 ; NO-ATOMIC-000-NEXT:    bne .LBB7_3
-; NO-ATOMIC-000-NEXT:  ; %bb.2: ; %atomicrmw.start
-; NO-ATOMIC-000-NEXT:    ; in Loop: Header=BB7_1 Depth=1
+; NO-ATOMIC-000-NEXT:  | %bb.2: | %atomicrmw.start
+; NO-ATOMIC-000-NEXT:    | in Loop: Header=BB7_1 Depth=1
 ; NO-ATOMIC-000-NEXT:    move.l %d4, %d1
 ; NO-ATOMIC-000-NEXT:    move.l %d5, %d0
 ; NO-ATOMIC-000-NEXT:    bra .LBB7_3
-; NO-ATOMIC-000-NEXT:  .LBB7_4: ; %atomicrmw.end
-; NO-ATOMIC-000-NEXT:    movem.l (32,%sp), %d2-%d5/%a2 ; 24-byte Folded Reload
+; NO-ATOMIC-000-NEXT:  .LBB7_4: | %atomicrmw.end
+; NO-ATOMIC-000-NEXT:    movem.l (32,%sp), %d2-%d5/%a2 | 24-byte Folded Reload
 ; NO-ATOMIC-000-NEXT:    adda.l #52, %sp
 ; NO-ATOMIC-000-NEXT:    rts
 ;
 ; NO-ATOMIC-010-LABEL: atomicrmw_max_i64:
 ; NO-ATOMIC-010:         .cfi_startproc
-; NO-ATOMIC-010-NEXT:  ; %bb.0:
+; NO-ATOMIC-010-NEXT:  | %bb.0:
 ; NO-ATOMIC-010-NEXT:    suba.l #52, %sp
 ; NO-ATOMIC-010-NEXT:    .cfi_def_cfa_offset -56
-; NO-ATOMIC-010-NEXT:    movem.l %d2-%d5/%a2, (32,%sp) ; 24-byte Folded Spill
+; NO-ATOMIC-010-NEXT:    movem.l %d2-%d5/%a2, (32,%sp) | 24-byte Folded Spill
 ; NO-ATOMIC-010-NEXT:    move.l (64,%sp), %d3
 ; NO-ATOMIC-010-NEXT:    move.l %d3, (%sp)
 ; NO-ATOMIC-010-NEXT:    clr.l (4,%sp)
@@ -902,8 +902,8 @@ define i64 @atomicrmw_max_i64(i64 %val, ptr %ptr) {
 ; NO-ATOMIC-010-NEXT:    jsr __atomic_load_8
 ; NO-ATOMIC-010-NEXT:    lea (24,%sp), %a2
 ; NO-ATOMIC-010-NEXT:    bra .LBB7_1
-; NO-ATOMIC-010-NEXT:  .LBB7_3: ; %atomicrmw.start
-; NO-ATOMIC-010-NEXT:    ; in Loop: Header=BB7_1 Depth=1
+; NO-ATOMIC-010-NEXT:  .LBB7_3: | %atomicrmw.start
+; NO-ATOMIC-010-NEXT:    | in Loop: Header=BB7_1 Depth=1
 ; NO-ATOMIC-010-NEXT:    move.l %d1, (12,%sp)
 ; NO-ATOMIC-010-NEXT:    move.l %d0, (8,%sp)
 ; NO-ATOMIC-010-NEXT:    move.l #5, (20,%sp)
@@ -914,8 +914,8 @@ define i64 @atomicrmw_max_i64(i64 %val, ptr %ptr) {
 ; NO-ATOMIC-010-NEXT:    move.l (24,%sp), %d0
 ; NO-ATOMIC-010-NEXT:    cmpi.b #0, %d2
 ; NO-ATOMIC-010-NEXT:    bne .LBB7_4
-; NO-ATOMIC-010-NEXT:  .LBB7_1: ; %atomicrmw.start
-; NO-ATOMIC-010-NEXT:    ; =>This Inner Loop Header: Depth=1
+; NO-ATOMIC-010-NEXT:  .LBB7_1: | %atomicrmw.start
+; NO-ATOMIC-010-NEXT:    | =>This Inner Loop Header: Depth=1
 ; NO-ATOMIC-010-NEXT:    move.l %d0, (24,%sp)
 ; NO-ATOMIC-010-NEXT:    move.l %d1, (28,%sp)
 ; NO-ATOMIC-010-NEXT:    move.l %d3, (%sp)
@@ -929,22 +929,22 @@ define i64 @atomicrmw_max_i64(i64 %val, ptr %ptr) {
 ; NO-ATOMIC-010-NEXT:    slt %d2
 ; NO-ATOMIC-010-NEXT:    cmpi.b #0, %d2
 ; NO-ATOMIC-010-NEXT:    bne .LBB7_3
-; NO-ATOMIC-010-NEXT:  ; %bb.2: ; %atomicrmw.start
-; NO-ATOMIC-010-NEXT:    ; in Loop: Header=BB7_1 Depth=1
+; NO-ATOMIC-010-NEXT:  | %bb.2: | %atomicrmw.start
+; NO-ATOMIC-010-NEXT:    | in Loop: Header=BB7_1 Depth=1
 ; NO-ATOMIC-010-NEXT:    move.l %d4, %d1
 ; NO-ATOMIC-010-NEXT:    move.l %d5, %d0
 ; NO-ATOMIC-010-NEXT:    bra .LBB7_3
-; NO-ATOMIC-010-NEXT:  .LBB7_4: ; %atomicrmw.end
-; NO-ATOMIC-010-NEXT:    movem.l (32,%sp), %d2-%d5/%a2 ; 24-byte Folded Reload
+; NO-ATOMIC-010-NEXT:  .LBB7_4: | %atomicrmw.end
+; NO-ATOMIC-010-NEXT:    movem.l (32,%sp), %d2-%d5/%a2 | 24-byte Folded Reload
 ; NO-ATOMIC-010-NEXT:    adda.l #52, %sp
 ; NO-ATOMIC-010-NEXT:    rts
 ;
 ; NO-ATOMIC-PIC-000-LABEL: atomicrmw_max_i64:
 ; NO-ATOMIC-PIC-000:         .cfi_startproc
-; NO-ATOMIC-PIC-000-NEXT:  ; %bb.0:
+; NO-ATOMIC-PIC-000-NEXT:  | %bb.0:
 ; NO-ATOMIC-PIC-000-NEXT:    suba.l #52, %sp
 ; NO-ATOMIC-PIC-000-NEXT:    .cfi_def_cfa_offset -56
-; NO-ATOMIC-PIC-000-NEXT:    movem.l %d2-%d5/%a2, (32,%sp) ; 24-byte Folded Spill
+; NO-ATOMIC-PIC-000-NEXT:    movem.l %d2-%d5/%a2, (32,%sp) | 24-byte Folded Spill
 ; NO-ATOMIC-PIC-000-NEXT:    move.l (64,%sp), %d3
 ; NO-ATOMIC-PIC-000-NEXT:    move.l %d3, (%sp)
 ; NO-ATOMIC-PIC-000-NEXT:    clr.l (4,%sp)
@@ -953,8 +953,8 @@ define i64 @atomicrmw_max_i64(i64 %val, ptr %ptr) {
 ; NO-ATOMIC-PIC-000-NEXT:    jsr (__atomic_load_8@PLT,%pc)
 ; NO-ATOMIC-PIC-000-NEXT:    lea (24,%sp), %a2
 ; NO-ATOMIC-PIC-000-NEXT:    bra .LBB7_1
-; NO-ATOMIC-PIC-000-NEXT:  .LBB7_3: ; %atomicrmw.start
-; NO-ATOMIC-PIC-000-NEXT:    ; in Loop: Header=BB7_1 Depth=1
+; NO-ATOMIC-PIC-000-NEXT:  .LBB7_3: | %atomicrmw.start
+; NO-ATOMIC-PIC-000-NEXT:    | in Loop: Header=BB7_1 Depth=1
 ; NO-ATOMIC-PIC-000-NEXT:    move.l %d1, (12,%sp)
 ; NO-ATOMIC-PIC-000-NEXT:    move.l %d0, (8,%sp)
 ; NO-ATOMIC-PIC-000-NEXT:    move.l #5, (20,%sp)
@@ -965,8 +965,8 @@ define i64 @atomicrmw_max_i64(i64 %val, ptr %ptr) {
 ; NO-ATOMIC-PIC-000-NEXT:    move.l (24,%sp), %d0
 ; NO-ATOMIC-PIC-000-NEXT:    cmpi.b #0, %d2
 ; NO-ATOMIC-PIC-000-NEXT:    bne .LBB7_4
-; NO-ATOMIC-PIC-000-NEXT:  .LBB7_1: ; %atomicrmw.start
-; NO-ATOMIC-PIC-000-NEXT:    ; =>This Inner Loop Header: Depth=1
+; NO-ATOMIC-PIC-000-NEXT:  .LBB7_1: | %atomicrmw.start
+; NO-ATOMIC-PIC-000-NEXT:    | =>This Inner Loop Header: Depth=1
 ; NO-ATOMIC-PIC-000-NEXT:    move.l %d0, (24,%sp)
 ; NO-ATOMIC-PIC-000-NEXT:    move.l %d1, (28,%sp)
 ; NO-ATOMIC-PIC-000-NEXT:    move.l %d3, (%sp)
@@ -980,22 +980,22 @@ define i64 @atomicrmw_max_i64(i64 %val, ptr %ptr) {
 ; NO-ATOMIC-PIC-000-NEXT:    slt %d2
 ; NO-ATOMIC-PIC-000-NEXT:    cmpi.b #0, %d2
 ; NO-ATOMIC-PIC-000-NEXT:    bne .LBB7_3
-; NO-ATOMIC-PIC-000-NEXT:  ; %bb.2: ; %atomicrmw.start
-; NO-ATOMIC-PIC-000-NEXT:    ; in Loop: Header=BB7_1 Depth=1
+; NO-ATOMIC-PIC-000-NEXT:  | %bb.2: | %atomicrmw.start
+; NO-ATOMIC-PIC-000-NEXT:    | in Loop: Header=BB7_1 Depth=1
 ; NO-ATOMIC-PIC-000-NEXT:    move.l %d4, %d1
 ; NO-ATOMIC-PIC-000-NEXT:    move.l %d5, %d0
 ; NO-ATOMIC-PIC-000-NEXT:    bra .LBB7_3
-; NO-ATOMIC-PIC-000-NEXT:  .LBB7_4: ; %atomicrmw.end
-; NO-ATOMIC-PIC-000-NEXT:    movem.l (32,%sp), %d2-%d5/%a2 ; 24-byte Folded Reload
+; NO-ATOMIC-PIC-000-NEXT:  .LBB7_4: | %atomicrmw.end
+; NO-ATOMIC-PIC-000-NEXT:    movem.l (32,%sp), %d2-%d5/%a2 | 24-byte Folded Reload
 ; NO-ATOMIC-PIC-000-NEXT:    adda.l #52, %sp
 ; NO-ATOMIC-PIC-000-NEXT:    rts
 ;
 ; NO-ATOMIC-PIC-010-LABEL: atomicrmw_max_i64:
 ; NO-ATOMIC-PIC-010:         .cfi_startproc
-; NO-ATOMIC-PIC-010-NEXT:  ; %bb.0:
+; NO-ATOMIC-PIC-010-NEXT:  | %bb.0:
 ; NO-ATOMIC-PIC-010-NEXT:    suba.l #52, %sp
 ; NO-ATOMIC-PIC-010-NEXT:    .cfi_def_cfa_offset -56
-; NO-ATOMIC-PIC-010-NEXT:    movem.l %d2-%d5/%a2, (32,%sp) ; 24-byte Folded Spill
+; NO-ATOMIC-PIC-010-NEXT:    movem.l %d2-%d5/%a2, (32,%sp) | 24-byte Folded Spill
 ; NO-ATOMIC-PIC-010-NEXT:    move.l (64,%sp), %d3
 ; NO-ATOMIC-PIC-010-NEXT:    move.l %d3, (%sp)
 ; NO-ATOMIC-PIC-010-NEXT:    clr.l (4,%sp)
@@ -1004,8 +1004,8 @@ define i64 @atomicrmw_max_i64(i64 %val, ptr %ptr) {
 ; NO-ATOMIC-PIC-010-NEXT:    jsr (__atomic_load_8@PLT,%pc)
 ; NO-ATOMIC-PIC-010-NEXT:    lea (24,%sp), %a2
 ; NO-ATOMIC-PIC-010-NEXT:    bra .LBB7_1
-; NO-ATOMIC-PIC-010-NEXT:  .LBB7_3: ; %atomicrmw.start
-; NO-ATOMIC-PIC-010-NEXT:    ; in Loop: Header=BB7_1 Depth=1
+; NO-ATOMIC-PIC-010-NEXT:  .LBB7_3: | %atomicrmw.start
+; NO-ATOMIC-PIC-010-NEXT:    | in Loop: Header=BB7_1 Depth=1
 ; NO-ATOMIC-PIC-010-NEXT:    move.l %d1, (12,%sp)
 ; NO-ATOMIC-PIC-010-NEXT:    move.l %d0, (8,%sp)
 ; NO-ATOMIC-PIC-010-NEXT:    move.l #5, (20,%sp)
@@ -1016,8 +1016,8 @@ define i64 @atomicrmw_max_i64(i64 %val, ptr %ptr) {
 ; NO-ATOMIC-PIC-010-NEXT:    move.l (24,%sp), %d0
 ; NO-ATOMIC-PIC-010-NEXT:    cmpi.b #0, %d2
 ; NO-ATOMIC-PIC-010-NEXT:    bne .LBB7_4
-; NO-ATOMIC-PIC-010-NEXT:  .LBB7_1: ; %atomicrmw.start
-; NO-ATOMIC-PIC-010-NEXT:    ; =>This Inner Loop Header: Depth=1
+; NO-ATOMIC-PIC-010-NEXT:  .LBB7_1: | %atomicrmw.start
+; NO-ATOMIC-PIC-010-NEXT:    | =>This Inner Loop Header: Depth=1
 ; NO-ATOMIC-PIC-010-NEXT:    move.l %d0, (24,%sp)
 ; NO-ATOMIC-PIC-010-NEXT:    move.l %d1, (28,%sp)
 ; NO-ATOMIC-PIC-010-NEXT:    move.l %d3, (%sp)
@@ -1031,22 +1031,22 @@ define i64 @atomicrmw_max_i64(i64 %val, ptr %ptr) {
 ; NO-ATOMIC-PIC-010-NEXT:    slt %d2
 ; NO-ATOMIC-PIC-010-NEXT:    cmpi.b #0, %d2
 ; NO-ATOMIC-PIC-010-NEXT:    bne .LBB7_3
-; NO-ATOMIC-PIC-010-NEXT:  ; %bb.2: ; %atomicrmw.start
-; NO-ATOMIC-PIC-010-NEXT:    ; in Loop: Header=BB7_1 Depth=1
+; NO-ATOMIC-PIC-010-NEXT:  | %bb.2: | %atomicrmw.start
+; NO-ATOMIC-PIC-010-NEXT:    | in Loop: Header=BB7_1 Depth=1
 ; NO-ATOMIC-PIC-010-NEXT:    move.l %d4, %d1
 ; NO-ATOMIC-PIC-010-NEXT:    move.l %d5, %d0
 ; NO-ATOMIC-PIC-010-NEXT:    bra .LBB7_3
-; NO-ATOMIC-PIC-010-NEXT:  .LBB7_4: ; %atomicrmw.end
-; NO-ATOMIC-PIC-010-NEXT:    movem.l (32,%sp), %d2-%d5/%a2 ; 24-byte Folded Reload
+; NO-ATOMIC-PIC-010-NEXT:  .LBB7_4: | %atomicrmw.end
+; NO-ATOMIC-PIC-010-NEXT:    movem.l (32,%sp), %d2-%d5/%a2 | 24-byte Folded Reload
 ; NO-ATOMIC-PIC-010-NEXT:    adda.l #52, %sp
 ; NO-ATOMIC-PIC-010-NEXT:    rts
 ;
 ; ATOMIC-LABEL: atomicrmw_max_i64:
 ; ATOMIC:         .cfi_startproc
-; ATOMIC-NEXT:  ; %bb.0:
+; ATOMIC-NEXT:  | %bb.0:
 ; ATOMIC-NEXT:    suba.l #52, %sp
 ; ATOMIC-NEXT:    .cfi_def_cfa_offset -56
-; ATOMIC-NEXT:    movem.l %d2-%d5/%a2, (32,%sp) ; 24-byte Folded Spill
+; ATOMIC-NEXT:    movem.l %d2-%d5/%a2, (32,%sp) | 24-byte Folded Spill
 ; ATOMIC-NEXT:    move.l (64,%sp), %d3
 ; ATOMIC-NEXT:    move.l %d3, (%sp)
 ; ATOMIC-NEXT:    clr.l (4,%sp)
@@ -1055,8 +1055,8 @@ define i64 @atomicrmw_max_i64(i64 %val, ptr %ptr) {
 ; ATOMIC-NEXT:    jsr __atomic_load_8
 ; ATOMIC-NEXT:    lea (24,%sp), %a2
 ; ATOMIC-NEXT:    bra .LBB7_1
-; ATOMIC-NEXT:  .LBB7_3: ; %atomicrmw.start
-; ATOMIC-NEXT:    ; in Loop: Header=BB7_1 Depth=1
+; ATOMIC-NEXT:  .LBB7_3: | %atomicrmw.start
+; ATOMIC-NEXT:    | in Loop: Header=BB7_1 Depth=1
 ; ATOMIC-NEXT:    move.l %d1, (12,%sp)
 ; ATOMIC-NEXT:    move.l %d0, (8,%sp)
 ; ATOMIC-NEXT:    move.l #5, (20,%sp)
@@ -1067,8 +1067,8 @@ define i64 @atomicrmw_max_i64(i64 %val, ptr %ptr) {
 ; ATOMIC-NEXT:    move.l (24,%sp), %d0
 ; ATOMIC-NEXT:    cmpi.b #0, %d2
 ; ATOMIC-NEXT:    bne .LBB7_4
-; ATOMIC-NEXT:  .LBB7_1: ; %atomicrmw.start
-; ATOMIC-NEXT:    ; =>This Inner Loop Header: Depth=1
+; ATOMIC-NEXT:  .LBB7_1: | %atomicrmw.start
+; ATOMIC-NEXT:    | =>This Inner Loop Header: Depth=1
 ; ATOMIC-NEXT:    move.l %d0, (24,%sp)
 ; ATOMIC-NEXT:    move.l %d1, (28,%sp)
 ; ATOMIC-NEXT:    move.l %d3, (%sp)
@@ -1082,22 +1082,22 @@ define i64 @atomicrmw_max_i64(i64 %val, ptr %ptr) {
 ; ATOMIC-NEXT:    slt %d2
 ; ATOMIC-NEXT:    cmpi.b #0, %d2
 ; ATOMIC-NEXT:    bne .LBB7_3
-; ATOMIC-NEXT:  ; %bb.2: ; %atomicrmw.start
-; ATOMIC-NEXT:    ; in Loop: Header=BB7_1 Depth=1
+; ATOMIC-NEXT:  | %bb.2: | %atomicrmw.start
+; ATOMIC-NEXT:    | in Loop: Header=BB7_1 Depth=1
 ; ATOMIC-NEXT:    move.l %d4, %d1
 ; ATOMIC-NEXT:    move.l %d5, %d0
 ; ATOMIC-NEXT:    bra .LBB7_3
-; ATOMIC-NEXT:  .LBB7_4: ; %atomicrmw.end
-; ATOMIC-NEXT:    movem.l (32,%sp), %d2-%d5/%a2 ; 24-byte Folded Reload
+; ATOMIC-NEXT:  .LBB7_4: | %atomicrmw.end
+; ATOMIC-NEXT:    movem.l (32,%sp), %d2-%d5/%a2 | 24-byte Folded Reload
 ; ATOMIC-NEXT:    adda.l #52, %sp
 ; ATOMIC-NEXT:    rts
 ;
 ; ATOMIC-PIC-LABEL: atomicrmw_max_i64:
 ; ATOMIC-PIC:         .cfi_startproc
-; ATOMIC-PIC-NEXT:  ; %bb.0:
+; ATOMIC-PIC-NEXT:  | %bb.0:
 ; ATOMIC-PIC-NEXT:    suba.l #52, %sp
 ; ATOMIC-PIC-NEXT:    .cfi_def_cfa_offset -56
-; ATOMIC-PIC-NEXT:    movem.l %d2-%d5/%a2, (32,%sp) ; 24-byte Folded Spill
+; ATOMIC-PIC-NEXT:    movem.l %d2-%d5/%a2, (32,%sp) | 24-byte Folded Spill
 ; ATOMIC-PIC-NEXT:    move.l (64,%sp), %d3
 ; ATOMIC-PIC-NEXT:    move.l %d3, (%sp)
 ; ATOMIC-PIC-NEXT:    clr.l (4,%sp)
@@ -1106,8 +1106,8 @@ define i64 @atomicrmw_max_i64(i64 %val, ptr %ptr) {
 ; ATOMIC-PIC-NEXT:    jsr (__atomic_load_8@PLT,%pc)
 ; ATOMIC-PIC-NEXT:    lea (24,%sp), %a2
 ; ATOMIC-PIC-NEXT:    bra .LBB7_1
-; ATOMIC-PIC-NEXT:  .LBB7_3: ; %atomicrmw.start
-; ATOMIC-PIC-NEXT:    ; in Loop: Header=BB7_1 Depth=1
+; ATOMIC-PIC-NEXT:  .LBB7_3: | %atomicrmw.start
+; ATOMIC-PIC-NEXT:    | in Loop: Header=BB7_1 Depth=1
 ; ATOMIC-PIC-NEXT:    move.l %d1, (12,%sp)
 ; ATOMIC-PIC-NEXT:    move.l %d0, (8,%sp)
 ; ATOMIC-PIC-NEXT:    move.l #5, (20,%sp)
@@ -1118,8 +1118,8 @@ define i64 @atomicrmw_max_i64(i64 %val, ptr %ptr) {
 ; ATOMIC-PIC-NEXT:    move.l (24,%sp), %d0
 ; ATOMIC-PIC-NEXT:    cmpi.b #0, %d2
 ; ATOMIC-PIC-NEXT:    bne .LBB7_4
-; ATOMIC-PIC-NEXT:  .LBB7_1: ; %atomicrmw.start
-; ATOMIC-PIC-NEXT:    ; =>This Inner Loop Header: Depth=1
+; ATOMIC-PIC-NEXT:  .LBB7_1: | %atomicrmw.start
+; ATOMIC-PIC-NEXT:    | =>This Inner Loop Header: Depth=1
 ; ATOMIC-PIC-NEXT:    move.l %d0, (24,%sp)
 ; ATOMIC-PIC-NEXT:    move.l %d1, (28,%sp)
 ; ATOMIC-PIC-NEXT:    move.l %d3, (%sp)
@@ -1133,13 +1133,13 @@ define i64 @atomicrmw_max_i64(i64 %val, ptr %ptr) {
 ; ATOMIC-PIC-NEXT:    slt %d2
 ; ATOMIC-PIC-NEXT:    cmpi.b #0, %d2
 ; ATOMIC-PIC-NEXT:    bne .LBB7_3
-; ATOMIC-PIC-NEXT:  ; %bb.2: ; %atomicrmw.start
-; ATOMIC-PIC-NEXT:    ; in Loop: Header=BB7_1 Depth=1
+; ATOMIC-PIC-NEXT:  | %bb.2: | %atomicrmw.start
+; ATOMIC-PIC-NEXT:    | in Loop: Header=BB7_1 Depth=1
 ; ATOMIC-PIC-NEXT:    move.l %d4, %d1
 ; ATOMIC-PIC-NEXT:    move.l %d5, %d0
 ; ATOMIC-PIC-NEXT:    bra .LBB7_3
-; ATOMIC-PIC-NEXT:  .LBB7_4: ; %atomicrmw.end
-; ATOMIC-PIC-NEXT:    movem.l (32,%sp), %d2-%d5/%a2 ; 24-byte Folded Reload
+; ATOMIC-PIC-NEXT:  .LBB7_4: | %atomicrmw.end
+; ATOMIC-PIC-NEXT:    movem.l (32,%sp), %d2-%d5/%a2 | 24-byte Folded Reload
 ; ATOMIC-PIC-NEXT:    adda.l #52, %sp
 ; ATOMIC-PIC-NEXT:    rts
   %old = atomicrmw max ptr %ptr, i64 %val seq_cst
@@ -1149,7 +1149,7 @@ define i64 @atomicrmw_max_i64(i64 %val, ptr %ptr) {
 define i8 @atomicrmw_i8_umin(i8 %val, ptr %ptr) {
 ; NO-ATOMIC-000-LABEL: atomicrmw_i8_umin:
 ; NO-ATOMIC-000:         .cfi_startproc
-; NO-ATOMIC-000-NEXT:  ; %bb.0:
+; NO-ATOMIC-000-NEXT:  | %bb.0:
 ; NO-ATOMIC-000-NEXT:    suba.l #12, %sp
 ; NO-ATOMIC-000-NEXT:    .cfi_def_cfa_offset -16
 ; NO-ATOMIC-000-NEXT:    moveq #0, %d0
@@ -1163,7 +1163,7 @@ define i8 @atomicrmw_i8_umin(i8 %val, ptr %ptr) {
 ;
 ; NO-ATOMIC-010-LABEL: atomicrmw_i8_umin:
 ; NO-ATOMIC-010:         .cfi_startproc
-; NO-ATOMIC-010-NEXT:  ; %bb.0:
+; NO-ATOMIC-010-NEXT:  | %bb.0:
 ; NO-ATOMIC-010-NEXT:    suba.l #12, %sp
 ; NO-ATOMIC-010-NEXT:    .cfi_def_cfa_offset -16
 ; NO-ATOMIC-010-NEXT:    moveq #0, %d0
@@ -1177,7 +1177,7 @@ define i8 @atomicrmw_i8_umin(i8 %val, ptr %ptr) {
 ;
 ; NO-ATOMIC-PIC-000-LABEL: atomicrmw_i8_umin:
 ; NO-ATOMIC-PIC-000:         .cfi_startproc
-; NO-ATOMIC-PIC-000-NEXT:  ; %bb.0:
+; NO-ATOMIC-PIC-000-NEXT:  | %bb.0:
 ; NO-ATOMIC-PIC-000-NEXT:    suba.l #12, %sp
 ; NO-ATOMIC-PIC-000-NEXT:    .cfi_def_cfa_offset -16
 ; NO-ATOMIC-PIC-000-NEXT:    moveq #0, %d0
@@ -1191,7 +1191,7 @@ define i8 @atomicrmw_i8_umin(i8 %val, ptr %ptr) {
 ;
 ; NO-ATOMIC-PIC-010-LABEL: atomicrmw_i8_umin:
 ; NO-ATOMIC-PIC-010:         .cfi_startproc
-; NO-ATOMIC-PIC-010-NEXT:  ; %bb.0:
+; NO-ATOMIC-PIC-010-NEXT:  | %bb.0:
 ; NO-ATOMIC-PIC-010-NEXT:    suba.l #12, %sp
 ; NO-ATOMIC-PIC-010-NEXT:    .cfi_def_cfa_offset -16
 ; NO-ATOMIC-PIC-010-NEXT:    moveq #0, %d0
@@ -1205,16 +1205,16 @@ define i8 @atomicrmw_i8_umin(i8 %val, ptr %ptr) {
 ;
 ; ATOMIC-LABEL: atomicrmw_i8_umin:
 ; ATOMIC:         .cfi_startproc
-; ATOMIC-NEXT:  ; %bb.0:
+; ATOMIC-NEXT:  | %bb.0:
 ; ATOMIC-NEXT:    suba.l #8, %sp
 ; ATOMIC-NEXT:    .cfi_def_cfa_offset -12
-; ATOMIC-NEXT:    movem.l %d2-%d3, (0,%sp) ; 12-byte Folded Spill
+; ATOMIC-NEXT:    movem.l %d2-%d3, (0,%sp) | 12-byte Folded Spill
 ; ATOMIC-NEXT:    move.b (15,%sp), %d1
 ; ATOMIC-NEXT:    move.l (16,%sp), %a0
 ; ATOMIC-NEXT:    move.b (%a0), %d2
 ; ATOMIC-NEXT:    bra .LBB8_1
-; ATOMIC-NEXT:  .LBB8_3: ; %atomicrmw.start
-; ATOMIC-NEXT:    ; in Loop: Header=BB8_1 Depth=1
+; ATOMIC-NEXT:  .LBB8_3: | %atomicrmw.start
+; ATOMIC-NEXT:    | in Loop: Header=BB8_1 Depth=1
 ; ATOMIC-NEXT:    move.b %d2, %d0
 ; ATOMIC-NEXT:    cas.b %d0, %d3, (%a0)
 ; ATOMIC-NEXT:    cmp.b %d2, %d0
@@ -1225,34 +1225,34 @@ define i8 @atomicrmw_i8_umin(i8 %val, ptr %ptr) {
 ; ATOMIC-NEXT:    move.b %d0, %d2
 ; ATOMIC-NEXT:    move.w %d3, %ccr
 ; ATOMIC-NEXT:    bne .LBB8_4
-; ATOMIC-NEXT:  .LBB8_1: ; %atomicrmw.start
-; ATOMIC-NEXT:    ; =>This Inner Loop Header: Depth=1
+; ATOMIC-NEXT:  .LBB8_1: | %atomicrmw.start
+; ATOMIC-NEXT:    | =>This Inner Loop Header: Depth=1
 ; ATOMIC-NEXT:    cmp.b %d1, %d2
 ; ATOMIC-NEXT:    move.w %ccr, %d0
 ; ATOMIC-NEXT:    move.b %d2, %d3
 ; ATOMIC-NEXT:    move.w %d0, %ccr
 ; ATOMIC-NEXT:    bls .LBB8_3
-; ATOMIC-NEXT:  ; %bb.2: ; %atomicrmw.start
-; ATOMIC-NEXT:    ; in Loop: Header=BB8_1 Depth=1
+; ATOMIC-NEXT:  | %bb.2: | %atomicrmw.start
+; ATOMIC-NEXT:    | in Loop: Header=BB8_1 Depth=1
 ; ATOMIC-NEXT:    move.b %d1, %d3
 ; ATOMIC-NEXT:    bra .LBB8_3
-; ATOMIC-NEXT:  .LBB8_4: ; %atomicrmw.end
-; ATOMIC-NEXT:    movem.l (0,%sp), %d2-%d3 ; 12-byte Folded Reload
+; ATOMIC-NEXT:  .LBB8_4: | %atomicrmw.end
+; ATOMIC-NEXT:    movem.l (0,%sp), %d2-%d3 | 12-byte Folded Reload
 ; ATOMIC-NEXT:    adda.l #8, %sp
 ; ATOMIC-NEXT:    rts
 ;
 ; ATOMIC-PIC-LABEL: atomicrmw_i8_umin:
 ; ATOMIC-PIC:         .cfi_startproc
-; ATOMIC-PIC-NEXT:  ; %bb.0:
+; ATOMIC-PIC-NEXT:  | %bb.0:
 ; ATOMIC-PIC-NEXT:    suba.l #8, %sp
 ; ATOMIC-PIC-NEXT:    .cfi_def_cfa_offset -12
-; ATOMIC-PIC-NEXT:    movem.l %d2-%d3, (0,%sp) ; 12-byte Folded Spill
+; ATOMIC-PIC-NEXT:    movem.l %d2-%d3, (0,%sp) | 12-byte Folded Spill
 ; ATOMIC-PIC-NEXT:    move.b (15,%sp), %d1
 ; ATOMIC-PIC-NEXT:    move.l (16,%sp), %a0
 ; ATOMIC-PIC-NEXT:    move.b (%a0), %d2
 ; ATOMIC-PIC-NEXT:    bra .LBB8_1
-; ATOMIC-PIC-NEXT:  .LBB8_3: ; %atomicrmw.start
-; ATOMIC-PIC-NEXT:    ; in Loop: Header=BB8_1 Depth=1
+; ATOMIC-PIC-NEXT:  .LBB8_3: | %atomicrmw.start
+; ATOMIC-PIC-NEXT:    | in Loop: Header=BB8_1 Depth=1
 ; ATOMIC-PIC-NEXT:    move.b %d2, %d0
 ; ATOMIC-PIC-NEXT:    cas.b %d0, %d3, (%a0)
 ; ATOMIC-PIC-NEXT:    cmp.b %d2, %d0
@@ -1263,19 +1263,19 @@ define i8 @atomicrmw_i8_umin(i8 %val, ptr %ptr) {
 ; ATOMIC-PIC-NEXT:    move.b %d0, %d2
 ; ATOMIC-PIC-NEXT:    move.w %d3, %ccr
 ; ATOMIC-PIC-NEXT:    bne .LBB8_4
-; ATOMIC-PIC-NEXT:  .LBB8_1: ; %atomicrmw.start
-; ATOMIC-PIC-NEXT:    ; =>This Inner Loop Header: Depth=1
+; ATOMIC-PIC-NEXT:  .LBB8_1: | %atomicrmw.start
+; ATOMIC-PIC-NEXT:    | =>This Inner Loop Header: Depth=1
 ; ATOMIC-PIC-NEXT:    cmp.b %d1, %d2
 ; ATOMIC-PIC-NEXT:    move.w %ccr, %d0
 ; ATOMIC-PIC-NEXT:    move.b %d2, %d3
 ; ATOMIC-PIC-NEXT:    move.w %d0, %ccr
 ; ATOMIC-PIC-NEXT:    bls .LBB8_3
-; ATOMIC-PIC-NEXT:  ; %bb.2: ; %atomicrmw.start
-; ATOMIC-PIC-NEXT:    ; in Loop: Header=BB8_1 Depth=1
+; ATOMIC-PIC-NEXT:  | %bb.2: | %atomicrmw.start
+; ATOMIC-PIC-NEXT:    | in Loop: Header=BB8_1 Depth=1
 ; ATOMIC-PIC-NEXT:    move.b %d1, %d3
 ; ATOMIC-PIC-NEXT:    bra .LBB8_3
-; ATOMIC-PIC-NEXT:  .LBB8_4: ; %atomicrmw.end
-; ATOMIC-PIC-NEXT:    movem.l (0,%sp), %d2-%d3 ; 12-byte Folded Reload
+; ATOMIC-PIC-NEXT:  .LBB8_4: | %atomicrmw.end
+; ATOMIC-PIC-NEXT:    movem.l (0,%sp), %d2-%d3 | 12-byte Folded Reload
 ; ATOMIC-PIC-NEXT:    adda.l #8, %sp
 ; ATOMIC-PIC-NEXT:    rts
   %old = atomicrmw umin ptr %ptr, i8 %val release
@@ -1285,7 +1285,7 @@ define i8 @atomicrmw_i8_umin(i8 %val, ptr %ptr) {
 define i16 @atomicrmw_umax_i16(i16 %val, ptr %ptr) {
 ; NO-ATOMIC-000-LABEL: atomicrmw_umax_i16:
 ; NO-ATOMIC-000:         .cfi_startproc
-; NO-ATOMIC-000-NEXT:  ; %bb.0:
+; NO-ATOMIC-000-NEXT:  | %bb.0:
 ; NO-ATOMIC-000-NEXT:    suba.l #12, %sp
 ; NO-ATOMIC-000-NEXT:    .cfi_def_cfa_offset -16
 ; NO-ATOMIC-000-NEXT:    moveq #0, %d0
@@ -1299,7 +1299,7 @@ define i16 @atomicrmw_umax_i16(i16 %val, ptr %ptr) {
 ;
 ; NO-ATOMIC-010-LABEL: atomicrmw_umax_i16:
 ; NO-ATOMIC-010:         .cfi_startproc
-; NO-ATOMIC-010-NEXT:  ; %bb.0:
+; NO-ATOMIC-010-NEXT:  | %bb.0:
 ; NO-ATOMIC-010-NEXT:    suba.l #12, %sp
 ; NO-ATOMIC-010-NEXT:    .cfi_def_cfa_offset -16
 ; NO-ATOMIC-010-NEXT:    moveq #0, %d0
@@ -1313,7 +1313,7 @@ define i16 @atomicrmw_umax_i16(i16 %val, ptr %ptr) {
 ;
 ; NO-ATOMIC-PIC-000-LABEL: atomicrmw_umax_i16:
 ; NO-ATOMIC-PIC-000:         .cfi_startproc
-; NO-ATOMIC-PIC-000-NEXT:  ; %bb.0:
+; NO-ATOMIC-PIC-000-NEXT:  | %bb.0:
 ; NO-ATOMIC-PIC-000-NEXT:    suba.l #12, %sp
 ; NO-ATOMIC-PIC-000-NEXT:    .cfi_def_cfa_offset -16
 ; NO-ATOMIC-PIC-000-NEXT:    moveq #0, %d0
@@ -1327,7 +1327,7 @@ define i16 @atomicrmw_umax_i16(i16 %val, ptr %ptr) {
 ;
 ; NO-ATOMIC-PIC-010-LABEL: atomicrmw_umax_i16:
 ; NO-ATOMIC-PIC-010:         .cfi_startproc
-; NO-ATOMIC-PIC-010-NEXT:  ; %bb.0:
+; NO-ATOMIC-PIC-010-NEXT:  | %bb.0:
 ; NO-ATOMIC-PIC-010-NEXT:    suba.l #12, %sp
 ; NO-ATOMIC-PIC-010-NEXT:    .cfi_def_cfa_offset -16
 ; NO-ATOMIC-PIC-010-NEXT:    moveq #0, %d0
@@ -1341,16 +1341,16 @@ define i16 @atomicrmw_umax_i16(i16 %val, ptr %ptr) {
 ;
 ; ATOMIC-LABEL: atomicrmw_umax_i16:
 ; ATOMIC:         .cfi_startproc
-; ATOMIC-NEXT:  ; %bb.0:
+; ATOMIC-NEXT:  | %bb.0:
 ; ATOMIC-NEXT:    suba.l #8, %sp
 ; ATOMIC-NEXT:    .cfi_def_cfa_offset -12
-; ATOMIC-NEXT:    movem.l %d2-%d3, (0,%sp) ; 12-byte Folded Spill
+; ATOMIC-NEXT:    movem.l %d2-%d3, (0,%sp) | 12-byte Folded Spill
 ; ATOMIC-NEXT:    move.w (14,%sp), %d1
 ; ATOMIC-NEXT:    move.l (16,%sp), %a0
 ; ATOMIC-NEXT:    move.w (%a0), %d2
 ; ATOMIC-NEXT:    bra .LBB9_1
-; ATOMIC-NEXT:  .LBB9_3: ; %atomicrmw.start
-; ATOMIC-NEXT:    ; in Loop: Header=BB9_1 Depth=1
+; ATOMIC-NEXT:  .LBB9_3: | %atomicrmw.start
+; ATOMIC-NEXT:    | in Loop: Header=BB9_1 Depth=1
 ; ATOMIC-NEXT:    move.w %d2, %d0
 ; ATOMIC-NEXT:    cas.w %d0, %d3, (%a0)
 ; ATOMIC-NEXT:    cmp.w %d2, %d0
@@ -1361,34 +1361,34 @@ define i16 @atomicrmw_umax_i16(i16 %val, ptr %ptr) {
 ; ATOMIC-NEXT:    move.w %d0, %d2
 ; ATOMIC-NEXT:    move.w %d3, %ccr
 ; ATOMIC-NEXT:    bne .LBB9_4
-; ATOMIC-NEXT:  .LBB9_1: ; %atomicrmw.start
-; ATOMIC-NEXT:    ; =>This Inner Loop Header: Depth=1
+; ATOMIC-NEXT:  .LBB9_1: | %atomicrmw.start
+; ATOMIC-NEXT:    | =>This Inner Loop Header: Depth=1
 ; ATOMIC-NEXT:    cmp.w %d1, %d2
 ; ATOMIC-NEXT:    move.w %ccr, %d0
 ; ATOMIC-NEXT:    move.w %d2, %d3
 ; ATOMIC-NEXT:    move.w %d0, %ccr
 ; ATOMIC-NEXT:    bhi .LBB9_3
-; ATOMIC-NEXT:  ; %bb.2: ; %atomicrmw.start
-; ATOMIC-NEXT:    ; in Loop: Header=BB9_1 Depth=1
+; ATOMIC-NEXT:  | %bb.2: | %atomicrmw.start
+; ATOMIC-NEXT:    | in Loop: Header=BB9_1 Depth=1
 ; ATOMIC-NEXT:    move.w %d1, %d3
 ; ATOMIC-NEXT:    bra .LBB9_3
-; ATOMIC-NEXT:  .LBB9_4: ; %atomicrmw.end
-; ATOMIC-NEXT:    movem.l (0,%sp), %d2-%d3 ; 12-byte Folded Reload
+; ATOMIC-NEXT:  .LBB9_4: | %atomicrmw.end
+; ATOMIC-NEXT:    movem.l (0,%sp), %d2-%d3 | 12-byte Folded Reload
 ; ATOMIC-NEXT:    adda.l #8, %sp
 ; ATOMIC-NEXT:    rts
 ;
 ; ATOMIC-PIC-LABEL: atomicrmw_umax_i16:
 ; ATOMIC-PIC:         .cfi_startproc
-; ATOMIC-PIC-NEXT:  ; %bb.0:
+; ATOMIC-PIC-NEXT:  | %bb.0:
 ; ATOMIC-PIC-NEXT:    suba.l #8, %sp
 ; ATOMIC-PIC-NEXT:    .cfi_def_cfa_offset -12
-; ATOMIC-PIC-NEXT:    movem.l %d2-%d3, (0,%sp) ; 12-byte Folded Spill
+; ATOMIC-PIC-NEXT:    movem.l %d2-%d3, (0,%sp) | 12-byte Folded Spill
 ; ATOMIC-PIC-NEXT:    move.w (14,%sp), %d1
 ; ATOMIC-PIC-NEXT:    move.l (16,%sp), %a0
 ; ATOMIC-PIC-NEXT:    move.w (%a0), %d2
 ; ATOMIC-PIC-NEXT:    bra .LBB9_1
-; ATOMIC-PIC-NEXT:  .LBB9_3: ; %atomicrmw.start
-; ATOMIC-PIC-NEXT:    ; in Loop: Header=BB9_1 Depth=1
+; ATOMIC-PIC-NEXT:  .LBB9_3: | %atomicrmw.start
+; ATOMIC-PIC-NEXT:    | in Loop: Header=BB9_1 Depth=1
 ; ATOMIC-PIC-NEXT:    move.w %d2, %d0
 ; ATOMIC-PIC-NEXT:    cas.w %d0, %d3, (%a0)
 ; ATOMIC-PIC-NEXT:    cmp.w %d2, %d0
@@ -1399,19 +1399,19 @@ define i16 @atomicrmw_umax_i16(i16 %val, ptr %ptr) {
 ; ATOMIC-PIC-NEXT:    move.w %d0, %d2
 ; ATOMIC-PIC-NEXT:    move.w %d3, %ccr
 ; ATOMIC-PIC-NEXT:    bne .LBB9_4
-; ATOMIC-PIC-NEXT:  .LBB9_1: ; %atomicrmw.start
-; ATOMIC-PIC-NEXT:    ; =>This Inner Loop Header: Depth=1
+; ATOMIC-PIC-NEXT:  .LBB9_1: | %atomicrmw.start
+; ATOMIC-PIC-NEXT:    | =>This Inner Loop Header: Depth=1
 ; ATOMIC-PIC-NEXT:    cmp.w %d1, %d2
 ; ATOMIC-PIC-NEXT:    move.w %ccr, %d0
 ; ATOMIC-PIC-NEXT:    move.w %d2, %d3
 ; ATOMIC-PIC-NEXT:    move.w %d0, %ccr
 ; ATOMIC-PIC-NEXT:    bhi .LBB9_3
-; ATOMIC-PIC-NEXT:  ; %bb.2: ; %atomicrmw.start
-; ATOMIC-PIC-NEXT:    ; in Loop: Header=BB9_1 Depth=1
+; ATOMIC-PIC-NEXT:  | %bb.2: | %atomicrmw.start
+; ATOMIC-PIC-NEXT:    | in Loop: Header=BB9_1 Depth=1
 ; ATOMIC-PIC-NEXT:    move.w %d1, %d3
 ; ATOMIC-PIC-NEXT:    bra .LBB9_3
-; ATOMIC-PIC-NEXT:  .LBB9_4: ; %atomicrmw.end
-; ATOMIC-PIC-NEXT:    movem.l (0,%sp), %d2-%d3 ; 12-byte Folded Reload
+; ATOMIC-PIC-NEXT:  .LBB9_4: | %atomicrmw.end
+; ATOMIC-PIC-NEXT:    movem.l (0,%sp), %d2-%d3 | 12-byte Folded Reload
 ; ATOMIC-PIC-NEXT:    adda.l #8, %sp
 ; ATOMIC-PIC-NEXT:    rts
   %old = atomicrmw umax ptr %ptr, i16 %val seq_cst
@@ -1421,7 +1421,7 @@ define i16 @atomicrmw_umax_i16(i16 %val, ptr %ptr) {
 define i16 @atomicrmw_xchg_i16(i16 %val, ptr %ptr) {
 ; NO-ATOMIC-000-LABEL: atomicrmw_xchg_i16:
 ; NO-ATOMIC-000:         .cfi_startproc
-; NO-ATOMIC-000-NEXT:  ; %bb.0: ; %entry
+; NO-ATOMIC-000-NEXT:  | %bb.0: | %entry
 ; NO-ATOMIC-000-NEXT:    suba.l #12, %sp
 ; NO-ATOMIC-000-NEXT:    .cfi_def_cfa_offset -16
 ; NO-ATOMIC-000-NEXT:    moveq #0, %d0
@@ -1435,7 +1435,7 @@ define i16 @atomicrmw_xchg_i16(i16 %val, ptr %ptr) {
 ;
 ; NO-ATOMIC-010-LABEL: atomicrmw_xchg_i16:
 ; NO-ATOMIC-010:         .cfi_startproc
-; NO-ATOMIC-010-NEXT:  ; %bb.0: ; %entry
+; NO-ATOMIC-010-NEXT:  | %bb.0: | %entry
 ; NO-ATOMIC-010-NEXT:    suba.l #12, %sp
 ; NO-ATOMIC-010-NEXT:    .cfi_def_cfa_offset -16
 ; NO-ATOMIC-010-NEXT:    moveq #0, %d0
@@ -1449,7 +1449,7 @@ define i16 @atomicrmw_xchg_i16(i16 %val, ptr %ptr) {
 ;
 ; NO-ATOMIC-PIC-000-LABEL: atomicrmw_xchg_i16:
 ; NO-ATOMIC-PIC-000:         .cfi_startproc
-; NO-ATOMIC-PIC-000-NEXT:  ; %bb.0: ; %entry
+; NO-ATOMIC-PIC-000-NEXT:  | %bb.0: | %entry
 ; NO-ATOMIC-PIC-000-NEXT:    suba.l #12, %sp
 ; NO-ATOMIC-PIC-000-NEXT:    .cfi_def_cfa_offset -16
 ; NO-ATOMIC-PIC-000-NEXT:    moveq #0, %d0
@@ -1463,7 +1463,7 @@ define i16 @atomicrmw_xchg_i16(i16 %val, ptr %ptr) {
 ;
 ; NO-ATOMIC-PIC-010-LABEL: atomicrmw_xchg_i16:
 ; NO-ATOMIC-PIC-010:         .cfi_startproc
-; NO-ATOMIC-PIC-010-NEXT:  ; %bb.0: ; %entry
+; NO-ATOMIC-PIC-010-NEXT:  | %bb.0: | %entry
 ; NO-ATOMIC-PIC-010-NEXT:    suba.l #12, %sp
 ; NO-ATOMIC-PIC-010-NEXT:    .cfi_def_cfa_offset -16
 ; NO-ATOMIC-PIC-010-NEXT:    moveq #0, %d0
@@ -1477,16 +1477,16 @@ define i16 @atomicrmw_xchg_i16(i16 %val, ptr %ptr) {
 ;
 ; ATOMIC-LABEL: atomicrmw_xchg_i16:
 ; ATOMIC:         .cfi_startproc
-; ATOMIC-NEXT:  ; %bb.0: ; %entry
+; ATOMIC-NEXT:  | %bb.0: | %entry
 ; ATOMIC-NEXT:    suba.l #4, %sp
 ; ATOMIC-NEXT:    .cfi_def_cfa_offset -8
-; ATOMIC-NEXT:    movem.l %d2, (0,%sp) ; 8-byte Folded Spill
+; ATOMIC-NEXT:    movem.l %d2, (0,%sp) | 8-byte Folded Spill
 ; ATOMIC-NEXT:    move.w (10,%sp), %d1
 ; ATOMIC-NEXT:    move.l (12,%sp), %a0
 ; ATOMIC-NEXT:    move.w (%a0), %d2
 ; ATOMIC-NEXT:    move.w %d2, %d0
-; ATOMIC-NEXT:  .LBB10_1: ; %atomicrmw.start
-; ATOMIC-NEXT:    ; =>This Inner Loop Header: Depth=1
+; ATOMIC-NEXT:  .LBB10_1: | %atomicrmw.start
+; ATOMIC-NEXT:    | =>This Inner Loop Header: Depth=1
 ; ATOMIC-NEXT:    cas.w %d0, %d1, (%a0)
 ; ATOMIC-NEXT:    cmp.w %d2, %d0
 ; ATOMIC-NEXT:    seq %d2
@@ -1496,23 +1496,23 @@ define i16 @atomicrmw_xchg_i16(i16 %val, ptr %ptr) {
 ; ATOMIC-NEXT:    move.w %d0, %d2
 ; ATOMIC-NEXT:    move.w (%sp)+, %ccr
 ; ATOMIC-NEXT:    beq .LBB10_1
-; ATOMIC-NEXT:  ; %bb.2: ; %atomicrmw.end
-; ATOMIC-NEXT:    movem.l (0,%sp), %d2 ; 8-byte Folded Reload
+; ATOMIC-NEXT:  | %bb.2: | %atomicrmw.end
+; ATOMIC-NEXT:    movem.l (0,%sp), %d2 | 8-byte Folded Reload
 ; ATOMIC-NEXT:    adda.l #4, %sp
 ; ATOMIC-NEXT:    rts
 ;
 ; ATOMIC-PIC-LABEL: atomicrmw_xchg_i16:
 ; ATOMIC-PIC:         .cfi_startproc
-; ATOMIC-PIC-NEXT:  ; %bb.0: ; %entry
+; ATOMIC-PIC-NEXT:  | %bb.0: | %entry
 ; ATOMIC-PIC-NEXT:    suba.l #4, %sp
 ; ATOMIC-PIC-NEXT:    .cfi_def_cfa_offset -8
-; ATOMIC-PIC-NEXT:    movem.l %d2, (0,%sp) ; 8-byte Folded Spill
+; ATOMIC-PIC-NEXT:    movem.l %d2, (0,%sp) | 8-byte Folded Spill
 ; ATOMIC-PIC-NEXT:    move.w (10,%sp), %d1
 ; ATOMIC-PIC-NEXT:    move.l (12,%sp), %a0
 ; ATOMIC-PIC-NEXT:    move.w (%a0), %d2
 ; ATOMIC-PIC-NEXT:    move.w %d2, %d0
-; ATOMIC-PIC-NEXT:  .LBB10_1: ; %atomicrmw.start
-; ATOMIC-PIC-NEXT:    ; =>This Inner Loop Header: Depth=1
+; ATOMIC-PIC-NEXT:  .LBB10_1: | %atomicrmw.start
+; ATOMIC-PIC-NEXT:    | =>This Inner Loop Header: Depth=1
 ; ATOMIC-PIC-NEXT:    cas.w %d0, %d1, (%a0)
 ; ATOMIC-PIC-NEXT:    cmp.w %d2, %d0
 ; ATOMIC-PIC-NEXT:    seq %d2
@@ -1522,8 +1522,8 @@ define i16 @atomicrmw_xchg_i16(i16 %val, ptr %ptr) {
 ; ATOMIC-PIC-NEXT:    move.w %d0, %d2
 ; ATOMIC-PIC-NEXT:    move.w (%sp)+, %ccr
 ; ATOMIC-PIC-NEXT:    beq .LBB10_1
-; ATOMIC-PIC-NEXT:  ; %bb.2: ; %atomicrmw.end
-; ATOMIC-PIC-NEXT:    movem.l (0,%sp), %d2 ; 8-byte Folded Reload
+; ATOMIC-PIC-NEXT:  | %bb.2: | %atomicrmw.end
+; ATOMIC-PIC-NEXT:    movem.l (0,%sp), %d2 | 8-byte Folded Reload
 ; ATOMIC-PIC-NEXT:    adda.l #4, %sp
 ; ATOMIC-PIC-NEXT:    rts
 entry:
@@ -1534,7 +1534,7 @@ entry:
 define i32 @atomicrmw_xchg_i32(i32 %val, ptr %ptr) {
 ; NO-ATOMIC-000-LABEL: atomicrmw_xchg_i32:
 ; NO-ATOMIC-000:         .cfi_startproc
-; NO-ATOMIC-000-NEXT:  ; %bb.0: ; %entry
+; NO-ATOMIC-000-NEXT:  | %bb.0: | %entry
 ; NO-ATOMIC-000-NEXT:    suba.l #12, %sp
 ; NO-ATOMIC-000-NEXT:    .cfi_def_cfa_offset -16
 ; NO-ATOMIC-000-NEXT:    move.l (16,%sp), %d0
@@ -1547,7 +1547,7 @@ define i32 @atomicrmw_xchg_i32(i32 %val, ptr %ptr) {
 ;
 ; NO-ATOMIC-010-LABEL: atomicrmw_xchg_i32:
 ; NO-ATOMIC-010:         .cfi_startproc
-; NO-ATOMIC-010-NEXT:  ; %bb.0: ; %entry
+; NO-ATOMIC-010-NEXT:  | %bb.0: | %entry
 ; NO-ATOMIC-010-NEXT:    suba.l #12, %sp
 ; NO-ATOMIC-010-NEXT:    .cfi_def_cfa_offset -16
 ; NO-ATOMIC-010-NEXT:    move.l (16,%sp), %d0
@@ -1560,7 +1560,7 @@ define i32 @atomicrmw_xchg_i32(i32 %val, ptr %ptr) {
 ;
 ; NO-ATOMIC-PIC-000-LABEL: atomicrmw_xchg_i32:
 ; NO-ATOMIC-PIC-000:         .cfi_startproc
-; NO-ATOMIC-PIC-000-NEXT:  ; %bb.0: ; %entry
+; NO-ATOMIC-PIC-000-NEXT:  | %bb.0: | %entry
 ; NO-ATOMIC-PIC-000-NEXT:    suba.l #12, %sp
 ; NO-ATOMIC-PIC-000-NEXT:    .cfi_def_cfa_offset -16
 ; NO-ATOMIC-PIC-000-NEXT:    move.l (16,%sp), %d0
@@ -1573,7 +1573,7 @@ define i32 @atomicrmw_xchg_i32(i32 %val, ptr %ptr) {
 ;
 ; NO-ATOMIC-PIC-010-LABEL: atomicrmw_xchg_i32:
 ; NO-ATOMIC-PIC-010:         .cfi_startproc
-; NO-ATOMIC-PIC-010-NEXT:  ; %bb.0: ; %entry
+; NO-ATOMIC-PIC-010-NEXT:  | %bb.0: | %entry
 ; NO-ATOMIC-PIC-010-NEXT:    suba.l #12, %sp
 ; NO-ATOMIC-PIC-010-NEXT:    .cfi_def_cfa_offset -16
 ; NO-ATOMIC-PIC-010-NEXT:    move.l (16,%sp), %d0
@@ -1586,16 +1586,16 @@ define i32 @atomicrmw_xchg_i32(i32 %val, ptr %ptr) {
 ;
 ; ATOMIC-LABEL: atomicrmw_xchg_i32:
 ; ATOMIC:         .cfi_startproc
-; ATOMIC-NEXT:  ; %bb.0: ; %entry
+; ATOMIC-NEXT:  | %bb.0: | %entry
 ; ATOMIC-NEXT:    suba.l #4, %sp
 ; ATOMIC-NEXT:    .cfi_def_cfa_offset -8
-; ATOMIC-NEXT:    movem.l %d2, (0,%sp) ; 8-byte Folded Spill
+; ATOMIC-NEXT:    movem.l %d2, (0,%sp) | 8-byte Folded Spill
 ; ATOMIC-NEXT:    move.l (8,%sp), %d1
 ; ATOMIC-NEXT:    move.l (12,%sp), %a0
 ; ATOMIC-NEXT:    move.l (%a0), %d2
 ; ATOMIC-NEXT:    move.l %d2, %d0
-; ATOMIC-NEXT:  .LBB11_1: ; %atomicrmw.start
-; ATOMIC-NEXT:    ; =>This Inner Loop Header: Depth=1
+; ATOMIC-NEXT:  .LBB11_1: | %atomicrmw.start
+; ATOMIC-NEXT:    | =>This Inner Loop Header: Depth=1
 ; ATOMIC-NEXT:    cas.l %d0, %d1, (%a0)
 ; ATOMIC-NEXT:    cmp.l %d2, %d0
 ; ATOMIC-NEXT:    seq %d2
@@ -1605,23 +1605,23 @@ define i32 @atomicrmw_xchg_i32(i32 %val, ptr %ptr) {
 ; ATOMIC-NEXT:    move.l %d0, %d2
 ; ATOMIC-NEXT:    move.w (%sp)+, %ccr
 ; ATOMIC-NEXT:    beq .LBB11_1
-; ATOMIC-NEXT:  ; %bb.2: ; %atomicrmw.end
-; ATOMIC-NEXT:    movem.l (0,%sp), %d2 ; 8-byte Folded Reload
+; ATOMIC-NEXT:  | %bb.2: | %atomicrmw.end
+; ATOMIC-NEXT:    movem.l (0,%sp), %d2 | 8-byte Folded Reload
 ; ATOMIC-NEXT:    adda.l #4, %sp
 ; ATOMIC-NEXT:    rts
 ;
 ; ATOMIC-PIC-LABEL: atomicrmw_xchg_i32:
 ; ATOMIC-PIC:         .cfi_startproc
-; ATOMIC-PIC-NEXT:  ; %bb.0: ; %entry
+; ATOMIC-PIC-NEXT:  | %bb.0: | %entry
 ; ATOMIC-PIC-NEXT:    suba.l #4, %sp
 ; ATOMIC-PIC-NEXT:    .cfi_def_cfa_offset -8
-; ATOMIC-PIC-NEXT:    movem.l %d2, (0,%sp) ; 8-byte Folded Spill
+; ATOMIC-PIC-NEXT:    movem.l %d2, (0,%sp) | 8-byte Folded Spill
 ; ATOMIC-PIC-NEXT:    move.l (8,%sp), %d1
 ; ATOMIC-PIC-NEXT:    move.l (12,%sp), %a0
 ; ATOMIC-PIC-NEXT:    move.l (%a0), %d2
 ; ATOMIC-PIC-NEXT:    move.l %d2, %d0
-; ATOMIC-PIC-NEXT:  .LBB11_1: ; %atomicrmw.start
-; ATOMIC-PIC-NEXT:    ; =>This Inner Loop Header: Depth=1
+; ATOMIC-PIC-NEXT:  .LBB11_1: | %atomicrmw.start
+; ATOMIC-PIC-NEXT:    | =>This Inner Loop Header: Depth=1
 ; ATOMIC-PIC-NEXT:    cas.l %d0, %d1, (%a0)
 ; ATOMIC-PIC-NEXT:    cmp.l %d2, %d0
 ; ATOMIC-PIC-NEXT:    seq %d2
@@ -1631,8 +1631,8 @@ define i32 @atomicrmw_xchg_i32(i32 %val, ptr %ptr) {
 ; ATOMIC-PIC-NEXT:    move.l %d0, %d2
 ; ATOMIC-PIC-NEXT:    move.w (%sp)+, %ccr
 ; ATOMIC-PIC-NEXT:    beq .LBB11_1
-; ATOMIC-PIC-NEXT:  ; %bb.2: ; %atomicrmw.end
-; ATOMIC-PIC-NEXT:    movem.l (0,%sp), %d2 ; 8-byte Folded Reload
+; ATOMIC-PIC-NEXT:  | %bb.2: | %atomicrmw.end
+; ATOMIC-PIC-NEXT:    movem.l (0,%sp), %d2 | 8-byte Folded Reload
 ; ATOMIC-PIC-NEXT:    adda.l #4, %sp
 ; ATOMIC-PIC-NEXT:    rts
 entry:
@@ -1643,7 +1643,7 @@ entry:
 define i8 @atomicrmw_sub_i8_arid(ptr align 2 %self) {
 ; NO-ATOMIC-000-LABEL: atomicrmw_sub_i8_arid:
 ; NO-ATOMIC-000:         .cfi_startproc
-; NO-ATOMIC-000-NEXT:  ; %bb.0: ; %start
+; NO-ATOMIC-000-NEXT:  | %bb.0: | %start
 ; NO-ATOMIC-000-NEXT:    suba.l #12, %sp
 ; NO-ATOMIC-000-NEXT:    .cfi_def_cfa_offset -16
 ; NO-ATOMIC-000-NEXT:    move.l (16,%sp), %a0
@@ -1657,7 +1657,7 @@ define i8 @atomicrmw_sub_i8_arid(ptr align 2 %self) {
 ;
 ; NO-ATOMIC-010-LABEL: atomicrmw_sub_i8_arid:
 ; NO-ATOMIC-010:         .cfi_startproc
-; NO-ATOMIC-010-NEXT:  ; %bb.0: ; %start
+; NO-ATOMIC-010-NEXT:  | %bb.0: | %start
 ; NO-ATOMIC-010-NEXT:    suba.l #12, %sp
 ; NO-ATOMIC-010-NEXT:    .cfi_def_cfa_offset -16
 ; NO-ATOMIC-010-NEXT:    move.l (16,%sp), %a0
@@ -1671,7 +1671,7 @@ define i8 @atomicrmw_sub_i8_arid(ptr align 2 %self) {
 ;
 ; NO-ATOMIC-PIC-000-LABEL: atomicrmw_sub_i8_arid:
 ; NO-ATOMIC-PIC-000:         .cfi_startproc
-; NO-ATOMIC-PIC-000-NEXT:  ; %bb.0: ; %start
+; NO-ATOMIC-PIC-000-NEXT:  | %bb.0: | %start
 ; NO-ATOMIC-PIC-000-NEXT:    suba.l #12, %sp
 ; NO-ATOMIC-PIC-000-NEXT:    .cfi_def_cfa_offset -16
 ; NO-ATOMIC-PIC-000-NEXT:    move.l (16,%sp), %a0
@@ -1685,7 +1685,7 @@ define i8 @atomicrmw_sub_i8_arid(ptr align 2 %self) {
 ;
 ; NO-ATOMIC-PIC-010-LABEL: atomicrmw_sub_i8_arid:
 ; NO-ATOMIC-PIC-010:         .cfi_startproc
-; NO-ATOMIC-PIC-010-NEXT:  ; %bb.0: ; %start
+; NO-ATOMIC-PIC-010-NEXT:  | %bb.0: | %start
 ; NO-ATOMIC-PIC-010-NEXT:    suba.l #12, %sp
 ; NO-ATOMIC-PIC-010-NEXT:    .cfi_def_cfa_offset -16
 ; NO-ATOMIC-PIC-010-NEXT:    move.l (16,%sp), %a0
@@ -1699,16 +1699,16 @@ define i8 @atomicrmw_sub_i8_arid(ptr align 2 %self) {
 ;
 ; ATOMIC-LABEL: atomicrmw_sub_i8_arid:
 ; ATOMIC:         .cfi_startproc
-; ATOMIC-NEXT:  ; %bb.0: ; %start
+; ATOMIC-NEXT:  | %bb.0: | %start
 ; ATOMIC-NEXT:    suba.l #4, %sp
 ; ATOMIC-NEXT:    .cfi_def_cfa_offset -8
-; ATOMIC-NEXT:    movem.l %d2, (0,%sp) ; 8-byte Folded Spill
+; ATOMIC-NEXT:    movem.l %d2, (0,%sp) | 8-byte Folded Spill
 ; ATOMIC-NEXT:    move.l (8,%sp), %a0
 ; ATOMIC-NEXT:    move.l (%a0), %a0
 ; ATOMIC-NEXT:    move.b (4,%a0), %d1
 ; ATOMIC-NEXT:    move.b %d1, %d0
-; ATOMIC-NEXT:  .LBB12_1: ; %atomicrmw.start
-; ATOMIC-NEXT:    ; =>This Inner Loop Header: Depth=1
+; ATOMIC-NEXT:  .LBB12_1: | %atomicrmw.start
+; ATOMIC-NEXT:    | =>This Inner Loop Header: Depth=1
 ; ATOMIC-NEXT:    move.b %d1, %d2
 ; ATOMIC-NEXT:    add.b #-1, %d2
 ; ATOMIC-NEXT:    cas.b %d0, %d2, (4,%a0)
@@ -1720,23 +1720,23 @@ define i8 @atomicrmw_sub_i8_arid(ptr align 2 %self) {
 ; ATOMIC-NEXT:    move.b %d0, %d1
 ; ATOMIC-NEXT:    move.w %d2, %ccr
 ; ATOMIC-NEXT:    beq .LBB12_1
-; ATOMIC-NEXT:  ; %bb.2: ; %atomicrmw.end
-; ATOMIC-NEXT:    movem.l (0,%sp), %d2 ; 8-byte Folded Reload
+; ATOMIC-NEXT:  | %bb.2: | %atomicrmw.end
+; ATOMIC-NEXT:    movem.l (0,%sp), %d2 | 8-byte Folded Reload
 ; ATOMIC-NEXT:    adda.l #4, %sp
 ; ATOMIC-NEXT:    rts
 ;
 ; ATOMIC-PIC-LABEL: atomicrmw_sub_i8_arid:
 ; ATOMIC-PIC:         .cfi_startproc
-; ATOMIC-PIC-NEXT:  ; %bb.0: ; %start
+; ATOMIC-PIC-NEXT:  | %bb.0: | %start
 ; ATOMIC-PIC-NEXT:    suba.l #4, %sp
 ; ATOMIC-PIC-NEXT:    .cfi_def_cfa_offset -8
-; ATOMIC-PIC-NEXT:    movem.l %d2, (0,%sp) ; 8-byte Folded Spill
+; ATOMIC-PIC-NEXT:    movem.l %d2, (0,%sp) | 8-byte Folded Spill
 ; ATOMIC-PIC-NEXT:    move.l (8,%sp), %a0
 ; ATOMIC-PIC-NEXT:    move.l (%a0), %a0
 ; ATOMIC-PIC-NEXT:    move.b (4,%a0), %d1
 ; ATOMIC-PIC-NEXT:    move.b %d1, %d0
-; ATOMIC-PIC-NEXT:  .LBB12_1: ; %atomicrmw.start
-; ATOMIC-PIC-NEXT:    ; =>This Inner Loop Header: Depth=1
+; ATOMIC-PIC-NEXT:  .LBB12_1: | %atomicrmw.start
+; ATOMIC-PIC-NEXT:    | =>This Inner Loop Header: Depth=1
 ; ATOMIC-PIC-NEXT:    move.b %d1, %d2
 ; ATOMIC-PIC-NEXT:    add.b #-1, %d2
 ; ATOMIC-PIC-NEXT:    cas.b %d0, %d2, (4,%a0)
@@ -1748,8 +1748,8 @@ define i8 @atomicrmw_sub_i8_arid(ptr align 2 %self) {
 ; ATOMIC-PIC-NEXT:    move.b %d0, %d1
 ; ATOMIC-PIC-NEXT:    move.w %d2, %ccr
 ; ATOMIC-PIC-NEXT:    beq .LBB12_1
-; ATOMIC-PIC-NEXT:  ; %bb.2: ; %atomicrmw.end
-; ATOMIC-PIC-NEXT:    movem.l (0,%sp), %d2 ; 8-byte Folded Reload
+; ATOMIC-PIC-NEXT:  | %bb.2: | %atomicrmw.end
+; ATOMIC-PIC-NEXT:    movem.l (0,%sp), %d2 | 8-byte Folded Reload
 ; ATOMIC-PIC-NEXT:    adda.l #4, %sp
 ; ATOMIC-PIC-NEXT:    rts
 start:
@@ -1762,7 +1762,7 @@ start:
 define i16 @atomicrmw_sub_i16_arid(ptr align 2 %self) {
 ; NO-ATOMIC-000-LABEL: atomicrmw_sub_i16_arid:
 ; NO-ATOMIC-000:         .cfi_startproc
-; NO-ATOMIC-000-NEXT:  ; %bb.0: ; %start
+; NO-ATOMIC-000-NEXT:  | %bb.0: | %start
 ; NO-ATOMIC-000-NEXT:    suba.l #12, %sp
 ; NO-ATOMIC-000-NEXT:    .cfi_def_cfa_offset -16
 ; NO-ATOMIC-000-NEXT:    move.l (16,%sp), %a0
@@ -1776,7 +1776,7 @@ define i16 @atomicrmw_sub_i16_arid(ptr align 2 %self) {
 ;
 ; NO-ATOMIC-010-LABEL: atomicrmw_sub_i16_arid:
 ; NO-ATOMIC-010:         .cfi_startproc
-; NO-ATOMIC-010-NEXT:  ; %bb.0: ; %start
+; NO-ATOMIC-010-NEXT:  | %bb.0: | %start
 ; NO-ATOMIC-010-NEXT:    suba.l #12, %sp
 ; NO-ATOMIC-010-NEXT:    .cfi_def_cfa_offset -16
 ; NO-ATOMIC-010-NEXT:    move.l (16,%sp), %a0
@@ -1790,7 +1790,7 @@ define i16 @atomicrmw_sub_i16_arid(ptr align 2 %self) {
 ;
 ; NO-ATOMIC-PIC-000-LABEL: atomicrmw_sub_i16_arid:
 ; NO-ATOMIC-PIC-000:         .cfi_startproc
-; NO-ATOMIC-PIC-000-NEXT:  ; %bb.0: ; %start
+; NO-ATOMIC-PIC-000-NEXT:  | %bb.0: | %start
 ; NO-ATOMIC-PIC-000-NEXT:    suba.l #12, %sp
 ; NO-ATOMIC-PIC-000-NEXT:    .cfi_def_cfa_offset -16
 ; NO-ATOMIC-PIC-000-NEXT:    move.l (16,%sp), %a0
@@ -1804,7 +1804,7 @@ define i16 @atomicrmw_sub_i16_arid(ptr align 2 %self) {
 ;
 ; NO-ATOMIC-PIC-010-LABEL: atomicrmw_sub_i16_arid:
 ; NO-ATOMIC-PIC-010:         .cfi_startproc
-; NO-ATOMIC-PIC-010-NEXT:  ; %bb.0: ; %start
+; NO-ATOMIC-PIC-010-NEXT:  | %bb.0: | %start
 ; NO-ATOMIC-PIC-010-NEXT:    suba.l #12, %sp
 ; NO-ATOMIC-PIC-010-NEXT:    .cfi_def_cfa_offset -16
 ; NO-ATOMIC-PIC-010-NEXT:    move.l (16,%sp), %a0
@@ -1818,16 +1818,16 @@ define i16 @atomicrmw_sub_i16_arid(ptr align 2 %self) {
 ;
 ; ATOMIC-LABEL: atomicrmw_sub_i16_arid:
 ; ATOMIC:         .cfi_startproc
-; ATOMIC-NEXT:  ; %bb.0: ; %start
+; ATOMIC-NEXT:  | %bb.0: | %start
 ; ATOMIC-NEXT:    suba.l #4, %sp
 ; ATOMIC-NEXT:    .cfi_def_cfa_offset -8
-; ATOMIC-NEXT:    movem.l %d2, (0,%sp) ; 8-byte Folded Spill
+; ATOMIC-NEXT:    movem.l %d2, (0,%sp) | 8-byte Folded Spill
 ; ATOMIC-NEXT:    move.l (8,%sp), %a0
 ; ATOMIC-NEXT:    move.l (%a0), %a0
 ; ATOMIC-NEXT:    move.w (4,%a0), %d1
 ; ATOMIC-NEXT:    move.w %d1, %d0
-; ATOMIC-NEXT:  .LBB13_1: ; %atomicrmw.start
-; ATOMIC-NEXT:    ; =>This Inner Loop Header: Depth=1
+; ATOMIC-NEXT:  .LBB13_1: | %atomicrmw.start
+; ATOMIC-NEXT:    | =>This Inner Loop Header: Depth=1
 ; ATOMIC-NEXT:    move.w %d1, %d2
 ; ATOMIC-NEXT:    add.w #-1, %d2
 ; ATOMIC-NEXT:    cas.w %d0, %d2, (4,%a0)
@@ -1839,23 +1839,23 @@ define i16 @atomicrmw_sub_i16_arid(ptr align 2 %self) {
 ; ATOMIC-NEXT:    move.w %d0, %d1
 ; ATOMIC-NEXT:    move.w %d2, %ccr
 ; ATOMIC-NEXT:    beq .LBB13_1
-; ATOMIC-NEXT:  ; %bb.2: ; %atomicrmw.end
-; ATOMIC-NEXT:    movem.l (0,%sp), %d2 ; 8-byte Folded Reload
+; ATOMIC-NEXT:  | %bb.2: | %atomicrmw.end
+; ATOMIC-NEXT:    movem.l (0,%sp), %d2 | 8-byte Folded Reload
 ; ATOMIC-NEXT:    adda.l #4, %sp
 ; ATOMIC-NEXT:    rts
 ;
 ; ATOMIC-PIC-LABEL: atomicrmw_sub_i16_arid:
 ; ATOMIC-PIC:         .cfi_startproc
-; ATOMIC-PIC-NEXT:  ; %bb.0: ; %start
+; ATOMIC-PIC-NEXT:  | %bb.0: | %start
 ; ATOMIC-PIC-NEXT:    suba.l #4, %sp
 ; ATOMIC-PIC-NEXT:    .cfi_def_cfa_offset -8
-; ATOMIC-PIC-NEXT:    movem.l %d2, (0,%sp) ; 8-byte Folded Spill
+; ATOMIC-PIC-NEXT:    movem.l %d2, (0,%sp) | 8-byte Folded Spill
 ; ATOMIC-PIC-NEXT:    move.l (8,%sp), %a0
 ; ATOMIC-PIC-NEXT:    move.l (%a0), %a0
 ; ATOMIC-PIC-NEXT:    move.w (4,%a0), %d1
 ; ATOMIC-PIC-NEXT:    move.w %d1, %d0
-; ATOMIC-PIC-NEXT:  .LBB13_1: ; %atomicrmw.start
-; ATOMIC-PIC-NEXT:    ; =>This Inner Loop Header: Depth=1
+; ATOMIC-PIC-NEXT:  .LBB13_1: | %atomicrmw.start
+; ATOMIC-PIC-NEXT:    | =>This Inner Loop Header: Depth=1
 ; ATOMIC-PIC-NEXT:    move.w %d1, %d2
 ; ATOMIC-PIC-NEXT:    add.w #-1, %d2
 ; ATOMIC-PIC-NEXT:    cas.w %d0, %d2, (4,%a0)
@@ -1867,8 +1867,8 @@ define i16 @atomicrmw_sub_i16_arid(ptr align 2 %self) {
 ; ATOMIC-PIC-NEXT:    move.w %d0, %d1
 ; ATOMIC-PIC-NEXT:    move.w %d2, %ccr
 ; ATOMIC-PIC-NEXT:    beq .LBB13_1
-; ATOMIC-PIC-NEXT:  ; %bb.2: ; %atomicrmw.end
-; ATOMIC-PIC-NEXT:    movem.l (0,%sp), %d2 ; 8-byte Folded Reload
+; ATOMIC-PIC-NEXT:  | %bb.2: | %atomicrmw.end
+; ATOMIC-PIC-NEXT:    movem.l (0,%sp), %d2 | 8-byte Folded Reload
 ; ATOMIC-PIC-NEXT:    adda.l #4, %sp
 ; ATOMIC-PIC-NEXT:    rts
 start:
@@ -1881,7 +1881,7 @@ start:
 define i32 @atomicrmw_sub_i32_arid(ptr align 2 %self) {
 ; NO-ATOMIC-000-LABEL: atomicrmw_sub_i32_arid:
 ; NO-ATOMIC-000:         .cfi_startproc
-; NO-ATOMIC-000-NEXT:  ; %bb.0: ; %start
+; NO-ATOMIC-000-NEXT:  | %bb.0: | %start
 ; NO-ATOMIC-000-NEXT:    suba.l #12, %sp
 ; NO-ATOMIC-000-NEXT:    .cfi_def_cfa_offset -16
 ; NO-ATOMIC-000-NEXT:    move.l (16,%sp), %a0
@@ -1895,7 +1895,7 @@ define i32 @atomicrmw_sub_i32_arid(ptr align 2 %self) {
 ;
 ; NO-ATOMIC-010-LABEL: atomicrmw_sub_i32_arid:
 ; NO-ATOMIC-010:         .cfi_startproc
-; NO-ATOMIC-010-NEXT:  ; %bb.0: ; %start
+; NO-ATOMIC-010-NEXT:  | %bb.0: | %start
 ; NO-ATOMIC-010-NEXT:    suba.l #12, %sp
 ; NO-ATOMIC-010-NEXT:    .cfi_def_cfa_offset -16
 ; NO-ATOMIC-010-NEXT:    move.l (16,%sp), %a0
@@ -1909,7 +1909,7 @@ define i32 @atomicrmw_sub_i32_arid(ptr align 2 %self) {
 ;
 ; NO-ATOMIC-PIC-000-LABEL: atomicrmw_sub_i32_arid:
 ; NO-ATOMIC-PIC-000:         .cfi_startproc
-; NO-ATOMIC-PIC-000-NEXT:  ; %bb.0: ; %start
+; NO-ATOMIC-PIC-000-NEXT:  | %bb.0: | %start
 ; NO-ATOMIC-PIC-000-NEXT:    suba.l #12, %sp
 ; NO-ATOMIC-PIC-000-NEXT:    .cfi_def_cfa_offset -16
 ; NO-ATOMIC-PIC-000-NEXT:    move.l (16,%sp), %a0
@@ -1923,7 +1923,7 @@ define i32 @atomicrmw_sub_i32_arid(ptr align 2 %self) {
 ;
 ; NO-ATOMIC-PIC-010-LABEL: atomicrmw_sub_i32_arid:
 ; NO-ATOMIC-PIC-010:         .cfi_startproc
-; NO-ATOMIC-PIC-010-NEXT:  ; %bb.0: ; %start
+; NO-ATOMIC-PIC-010-NEXT:  | %bb.0: | %start
 ; NO-ATOMIC-PIC-010-NEXT:    suba.l #12, %sp
 ; NO-ATOMIC-PIC-010-NEXT:    .cfi_def_cfa_offset -16
 ; NO-ATOMIC-PIC-010-NEXT:    move.l (16,%sp), %a0
@@ -1937,16 +1937,16 @@ define i32 @atomicrmw_sub_i32_arid(ptr align 2 %self) {
 ;
 ; ATOMIC-LABEL: atomicrmw_sub_i32_arid:
 ; ATOMIC:         .cfi_startproc
-; ATOMIC-NEXT:  ; %bb.0: ; %start
+; ATOMIC-NEXT:  | %bb.0: | %start
 ; ATOMIC-NEXT:    suba.l #4, %sp
 ; ATOMIC-NEXT:    .cfi_def_cfa_offset -8
-; ATOMIC-NEXT:    movem.l %d2, (0,%sp) ; 8-byte Folded Spill
+; ATOMIC-NEXT:    movem.l %d2, (0,%sp) | 8-byte Folded Spill
 ; ATOMIC-NEXT:    move.l (8,%sp), %a0
 ; ATOMIC-NEXT:    move.l (%a0), %a0
 ; ATOMIC-NEXT:    move.l (4,%a0), %d1
 ; ATOMIC-NEXT:    move.l %d1, %d0
-; ATOMIC-NEXT:  .LBB14_1: ; %atomicrmw.start
-; ATOMIC-NEXT:    ; =>This Inner Loop Header: Depth=1
+; ATOMIC-NEXT:  .LBB14_1: | %atomicrmw.start
+; ATOMIC-NEXT:    | =>This Inner Loop Header: Depth=1
 ; ATOMIC-NEXT:    move.l %d1, %d2
 ; ATOMIC-NEXT:    add.l #-1, %d2
 ; ATOMIC-NEXT:    cas.l %d0, %d2, (4,%a0)
@@ -1958,23 +1958,23 @@ define i32 @atomicrmw_sub_i32_arid(ptr align 2 %self) {
 ; ATOMIC-NEXT:    move.l %d0, %d1
 ; ATOMIC-NEXT:    move.w %d2, %ccr
 ; ATOMIC-NEXT:    beq .LBB14_1
-; ATOMIC-NEXT:  ; %bb.2: ; %atomicrmw.end
-; ATOMIC-NEXT:    movem.l (0,%sp), %d2 ; 8-byte Folded Reload
+; ATOMIC-NEXT:  | %bb.2: | %atomicrmw.end
+; ATOMIC-NEXT:    movem.l (0,%sp), %d2 | 8-byte Folded Reload
 ; ATOMIC-NEXT:    adda.l #4, %sp
 ; ATOMIC-NEXT:    rts
 ;
 ; ATOMIC-PIC-LABEL: atomicrmw_sub_i32_arid:
 ; ATOMIC-PIC:         .cfi_startproc
-; ATOMIC-PIC-NEXT:  ; %bb.0: ; %start
+; ATOMIC-PIC-NEXT:  | %bb.0: | %start
 ; ATOMIC-PIC-NEXT:    suba.l #4, %sp
 ; ATOMIC-PIC-NEXT:    .cfi_def_cfa_offset -8
-; ATOMIC-PIC-NEXT:    movem.l %d2, (0,%sp) ; 8-byte Folded Spill
+; ATOMIC-PIC-NEXT:    movem.l %d2, (0,%sp) | 8-byte Folded Spill
 ; ATOMIC-PIC-NEXT:    move.l (8,%sp), %a0
 ; ATOMIC-PIC-NEXT:    move.l (%a0), %a0
 ; ATOMIC-PIC-NEXT:    move.l (4,%a0), %d1
 ; ATOMIC-PIC-NEXT:    move.l %d1, %d0
-; ATOMIC-PIC-NEXT:  .LBB14_1: ; %atomicrmw.start
-; ATOMIC-PIC-NEXT:    ; =>This Inner Loop Header: Depth=1
+; ATOMIC-PIC-NEXT:  .LBB14_1: | %atomicrmw.start
+; ATOMIC-PIC-NEXT:    | =>This Inner Loop Header: Depth=1
 ; ATOMIC-PIC-NEXT:    move.l %d1, %d2
 ; ATOMIC-PIC-NEXT:    add.l #-1, %d2
 ; ATOMIC-PIC-NEXT:    cas.l %d0, %d2, (4,%a0)
@@ -1986,8 +1986,8 @@ define i32 @atomicrmw_sub_i32_arid(ptr align 2 %self) {
 ; ATOMIC-PIC-NEXT:    move.l %d0, %d1
 ; ATOMIC-PIC-NEXT:    move.w %d2, %ccr
 ; ATOMIC-PIC-NEXT:    beq .LBB14_1
-; ATOMIC-PIC-NEXT:  ; %bb.2: ; %atomicrmw.end
-; ATOMIC-PIC-NEXT:    movem.l (0,%sp), %d2 ; 8-byte Folded Reload
+; ATOMIC-PIC-NEXT:  | %bb.2: | %atomicrmw.end
+; ATOMIC-PIC-NEXT:    movem.l (0,%sp), %d2 | 8-byte Folded Reload
 ; ATOMIC-PIC-NEXT:    adda.l #4, %sp
 ; ATOMIC-PIC-NEXT:    rts
 start:

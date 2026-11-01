@@ -1,8 +1,8 @@
-; RUN: not llvm-mc -triple=m68k -mcpu=M68000 -show-encoding %s 2>&1 | FileCheck %s
+# RUN: not llvm-mc -triple=m68k -mcpu=M68000 -show-encoding %s 2>&1 | FileCheck %s
 
-; TAS rejects address-register direct, immediate, PC-relative, full-format
-; indexed EAs on the 68000, and absolute values outside the selected width.
-; CHECK-COUNT-10: error:
+# TAS rejects address-register direct, immediate, PC-relative, full-format
+# indexed EAs on the 68000, and absolute values outside the selected width.
+# CHECK-COUNT-10: error:
 tas %a0
 tas #1
 tas (0,%pc)

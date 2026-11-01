@@ -8,28 +8,28 @@
 define void @atomic_fence() {
 ; CHECK-LABEL: atomic_fence:
 ; CHECK:         .cfi_startproc
-; CHECK-NEXT:  ; %bb.0: ; %entry
-; CHECK-NEXT:    ;APP
-; CHECK-NEXT:    ;NO_APP
-; CHECK-NEXT:    ;APP
-; CHECK-NEXT:    ;NO_APP
-; CHECK-NEXT:    ;APP
-; CHECK-NEXT:    ;NO_APP
-; CHECK-NEXT:    ;APP
-; CHECK-NEXT:    ;NO_APP
+; CHECK-NEXT:  | %bb.0: | %entry
+; CHECK-NEXT:    |APP
+; CHECK-NEXT:    |NO_APP
+; CHECK-NEXT:    |APP
+; CHECK-NEXT:    |NO_APP
+; CHECK-NEXT:    |APP
+; CHECK-NEXT:    |NO_APP
+; CHECK-NEXT:    |APP
+; CHECK-NEXT:    |NO_APP
 ; CHECK-NEXT:    rts
 ;
 ; PIC-LABEL: atomic_fence:
 ; PIC:         .cfi_startproc
-; PIC-NEXT:  ; %bb.0: ; %entry
-; PIC-NEXT:    ;APP
-; PIC-NEXT:    ;NO_APP
-; PIC-NEXT:    ;APP
-; PIC-NEXT:    ;NO_APP
-; PIC-NEXT:    ;APP
-; PIC-NEXT:    ;NO_APP
-; PIC-NEXT:    ;APP
-; PIC-NEXT:    ;NO_APP
+; PIC-NEXT:  | %bb.0: | %entry
+; PIC-NEXT:    |APP
+; PIC-NEXT:    |NO_APP
+; PIC-NEXT:    |APP
+; PIC-NEXT:    |NO_APP
+; PIC-NEXT:    |APP
+; PIC-NEXT:    |NO_APP
+; PIC-NEXT:    |APP
+; PIC-NEXT:    |NO_APP
 ; PIC-NEXT:    rts
 entry:
   fence acquire

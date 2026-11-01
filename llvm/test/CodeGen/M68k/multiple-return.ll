@@ -4,7 +4,7 @@
 define { i32, i32, i32, i32 } @test0() {
 ; CHECK-LABEL: test0:
 ; CHECK:         .cfi_startproc
-; CHECK-NEXT:  ; %bb.0: ; %start
+; CHECK-NEXT:  | %bb.0: | %start
 ; CHECK-NEXT:    move.l (4,%sp), %a0
 ; CHECK-NEXT:    move.l #23, (12,%a0)
 ; CHECK-NEXT:    move.l #19, (8,%a0)
@@ -22,7 +22,7 @@ start:
 define void @call_test0() {
 ; CHECK-LABEL: call_test0:
 ; CHECK:         .cfi_startproc
-; CHECK-NEXT:  ; %bb.0: ; %start
+; CHECK-NEXT:  | %bb.0: | %start
 ; CHECK-NEXT:    suba.l #20, %sp
 ; CHECK-NEXT:    .cfi_def_cfa_offset -24
 ; CHECK-NEXT:    lea (4,%sp), %a0
@@ -38,7 +38,7 @@ start:
 define void @test1(ptr sret({ i32, i32, i32, i32 }) %ret_val) {
 ; CHECK-LABEL: test1:
 ; CHECK:         .cfi_startproc
-; CHECK-NEXT:  ; %bb.0: ; %start
+; CHECK-NEXT:  | %bb.0: | %start
 ; CHECK-NEXT:    move.l (4,%sp), %d0
 ; CHECK-NEXT:    move.l (%sp), %a1
 ; CHECK-NEXT:    adda.l #4, %sp
@@ -51,7 +51,7 @@ start:
 define void @call_test1() {
 ; CHECK-LABEL: call_test1:
 ; CHECK:         .cfi_startproc
-; CHECK-NEXT:  ; %bb.0: ; %start
+; CHECK-NEXT:  | %bb.0: | %start
 ; CHECK-NEXT:    suba.l #20, %sp
 ; CHECK-NEXT:    .cfi_def_cfa_offset -24
 ; CHECK-NEXT:    lea (4,%sp), %a0
@@ -68,7 +68,7 @@ start:
 define i32 @test2() {
 ; CHECK-LABEL: test2:
 ; CHECK:         .cfi_startproc
-; CHECK-NEXT:  ; %bb.0: ; %start
+; CHECK-NEXT:  | %bb.0: | %start
 ; CHECK-NEXT:    moveq #13, %d0
 ; CHECK-NEXT:    rts
 start:
@@ -78,7 +78,7 @@ start:
 define void @call_test2() {
 ; CHECK-LABEL: call_test2:
 ; CHECK:         .cfi_startproc
-; CHECK-NEXT:  ; %bb.0: ; %start
+; CHECK-NEXT:  | %bb.0: | %start
 ; CHECK-NEXT:    suba.l #4, %sp
 ; CHECK-NEXT:    .cfi_def_cfa_offset -8
 ; CHECK-NEXT:    jsr test2

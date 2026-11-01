@@ -6,7 +6,7 @@
 define i1 @folded_offset(i32 %conv29) {
 ; CHECK-LABEL: folded_offset:
 ; CHECK:         .cfi_startproc
-; CHECK-NEXT:  ; %bb.0: ; %entry
+; CHECK-NEXT:  | %bb.0: | %entry
 ; CHECK-NEXT:    move.b (VBRTag+1,%pc), %d0
 ; CHECK-NEXT:    ext.w %d0
 ; CHECK-NEXT:    ext.l %d0
@@ -23,7 +23,7 @@ entry:
 define i1 @non_folded_offset(i32 %conv29) {
 ; CHECK-LABEL: non_folded_offset:
 ; CHECK:         .cfi_startproc
-; CHECK-NEXT:  ; %bb.0: ; %entry
+; CHECK-NEXT:  | %bb.0: | %entry
 ; CHECK-NEXT:    move.l #2147483645, %d0
 ; CHECK-NEXT:    lea (VBRTag,%pc), %a0
 ; CHECK-NEXT:    move.b (0,%a0,%d0), %d0

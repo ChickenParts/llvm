@@ -7,7 +7,7 @@
 
 define void @atomic_store_i8_element_monotonic(i8 %val, ptr %base, i32 %offset) nounwind {
 ; NO-ATOMIC-LABEL: atomic_store_i8_element_monotonic:
-; NO-ATOMIC:       ; %bb.0:
+; NO-ATOMIC:       | %bb.0:
 ; NO-ATOMIC-NEXT:    move.b (7,%sp), %d0
 ; NO-ATOMIC-NEXT:    move.l (12,%sp), %d1
 ; NO-ATOMIC-NEXT:    move.l (8,%sp), %a0
@@ -15,7 +15,7 @@ define void @atomic_store_i8_element_monotonic(i8 %val, ptr %base, i32 %offset) 
 ; NO-ATOMIC-NEXT:    rts
 ;
 ; ATOMIC-LABEL: atomic_store_i8_element_monotonic:
-; ATOMIC:       ; %bb.0:
+; ATOMIC:       | %bb.0:
 ; ATOMIC-NEXT:    move.b (7,%sp), %d0
 ; ATOMIC-NEXT:    move.l (12,%sp), %d1
 ; ATOMIC-NEXT:    move.l (8,%sp), %a0
@@ -28,14 +28,14 @@ define void @atomic_store_i8_element_monotonic(i8 %val, ptr %base, i32 %offset) 
 
 define i8 @atomic_load_i8_element_monotonic(ptr %base, i32 %offset) nounwind {
 ; NO-ATOMIC-LABEL: atomic_load_i8_element_monotonic:
-; NO-ATOMIC:       ; %bb.0:
+; NO-ATOMIC:       | %bb.0:
 ; NO-ATOMIC-NEXT:    move.l (8,%sp), %d0
 ; NO-ATOMIC-NEXT:    move.l (4,%sp), %a0
 ; NO-ATOMIC-NEXT:    move.b (0,%a0,%d0), %d0
 ; NO-ATOMIC-NEXT:    rts
 ;
 ; ATOMIC-LABEL: atomic_load_i8_element_monotonic:
-; ATOMIC:       ; %bb.0:
+; ATOMIC:       | %bb.0:
 ; ATOMIC-NEXT:    move.l (8,%sp), %d0
 ; ATOMIC-NEXT:    move.l (4,%sp), %a0
 ; ATOMIC-NEXT:    move.b (0,%a0,%d0), %d0

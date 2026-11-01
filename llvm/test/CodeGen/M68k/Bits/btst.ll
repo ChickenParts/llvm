@@ -3,20 +3,20 @@
 
 define fastcc i16 @switch_to_btst(i16 %a) nounwind {
 ; CHECK-LABEL: switch_to_btst:
-; CHECK:       ; %bb.0: ; %entry
+; CHECK:       | %bb.0: | %entry
 ; CHECK-NEXT:    cmpi.w #11, %d0
 ; CHECK-NEXT:    bhi .LBB0_3
-; CHECK-NEXT:  ; %bb.1: ; %entry
+; CHECK-NEXT:  | %bb.1: | %entry
 ; CHECK-NEXT:    swap %d0
 ; CHECK-NEXT:    clr.w %d0
 ; CHECK-NEXT:    swap %d0
 ; CHECK-NEXT:    move.l #3612, %d1
 ; CHECK-NEXT:    btst %d0, %d1
 ; CHECK-NEXT:    beq .LBB0_3
-; CHECK-NEXT:  ; %bb.2: ; %match
+; CHECK-NEXT:  | %bb.2: | %match
 ; CHECK-NEXT:    moveq #1, %d0
 ; CHECK-NEXT:    rts
-; CHECK-NEXT:  .LBB0_3: ; %no_match
+; CHECK-NEXT:  .LBB0_3: | %no_match
 ; CHECK-NEXT:    clr.w %d0
 ; CHECK-NEXT:    rts
   entry:
@@ -38,14 +38,14 @@ define fastcc i16 @switch_to_btst(i16 %a) nounwind {
 
 define fastcc i16 @and_mask_to_btst(i8 %a, i8 %b) nounwind {
 ; CHECK-LABEL: and_mask_to_btst:
-; CHECK:       ; %bb.0:
+; CHECK:       | %bb.0:
 ; CHECK-NEXT:    and.l #7, %d1
 ; CHECK-NEXT:    btst %d1, %d0
 ; CHECK-NEXT:    beq .LBB1_1
-; CHECK-NEXT:  ; %bb.2: ; %cond_false
+; CHECK-NEXT:  | %bb.2: | %cond_false
 ; CHECK-NEXT:    clr.w %d0
 ; CHECK-NEXT:    rts
-; CHECK-NEXT:  .LBB1_1: ; %cond_true
+; CHECK-NEXT:  .LBB1_1: | %cond_true
 ; CHECK-NEXT:    moveq #1, %d0
 ; CHECK-NEXT:    rts
   %33 = and i8 %b, 7

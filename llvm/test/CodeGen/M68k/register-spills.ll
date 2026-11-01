@@ -9,12 +9,12 @@ declare i32 @get32()
 define void @test_edge_detection_conditional_branch() {
 ; CHECK-LABEL: test_edge_detection_conditional_branch:
 ; CHECK:         .cfi_startproc
-; CHECK-NEXT:  ; %bb.0: ; %start
+; CHECK-NEXT:  | %bb.0: | %start
 ; CHECK-NEXT:    suba.l #4, %sp
 ; CHECK-NEXT:    .cfi_def_cfa_offset -8
 ; CHECK-NEXT:    bra .LBB0_1
-; CHECK-NEXT:  .LBB0_1: ; %condition_check
-; CHECK-NEXT:    ; =>This Inner Loop Header: Depth=1
+; CHECK-NEXT:  .LBB0_1: | %condition_check
+; CHECK-NEXT:    | =>This Inner Loop Header: Depth=1
 ; CHECK-NEXT:    jsr get1
 ; CHECK-NEXT:    move.b (3,%sp), %d1
 ; CHECK-NEXT:    and.b #1, %d1
@@ -22,7 +22,7 @@ define void @test_edge_detection_conditional_branch() {
 ; CHECK-NEXT:    movem.w %d0, (0,%sp)
 ; CHECK-NEXT:    bne .LBB0_1
 ; CHECK-NEXT:    bra .LBB0_2
-; CHECK-NEXT:  .LBB0_2: ; %do_something
+; CHECK-NEXT:  .LBB0_2: | %do_something
 ; CHECK-NEXT:    movem.w (0,%sp), %d0
 ; CHECK-NEXT:    move.b %d0, (3,%sp)
 ; CHECK-NEXT:    adda.l #4, %sp
@@ -47,10 +47,10 @@ do_something:
 define void @test_force_spill_8() {
 ; CHECK-LABEL: test_force_spill_8:
 ; CHECK:         .cfi_startproc
-; CHECK-NEXT:  ; %bb.0: ; %start
+; CHECK-NEXT:  | %bb.0: | %start
 ; CHECK-NEXT:    suba.l #108, %sp
 ; CHECK-NEXT:    .cfi_def_cfa_offset -112
-; CHECK-NEXT:    movem.l %d2-%d7, (84,%sp) ; 28-byte Folded Spill
+; CHECK-NEXT:    movem.l %d2-%d7, (84,%sp) | 28-byte Folded Spill
 ; CHECK-NEXT:    jsr get8
 ; CHECK-NEXT:    movem.w %d0, (82,%sp)
 ; CHECK-NEXT:    jsr get8
@@ -125,7 +125,7 @@ define void @test_force_spill_8() {
 ; CHECK-NEXT:    and.l #255, %d0
 ; CHECK-NEXT:    move.l %d0, (%a0)
 ; CHECK-NEXT:    jsr test_force_spill_8_consumer
-; CHECK-NEXT:    movem.l (84,%sp), %d2-%d7 ; 28-byte Folded Reload
+; CHECK-NEXT:    movem.l (84,%sp), %d2-%d7 | 28-byte Folded Reload
 ; CHECK-NEXT:    adda.l #108, %sp
 ; CHECK-NEXT:    rts
   start:
@@ -191,10 +191,10 @@ declare void @test_force_spill_16_consumer(i16, i16, i16, i16, i16, i16, i16, i1
 define void @test_force_spill_32() {
 ; CHECK-LABEL: test_force_spill_32:
 ; CHECK:         .cfi_startproc
-; CHECK-NEXT:  ; %bb.0: ; %start
+; CHECK-NEXT:  | %bb.0: | %start
 ; CHECK-NEXT:    suba.l #124, %sp
 ; CHECK-NEXT:    .cfi_def_cfa_offset -128
-; CHECK-NEXT:    movem.l %d2-%d7/%a2-%a6, (80,%sp) ; 48-byte Folded Spill
+; CHECK-NEXT:    movem.l %d2-%d7/%a2-%a6, (80,%sp) | 48-byte Folded Spill
 ; CHECK-NEXT:    jsr get32
 ; CHECK-NEXT:    movem.l %d0, (76,%sp)
 ; CHECK-NEXT:    jsr get32
@@ -248,7 +248,7 @@ define void @test_force_spill_32() {
 ; CHECK-NEXT:    move.l %d1, (4,%a0)
 ; CHECK-NEXT:    move.l %d0, (%a0)
 ; CHECK-NEXT:    jsr test_force_spill_32_consumer
-; CHECK-NEXT:    movem.l (80,%sp), %d2-%d7/%a2-%a6 ; 48-byte Folded Reload
+; CHECK-NEXT:    movem.l (80,%sp), %d2-%d7/%a2-%a6 | 48-byte Folded Reload
 ; CHECK-NEXT:    adda.l #124, %sp
 ; CHECK-NEXT:    rts
   start:

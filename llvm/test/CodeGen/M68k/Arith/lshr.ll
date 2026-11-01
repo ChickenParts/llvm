@@ -5,7 +5,7 @@
 define zeroext i1 @c_isspace(i32 %c) local_unnamed_addr #0 {
 ; CHECK-LABEL: c_isspace:
 ; CHECK:         .cfi_startproc
-; CHECK-NEXT:  ; %bb.0: ; %entry
+; CHECK-NEXT:  | %bb.0: | %entry
 ; CHECK-NEXT:    move.l (4,%sp), %d1
 ; CHECK-NEXT:    add.l #-9, %d1
 ; CHECK-NEXT:    and.l #16777215, %d1

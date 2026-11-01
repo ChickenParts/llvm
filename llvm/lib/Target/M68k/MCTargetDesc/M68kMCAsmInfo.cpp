@@ -43,7 +43,8 @@ M68kELFMCAsmInfo::M68kELFMCAsmInfo(const Triple &T,
   ExceptionsType = ExceptionHandling::DwarfCFI;
 
   UseMotorolaIntegers = true;
-  CommentString = ";";
+  CommentString = "|";
+  SeparatorString = ";";
 
   initializeAtSpecifiers(atSpecifiers);
 }

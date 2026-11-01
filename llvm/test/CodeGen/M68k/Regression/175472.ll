@@ -4,10 +4,10 @@
 define i32 @minimized() {
 ; CHECK-LABEL: minimized:
 ; CHECK:         .cfi_startproc
-; CHECK-NEXT:  ; %bb.0: ; %start
+; CHECK-NEXT:  | %bb.0: | %start
 ; CHECK-NEXT:    suba.l #12, %sp
 ; CHECK-NEXT:    .cfi_def_cfa_offset -16
-; CHECK-NEXT:    movem.l %a2, (8,%sp) ; 8-byte Folded Spill
+; CHECK-NEXT:    movem.l %a2, (8,%sp) | 8-byte Folded Spill
 ; CHECK-NEXT:    suba.l %a2, %a2
 ; CHECK-NEXT:    move.l (%a2), %d0
 ; CHECK-NEXT:    move.l %d0, (%sp)
@@ -18,7 +18,7 @@ define i32 @minimized() {
 ; CHECK-NEXT:    move.l %d0, (%sp)
 ; CHECK-NEXT:    move.l #65521, (4,%sp)
 ; CHECK-NEXT:    jsr __mulsi3
-; CHECK-NEXT:    movem.l (8,%sp), %a2 ; 8-byte Folded Reload
+; CHECK-NEXT:    movem.l (8,%sp), %a2 | 8-byte Folded Reload
 ; CHECK-NEXT:    adda.l #12, %sp
 ; CHECK-NEXT:    rts
 start:

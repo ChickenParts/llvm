@@ -6,7 +6,7 @@
 define weak void @weak_foo() {
 ; CHECK-LABEL: weak_foo:
 ; CHECK:         .cfi_startproc
-; CHECK-NEXT:  ; %bb.0:
+; CHECK-NEXT:  | %bb.0:
 ; CHECK-NEXT:    rts
   ret void
 }
@@ -14,7 +14,7 @@ define weak void @weak_foo() {
 define weak_odr void @weak_odr_foo() {
 ; CHECK-LABEL: weak_odr_foo:
 ; CHECK:         .cfi_startproc
-; CHECK-NEXT:  ; %bb.0:
+; CHECK-NEXT:  | %bb.0:
 ; CHECK-NEXT:    rts
   ret void
 }
@@ -22,7 +22,7 @@ define weak_odr void @weak_odr_foo() {
 define internal void @internal_foo() {
 ; CHECK-LABEL: internal_foo:
 ; CHECK:         .cfi_startproc
-; CHECK-NEXT:  ; %bb.0:
+; CHECK-NEXT:  | %bb.0:
 ; CHECK-NEXT:    rts
   ret void
 }
@@ -32,7 +32,7 @@ declare i32 @ext_baz()
 define void @foo() {
 ; CHECK-LABEL: foo:
 ; CHECK:         .cfi_startproc
-; CHECK-NEXT:  ; %bb.0:
+; CHECK-NEXT:  | %bb.0:
 ; CHECK-NEXT:    rts
   ret void
 }
@@ -41,7 +41,7 @@ define void @foo() {
 define void @bar() {
 ; CHECK-LABEL: bar:
 ; CHECK:         .cfi_startproc
-; CHECK-NEXT:  ; %bb.0: ; %entry
+; CHECK-NEXT:  | %bb.0: | %entry
 ; CHECK-NEXT:    suba.l #4, %sp
 ; CHECK-NEXT:    .cfi_def_cfa_offset -8
 ; CHECK-NEXT:    jsr (foo@PLT,%pc)

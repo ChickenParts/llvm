@@ -5,7 +5,7 @@
 
 define zeroext i8 @lslb(i8 zeroext %a, i8 zeroext %b) nounwind {
 ; CHECK-LABEL: lslb:
-; CHECK:       ; %bb.0:
+; CHECK:       | %bb.0:
 ; CHECK-NEXT:    move.b (11,%sp), %d0
 ; CHECK-NEXT:    move.b (7,%sp), %d1
 ; CHECK-NEXT:    lsl.b %d0, %d1
@@ -18,7 +18,7 @@ define zeroext i8 @lslb(i8 zeroext %a, i8 zeroext %b) nounwind {
 
 define zeroext i16 @lslw(i16 zeroext %a, i16 zeroext %b) nounwind {
 ; CHECK-LABEL: lslw:
-; CHECK:       ; %bb.0:
+; CHECK:       | %bb.0:
 ; CHECK-NEXT:    move.w (10,%sp), %d0
 ; CHECK-NEXT:    move.w (6,%sp), %d1
 ; CHECK-NEXT:    lsl.w %d0, %d1
@@ -31,7 +31,7 @@ define zeroext i16 @lslw(i16 zeroext %a, i16 zeroext %b) nounwind {
 
 define i32 @lsll(i32 %a, i32 %b) nounwind {
 ; CHECK-LABEL: lsll:
-; CHECK:       ; %bb.0:
+; CHECK:       | %bb.0:
 ; CHECK-NEXT:    move.l (8,%sp), %d1
 ; CHECK-NEXT:    move.l (4,%sp), %d0
 ; CHECK-NEXT:    lsl.l %d1, %d0
@@ -44,7 +44,7 @@ define i32 @lsll(i32 %a, i32 %b) nounwind {
 
 define zeroext i8 @lslib(i8 zeroext %a) nounwind {
 ; CHECK-LABEL: lslib:
-; CHECK:       ; %bb.0:
+; CHECK:       | %bb.0:
 ; CHECK-NEXT:    move.b (7,%sp), %d0
 ; CHECK-NEXT:    lsl.b #3, %d0
 ; CHECK-NEXT:    and.l #255, %d0
@@ -55,7 +55,7 @@ define zeroext i8 @lslib(i8 zeroext %a) nounwind {
 
 define zeroext i16 @lsliw(i16 zeroext %a) nounwind {
 ; CHECK-LABEL: lsliw:
-; CHECK:       ; %bb.0:
+; CHECK:       | %bb.0:
 ; CHECK-NEXT:    move.w (6,%sp), %d0
 ; CHECK-NEXT:    lsl.w #5, %d0
 ; CHECK-NEXT:    swap %d0
@@ -68,7 +68,7 @@ define zeroext i16 @lsliw(i16 zeroext %a) nounwind {
 
 define i32 @lslil(i32 %a) nounwind {
 ; CHECK-LABEL: lslil:
-; CHECK:       ; %bb.0:
+; CHECK:       | %bb.0:
 ; CHECK-NEXT:    move.l (4,%sp), %d0
 ; CHECK-NEXT:    lsl.l #7, %d0
 ; CHECK-NEXT:    rts

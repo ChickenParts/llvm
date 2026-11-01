@@ -7,7 +7,7 @@ define i32 @test(i32 %X, ...) {
   ; Initialize variable argument processing
 ; CHECK-LABEL: test:
 ; CHECK:         .cfi_startproc
-; CHECK-NEXT:  ; %bb.0:
+; CHECK-NEXT:  | %bb.0:
 ; CHECK-NEXT:    suba.l #8, %sp
 ; CHECK-NEXT:    .cfi_def_cfa_offset -12
 ; CHECK-NEXT:    lea (16,%sp), %a0

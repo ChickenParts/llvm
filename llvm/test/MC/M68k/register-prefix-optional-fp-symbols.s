@@ -5,13 +5,13 @@
 # ordinary symbols when the register prefix is optional.
 # CHECK: move.l fp_source, %d0
 # CHECK-SAME: encoding: [0x20,0x39,A,A,A,A]
-# CHECK-NEXT: {{ *}};   fixup {{.*}}value: fp_source, kind: FK_Data_4
+# CHECK-NEXT: {{ *}}|   fixup {{.*}}value: fp_source, kind: FK_Data_4
 move.l fp_source,%d0
 
 # A symbol expression with an addend must follow the same path.
 # CHECK: move.l fp_table+4, %d1
 # CHECK-SAME: encoding: [0x22,0x39,A,A,A,A]
-# CHECK-NEXT: {{ *}};   fixup {{.*}}value: fp_table+4, kind: FK_Data_4
+# CHECK-NEXT: {{ *}}|   fixup {{.*}}value: fp_table+4, kind: FK_Data_4
 move.l fp_table+4,%d1
 
 # Exercise the original FPSP label shape as a branch target.

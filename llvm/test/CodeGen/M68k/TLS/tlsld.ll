@@ -5,7 +5,7 @@
 
 define dso_local ptr @get_addr() nounwind {
 ; CHECK-LABEL: get_addr:
-; CHECK:       ; %bb.0: ; %entry
+; CHECK:       | %bb.0: | %entry
 ; CHECK-NEXT:    suba.l #4, %sp
 ; CHECK-NEXT:    lea (_GLOBAL_OFFSET_TABLE_@GOTPCREL,%pc), %a0
 ; CHECK-NEXT:    lea (myvar@TLSLDM,%a0), %a0

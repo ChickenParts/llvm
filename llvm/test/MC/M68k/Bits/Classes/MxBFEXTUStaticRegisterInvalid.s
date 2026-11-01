@@ -1,9 +1,9 @@
-; RUN: not llvm-mc -triple=m68k -mcpu=M68020 -show-encoding %s 2>&1 \
-; RUN:   | FileCheck %s --check-prefix=CHECK
+# RUN: not llvm-mc -triple=m68k -mcpu=M68020 -show-encoding %s 2>&1 \
+# RUN:   | FileCheck %s --check-prefix=CHECK
 
-; Static Dn sources require a data register, literal selectors, offset 0..31,
-; and width 1..32. Do not accept mixed selectors or incomplete syntax.
-; CHECK-COUNT-15: error:
+# Static Dn sources require a data register, literal selectors, offset 0..31,
+# and width 1..32. Do not accept mixed selectors or incomplete syntax.
+# CHECK-COUNT-15: error:
 bfextu %d2{-1:1}, %d1
 bfextu %d2{32:1}, %d1
 bfextu %d2{0:0}, %d1
