@@ -28,9 +28,14 @@ begin
   end
   command.call('qmp_capabilities')
   command.call('cont')
-  sleep 0.2
+  result = nil
+  loop do
+    result = command.call('human-monitor-command', 'command-line' => 'xp /2wx 0x700000')
+    words = result.scan(/0x[0-9a-fA-F]+/).map { |word| word.to_i(16) }
+    break if words.size == 2 && words[1] != 0
+    sleep 0.01
+  end
   command.call('stop')
-  result = command.call('human-monitor-command', 'command-line' => 'xp /2wx 0x700000')
   puts result
   abort 'unexpected GOT-loaded values' unless result.include?('0x11223344') && result.include?('0x55667788')
 ensure
