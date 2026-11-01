@@ -57,3 +57,13 @@ define void @direct_call() {
   call void @callee()
   ret void
 }
+
+define void @call_offset() {
+; CHECK-LABEL: call_offset:
+; CHECK: move.l #callee@GOTOFF, [[OFF:%d[0-7]]]
+; CHECK: moveq #4, [[ADD:%d[0-7]]]
+; CHECK: add.l (0,{{%a[0-7]}},[[OFF]]), [[ADD]]
+; CHECK: jsr ({{%a[0-7]}})
+  call void getelementptr (i8, ptr @callee, i32 4)()
+  ret void
+}

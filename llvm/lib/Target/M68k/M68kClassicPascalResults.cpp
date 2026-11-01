@@ -368,14 +368,23 @@ SDValue M68kTargetLowering::LowerCall(
     if (!GV->hasDLLImportStorageClass()) {
       const unsigned char OpFlags =
           Subtarget.classifyGlobalFunctionReference(GV);
+      const int64_t Offset = G->getOffset();
+      const bool LoadELFGOT =
+          Subtarget.isTargetELF() && OpFlags == M68kII::MO_GOTPCREL;
       Callee = DAG.getTargetGlobalAddress(
-          GV, DL, getPointerTy(DAG.getDataLayout()), G->getOffset(), OpFlags);
+          GV, DL, getPointerTy(DAG.getDataLayout()), LoadELFGOT ? 0 : Offset,
+          OpFlags);
       if (OpFlags == M68kII::MO_GOTPCREL) {
         Callee = DAG.getNode(M68kISD::WrapperPC, DL,
                              getPointerTy(DAG.getDataLayout()), Callee);
         Callee = DAG.getLoad(
             getPointerTy(DAG.getDataLayout()), DL, DAG.getEntryNode(), Callee,
             MachinePointerInfo::getGOT(MF));
+        if (LoadELFGOT && Offset) {
+          auto PtrVT = getPointerTy(DAG.getDataLayout());
+          Callee = DAG.getNode(ISD::ADD, DL, PtrVT, Callee,
+                               DAG.getConstant(Offset, DL, PtrVT));
+        }
       }
     }
   } else if (auto *S = dyn_cast<ExternalSymbolSDNode>(Callee)) {

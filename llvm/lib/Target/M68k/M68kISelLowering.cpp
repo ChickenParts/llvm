@@ -871,8 +871,12 @@ SDValue M68kTargetLowering::LowerCall(TargetLowering::CallLoweringInfo &CLI,
     if (!GV->hasDLLImportStorageClass()) {
       unsigned char OpFlags = Subtarget.classifyGlobalFunctionReference(GV);
 
+      const int64_t Offset = G->getOffset();
+      const bool LoadELFGOT =
+          Subtarget.isTargetELF() && OpFlags == M68kII::MO_GOTPCREL;
       Callee = DAG.getTargetGlobalAddress(
-          GV, DL, getPointerTy(DAG.getDataLayout()), G->getOffset(), OpFlags);
+          GV, DL, getPointerTy(DAG.getDataLayout()), LoadELFGOT ? 0 : Offset,
+          OpFlags);
 
       if (OpFlags == M68kII::MO_GOTPCREL) {
 
@@ -884,6 +888,11 @@ SDValue M68kTargetLowering::LowerCall(TargetLowering::CallLoweringInfo &CLI,
         Callee = DAG.getLoad(
             getPointerTy(DAG.getDataLayout()), DL, DAG.getEntryNode(), Callee,
             MachinePointerInfo::getGOT(DAG.getMachineFunction()));
+        if (LoadELFGOT && Offset) {
+          auto PtrVT = getPointerTy(DAG.getDataLayout());
+          Callee = DAG.getNode(ISD::ADD, DL, PtrVT, Callee,
+                               DAG.getConstant(Offset, DL, PtrVT));
+        }
       }
     }
   } else if (ExternalSymbolSDNode *S = dyn_cast<ExternalSymbolSDNode>(Callee)) {
@@ -2829,8 +2838,12 @@ SDValue M68kTargetLowering::LowerConstantPool(SDValue Op,
   }
 
   MVT PtrVT = getPointerTy(DAG.getDataLayout());
+  const bool LoadGOTSlot =
+      Subtarget.isTargetELF() && OpFlag == M68kII::MO_GOTOFF;
+  const int64_t Offset = CP->getOffset();
   SDValue Result = DAG.getTargetConstantPool(
-      CP->getConstVal(), PtrVT, CP->getAlign(), CP->getOffset(), OpFlag);
+      CP->getConstVal(), PtrVT, CP->getAlign(), LoadGOTSlot ? 0 : Offset,
+      OpFlag);
 
   SDLoc DL(CP);
   Result = DAG.getNode(WrapperKind, DL, PtrVT, Result);
@@ -2843,9 +2856,13 @@ SDValue M68kTargetLowering::LowerConstantPool(SDValue Op,
   }
 
   // On ELF, GOTOFF denotes the offset of a GOT slot, not the symbol.
-  if (Subtarget.isTargetELF() && OpFlag == M68kII::MO_GOTOFF)
+  if (LoadGOTSlot) {
     Result = DAG.getLoad(PtrVT, DL, DAG.getEntryNode(), Result,
                          MachinePointerInfo::getGOT(DAG.getMachineFunction()));
+    if (Offset)
+      Result = DAG.getNode(ISD::ADD, DL, PtrVT, Result,
+                           DAG.getConstant(Offset, DL, PtrVT));
+  }
 
   return Result;
 }
