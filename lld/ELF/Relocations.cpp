@@ -781,9 +781,15 @@ void elf::addGotEntry(Ctx &ctx, Symbol &sym) {
   // plus a constant.
   if (!ctx.arg.isPic || isAbsolute(sym))
     ctx.in.got->addConstant({R_ABS, ctx.target->symbolicRel, off, 0, &sym});
-  else
+  else {
     addRelativeReloc(ctx, *ctx.in.got, off, sym, 0, R_ABS,
                      ctx.target->symbolicRel);
+    // M68k dynamic loaders can read their GOT before self-relocation. RELR
+    // and --apply-dynamic-relocs already initialize the slot.
+    if (ctx.arg.emachine == EM_68K && !ctx.arg.writeAddends &&
+        !ctx.in.relrDyn)
+      ctx.in.got->addConstant({R_ABS, ctx.target->symbolicRel, off, 0, &sym});
+  }
 }
 
 static void addGotAuthEntry(Ctx &ctx, Symbol &sym) {

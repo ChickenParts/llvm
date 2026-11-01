@@ -2148,11 +2148,9 @@ static void setConfigs(Ctx &ctx, opt::InputArgList &args) {
   // If the output uses REL relocations we must store the dynamic relocation
   // addends to the output sections. We also store addends for RELA relocations
   // if --apply-dynamic-relocs is used.
-  // RELA normally does not need in-place addends. M68k loaders may read
-  // local GOT slots before self-relocation, so preserve them by default.
+  // RELA addends are normally available in r_addend.
   ctx.arg.writeAddends = args.hasFlag(OPT_apply_dynamic_relocs,
-                                      OPT_no_apply_dynamic_relocs,
-                                      ctx.arg.emachine == EM_68K) ||
+                                      OPT_no_apply_dynamic_relocs, false) ||
                          !ctx.arg.isRela;
   // Validation of dynamic relocation addends is on by default for assertions
   // builds and disabled otherwise. This check is enabled when writeAddends is

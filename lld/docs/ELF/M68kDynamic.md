@@ -33,7 +33,6 @@ they cannot be represented by the generic symbol-free relative relocation.
 Runtime loader and operating-system integration require separate validation.
 
 GNU IFUNC relocations are not supported and references to IFUNC symbols are
-rejected. RELA addends are also written into their relocation targets by
-default, so the dynamic loader can use local GOT entries before relocating
-itself. `--no-apply-dynamic-relocs` disables these initial values and is unsafe
-for a loader that needs them during bootstrap.
+rejected. Local GOT slots contain their link-time addresses even when the
+corresponding `R_68K_RELATIVE` uses RELA. This lets the dynamic loader use its
+GOT before relocating itself, including with `--no-apply-dynamic-relocs`.

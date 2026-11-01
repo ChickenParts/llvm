@@ -5,7 +5,11 @@
 # RUN: llvm-readobj -r %t.so | FileCheck --check-prefix=RELOC %s
 # RUN: llvm-objdump -s -j .got %t.so | FileCheck --check-prefix=BOOTSTRAP %s
 # RUN: ld.lld -shared --no-apply-dynamic-relocs --section-start=.text=0x1000 --section-start=.got=0x2000 --section-start=.data=0x3000 %t.o -o %t.noapply.so
-# RUN: llvm-objdump -s -j .got %t.noapply.so | FileCheck --check-prefix=NOAPPLY %s
+# RUN: llvm-objdump -s -j .got %t.noapply.so | FileCheck --check-prefix=BOOTSTRAP %s
+# RUN: ld.lld -shared --apply-dynamic-relocs --check-dynamic-relocations --section-start=.text=0x1000 --section-start=.got=0x2000 --section-start=.data=0x3000 %t.o -o %t.apply.so
+# RUN: llvm-objdump -s -j .got %t.apply.so | FileCheck --check-prefix=BOOTSTRAP %s
+# RUN: ld.lld -shared --pack-dyn-relocs=relr --section-start=.text=0x1000 --section-start=.got=0x2000 --section-start=.data=0x3000 %t.o -o %t.relr.so
+# RUN: llvm-objdump -s -j .got %t.relr.so | FileCheck --check-prefix=BOOTSTRAP %s
 # RUN: ld.lld --image-base=0 --section-start=.text=0x1000 --section-start=.got=0x2000 --section-start=.data=0x3000 --defsym external=0x4000 %t.o -o %t.exe
 # RUN: llvm-objdump -s -j .text -j .got %t.exe | FileCheck --check-prefixes=TEXT,STATIC %s
 
@@ -16,7 +20,6 @@
 # STATIC: Contents of section .got:
 # STATIC-NEXT: 2000 00004000 00003000
 # BOOTSTRAP: 2000 00000000 00003000
-# NOAPPLY: 2000 00000000 00000000
 # RELOC: 0x2004 R_68K_RELATIVE - 0x3000
 # RELOC: 0x2000 R_68K_GLOB_DAT external 0x0
 .text
