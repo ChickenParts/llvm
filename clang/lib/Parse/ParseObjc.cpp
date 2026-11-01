@@ -1991,6 +1991,8 @@ Parser::ParseObjCAtImplementationDeclaration(SourceLocation AtLoc,
     }
   }
   assert(ObjCImpDecl);
+  if (getLangOpts().NextLegacyObjC)
+    LastObjCImplementation = ObjCImpDecl;
 
   SmallVector<Decl *, 8> DeclsInGroup;
 

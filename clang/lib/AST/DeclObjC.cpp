@@ -1167,7 +1167,7 @@ QualType ObjCMethodDecl::getSelfType(ASTContext &Context,
   QualType selfTy;
   selfIsPseudoStrong = false;
   selfIsConsumed = false;
-  if (isInstanceMethod()) {
+  if (isInstanceMethod() || Context.getLangOpts().NextLegacyObjC) {
     // There may be no interface context due to error in declaration
     // of the interface (which has been reported). Recover gracefully.
     if (OID) {

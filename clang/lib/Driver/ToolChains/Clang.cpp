@@ -4499,6 +4499,9 @@ static void RenderObjCOptions(const ToolChain &TC, const Driver &D,
       CmdArgs.push_back("-fno-objc-convert-messages-to-runtime-calls");
   }
 
+  if (Args.hasArg(options::OPT_fnext_legacy_objc))
+    CmdArgs.push_back("-fnext-legacy-objc");
+
   // -fobjc-infer-related-result-type is the default, except in the Objective-C
   // rewriter.
   if (!Args.hasFlag(options::OPT_fobjc_infer_related_result_type,
