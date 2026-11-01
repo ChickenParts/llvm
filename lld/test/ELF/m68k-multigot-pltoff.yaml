@@ -1,0 +1,47 @@
+# REQUIRES: m68k
+# RUN: yaml2obj %s -o %t.o
+# RUN: ld.lld -shared --section-start=.text=0x1000 --section-start=.got=0x3000 %t.o -o %t.single.so
+# RUN: llvm-objdump -s -j .text %t.single.so | FileCheck %s
+# RUN: ld.lld --got=multigot -shared --section-start=.text=0x1000 --section-start=.got=0x3000 %t.o -o %t.so
+# RUN: llvm-objdump -s -j .text %t.so | FileCheck %s
+# CHECK: Contents of section .text:
+# CHECK-NEXT: 1000 {{........}} {{....}}0000 0014
+## GNU ld defines PLTOFF as the offset in .plt and ignores the addend.
+--- !ELF
+FileHeader:
+  Class: ELFCLASS32
+  Data: ELFDATA2MSB
+  Type: ET_REL
+  Machine: EM_68K
+Sections:
+  - Name: .text
+    Type: SHT_PROGBITS
+    Flags: [ SHF_ALLOC, SHF_EXECINSTR ]
+    AddressAlign: 4
+    Content: '00000000000000000000'
+  - Name: .data
+    Type: SHT_PROGBITS
+    Flags: [ SHF_WRITE, SHF_ALLOC ]
+    Content: '00000000'
+  - Name: .rela.text
+    Type: SHT_RELA
+    Info: .text
+    Relocations:
+      - Symbol: _GLOBAL_OFFSET_TABLE_
+        Type: R_68K_GOTPCREL32
+      - Offset: 4
+        Symbol: thing
+        Type: R_68K_GOTOFF16
+      - Offset: 6
+        Symbol: fn
+        Type: R_68K_PLTOFF32
+        Addend: 42
+Symbols:
+  - Name: _GLOBAL_OFFSET_TABLE_
+    Binding: STB_GLOBAL
+  - Name: thing
+    Section: .data
+    Binding: STB_GLOBAL
+  - Name: fn
+    Binding: STB_GLOBAL
+...

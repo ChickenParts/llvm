@@ -112,6 +112,18 @@ public:
 
 class GotSection final : public SyntheticSection {
 public:
+  enum M68kKind : unsigned { M68kSymbol, M68kIE, M68kGD, M68kLD };
+  struct M68kTable {
+    uint64_t base = 0;
+    llvm::DenseMap<std::pair<const Symbol *, unsigned>, uint64_t> offsets;
+  };
+  SmallVector<M68kTable, 0> m68kTables;
+  llvm::DenseMap<const InputFile *, unsigned> m68kFileTables;
+  uint64_t reserveM68kSlots(size_t count) {
+    uint64_t offset = numEntries * 4;
+    numEntries += count;
+    return offset;
+  }
   GotSection(Ctx &);
   size_t getSize() const override { return size; }
   void finalizeContents() override;

@@ -325,6 +325,7 @@ struct Config {
   bool allowMultipleDefinition;
   bool fatLTOObjects;
   bool androidPackDynRelocs = false;
+  bool m68kMultiGot = false;
   bool armHasArmISA = false;
   bool armHasThumb2ISA = false;
   bool armHasBlx = false;

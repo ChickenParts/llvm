@@ -1316,6 +1316,271 @@ static bool handleNonPreemptibleIfunc(Ctx &ctx, Symbol &sym, uint16_t flags) {
   return true;
 }
 
+// GNU M68k multigot uses one GP base per input object. Keep each object's
+// entries together, with the narrowest references nearest its base.
+static void buildM68kMultiGot(Ctx &ctx) {
+  using Key = std::pair<const Symbol *, unsigned>;
+  struct Request {
+    Key key;
+    unsigned width;
+    unsigned slots;
+  };
+  GotSection &got = *ctx.in.got;
+  struct Group {
+    MapVector<Key, unsigned> widths;
+    SmallVector<ELFFileBase *, 0> files;
+  };
+  SmallVector<Group, 0> groups;
+  auto slots = [](Key key) {
+    return key.second == GotSection::M68kGD || key.second == GotSection::M68kLD
+               ? 2u
+               : 1u;
+  };
+  for (ELFFileBase *file : ctx.objectFiles) {
+    MapVector<Key, unsigned> widths;
+    for (InputSectionBase *sec : file->getSections()) {
+      if (!sec ||
+          (sec->kind() != SectionBase::Regular &&
+           sec->kind() != SectionBase::EHFrame) ||
+          !sec->isLive() || !(sec->flags & SHF_ALLOC))
+        continue;
+      for (const Relocation &r : sec->relocs()) {
+        unsigned kind = GotSection::M68kSymbol, width = 32;
+        switch (r.type) {
+        case R_68K_GOTOFF8:
+          width = 8;
+          break;
+        case R_68K_GOTOFF16:
+          width = 16;
+          break;
+        case R_68K_GOTOFF32:
+          break;
+        case R_68K_GOTPCREL8:
+        case R_68K_GOTPCREL16:
+        case R_68K_GOTPCREL32:
+          if (r.sym == ctx.sym.globalOffsetTable)
+            continue;
+          break;
+        case R_68K_TLS_IE8:
+          kind = GotSection::M68kIE;
+          width = 8;
+          break;
+        case R_68K_TLS_IE16:
+          kind = GotSection::M68kIE;
+          width = 16;
+          break;
+        case R_68K_TLS_IE32:
+          kind = GotSection::M68kIE;
+          break;
+        case R_68K_TLS_GD8:
+          kind = GotSection::M68kGD;
+          width = 8;
+          break;
+        case R_68K_TLS_GD16:
+          kind = GotSection::M68kGD;
+          width = 16;
+          break;
+        case R_68K_TLS_GD32:
+          kind = GotSection::M68kGD;
+          break;
+        case R_68K_TLS_LDM8:
+          kind = GotSection::M68kLD;
+          width = 8;
+          break;
+        case R_68K_TLS_LDM16:
+          kind = GotSection::M68kLD;
+          width = 16;
+          break;
+        case R_68K_TLS_LDM32:
+          kind = GotSection::M68kLD;
+          break;
+        default:
+          continue;
+        }
+        // A canonical IFUNC GOT slot may be redirected to .igot.plt. It
+        // cannot be cloned like an ordinary address-valued GOT entry.
+        if (r.sym->isGnuIFunc()) {
+          Err(ctx) << "M68k multigot does not support IFUNC GOT entry "
+                   << r.sym;
+          continue;
+        }
+        Key key{kind == GotSection::M68kLD ? nullptr : r.sym, kind};
+        auto it = widths.find(key);
+        if (it == widths.end())
+          widths.insert({key, width});
+        else
+          it->second = std::min(it->second, width);
+      }
+    }
+    // Merge objects when the union of their requests fits both signed tiers.
+    // Shared symbols occupy one physical slot in a merged table.
+    Group *chosen = nullptr;
+    for (Group &group : groups) {
+      unsigned n8 = 0, n16 = 0;
+      for (auto [key, width] : group.widths) {
+        auto it = widths.find(key);
+        if (it != widths.end())
+          width = std::min(width, it->second);
+        if (width == 8)
+          n8 += slots(key);
+        if (width <= 16)
+          n16 += slots(key);
+      }
+      for (auto [key, width] : widths) {
+        if (group.widths.count(key))
+          continue;
+        if (width == 8)
+          n8 += slots(key);
+        if (width <= 16)
+          n16 += slots(key);
+      }
+      if (n8 <= 64 && n16 <= 16384) {
+        chosen = &group;
+        break;
+      }
+    }
+    if (!chosen) {
+      groups.emplace_back();
+      chosen = &groups.back();
+    }
+    chosen->files.push_back(file);
+    for (auto [key, width] : widths) {
+      auto it = chosen->widths.find(key);
+      if (it == chosen->widths.end())
+        chosen->widths.insert({key, width});
+      else
+        it->second = std::min(it->second, width);
+    }
+  }
+  for (Group &group : groups) {
+    ELFFileBase *file = group.files.front();
+    auto &widths = group.widths;
+    SmallVector<Request, 0> narrow, medium, wide;
+    unsigned n8 = 0, n16 = 0, total = 0;
+    for (auto [key, width] : widths) {
+      unsigned count =
+          key.second == GotSection::M68kGD || key.second == GotSection::M68kLD
+              ? 2
+              : 1;
+      Request req{key, width, count};
+      (width == 8 ? narrow : width == 16 ? medium : wide).push_back(req);
+      total += count;
+      if (width == 8)
+        n8 += count;
+      if (width <= 16)
+        n16 += count;
+    }
+    if (n8 > 64 || n16 > 16384) {
+      Err(ctx) << file
+               << ": M68k multigot input object exceeds narrow GOT range";
+      continue;
+    }
+    unsigned tableIndex = got.m68kTables.size();
+    got.m68kTables.emplace_back();
+    GotSection::M68kTable &table = got.m68kTables.back();
+    for (ELFFileBase *member : group.files)
+      got.m68kFileTables[member] = tableIndex;
+    if (!total)
+      continue;
+    // Put half the 16-bit entries before the 8-bit group, and half after it.
+    size_t split = 0;
+    unsigned before = 0, mediumSlots = n16 - n8;
+    while (split < medium.size() &&
+           before + medium[split].slots <= mediumSlots / 2) {
+      before += medium[split].slots;
+      ++split;
+    }
+    // Choose a word-aligned base from the intersection of all signed
+    // displacement ranges. This also handles odd slot counts at a boundary.
+    int64_t position = 0, low = 0, high = total;
+    auto constrain = [&](const Request &req) {
+      if (req.width < 32) {
+        int64_t neg = req.width == 8 ? 32 : 8192;
+        int64_t pos = neg - 1;
+        low = std::max(low, position - pos);
+        high = std::min(high, position + neg);
+      }
+      position += req.slots;
+    };
+    for (size_t i = 0; i < split; ++i)
+      constrain(medium[i]);
+    for (const Request &req : narrow)
+      constrain(req);
+    for (size_t i = split; i < medium.size(); ++i)
+      constrain(medium[i]);
+    if (low > high) {
+      Err(ctx) << file
+               << ": M68k multigot input object exceeds narrow GOT range";
+      continue;
+    }
+    uint64_t start = got.reserveM68kSlots(total);
+    table.base = start + 4 * std::clamp<int64_t>(before + n8 / 2, low, high);
+    uint64_t off = start;
+    auto allocate = [&](const Request &req) {
+      int64_t delta = int64_t(off) - int64_t(table.base);
+      if ((req.width == 8 && (delta < -128 || delta > 127)) ||
+          (req.width == 16 && (delta < -32768 || delta > 32767)))
+        Err(ctx) << file
+                 << ": M68k multigot input object exceeds narrow GOT range";
+      table.offsets[req.key] = off;
+      Symbol *sym = const_cast<Symbol *>(req.key.first);
+      switch (req.key.second) {
+      case GotSection::M68kSymbol:
+        if (sym->isPreemptible)
+          ctx.in.relaDyn->addReloc(
+              {ctx.target->gotRel, &got, off, true, *sym, 0, R_ADDEND});
+        else if (!ctx.arg.isPic || isAbsolute(*sym))
+          got.addConstant({R_ABS, ctx.target->symbolicRel, off, 0, sym});
+        else {
+          addRelativeReloc(ctx, got, off, *sym, 0, R_ABS,
+                           ctx.target->symbolicRel);
+          if (!ctx.arg.writeAddends && !ctx.in.relrDyn)
+            got.addConstant({R_ABS, ctx.target->symbolicRel, off, 0, sym});
+        }
+        break;
+      case GotSection::M68kIE:
+        if (!sym->isPreemptible && !ctx.arg.shared)
+          got.addConstant({R_TPREL, ctx.target->symbolicRel, off, 0, sym});
+        else
+          ctx.in.relaDyn->addAddendOnlyRelocIfNonPreemptible(
+              ctx.target->tlsGotRel, got, off, *sym, ctx.target->symbolicRel);
+        break;
+      case GotSection::M68kGD:
+        if (sym->isPreemptible) {
+          ctx.in.relaDyn->addSymbolReloc(ctx.target->tlsModuleIndexRel, got,
+                                         off, *sym);
+          ctx.in.relaDyn->addSymbolReloc(ctx.target->tlsOffsetRel, got, off + 4,
+                                         *sym);
+        } else {
+          if (ctx.arg.shared)
+            ctx.in.relaDyn->addReloc(
+                {ctx.target->tlsModuleIndexRel, &got, off});
+          else
+            got.addConstant({R_ADDEND, ctx.target->symbolicRel, off, 1, sym});
+          got.addConstant({R_ABS, ctx.target->tlsOffsetRel, off + 4, 0, sym});
+        }
+        break;
+      case GotSection::M68kLD:
+        if (ctx.arg.shared)
+          ctx.in.relaDyn->addReloc({ctx.target->tlsModuleIndexRel, &got, off});
+        else
+          got.addConstant(
+              {R_ADDEND, ctx.target->symbolicRel, off, 1, ctx.dummySym});
+        break;
+      }
+      off += req.slots * 4;
+    };
+    for (size_t i = 0; i < split; ++i)
+      allocate(medium[i]);
+    for (const Request &req : narrow)
+      allocate(req);
+    for (size_t i = split; i < medium.size(); ++i)
+      allocate(medium[i]);
+    for (const Request &req : wide)
+      allocate(req);
+  }
+}
+
 void elf::postScanRelocations(Ctx &ctx) {
   bool needsTlsIe = false;
   auto fn = [&](Symbol &sym) {
@@ -1444,6 +1709,9 @@ void elf::postScanRelocations(Ctx &ctx) {
   for (ELFFileBase *file : ctx.objectFiles)
     for (Symbol *sym : file->getLocalSymbols())
       fn(*sym);
+
+  if (ctx.arg.emachine == EM_68K && ctx.arg.m68kMultiGot)
+    buildM68kMultiGot(ctx);
 
   if (needsTlsIe)
     ctx.hasTlsIe.store(true, std::memory_order_relaxed);

@@ -811,6 +811,65 @@ static int64_t getTlsTpOffset(Ctx &ctx, const Symbol &s) {
 uint64_t InputSectionBase::getRelocTargetVA(Ctx &ctx, const Relocation &r,
                                             uint64_t p) const {
   int64_t a = r.addend;
+  // M68k PLTOFF relocations name the offset within .plt, and ignore A.
+  if (ctx.arg.emachine == EM_68K && r.expr == R_PLT_GOTREL &&
+      (r.type == R_68K_PLTOFF8 || r.type == R_68K_PLTOFF16 ||
+       r.type == R_68K_PLTOFF32))
+    return r.sym->getPltOffset(ctx);
+  if (ctx.arg.emachine == EM_68K && ctx.arg.m68kMultiGot) {
+    auto tableIt = ctx.in.got->m68kFileTables.find(file);
+    if (tableIt != ctx.in.got->m68kFileTables.end()) {
+      const auto &table = ctx.in.got->m68kTables[tableIt->second];
+      unsigned kind = GotSection::M68kSymbol;
+      bool slot = true, pc = false;
+      switch (r.type) {
+      case R_68K_GOTPCREL8:
+      case R_68K_GOTPCREL16:
+      case R_68K_GOTPCREL32:
+        if (r.sym == ctx.sym.globalOffsetTable)
+          return ctx.in.got->getVA() + table.base + a - p;
+        pc = true;
+        break;
+      case R_68K_GOTOFF8:
+      case R_68K_GOTOFF16:
+      case R_68K_GOTOFF32:
+        a = 0;
+        break;
+      case R_68K_TLS_IE8:
+      case R_68K_TLS_IE16:
+      case R_68K_TLS_IE32:
+        kind = GotSection::M68kIE;
+        a = 0;
+        break;
+      case R_68K_TLS_GD8:
+      case R_68K_TLS_GD16:
+      case R_68K_TLS_GD32:
+        kind = GotSection::M68kGD;
+        a = 0;
+        break;
+      case R_68K_TLS_LDM8:
+      case R_68K_TLS_LDM16:
+      case R_68K_TLS_LDM32:
+        kind = GotSection::M68kLD;
+        a = 0;
+        break;
+      default:
+        slot = false;
+        break;
+      }
+      if (slot) {
+        auto key =
+            std::make_pair(kind == GotSection::M68kLD ? nullptr : r.sym, kind);
+        auto entry = table.offsets.find(key);
+        if (entry == table.offsets.end()) {
+          Err(ctx) << "missing M68k multigot entry for " << r.sym;
+          return 0;
+        }
+        return pc ? ctx.in.got->getVA() + entry->second + a - p
+                  : entry->second + a - table.base;
+      }
+    }
+  }
   switch (r.expr) {
   case R_ABS:
   case R_DTPREL:

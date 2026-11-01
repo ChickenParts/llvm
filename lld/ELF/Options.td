@@ -835,6 +835,8 @@ def: F<"warn-shared-textrel">;
 def: JoinedOrSeparate<["-"], "G">;
 
 // Hidden option used for testing MIPS multi-GOT implementation.
+defm got: Eq<"got", "M68k GOT layout: single or multigot">;
+
 defm mips_got_size:
   Eq<"mips-got-size", "Max size of a single MIPS GOT. 0x10000 by default.">,
   Flags<[HelpHidden]>;

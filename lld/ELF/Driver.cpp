@@ -1466,6 +1466,10 @@ static bool remapInputs(Ctx &ctx, StringRef line, const Twine &location) {
 
 // Initializes Config members by the command line options.
 static void readConfigs(Ctx &ctx, opt::InputArgList &args) {
+  StringRef gotMode = args.getLastArgValue(OPT_got, "single");
+  if (gotMode != "single" && gotMode != "multigot")
+    ErrAlways(ctx) << "unknown --got option: " << gotMode;
+  ctx.arg.m68kMultiGot = gotMode == "multigot";
   ctx.e.verbose = args.hasArg(OPT_verbose);
   ctx.e.vsDiagnostics =
       args.hasArg(OPT_visual_studio_diagnostics_format, false);
@@ -2118,6 +2122,8 @@ static void readConfigs(Ctx &ctx, opt::InputArgList &args) {
 static void setConfigs(Ctx &ctx, opt::InputArgList &args) {
   ELFKind k = ctx.arg.ekind;
   uint16_t m = ctx.arg.emachine;
+  if (ctx.arg.m68kMultiGot && m != EM_68K)
+    Err(ctx) << "--got=multigot is only supported for M68k";
 
   ctx.arg.copyRelocs = (ctx.arg.relocatable || ctx.arg.emitRelocs);
   ctx.arg.is64 = (k == ELF64LEKind || k == ELF64BEKind);
