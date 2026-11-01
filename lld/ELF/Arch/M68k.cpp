@@ -76,6 +76,10 @@ RelExpr M68k::getRelExpr(RelType type, const Symbol &s,
   case R_68K_PLTOFF16:
   case R_68K_PLTOFF32:
     return R_PLT_GOTREL;
+  case R_68K_TLS_LE8:
+  case R_68K_TLS_LE16:
+  case R_68K_TLS_LE32:
+    return R_TPREL;
   default:
     Err(ctx) << getErrorLoc(ctx, loc) << "unsupported M68k relocation "
              << type;
@@ -104,6 +108,7 @@ void M68k::relocate(uint8_t *loc, const Relocation &rel, uint64_t val) const {
     return;
 
   case R_68K_PC8:
+  case R_68K_TLS_LE8:
   case R_68K_GOTPCREL8:
   case R_68K_GOTOFF8:
   case R_68K_PLT8:
@@ -112,6 +117,7 @@ void M68k::relocate(uint8_t *loc, const Relocation &rel, uint64_t val) const {
     *loc = val;
     return;
   case R_68K_PC16:
+  case R_68K_TLS_LE16:
   case R_68K_GOTPCREL16:
   case R_68K_GOTOFF16:
   case R_68K_PLT16:
@@ -120,6 +126,7 @@ void M68k::relocate(uint8_t *loc, const Relocation &rel, uint64_t val) const {
     write16be(loc, val);
     return;
   case R_68K_PC32:
+  case R_68K_TLS_LE32:
   case R_68K_GOTPCREL32:
   case R_68K_GOTOFF32:
   case R_68K_PLT32:
