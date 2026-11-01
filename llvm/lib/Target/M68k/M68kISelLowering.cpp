@@ -2466,8 +2466,12 @@ SDValue M68kTargetLowering::LowerSELECT(SDValue Op, SelectionDAG &DAG) const {
         return Res;
       }
 
-      Cmp = DAG.getNode(M68kISD::CMP, DL, MVT::i8,
-                        DAG.getConstant(1, DL, CmpOp0.getValueType()), CmpOp0);
+      // SUBX consumes X, which CMP does not update. Subtract one so C and
+      // X both describe whether the input was zero.
+      SDVTList VTs = DAG.getVTList(CmpOp0.getValueType(), MVT::i8);
+      Cmp = DAG.getNode(M68kISD::SUB, DL, VTs, CmpOp0,
+                        DAG.getConstant(1, DL, CmpOp0.getValueType()))
+                .getValue(1);
 
       SDValue Res = // Res = 0 or -1.
           DAG.getNode(M68kISD::SETCC_CARRY, DL, Op.getValueType(),
@@ -3718,7 +3722,7 @@ static SDValue getSETCC(M68k::CondCode Cond, SDValue CCR, const SDLoc &dl,
 // When legalizing carry, we create carries via add X, -1
 // If that comes from an actual carry, via setcc, we use the
 // carry directly.
-static SDValue combineCarryThroughADD(SDValue CCR) {
+static SDValue combineCarryThroughADD(SDValue CCR, bool RequireX = false) {
   if (CCR.getOpcode() == M68kISD::ADD) {
     if (isAllOnesConstant(CCR.getOperand(1))) {
       SDValue Carry = CCR.getOperand(0);
@@ -3731,8 +3735,16 @@ static SDValue combineCarryThroughADD(SDValue CCR) {
         Carry = Carry.getOperand(0);
       if (Carry.getOpcode() == M68kISD::SETCC ||
           Carry.getOpcode() == M68kISD::SETCC_CARRY) {
-        if (Carry.getConstantOperandVal(0) == M68k::COND_CS)
-          return Carry.getOperand(1);
+        SDValue Flags = Carry.getOperand(1);
+        // CMP and logical operations set C but leave X unchanged. ADDX and
+        // SUBX need a producer that sets both bits to the same value.
+        unsigned Opcode = Flags.getOpcode();
+        bool SetsX = Flags.getResNo() == 1 &&
+                     (Opcode == M68kISD::ADD || Opcode == M68kISD::SUB ||
+                      Opcode == M68kISD::ADDX || Opcode == M68kISD::SUBX);
+        if (Carry.getConstantOperandVal(0) == M68k::COND_CS &&
+            (!RequireX || SetsX))
+          return Flags;
       }
     }
   }
@@ -3785,7 +3797,7 @@ static SDValue combineM68kBrCond(SDNode *N, SelectionDAG &DAG,
 }
 
 static SDValue combineSUBX(SDNode *N, SelectionDAG &DAG) {
-  if (SDValue Flags = combineCarryThroughADD(N->getOperand(2))) {
+  if (SDValue Flags = combineCarryThroughADD(N->getOperand(2), true)) {
     MVT VT = N->getSimpleValueType(0);
     SDVTList VTs = DAG.getVTList(VT, MVT::i32);
     return DAG.getNode(M68kISD::SUBX, SDLoc(N), VTs, N->getOperand(0),
@@ -3798,7 +3810,7 @@ static SDValue combineSUBX(SDNode *N, SelectionDAG &DAG) {
 // Optimize RES, CCR = M68kISD::ADDX LHS, RHS, CCR
 static SDValue combineADDX(SDNode *N, SelectionDAG &DAG,
                            TargetLowering::DAGCombinerInfo &DCI) {
-  if (SDValue Flags = combineCarryThroughADD(N->getOperand(2))) {
+  if (SDValue Flags = combineCarryThroughADD(N->getOperand(2), true)) {
     MVT VT = N->getSimpleValueType(0);
     SDVTList VTs = DAG.getVTList(VT, MVT::i32);
     return DAG.getNode(M68kISD::ADDX, SDLoc(N), VTs, N->getOperand(0),
