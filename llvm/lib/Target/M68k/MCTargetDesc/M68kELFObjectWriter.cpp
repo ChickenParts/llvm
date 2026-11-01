@@ -33,6 +33,7 @@ public:
   ~M68kELFObjectWriter() override;
 
 protected:
+  bool needsRelocateWithSymbol(const MCValue &, unsigned Type) const override;
   unsigned getRelocType(const MCFixup &, const MCValue &,
                         bool IsPCRel) const override;
 };
@@ -42,6 +43,24 @@ M68kELFObjectWriter::M68kELFObjectWriter(uint8_t OSABI)
     : MCELFObjectTargetWriter(false, OSABI, ELF::EM_68K, /* RELA */ true) {}
 
 M68kELFObjectWriter::~M68kELFObjectWriter() {}
+
+bool M68kELFObjectWriter::needsRelocateWithSymbol(const MCValue &,
+                                                  unsigned Type) const {
+  // A GOT relocation identifies a slot by symbol. Replacing a local symbol
+  // with its section and an addend would make the linker allocate a slot for
+  // the section, not for the intended symbol.
+  switch (Type) {
+  case ELF::R_68K_GOTPCREL32:
+  case ELF::R_68K_GOTPCREL16:
+  case ELF::R_68K_GOTPCREL8:
+  case ELF::R_68K_GOTOFF32:
+  case ELF::R_68K_GOTOFF16:
+  case ELF::R_68K_GOTOFF8:
+    return true;
+  default:
+    return false;
+  }
+}
 
 enum M68kRelType { RT_32, RT_16, RT_8 };
 

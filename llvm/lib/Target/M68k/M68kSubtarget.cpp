@@ -274,6 +274,10 @@ unsigned char M68kSubtarget::classifyGlobalReference(const GlobalValue *GV,
 
 unsigned M68kSubtarget::getJumpTableEncoding() const {
   if (isPositionIndependent()) {
+    // ELF GOTOFF relocations address GOT slots, not jump targets.
+    if (isTargetELF())
+      return MachineJumpTableInfo::EK_LabelDifference32;
+
     // The only time we want to use GOTOFF(used when with EK_Custom32) is when
     // the potential delta between the jump target and table base can be larger
     // than displacement field, which is True for older CPUs(16 bit disp)

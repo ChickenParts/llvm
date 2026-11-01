@@ -2842,6 +2842,11 @@ SDValue M68kTargetLowering::LowerConstantPool(SDValue Op,
                          Result);
   }
 
+  // On ELF, GOTOFF denotes the offset of a GOT slot, not the symbol.
+  if (Subtarget.isTargetELF() && OpFlag == M68kII::MO_GOTOFF)
+    Result = DAG.getLoad(PtrVT, DL, DAG.getEntryNode(), Result,
+                         MachinePointerInfo::getGOT(DAG.getMachineFunction()));
+
   return Result;
 }
 
@@ -2874,7 +2879,8 @@ SDValue M68kTargetLowering::LowerExternalSymbol(SDValue Op,
 
   // For symbols that require a load from a stub to get the address, emit the
   // load.
-  if (M68kII::isGlobalStubReference(OpFlag)) {
+  if (M68kII::isGlobalStubReference(OpFlag) ||
+      (Subtarget.isTargetELF() && OpFlag == M68kII::MO_GOTOFF)) {
     Result = DAG.getLoad(PtrVT, DL, DAG.getEntryNode(), Result,
                          MachinePointerInfo::getGOT(DAG.getMachineFunction()));
   }
@@ -2939,7 +2945,8 @@ SDValue M68kTargetLowering::LowerGlobalAddress(const GlobalValue *GV,
 
   // For globals that require a load from a stub to get the address, emit the
   // load.
-  if (M68kII::isGlobalStubReference(OpFlags)) {
+  if (M68kII::isGlobalStubReference(OpFlags) ||
+      (Subtarget.isTargetELF() && OpFlags == M68kII::MO_GOTOFF)) {
     Result = DAG.getLoad(PtrVT, DL, DAG.getEntryNode(), Result,
                          MachinePointerInfo::getGOT(DAG.getMachineFunction()));
   }
@@ -2989,6 +2996,10 @@ SDValue M68kTargetLowering::LowerJumpTable(SDValue Op,
                          DAG.getNode(M68kISD::GLOBAL_BASE_REG, SDLoc(), PtrVT),
                          Result);
   }
+
+  if (Subtarget.isTargetELF() && OpFlag == M68kII::MO_GOTOFF)
+    Result = DAG.getLoad(PtrVT, DL, DAG.getEntryNode(), Result,
+                         MachinePointerInfo::getGOT(DAG.getMachineFunction()));
 
   return Result;
 }

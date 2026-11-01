@@ -38,12 +38,13 @@ entry:
 
 define i32 @my_access_global_c() #0 {
 ; CHECK-LABEL: my_access_global_c:
-; CHECK:         .cfi_startproc
-; CHECK-NEXT:  ; %bb.0: ; %entry
-; CHECK-NEXT:    lea (_GLOBAL_OFFSET_TABLE_@GOTPCREL,%pc), %a0
-; CHECK-NEXT:    move.l #c@GOTOFF, %d0
-; CHECK-NEXT:    move.l (0,%a0,%d0), %d0
-; CHECK-NEXT:    rts
+; CHECK: .cfi_startproc
+; CHECK-NEXT: ; %bb.0:                                ; %entry
+; CHECK-NEXT: lea	(_GLOBAL_OFFSET_TABLE_@GOTPCREL,%pc), %a0
+; CHECK-NEXT: move.l	#c@GOTOFF, %d0
+; CHECK-NEXT: move.l	(0,%a0,%d0), %a0
+; CHECK-NEXT: move.l	(%a0), %d0
+; CHECK-NEXT: rts
 entry:
  %0 = load i32, ptr @c, align 4
  ret i32 %0
