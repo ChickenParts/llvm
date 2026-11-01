@@ -1167,7 +1167,7 @@ QualType ObjCMethodDecl::getSelfType(ASTContext &Context,
   QualType selfTy;
   selfIsPseudoStrong = false;
   selfIsConsumed = false;
-  if (isInstanceMethod() || Context.getLangOpts().NextLegacyObjC) {
+  if (isInstanceMethod()) {
     // There may be no interface context due to error in declaration
     // of the interface (which has been reported). Recover gracefully.
     if (OID) {
@@ -1176,6 +1176,9 @@ QualType ObjCMethodDecl::getSelfType(ASTContext &Context,
     } else {
       selfTy = Context.getObjCIdType();
     }
+  } else if (Context.getLangOpts().NextLegacyObjC) {
+    // Historical factory-method self begins as id until an ivar is used.
+    selfTy = Context.getObjCIdType();
   } else // we have a factory method.
     selfTy = Context.getObjCClassType();
 

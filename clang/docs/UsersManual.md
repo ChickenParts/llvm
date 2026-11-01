@@ -4495,8 +4495,9 @@ default is 256.
 :::{option} -fnext-legacy-objc
 
 Enable the historical NeXT Objective-C behavior needed by original sources.
-Class methods use an object-compatible `self` and can access the class's
-instance variables through its instance layout. C helpers may access fields
+Class-method `self` starts with type `id` and takes the current instance type
+on the first bare instance-variable reference, which uses the class's instance
+layout. C helpers may access fields
 of the most recent implementation's class; that context remains after `@end`
 until another implementation starts. The runtime lookup functions
 `objc_getClass` and `objc_getMetaClass` are implicitly declared as returning

@@ -5010,6 +5010,13 @@ ExprResult SemaObjC::BuildIvarRefExpr(Scope *S, SourceLocation Loc,
   ObjCInterfaceDecl *IFace = CurMethod->getClassInterface();
   assert(IFace && "should not reference ivar from this context");
 
+  // The historical frontend changes factory-method self to the current
+  // instance type at the first bare ivar reference. Earlier expressions keep
+  // their original id type, while this and later references use the layout.
+  if (getLangOpts().NextLegacyObjC && CurMethod->isClassMethod())
+    CurMethod->getSelfDecl()->setType(Context.getObjCObjectPointerType(
+        Context.getObjCInterfaceType(IFace)));
+
   // If we're referencing an invalid decl, just return this as a silent
   // error node.  The error diagnostic was already emitted on the decl.
   if (IV->isInvalidDecl())
