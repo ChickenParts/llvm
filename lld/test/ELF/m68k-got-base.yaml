@@ -1,0 +1,89 @@
+# REQUIRES: m68k
+# RUN: yaml2obj %s -o %t.o
+# RUN: ld.lld --image-base=0 -static -e _start --section-start=.text=0x1000 --section-start=.got=0x1040 --section-start=.data=0x2000 %t.o -o %t
+# RUN: llvm-objdump -s -j .text -j .got %t | FileCheck %s
+# CHECK: Contents of section .text:
+# CHECK-NEXT: 1000 00000040 00000040 38003900 000037
+# CHECK: Contents of section .got:
+# CHECK-NEXT: 1040 00002000 00002004
+## The two regular symbols each occupy a GOT slot. The special GOT symbol
+## names the GOT base itself and must not consume a third slot. GNU ld agrees
+## on the three GOT-base displacements (0x38, 0x39, 0x37).
+--- !ELF
+FileHeader:
+  Class:           ELFCLASS32
+  Data:            ELFDATA2MSB
+  Type:            ET_REL
+  Machine:         EM_68K
+Sections:
+  - Name:            .text
+    Type:            SHT_PROGBITS
+    Flags:           [ SHF_ALLOC, SHF_EXECINSTR ]
+    AddressAlign:    0x4
+    Content:         '000000000000000000000000000000'
+  - Name:            .data
+    Type:            SHT_PROGBITS
+    Flags:           [ SHF_WRITE, SHF_ALLOC ]
+    AddressAlign:    0x4
+    Content:         '0000000700000008'
+  - Name:            .bss
+    Type:            SHT_NOBITS
+    Flags:           [ SHF_WRITE, SHF_ALLOC ]
+    AddressAlign:    0x4
+  - Name:            .rela.text
+    Type:            SHT_RELA
+    Flags:           [ SHF_INFO_LINK ]
+    Link:            .symtab
+    AddressAlign:    0x4
+    Info:            .text
+    Relocations:
+      - Symbol:          aaa
+        Type:            R_68K_GOTPCREL32
+      - Offset:          0x4
+        Symbol:          bbb
+        Type:            R_68K_GOTPCREL32
+      - Offset:          0x8
+        Symbol:          _GLOBAL_OFFSET_TABLE_
+        Type:            R_68K_GOTPCREL8
+      - Offset:          0x9
+        Symbol:          _GLOBAL_OFFSET_TABLE_
+        Type:            R_68K_GOTPCREL16
+        Addend:          2
+      - Offset:          0xB
+        Symbol:          _GLOBAL_OFFSET_TABLE_
+        Type:            R_68K_GOTPCREL32
+        Addend:          2
+  - Type:            SectionHeaderTable
+    Sections:
+      - Name:            .text
+      - Name:            .rela.text
+      - Name:            .data
+      - Name:            .bss
+      - Name:            .symtab
+      - Name:            .strtab
+      - Name:            .shstrtab
+Symbols:
+  - Name:            .text
+    Type:            STT_SECTION
+    Section:         .text
+  - Name:            .data
+    Type:            STT_SECTION
+    Section:         .data
+  - Name:            .bss
+    Type:            STT_SECTION
+    Section:         .bss
+  - Name:            _start
+    Section:         .text
+    Binding:         STB_GLOBAL
+  - Name:            aaa
+    Section:         .data
+    Binding:         STB_GLOBAL
+    Other:           [ STV_HIDDEN ]
+  - Name:            bbb
+    Section:         .data
+    Binding:         STB_GLOBAL
+    Value:           0x4
+    Other:           [ STV_HIDDEN ]
+  - Name:            _GLOBAL_OFFSET_TABLE_
+    Binding:         STB_GLOBAL
+...

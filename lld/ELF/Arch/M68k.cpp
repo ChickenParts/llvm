@@ -168,6 +168,10 @@ RelExpr M68k::getRelExpr(RelType type, const Symbol &s,
   case R_68K_GOTPCREL8:
   case R_68K_GOTPCREL16:
   case R_68K_GOTPCREL32:
+    // GNU M68k uses this spelling to materialize the GOT base itself. Other
+    // symbols name GOT slots, not the addresses stored in those slots.
+    if (!s.isLocal() && s.getName() == "_GLOBAL_OFFSET_TABLE_")
+      return R_GOTONLY_PC;
     return R_GOT_PC;
   case R_68K_GOTOFF8:
   case R_68K_GOTOFF16:
