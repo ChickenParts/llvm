@@ -18,15 +18,15 @@
 # RUN: llvm-readobj -r %t.preempt.so | FileCheck --check-prefix=PREEMPT %s
 ## The two input objects cannot share a table. Each has an IRELATIVE slot
 ## using the original resolver addend, in addition to the canonical IGOT slot.
-# GOT: Unknown - [[RESOLVER:0x[0-9A-F]+]]
-# GOT-COUNT-2: Unknown - [[RESOLVER]]
-# GOT-NOT: Unknown -
+# GOT: R_68K_CHICKENOS_IRELATIVE - [[RESOLVER:0x[0-9A-F]+]]
+# GOT-COUNT-2: R_68K_CHICKENOS_IRELATIVE - [[RESOLVER]]
+# GOT-NOT: R_68K_CHICKENOS_IRELATIVE -
 # RAW-COUNT-3: 0000002b
 ## A direct reference canonicalizes the symbol to an IPLT entry; both table
 ## slots and the direct pointer must receive that same canonical address.
 # DIRECT: R_68K_RELATIVE - [[IPLT:0x[0-9A-F]+]]
 # DIRECT-COUNT-3: R_68K_RELATIVE - [[IPLT]]
-# DIRECT: Unknown -
+# DIRECT: R_68K_CHICKENOS_IRELATIVE -
 # PREEMPT-COUNT-3: R_68K_GLOB_DAT resolver
 # PREEMPT-NOT: R_68K_GLOB_DAT resolver
 # Combined ChickenOS IFUNC and multigot fixture. Assemble separately.
