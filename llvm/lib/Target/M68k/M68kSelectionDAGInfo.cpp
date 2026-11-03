@@ -29,11 +29,9 @@ SDValue M68kSelectionDAGInfo::EmitTargetCodeForMemcpy(
   // Generic lowering permits a library call for volatile memcpy when it is
   // not forced inline; follow the same policy with NeXT's historical bcopy
   // fallback. This does not promise stronger volatile semantics than the
-  // generic memcpy libcall. AlwaysInline forbids calls. bcopy's ordinary
-  // pointer arguments cannot represent a non-default address space, so leave
-  // those cases to generic lowering's address-space validation.
-  if (!Subtarget.isOSNextStep() || AlwaysInline ||
-      DstPtrInfo.getAddrSpace() != 0 || SrcPtrInfo.getAddrSpace() != 0)
+  // generic memcpy libcall. AlwaysInline forbids calls. All M68k address
+  // spaces have the same pointer representation, including bcopy's arguments.
+  if (!Subtarget.isOSNextStep() || AlwaysInline)
     return SDValue();
 
   const TargetLowering &TLI = DAG.getTargetLoweringInfo();

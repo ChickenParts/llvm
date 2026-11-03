@@ -43,6 +43,8 @@ public:
 
   ~M68kTargetMachine() override;
 
+  bool isNoopAddrSpaceCast(unsigned SrcAS, unsigned DestAS) const override;
+
   const M68kSubtarget *getSubtargetImpl() const { return &Subtarget; }
 
   const M68kSubtarget *getSubtargetImpl(const Function &F) const override;

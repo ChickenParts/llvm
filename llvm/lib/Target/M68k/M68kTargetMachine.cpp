@@ -93,6 +93,12 @@ M68kTargetMachine::M68kTargetMachine(const Target &T, const Triple &TT,
 
 M68kTargetMachine::~M68kTargetMachine() {}
 
+// LLVM address spaces all use the same flat pointer representation on M68k.
+bool M68kTargetMachine::isNoopAddrSpaceCast(unsigned SrcAS,
+                                            unsigned DestAS) const {
+  return true;
+}
+
 void M68kTargetMachine::registerPassBuilderCallbacks(PassBuilder &PB) {
   registerM68kNativeFPUAsmEffectsPass(PB, *this);
 }
