@@ -71,15 +71,53 @@ address its own slot. A larger runtime exposed the failure when that slot was
 at offset eight; all supported widths and the zero-slot case have regression
 coverage, with GNU comparisons.
 
-## Remaining operating-system acceptance
+## ChickenOS acceptance, 2026-11-03
 
-The paired ChickenOS sources have been rebuilt separately from consumer
-checkouts. Available prebuilt ChickenOS kernel/loader baselines reached init
-or faulted during handoff, and their baseline init programs faulted before main.
-The fault also occurs without IFUNC use, so it is not acceptance evidence for
-these features. All owned system-QEMU guests were stopped or exited and reaped.
+The original kernel-baseline failure is superseded by a successful run using
+the current working ChickenOS M68040 kernel and Rooster loader. A baseline
+dynamic dash/toybox root passed before installing the candidate runtime in a
+private root. No consumer checkout or existing sysroot was changed.
 
-Keep #289 and #290 open for the specified ChickenOS loader/program acceptance.
-The paired runtime branch is pushed; the consumer's active mlibc branch has not
-been retargeted. LLVM integration and shared-toolchain deployment must report
-the actual revision and checks separately from that pending kernel acceptance.
+The final run uses shared LLVM `30d76f3a329c` and ChickenParts/mlibc
+`feature/m68k-ifunc-runtime-acceptance` at `6b770f91`, based on the consumer's
+`d18c2ab1`. The branch contains the paired runtime, static-PIE startup, and a
+maintained fixture builder. Prepare its outputs with:
+
+```sh
+ruby tests/rtld/m68k-ifunc/acceptance/prepare.rb \
+  <llvm-prefix> <private-sysroot> <private-mlibc-build> <new-fixture-directory>
+```
+
+Run the printed Ninja command and follow the accompanying README to install
+the fourteen executables and four DSOs in a private guest root. All fourteen
+executables exited zero under ChickenOS:
+
+| Fixtures | Coverage |
+| --- | --- |
+| `test`, `abi-test` | dlopen with RTLD_LAZY/RTLD_NOW, hidden/default-visible IFUNC, A0 pointer result independent of D0, initialized TLS and constructor checks |
+| `startup-test`, `startup-test-now`, `startup-pie-test`, `startup-pie-test-now` | Dynamic executable and PIE, default/`-z now` binding, executable preinit sees resolved references before DSO constructors |
+| `force-test`, `force-test-now`, `force-pie-test`, `force-pie-test-now` | Distinct per-object narrow GOTs, checksums, shared pointer identity, hidden/preemptible IFUNC and TLS data |
+| `multi-test` | Three private IRELATIVE relocations, including duplicated slots in different GOTs |
+| `preempt-test` | Executable IFUNC overrides DSO IFUNC in ordinary and TLS pointer initializers; hidden implementation remains local |
+| `static-test`, `static-pie-test` | Static runtime startup, TLS-ready IFUNC resolution and constructors |
+
+The TLS function-pointer fixture is volatile so optimization cannot remove
+the initialized TLS slot. Readelf confirms the corresponding relocation in
+PT_TLS. The force fixture uses separate GOT bases, not merely a large table.
+Dynamic PIE fixtures have ET_DYN and PT_INTERP; immediate-binding variants
+carry BIND_NOW. The existing eager binding policy remains unchanged.
+
+Four further executables, compiled directly by the deployed shared Clang at
+`-O0`, `-O1`, `-O2`, and `-Oz`, exercise #293's address-space casts on stack
+and global pointers. All preserve pointer bits and cross-space loads/stores,
+print `addrspacecast stack=0 global=0`, and exit zero. The original #293 C
+reproducer also compiles in all 24 ELF/NeXT, M68000/M68020/M68040 and
+optimization-level combinations. Shared regression runs pass all 141 M68k
+CodeGen tests and 27 M68k ELF linker tests; shared builtin targets rebuild
+successfully.
+
+The final headless guest reported all eighteen PASS markers and was stopped
+through its own QMP socket and reaped. The runtime branch is pushed; the
+consumer's active mlibc branch has not been retargeted. Its matching loader is
+required for the private IFUNC relocation and must be installed when adopting
+these optional features.
