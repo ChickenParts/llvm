@@ -9311,11 +9311,12 @@ static void processTypeAttrs(TypeProcessingState &state, QualType &type,
       break;
 
     case ParsedAttr::AT_NoDeref: {
-      // FIXME: `noderef` currently doesn't work correctly in [[]] syntax.
-      // See https://github.com/llvm/llvm-project/issues/55790 for details.
-      // For the time being, we simply emit a warning that the attribute is
-      // ignored.
-      if (attr.isStandardAttributeSyntax()) {
+      // C type-specifier attributes can reuse the GNU pointee semantics.
+      // Other standard-attribute positions and C++ remain unsupported; see
+      // https://github.com/llvm/llvm-project/issues/55790.
+      if (attr.isStandardAttributeSyntax() &&
+          (TAL != TAL_DeclSpec || state.getSema().getLangOpts().CPlusPlus ||
+           state.getSema().getLangOpts().ObjC)) {
         state.getSema().Diag(attr.getLoc(), diag::warn_attribute_ignored)
             << attr;
         break;

@@ -7457,6 +7457,13 @@ def NoDerefDocs : Documentation {
 The `noderef` attribute causes clang to diagnose dereferences of annotated pointer types.
 This is ideally used with pointers that point to special memory which cannot be read
 from or written to, but allowing for the pointer to be used in pointer arithmetic.
+In C, the standard spelling can be placed after the type specifier, as in
+`int [[clang::noderef]] *p`. It may be combined with
+`[[clang::address_space(N)]]`. Other standard spelling placements, and standard
+spelling in C++ and Objective-C, are currently ignored. An implicit conversion to a
+dereferenceable pointer is diagnosed; an explicit cast follows the existing GNU
+spelling behavior and is permitted.
+
 The following are examples of valid expressions where dereferences are diagnosed:
 
 ```c

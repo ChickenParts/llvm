@@ -222,11 +222,12 @@ int test(void) {
   return *p;          // expected-warning{{dereferencing p; was declared with a 'noderef' type}}
 }
 
-// FIXME: Currently, [[]] syntax does not work for the `noderef` atribute.
-// For the time being, test that we consistently diagnose the attribute as
-// ignored.
-// For details see https://github.com/llvm/llvm-project/issues/55790
+// These standard-syntax placements remain ignored. The type-specifier
+// spelling is tested separately in noderef-c23.c.
 void test_standard_syntax() {
+  int [[clang::noderef]] *type_spelling; // expected-note {{type_spelling declared here}}
+  *type_spelling; // expected-warning {{dereferencing type_spelling; was declared with a 'noderef' type}}
+
   [[clang::noderef]] int i; // expected-warning {{'clang::noderef' attribute ignored}}
 
   [[clang::noderef]] int *p1; // expected-warning {{'clang::noderef' attribute ignored}}
