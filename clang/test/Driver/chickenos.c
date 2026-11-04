@@ -56,3 +56,14 @@
 // RUN:   --sysroot=%S/Inputs/chickenos_tree 2>&1 | FileCheck %s --check-prefix=GNU
 // GNU: "-m" "elf_x86_64_chickenos"
 // GNU: "-dynamic-linker" "/lib64/ld-chickenos-x86-64.so.1"
+
+/// A cross compile with no --sysroot (the ChickenOS kernel) sees none of the
+/// build host's headers or libraries.
+// RUN: %clang -### %s --target=x86_64-unknown-chickenos -nostdlib -static \
+// RUN:   -resource-dir=%S/Inputs/resource_dir 2>&1 | FileCheck %s --check-prefix=NOSYSROOT
+// NOSYSROOT:     "-cc1"
+// NOSYSROOT-NOT: "/usr/include"
+// NOSYSROOT:     "{{[^"]*}}ld.lld"
+// NOSYSROOT-NOT: "-L/usr/lib"
+// NOSYSROOT-NOT: "-L/lib"
+// NOSYSROOT-NOT: "-dynamic-linker"

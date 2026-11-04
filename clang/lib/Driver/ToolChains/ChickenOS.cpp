@@ -15,6 +15,7 @@
 #include "clang/Options/Options.h"
 #include "llvm/Option/ArgList.h"
 #include "llvm/Support/Path.h"
+#include "llvm/TargetParser/Host.h"
 
 using namespace clang::driver;
 using namespace clang::driver::toolchains;
@@ -22,6 +23,15 @@ using namespace clang;
 using namespace llvm::opt;
 
 using tools::addPathIfExists;
+
+// The default /usr/include and /usr/lib belong to ChickenOS only when clang
+// itself runs on ChickenOS or a --sysroot names a ChickenOS tree.  A cross
+// compile with no sysroot (the kernel, its vDSO) must not see the build
+// host's headers or libraries.
+static bool hasChickenOSSystemPaths(const std::string &SysRoot) {
+  return !SysRoot.empty() ||
+         llvm::Triple(llvm::sys::getProcessTriple()).isOSChickenOS();
+}
 
 //===----------------------------------------------------------------------===//
 // The -mlibc link.
@@ -164,6 +174,8 @@ ChickenOS::ChickenOS(const Driver &D, const llvm::Triple &Triple,
 
   if (!isGlibc()) {
     // mlibc: one fixed layout, nothing probed.
+    if (!hasChickenOSSystemPaths(SysRoot))
+      return;
     addPathIfExists(D, concat(SysRoot, "/usr/lib"), Paths);
     addPathIfExists(D, concat(SysRoot, "/lib"), Paths);
     return;
@@ -238,8 +250,9 @@ void ChickenOS::AddClangSystemIncludeArgs(const ArgList &DriverArgs,
     return;
 
   if (!isGlibc()) {
-    addExternCSystemInclude(DriverArgs, CC1Args,
-                            concat(SysRoot, "/usr/include"));
+    if (hasChickenOSSystemPaths(SysRoot))
+      addExternCSystemInclude(DriverArgs, CC1Args,
+                              concat(SysRoot, "/usr/include"));
     return;
   }
 
