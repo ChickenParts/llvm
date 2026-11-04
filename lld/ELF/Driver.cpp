@@ -151,6 +151,12 @@ static std::tuple<ELFKind, uint16_t, uint8_t> parseEmulation(Ctx &ctx,
   if (s.ends_with("_fbsd")) {
     s = s.drop_back(5);
     osabi = ELFOSABI_FREEBSD;
+  } else if (s.ends_with("_chickenos")) {
+    s = s.drop_back(10);
+    osabi = ELFOSABI_CHICKENOS;
+  } else if (s == "m68kchickenos") {
+    // Kept whole: M68k.cpp keys the ChickenOS IFUNC ABI on this exact name.
+    osabi = ELFOSABI_CHICKENOS;
   }
 
   std::pair<ELFKind, uint16_t> ret =

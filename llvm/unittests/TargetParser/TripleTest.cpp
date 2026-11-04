@@ -1471,6 +1471,23 @@ TEST(TripleTest, ParsedIDs) {
   EXPECT_EQ(Triple::Managarm, T.getOS());
   EXPECT_EQ(Triple::Mlibc, T.getEnvironment());
 
+for (const char *Arch : {"i386", "x86_64", "aarch64", "arm", "riscv32",
+                         "riscv64", "powerpc", "m68k"}) {
+  T = Triple(std::string(Arch) + "-unknown-chickenos-mlibc");
+  EXPECT_EQ(Triple::UnknownVendor, T.getVendor()) << Arch;
+  EXPECT_EQ(Triple::ChickenOS, T.getOS()) << Arch;
+  EXPECT_EQ(Triple::Mlibc, T.getEnvironment()) << Arch;
+  EXPECT_TRUE(T.isOSChickenOS()) << Arch;
+  EXPECT_FALSE(T.isOSLinux()) << Arch;
+  EXPECT_FALSE(T.isOSGlibc()) << Arch; // mlibc is not glibc
+}
+T = Triple("x86_64-unknown-chickenos-gnu");
+EXPECT_EQ(Triple::ChickenOS, T.getOS());
+EXPECT_EQ(Triple::GNU, T.getEnvironment());
+EXPECT_TRUE(T.isOSGlibc()); // the glibc userland
+EXPECT_FALSE(T.isOSLinux());
+EXPECT_EQ("chickenos", Triple::getOSTypeName(Triple::ChickenOS));
+
   T = Triple("huh");
   EXPECT_EQ(Triple::UnknownArch, T.getArch());
 
@@ -1866,6 +1883,23 @@ TEST(TripleTest, DefaultLongDoubleFormat) {
 }
 
 TEST(TripleTest, Normalization) {
+// ChickenOS: the spellings its build already uses (vendor slot) become the
+// ChickenOS OS, so existing builds get the real target.
+EXPECT_EQ("x86_64-unknown-chickenos-mlibc-elf",
+          Triple::normalize("x86_64-chickenos-mlibc-elf"));
+EXPECT_EQ("riscv64-unknown-chickenos-mlibc-elf",
+          Triple::normalize("riscv64-chickenos-mlibc-elf"));
+EXPECT_EQ("m68k-unknown-chickenos-mlibc-elf",
+          Triple::normalize("m68k-chickenos-mlibc-elf"));
+EXPECT_EQ("x86_64-unknown-chickenos-gnu",
+          Triple::normalize("x86_64-chickenos-gnu"));
+EXPECT_EQ("m68k-unknown-chickenos-mlibc",
+          Triple::normalize("m68k-unknown-chickenos-mlibc"));
+EXPECT_EQ(Triple::ChickenOS,
+          Triple(Triple::normalize("x86_64-chickenos-mlibc-elf")).getOS());
+EXPECT_EQ(Triple::Mlibc,
+          Triple(Triple::normalize("x86_64-chickenos-mlibc-elf")).getEnvironment());
+
 
   EXPECT_EQ("unknown", Triple::normalize(""));
   EXPECT_EQ("unknown-unknown", Triple::normalize("-"));

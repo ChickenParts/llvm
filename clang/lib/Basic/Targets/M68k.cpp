@@ -90,7 +90,7 @@ M68kTargetInfo::M68kTargetInfo(const llvm::Triple &Triple,
 
   // Sets IntAlign/LongAlign/PointerAlign and the data layout together.  The
   // driver may still call setABI() afterwards, which re-runs this.
-  ABI = Triple.isOSNetBSD() ? "align-int" : "gnu";
+  ABI = (Triple.isOSNetBSD() || Triple.isOSChickenOS()) ? "align-int" : "gnu";
   setAlignmentsForABI();
 
   if (isClassicMacTarget(Triple)) {
