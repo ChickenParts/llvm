@@ -427,6 +427,8 @@ X86RegisterInfo::getCalleeSavedRegs(const MachineFunction *MF) const {
   }
 
   if (IsIA16) {
+    if (CC == CallingConv::X86_Pascal16)
+      return CSR_16_Pascal_SaveList;
     if (CC == CallingConv::X86_WatCall)
       return CSR_16_AllRegs_SaveList;
     return CSR_16_SaveList;
@@ -580,6 +582,8 @@ X86RegisterInfo::getCallPreservedMask(const MachineFunction &MF,
   }
 
   if (IsIA16) {
+    if (CC == CallingConv::X86_Pascal16)
+      return CSR_16_Pascal_RegMask;
     if (CC == CallingConv::X86_WatCall)
       return CSR_16_WatCall_RegMask;
     return CSR_16_RegMask;
