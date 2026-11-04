@@ -113,8 +113,18 @@ void tools::chickenos::Linker::ConstructJob(Compilation &C, const JobAction &JA,
 
   AddLinkerInputs(TC, Inputs, Args, CmdArgs, JA);
 
-  if (LinkLibCXX)
+  // The profile runtime needs the system libraries that follow it.
+  TC.addProfileRTLibs(Args, CmdArgs);
+
+  if (LinkLibCXX) {
+    bool OnlyLibstdcxxStatic = Args.hasArg(options::OPT_static_libstdcxx) &&
+                               !IsStatic && !IsStaticPIE;
+    if (OnlyLibstdcxxStatic)
+      CmdArgs.push_back("-Bstatic");
     TC.AddCXXStdlibLibArgs(Args, CmdArgs);
+    if (OnlyLibstdcxxStatic)
+      CmdArgs.push_back("-Bdynamic");
+  }
   Args.ClaimAllArgs(options::OPT_stdlib_EQ);
 
   if (LinkLibC)

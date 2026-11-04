@@ -590,9 +590,16 @@ const char *tools::getLDMOption(const llvm::Triple &T, const ArgList &Args) {
   if (!Emulation || !T.isOSChickenOS())
     return Emulation;
   StringRef UseLinker = Args.getLastArgValue(options::OPT_fuse_ld_EQ);
-  if (!UseLinker.empty() && UseLinker != "lld" &&
-      !llvm::sys::path::filename(UseLinker).starts_with("ld.lld"))
+  if (const Arg *A = Args.getLastArg(options::OPT_ld_path_EQ)) {
+    // An explicit executable overrides -fuse-ld's path. As in GetLinkerPath,
+    // -fuse-ld=lld can identify a renamed lld executable.
+    if (UseLinker != "lld" &&
+        !llvm::sys::path::filename(A->getValue()).starts_with("ld.lld"))
+      return Emulation;
+  } else if (!UseLinker.empty() && UseLinker != "ld" && UseLinker != "lld" &&
+             !llvm::sys::path::filename(UseLinker).starts_with("ld.lld")) {
     return Emulation;
+  }
   if (T.getArch() == llvm::Triple::m68k)
     return "m68kchickenos";
   return Args.MakeArgString(Twine(Emulation) + "_chickenos");

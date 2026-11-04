@@ -2131,9 +2131,17 @@ void Generic_GCC::GCCInstallationDetector::init(
     }
   }
 
+  size_t TargetAliasCount = CandidateTripleAliases.size();
+  size_t BiarchAliasCount = CandidateBiarchTripleAliases.size();
   CollectLibDirsAndTriples(TargetTriple, BiarchVariantTriple, CandidateLibDirs,
                            CandidateTripleAliases, CandidateBiarchLibDirs,
                            CandidateBiarchTripleAliases);
+  if (TargetTriple.isOSChickenOS()) {
+    // Keep the architecture's search directories, but not its Linux aliases.
+    // ChickenOS installations must match the requested OS and environment.
+    CandidateTripleAliases.resize(TargetAliasCount);
+    CandidateBiarchTripleAliases.resize(BiarchAliasCount);
+  }
 
   // If --gcc-install-dir= is specified, skip filesystem detection.
   if (const Arg *A = Args.getLastArg(options::OPT_gcc_install_dir_EQ);
