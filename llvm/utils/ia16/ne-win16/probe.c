@@ -71,4 +71,3 @@ static void trace(const char *p) {
   __asm__ volatile("movw $0x4c00, %%ax; lcallw $\"dos3call!\"@SEG16, $dos3call" : : : "ax", "memory");
   __builtin_unreachable();
 }
-
