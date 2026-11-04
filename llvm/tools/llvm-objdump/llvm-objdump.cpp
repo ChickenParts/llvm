@@ -538,6 +538,30 @@ static Error getRelocationValueString(const RelocationRef &Rel,
                                          Result);
   if (auto *OMF = dyn_cast<OMFObjectFileAdapter>(Obj))
     return getOMFRelocationValueString(OMF, Rel, Result);
+  if (auto *NE = dyn_cast<NEObjectFile>(Obj)) {
+    const NERelocation &R = NE->getRelocation(Rel.getRawDataRefImpl());
+    raw_svector_ostream OS(Result);
+    switch (R.flags & 3) {
+    case 0:
+      if ((R.target1 & 0xff) == 0xff)
+        OS << "entry #" << R.target2;
+      else
+        OS << "segment " << (R.target1 & 0xff) << ":" << format_hex(R.target2, 6);
+      break;
+    case 1:
+      OS << R.module << ".#" << R.target2;
+      break;
+    case 2:
+      OS << R.module << "." << R.procedure;
+      break;
+    case 3:
+      OS << "OS fixup " << R.target1 << ":" << R.target2;
+      break;
+    }
+    if (R.flags & 4)
+      OS << " (additive)";
+    return Error::success();
+  }
   llvm_unreachable("unknown object file format");
 }
 

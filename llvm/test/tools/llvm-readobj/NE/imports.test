@@ -1,0 +1,45 @@
+# RUN: ruby %S/Inputs/make-imports.rb > %t
+# RUN: llvm-readobj --file-headers --relocations %t | FileCheck %s
+# RUN: llvm-objdump -r %t | FileCheck %s --check-prefix=OBJDUMP
+# RUN: ruby %S/Inputs/make-imports.rb bad-module > %t.bad
+# RUN: not llvm-readobj --file-headers %t.bad 2>&1 | FileCheck %s --check-prefix=BAD
+# RUN: ruby %S/Inputs/make-imports.rb bad-name > %t.bad
+# RUN: not llvm-readobj --file-headers %t.bad 2>&1 | FileCheck %s --check-prefix=BAD
+# RUN: ruby %S/Inputs/make-imports.rb truncated > %t.bad
+# RUN: not llvm-readobj --file-headers %t.bad 2>&1 | FileCheck %s --check-prefix=BAD
+# RUN: ruby %S/Inputs/make-imports.rb movable > %t.movable
+# RUN: llvm-objdump -r %t.movable | FileCheck %s --check-prefix=MOVABLE
+# RUN: ruby %S/Inputs/make-imports.rb bad-movable > %t.bad
+# RUN: not llvm-readobj --file-headers %t.bad 2>&1 | FileCheck %s --check-prefix=BAD
+# RUN: ruby %S/Inputs/make-imports.rb bad-source > %t.bad
+# RUN: not llvm-readobj --file-headers %t.bad 2>&1 | FileCheck %s --check-prefix=BAD
+# RUN: ruby %S/Inputs/make-imports.rb bad-segment > %t.bad
+# RUN: not llvm-readobj --file-headers %t.bad 2>&1 | FileCheck %s --check-prefix=BAD
+# RUN: ruby %S/Inputs/make-imports.rb bad-chain > %t.bad
+# RUN: not llvm-readobj --file-headers %t.bad 2>&1 | FileCheck %s --check-prefix=BAD
+# RUN: ruby %S/Inputs/make-imports.rb bad-shift > %t.bad
+# RUN: not llvm-readobj --file-headers %t.bad 2>&1 | FileCheck %s --check-prefix=BAD
+# RUN: ruby %S/Inputs/make-imports.rb bad-module-name > %t.bad
+# RUN: not llvm-readobj --file-headers %t.bad 2>&1 | FileCheck %s --check-prefix=BAD
+# RUN: ruby %S/Inputs/make-imports.rb bad-name-length > %t.bad
+# RUN: not llvm-readobj --file-headers %t.bad 2>&1 | FileCheck %s --check-prefix=BAD
+# RUN: ruby %S/Inputs/make-imports.rb full-segment > %t.full
+# RUN: llvm-readobj --sections %t.full | FileCheck %s --check-prefix=FULL
+# RUN: ruby %S/Inputs/make-imports.rb bss > %t.bss
+# RUN: llvm-readobj --sections %t.bss | FileCheck %s --check-prefix=BSS
+
+# CHECK: Flags: 0x8302
+# CHECK: AutoDataSegment: 1
+# CHECK: Module: USER
+# CHECK: Ordinal: 42
+# CHECK: Additive: Yes
+# CHECK: Procedure: MessageBox
+# BAD: error:
+
+# BSS: FileOffset: 0x0
+# BSS: FileSize: 0x0
+# BSS: AllocSize: 0x10
+# FULL: FileSize: 0x10000
+# OBJDUMP: POINTER32 {{.*}}USER.#42
+# OBJDUMP: OFFSET16 {{.*}}USER.MessageBox
+# MOVABLE: POINTER32 {{.*}}entry #1
