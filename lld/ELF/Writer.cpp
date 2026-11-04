@@ -12,6 +12,7 @@
 #include "BPSectionOrderer.h"
 #include "CallGraphSort.h"
 #include "Config.h"
+#include "IA16Segelf.h"
 #include "InputFiles.h"
 #include "LinkerScript.h"
 #include "MapFile.h"
@@ -22,13 +23,13 @@
 #include "SyntheticSections.h"
 #include "Target.h"
 #include "lld/Common/Arrays.h"
-#include "llvm/MC/OMFWriter.h"
 #include "lld/Common/CommonLinkerContext.h"
 #include "lld/Common/Filesystem.h"
 #include "lld/Common/Strings.h"
 #include "llvm/ADT/STLExtras.h"
 #include "llvm/ADT/SmallPtrSet.h"
 #include "llvm/ADT/StringMap.h"
+#include "llvm/MC/OMFWriter.h"
 #include "llvm/Support/BLAKE3.h"
 #include "llvm/Support/Parallel.h"
 #include "llvm/Support/Path.h"
@@ -110,6 +111,19 @@ private:
   // MZ relocation table entries: (fileOffset, segmentInImage).
   // Each entry tells the DOS loader where to apply a segment fixup.
   SmallVector<std::pair<uint16_t, uint16_t>, 0> mzRelocations;
+
+  struct NEFixup {
+    uint16_t source, module, target;
+    uint8_t type, flags;
+    int64_t addend;
+  };
+  DenseMap<OutputSection *, SmallVector<NEFixup, 0>> neFixups;
+  SmallVector<uint16_t, 0> neModules;
+  SmallVector<uint8_t, 0> neNames;
+  OutputSection *neDataSection = nullptr;
+  std::unique_ptr<OutputSection> neEmptyDataSection;
+  uint64_t neDataBase = 0, neDataSize = 0, neDataFileSize = 0;
+  uint64_t neDataOffset = 0;
 };
 } // anonymous namespace
 
@@ -3879,14 +3893,277 @@ static const uint8_t NEDosStub[] = {
 };
 
 template <class ELFT> void Writer<ELFT>::assignFileOffsetsNE() {
+  if (!ctx.arg.isIA16) {
+    ErrAlways(ctx) << "NE output requires IA-16 input or -m elf_ia16";
+    return;
+  }
   auto needsOffset = [](OutputSection &sec) {
     return sec.type != SHT_NOBITS && (sec.flags & SHF_ALLOC) && sec.size > 0;
   };
 
+  uint64_t dataEnd = 0, dataFileEnd = 0;
+  neDataBase = UINT64_MAX;
+  for (OutputSection *sec : ctx.outputSections) {
+    if (!(sec->flags & SHF_ALLOC) || (sec->flags & SHF_EXECINSTR) || !sec->size)
+      continue;
+    if (!neDataSection)
+      neDataSection = sec;
+    neDataBase = std::min(neDataBase, sec->addr);
+    dataEnd = std::max(dataEnd, sec->addr + sec->size);
+    if (sec->type != SHT_NOBITS)
+      dataFileEnd = std::max(dataFileEnd, sec->addr + sec->size);
+  }
+  if (!neDataSection) {
+    neEmptyDataSection = std::make_unique<OutputSection>(
+        ctx, ".ne.autodata", SHT_NOBITS, SHF_ALLOC | SHF_WRITE);
+    neDataSection = neEmptyDataSection.get();
+    neDataBase = 0;
+    dataEnd = 1; // A zero minimum allocation encodes 64 KB in NE.
+  }
+  if (neDataSection) {
+    neDataSize = dataEnd - neDataBase;
+    neDataFileSize = dataFileEnd ? dataFileEnd - neDataBase : 0;
+    if (neDataSize > 65536 || neDataSize + 0x2000 > 65536) {
+      ErrAlways(ctx) << "NE automatic data, heap and stack exceed 64KB";
+      return;
+    }
+  }
+
+  DenseMap<OutputSection *, unsigned> segmentIndices;
+  unsigned nextSegment = 1;
+  for (OutputSection *sec : ctx.outputSections)
+    if (needsOffset(*sec) && (sec->flags & SHF_EXECINSTR))
+      segmentIndices[sec] = nextSegment++;
+  if (neDataSection)
+    for (OutputSection *sec : ctx.outputSections)
+      if ((sec->flags & SHF_ALLOC) && !(sec->flags & SHF_EXECINSTR) &&
+          sec->size)
+        segmentIndices[sec] = nextSegment;
+
+  StringMap<uint16_t> moduleIndices, nameOffsets;
+  auto addName = [&](StringRef name) -> uint16_t {
+    if (auto it = nameOffsets.find(name); it != nameOffsets.end())
+      return it->second;
+    if (neNames.size() + 1 + name.size() > UINT16_MAX) {
+      ErrAlways(ctx) << "NE imported names exceed the 16-bit offset limit";
+      return 0;
+    }
+    uint16_t off = neNames.size();
+    neNames.push_back(name.size());
+    neNames.append(name.bytes_begin(), name.bytes_end());
+    nameOffsets.try_emplace(name, off);
+    return off;
+  };
+  for (OutputSection *osec : ctx.outputSections) {
+    if (!needsOffset(*osec))
+      continue;
+    for (SectionCommand *cmd : osec->commands) {
+      auto *isd = dyn_cast<InputSectionDescription>(cmd);
+      if (!isd)
+        continue;
+      for (InputSection *isec : isd->sections) {
+        ArrayRef<Relocation> rels = isec->relocs();
+        for (size_t i = 0; i < rels.size(); ++i) {
+          const Relocation &r = rels[i];
+          if (!r.sym)
+            continue;
+          if ((r.type == R_386_PC8 || r.type == R_386_PC16 ||
+               r.type == R_386_PC32) &&
+              r.sym->getOutputSection() != osec) {
+            ErrAlways(ctx) << "NE PC-relative relocation crosses code segments";
+            continue;
+          }
+          if (r.sym->isDefined() && r.type == R_386_16 && i + 2 < rels.size() &&
+              rels[i + 1].type == R_386_SUB16 &&
+              rels[i + 1].offset == r.offset && rels[i + 1].sym &&
+              rels[i + 1].addend == 0 &&
+              rels[i + 1].sym->getName() == (r.sym->getName() + "!").str() &&
+              rels[i + 2].type == R_386_SEG16 &&
+              rels[i + 2].offset == r.offset + 2 && rels[i + 2].sym &&
+              isIA16SegelfSelectorFor(*r.sym, *rels[i + 1].sym,
+                                      *rels[i + 2].sym)) {
+            OutputSection *targetSec = r.sym->getOutputSection();
+            auto targetSegment = segmentIndices.find(targetSec);
+            uint64_t source = isec->outSecOff + r.offset;
+            if (!(osec->flags & SHF_EXECINSTR))
+              source += osec->addr - neDataBase;
+            if (!targetSec || targetSegment == segmentIndices.end() ||
+                targetSegment->second >= 255 || source + 4 > 65536 ||
+                isec->outSecOff + r.offset + 4 > osec->size ||
+                rels[i + 2].addend != 0 || r.addend < INT16_MIN ||
+                r.addend > UINT16_MAX) {
+              ErrAlways(ctx)
+                  << "cannot represent NE internal far pointer to " << r.sym;
+              i += 2;
+              continue;
+            }
+            uint64_t base = (targetSec->flags & SHF_EXECINSTR) ? targetSec->addr
+                                                               : neDataBase;
+            uint64_t offset = r.sym->getVA(ctx) - base;
+            if (offset > UINT16_MAX) {
+              ErrAlways(ctx) << "NE internal target offset exceeds 16 bits";
+              i += 2;
+              continue;
+            }
+            auto &fixups =
+                neFixups[(osec->flags & SHF_EXECINSTR) ? osec : neDataSection];
+            if (fixups.size() == UINT16_MAX)
+              ErrAlways(ctx) << "NE segment fixup count exceeds 65535";
+            else
+              fixups.push_back({static_cast<uint16_t>(source),
+                                static_cast<uint16_t>(targetSegment->second),
+                                static_cast<uint16_t>(offset), 3, 0,
+                                r.addend});
+            i += 2;
+            continue;
+          }
+          if (r.sym->isDefined() && r.type == R_386_16 &&
+              i + 1 < rels.size() && rels[i + 1].type == R_386_SUB16 &&
+              rels[i + 1].offset == r.offset) {
+            ErrAlways(ctx) << "unsupported NE segmented relocation for "
+                           << r.sym;
+            continue;
+          }
+          StringRef selectorName = r.sym->getName();
+          StringRef selectorBase = selectorName.ends_with("!")
+                                       ? selectorName.drop_back()
+                                       : selectorName;
+          bool importedSelector =
+              r.sym->isUndefined() && ctx.arg.neImports.contains(selectorBase);
+          if ((r.type == R_386_SEG16 || r.type == R_386_SEGRELATIVE) &&
+              !importedSelector) {
+            Symbol *target = r.sym;
+            if (target->isUndefined() && selectorName.ends_with("!") &&
+                !target->isLocal())
+              target = ctx.symtab->find(selectorBase);
+            OutputSection *targetSec =
+                target ? target->getOutputSection() : nullptr;
+            if (auto *d = dyn_cast_or_null<Defined>(target)) {
+              if (d->section && d->section->name.ends_with("!")) {
+                targetSec = nullptr;
+                for (InputSectionBase *primary :
+                     getIA16SegelfPrimarySections(*d->section)) {
+                  OutputSection *candidate = primary->getOutputSection();
+                  if (candidate && (!targetSec || targetSec == candidate))
+                    targetSec = candidate;
+                  else if (candidate) {
+                    targetSec = nullptr;
+                    break;
+                  }
+                }
+              }
+            }
+            auto targetSegment = segmentIndices.find(targetSec);
+            uint64_t source = isec->outSecOff + r.offset;
+            if (!(osec->flags & SHF_EXECINSTR))
+              source += osec->addr - neDataBase;
+            if (!targetSec || targetSegment == segmentIndices.end() ||
+                targetSegment->second >= 255 || source + 2 > 65536 ||
+                isec->outSecOff + r.offset + 2 > osec->size ||
+                r.addend % 16 != 0 || r.addend < INT16_MIN ||
+                r.addend > UINT16_MAX) {
+              ErrAlways(ctx)
+                  << "cannot represent NE selector relocation for " << r.sym;
+              continue;
+            }
+            auto &fixups =
+                neFixups[(osec->flags & SHF_EXECINSTR) ? osec : neDataSection];
+            if (fixups.size() == UINT16_MAX)
+              ErrAlways(ctx) << "NE segment fixup count exceeds 65535";
+            else
+              fixups.push_back({static_cast<uint16_t>(source),
+                                static_cast<uint16_t>(targetSegment->second), 0,
+                                2, 0, r.addend});
+            continue;
+          }
+          if (!r.sym->isUndefined())
+            continue;
+          StringRef name = r.sym->getName();
+          StringRef base = name.ends_with("!") ? name.drop_back() : name;
+          auto imp = ctx.arg.neImports.find(base);
+          if (imp == ctx.arg.neImports.end())
+            continue;
+          bool pair = r.type == R_386_16 && name == base &&
+                      i + 2 < rels.size() && rels[i + 1].type == R_386_SUB16 &&
+                      rels[i + 1].offset == r.offset && rels[i + 1].sym &&
+                      rels[i + 1].addend == 0 &&
+                      rels[i + 1].sym->getName() == (base + "!").str() &&
+                      rels[i + 2].type == R_386_SEG16 &&
+                      rels[i + 2].offset == r.offset + 2 &&
+                      rels[i + 2].sym == rels[i + 1].sym &&
+                      rels[i + 2].addend == 0;
+          if (!pair && (r.type != R_386_16 && r.type != R_386_SEG16 &&
+                        r.type != R_386_SEGRELATIVE)) {
+            ErrAlways(ctx) << "unsupported NE import relocation for " << base;
+            continue;
+          }
+          unsigned width = pair ? 4 : 2;
+          uint8_t type = pair ? 3 : r.type == R_386_16 ? 5 : 2;
+          if (r.addend < INT16_MIN || r.addend > UINT16_MAX) {
+            ErrAlways(ctx) << "NE import addend exceeds 16 bits for " << base;
+            continue;
+          }
+          if (type == 2 && r.addend % 16 != 0) {
+            ErrAlways(ctx) << "NE selector addend is not paragraph aligned for "
+                           << base;
+            continue;
+          }
+          uint64_t sectionSource = isec->outSecOff + r.offset;
+          uint64_t source = sectionSource;
+          if (!(osec->flags & SHF_EXECINSTR))
+            source += osec->addr - neDataBase;
+          if (sectionSource + width > osec->size || source + width > 65536) {
+            ErrAlways(ctx) << "NE import fixup exceeds section " << osec->name;
+            if (pair)
+              i += 2;
+            continue;
+          }
+          const Config::NEImport &entry = imp->second;
+          auto [mod, inserted] = moduleIndices.try_emplace(entry.module, 0);
+          if (inserted) {
+            if (neModules.size() == UINT16_MAX) {
+              ErrAlways(ctx) << "NE module reference count exceeds 65535";
+              if (pair)
+                i += 2;
+              continue;
+            }
+            neModules.push_back(addName(entry.module));
+            mod->second = neModules.size();
+          }
+          uint16_t target = entry.ordinal ? entry.ordinal : addName(entry.name);
+          auto &fixups =
+              neFixups[(osec->flags & SHF_EXECINSTR) ? osec : neDataSection];
+          if (fixups.size() == UINT16_MAX)
+            ErrAlways(ctx) << "NE segment fixup count exceeds 65535";
+          else
+            fixups.push_back(
+                {static_cast<uint16_t>(source), mod->second, target, type,
+                 static_cast<uint8_t>(entry.ordinal ? 1 : 2), r.addend});
+          if (pair)
+            i += 2;
+        }
+      }
+    }
+  }
+
+  for (auto &entry : neFixups) {
+    SmallVector<NEFixup, 0> sorted(entry.second.begin(), entry.second.end());
+    llvm::sort(sorted, [](const NEFixup &a, const NEFixup &b) {
+      return a.source < b.source;
+    });
+    for (size_t i = 1; i < sorted.size(); ++i)
+      if (unsigned(sorted[i - 1].source) +
+              (sorted[i - 1].type == 3 ? 4 : 2) >
+          sorted[i].source) {
+        ErrAlways(ctx) << "overlapping NE fixups in section " << entry.first->name;
+        break;
+      }
+  }
+
   // Count code and data segments.
   unsigned numSegments = 0;
   for (OutputSection *sec : ctx.outputSections)
-    if (needsOffset(*sec)) {
+    if (needsOffset(*sec) && (sec->flags & SHF_EXECINSTR)) {
       if (sec->size > 65536) {
         ErrAlways(ctx) << "NE section " << sec->name
                        << " exceeds the 64KB segment limit";
@@ -3894,6 +4171,8 @@ template <class ELFT> void Writer<ELFT>::assignFileOffsetsNE() {
       }
       ++numSegments;
     }
+  if (neDataSection)
+    ++numSegments;
   if (numSegments > UINT16_MAX) {
     ErrAlways(ctx) << "NE segment count exceeds 65535";
     return;
@@ -3915,8 +4194,9 @@ template <class ELFT> void Writer<ELFT>::assignFileOffsetsNE() {
   uint64_t segTableSize = numSegments * 8;
   uint64_t resNameTableSize = 1 + 6 + 2 + 1; // "\x06MODULE\x00\x00\x00"
   uint64_t entryTableSize = 1;
-  uint64_t headerEnd = neHeaderOffset + 64 + segTableSize + resNameTableSize +
-                        entryTableSize;
+  uint64_t headerEnd = neHeaderOffset + 64 + segTableSize + 4 +
+                       resNameTableSize + neModules.size() * 2 +
+                       neNames.size() + entryTableSize;
   if (headerEnd - neHeaderOffset > UINT16_MAX) {
     ErrAlways(ctx) << "NE header tables exceed the 16-bit offset limit";
     return;
@@ -3928,7 +4208,7 @@ template <class ELFT> void Writer<ELFT>::assignFileOffsetsNE() {
   // Lay out segments sequentially.
   uint64_t currentOffset = segmentDataStart;
   for (OutputSection *sec : ctx.outputSections) {
-    if (!needsOffset(*sec))
+    if (!needsOffset(*sec) || !(sec->flags & SHF_EXECINSTR))
       continue;
     if (currentOffset / 16 > UINT16_MAX) {
       ErrAlways(ctx) << "NE section " << sec->name
@@ -3936,7 +4216,23 @@ template <class ELFT> void Writer<ELFT>::assignFileOffsetsNE() {
       return;
     }
     sec->offset = currentOffset;
-    currentOffset = alignTo(currentOffset + sec->size, 16);
+    uint64_t fixupSize = neFixups.count(sec) ? 2 + neFixups[sec].size() * 8 : 0;
+    currentOffset = alignTo(currentOffset + sec->size + fixupSize, 16);
+  }
+  if (neDataSection && neDataFileSize) {
+    if (currentOffset / 16 > UINT16_MAX) {
+      ErrAlways(ctx)
+          << "NE automatic data exceeds the segment file offset limit";
+      return;
+    }
+    neDataOffset = currentOffset;
+    for (OutputSection *sec : ctx.outputSections)
+      if ((sec->flags & SHF_ALLOC) && !(sec->flags & SHF_EXECINSTR))
+        sec->offset = neDataOffset + sec->addr - neDataBase;
+    uint64_t fixupSize = neFixups.count(neDataSection)
+                             ? 2 + neFixups[neDataSection].size() * 8
+                             : 0;
+    currentOffset = alignTo(currentOffset + neDataFileSize + fixupSize, 16);
   }
 
   fileSize = currentOffset;
@@ -3959,19 +4255,16 @@ template <class ELFT> void Writer<ELFT>::writeSectionsNE() {
   write32le(buf + 0x3C, neHeaderOffset);
 
   // Collect segments in order: code first, then data.
-  SmallVector<OutputSection *, 8> codeSegs, dataSegs;
+  SmallVector<OutputSection *, 8> codeSegs;
   for (OutputSection *sec : ctx.outputSections) {
-    if (!needsOffset(*sec))
-      continue;
-    if (sec->flags & SHF_EXECINSTR)
+    if (needsOffset(*sec) && (sec->flags & SHF_EXECINSTR))
       codeSegs.push_back(sec);
-    else
-      dataSegs.push_back(sec);
   }
 
   SmallVector<OutputSection *, 16> allSegs;
   allSegs.append(codeSegs.begin(), codeSegs.end());
-  allSegs.append(dataSegs.begin(), dataSegs.end());
+  if (neDataSection)
+    allSegs.push_back(neDataSection);
 
   unsigned numSegments = allSegs.size();
   if (numSegments == 0)
@@ -3979,17 +4272,29 @@ template <class ELFT> void Writer<ELFT>::writeSectionsNE() {
 
   uint64_t segTableOffset = neHeaderOffset + 64;
   uint64_t segTableSize = numSegments * 8;
-  uint64_t resNameTableOffset = segTableOffset + segTableSize;
+  uint64_t resourceTableOffset = segTableOffset + segTableSize;
+  uint64_t resNameTableOffset = resourceTableOffset + 4;
   uint64_t resNameTableSize = 1 + 6 + 2 + 1;
-  uint64_t entryTableOffset = resNameTableOffset + resNameTableSize;
+  uint64_t moduleTableOffset = resNameTableOffset + resNameTableSize;
+  uint64_t namesTableOffset = moduleTableOffset + neModules.size() * 2;
+  uint64_t entryTableOffset = namesTableOffset + neNames.size();
   uint64_t entryTableSize = 1;
 
   // Compute entry point.
   uint64_t entryAddr = getEntryAddr(ctx);
-  uint16_t entryCS = 1; // 1-based segment number
+  uint16_t entryCS = 0; // 1-based segment number
   uint16_t entryIP = 0;
-  if (!codeSegs.empty())
-    entryIP = static_cast<uint16_t>(entryAddr - codeSegs[0]->addr);
+  for (auto [index, sec] : llvm::enumerate(codeSegs)) {
+    if (entryAddr >= sec->addr && entryAddr - sec->addr < sec->size) {
+      entryCS = index + 1;
+      entryIP = entryAddr - sec->addr;
+      break;
+    }
+  }
+  if (!entryCS && !codeSegs.empty()) {
+    ErrAlways(ctx) << "NE entry point is outside the code segments";
+    return;
+  }
 
   // Match the paragraph-aligned file offsets assigned above.
   uint16_t alignShift = 4;
@@ -4003,9 +4308,10 @@ template <class ELFT> void Writer<ELFT>::writeSectionsNE() {
             entryTableOffset - neHeaderOffset);
   write16le(ne + 0x06, entryTableSize);     // entry table size
   write32le(ne + 0x08, 0);                  // CRC
-  write16le(ne + 0x0C, 0x0000);            // flags: NOAUTODATA
-  uint16_t autoDataSeg = dataSegs.empty() ? 0
-                         : static_cast<uint16_t>(codeSegs.size() + 1);
+  uint16_t autoDataSeg =
+      !neDataSection ? 0 : static_cast<uint16_t>(codeSegs.size() + 1);
+  write16le(ne + 0x0C,
+            autoDataSeg ? 0x0302 : 0x0300); // Windows API, MULTIPLEDATA
   write16le(ne + 0x0E, autoDataSeg);       // auto data segment number
   write16le(ne + 0x10, 0x1000);            // initial heap size
   write16le(ne + 0x12, 0x1000);            // initial stack size
@@ -4014,37 +4320,42 @@ template <class ELFT> void Writer<ELFT>::writeSectionsNE() {
   write16le(ne + 0x18, 0);                 // SS:SP (SP)
   write16le(ne + 0x1A, autoDataSeg);       // SS:SP (SS)
   write16le(ne + 0x1C, numSegments);       // segment table entries
-  write16le(ne + 0x1E, 0);                 // module reference count
-  write16le(ne + 0x20, resNameTableSize);  // non-resident name table size
+  write16le(ne + 0x1E, neModules.size());  // module reference count
+  write16le(ne + 0x20, 0);                 // non-resident name table size
   write16le(ne + 0x22,                     // segment table offset (from NE)
             segTableOffset - neHeaderOffset);
-  write16le(ne + 0x24,                     // resource table offset (= resident name = empty)
-            resNameTableOffset - neHeaderOffset);
+  write16le(ne + 0x24, // resource table offset (= resident name = empty)
+            resourceTableOffset - neHeaderOffset);
   write16le(ne + 0x26,                     // resident name table offset (from NE)
             resNameTableOffset - neHeaderOffset);
-  write16le(ne + 0x28,                     // module reference table offset
-            resNameTableOffset - neHeaderOffset);
-  write16le(ne + 0x2A,                     // imported names table offset
-            resNameTableOffset - neHeaderOffset);
+  write16le(ne + 0x28, // module reference table offset
+            moduleTableOffset - neHeaderOffset);
+  write16le(ne + 0x2A, // imported names table offset
+            namesTableOffset - neHeaderOffset);
   write32le(ne + 0x2C, 0);                // non-resident name table offset
   write16le(ne + 0x30, 0);                // moveable entry count
   write16le(ne + 0x32, alignShift);        // sector alignment shift
   write16le(ne + 0x34, 0);                // resource segment count
   ne[0x36] = 0x02;                         // target OS: Windows
   ne[0x37] = 0;                            // additional flags
+  write16le(ne + 0x3e, 0x030a);            // expected Windows 3.1
 
   // Write segment table entries.
   uint8_t *segTab = buf + segTableOffset;
   for (unsigned i = 0; i < allSegs.size(); ++i) {
     OutputSection *sec = allSegs[i];
-    uint16_t fileSector = sec->offset >> alignShift;
+    bool data = sec == neDataSection;
+    uint16_t fileSector =
+        data ? (neDataOffset >> alignShift) : (sec->offset >> alignShift);
     // Zero represents exactly 65536 bytes in an NE segment entry.
-    uint16_t length = static_cast<uint16_t>(sec->size);
+    uint16_t length = static_cast<uint16_t>(data ? neDataFileSize : sec->size);
     uint16_t flags = 0;
     if (!(sec->flags & SHF_EXECINSTR))
       flags |= 0x0001; // DATA segment
     flags |= 0x0040;   // PRELOAD
-    uint16_t minAlloc = length;
+    if (neFixups.count(sec))
+      flags |= 0x0100; // relocation records follow segment data
+    uint16_t minAlloc = data ? static_cast<uint16_t>(neDataSize) : length;
 
     write16le(segTab + i * 8 + 0, fileSector);
     write16le(segTab + i * 8 + 2, length);
@@ -4062,11 +4373,42 @@ template <class ELFT> void Writer<ELFT>::writeSectionsNE() {
   // Write entry table (just a terminator byte).
   buf[entryTableOffset] = 0;
 
+  for (auto [i, nameOffset] : llvm::enumerate(neModules))
+    write16le(buf + moduleTableOffset + i * 2, nameOffset);
+  memcpy(buf + namesTableOffset, neNames.data(), neNames.size());
+
   // Write section data.
-  parallel::TaskGroup tg;
-  for (OutputSection *sec : ctx.outputSections)
-    if (needsOffset(*sec))
-      sec->writeTo<ELFT>(ctx, ctx.bufferStart + sec->offset, tg);
+  {
+    parallel::TaskGroup tg;
+    for (OutputSection *sec : ctx.outputSections)
+      if (needsOffset(*sec))
+        sec->writeTo<ELFT>(ctx, ctx.bufferStart + sec->offset, tg);
+  }
+  for (OutputSection *sec : allSegs) {
+    auto it = neFixups.find(sec);
+    if (it == neFixups.end())
+      continue;
+    uint64_t segmentOffset = sec == neDataSection ? neDataOffset : sec->offset;
+    uint64_t segmentSize = sec == neDataSection ? neDataFileSize : sec->size;
+    uint8_t *fix = buf + segmentOffset + segmentSize;
+    write16le(fix, it->second.size());
+    fix += 2;
+    for (const NEFixup &r : it->second) {
+      if (!r.addend)
+        write16le(buf + segmentOffset + r.source, 0xffff);
+      else
+        write16le(buf + segmentOffset + r.source,
+                  r.type == 2 ? r.addend / 16 : r.addend);
+      if (r.type == 3)
+        write16le(buf + segmentOffset + r.source + 2, 0);
+      fix[0] = r.type;
+      fix[1] = r.flags | (r.addend ? 4 : 0);
+      write16le(fix + 2, r.source);
+      write16le(fix + 4, r.module);
+      write16le(fix + 6, r.target);
+      fix += 8;
+    }
+  }
 }
 
 template <class ELFT> void Writer<ELFT>::assignFileOffsetsROM() {

@@ -246,6 +246,12 @@ public:
 // and such fields have the same name as the corresponding options.
 // Most fields are initialized by the ctx.driver.
 struct Config {
+  struct NEImport {
+    llvm::StringRef module;
+    llvm::StringRef name;
+    uint16_t ordinal = 0;
+  };
+  llvm::StringMap<NEImport> neImports;
   uint8_t osabi = 0;
   uint32_t andFeatures = 0;
   llvm::CachePruningPolicy thinLTOCachePolicy;

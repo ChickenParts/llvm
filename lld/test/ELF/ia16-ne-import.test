@@ -1,0 +1,137 @@
+# REQUIRES: x86
+# RUN: split-file %s %t
+# RUN: yaml2obj %t/input.yaml -o %t/input.o
+# RUN: ld.lld -m elf_ia16 --oformat=ne --ne-import=ext=USER.42 %t/input.o -o %t/a.exe
+# RUN: ruby -e 's=File.binread(ARGV[0]); n=s[60,4].unpack1("V"); h=s[n,64]; t=n+h[34,2].unpack1("v"); shift=h[50,2].unpack1("v"); seg=s[t,8].unpack("v4"); pos=(seg[0]<<shift)+seg[1]; r=s[pos,10].unpack("vCCvvv"); abort "bad import fixup #{r.inspect}" unless (seg[2]&0x100)!=0 && r==[1,3,1,1,1,42]' %t/a.exe
+# RUN: ruby -e 's=File.binread(ARGV[0]); n=s[60,4].unpack1("V"); h=s[n,64]; t=n+h[34,2].unpack1("v"); seg=s[t+8,8].unpack("v4"); pos=(seg[0]<<h[50,2].unpack1("v"))+seg[1]; r=s[pos,18].unpack("vCCvvvCCvvv"); abort "bad import components #{r.inspect}" unless r==[2,5,1,0,1,42,2,1,2,1,42]' %t/a.exe
+# RUN: ld.lld -m elf_ia16 --oformat=ne --ne-import=ext=USER.MESSAGEBOX %t/input.o -o %t/name.exe
+# RUN: ruby -e 's=File.binread(ARGV[0]); n=s[60,4].unpack1("V"); h=s[n,64]; t=n+h[34,2].unpack1("v"); seg=s[t,8].unpack("v4"); r=s[(seg[0]<<h[50,2].unpack1("v"))+seg[1],10].unpack("vCCvvv"); names=n+h[42,2].unpack1("v"); mod=n+h[40,2].unpack1("v"); abort "bad names" unless r[2]==2 && s[names+s[mod,2].unpack1("v"),5]=="\x04USER".b && s[names+r[5],11]=="\x0aMESSAGEBOX".b' %t/name.exe
+# RUN: not ld.lld -m elf_ia16 --oformat=ne %t/input.o -o /dev/null 2>&1 | FileCheck %s --check-prefix=UNDEF
+# UNDEF: undefined symbol: ext
+# RUN: not ld.lld -m elf_ia16 --oformat=ne --ne-import=ext=USER.65536 %t/input.o -o /dev/null 2>&1 | FileCheck %s --check-prefix=BAD
+# BAD: invalid NE import ordinal: 65536
+# RUN: yaml2obj %t/rela.yaml -o %t/rela.o
+# RUN: ld.lld -m elf_ia16 --oformat=ne --ne-import=ext=USER.42 %t/rela.o -o %t/rela.exe
+# RUN: ruby -e 's=File.binread(ARGV[0]); n=s[60,4].unpack1("V"); h=s[n,64]; seg=s[n+h[34,2].unpack1("v"),8].unpack("v4"); pos=seg[0]<<h[50,2].unpack1("v"); abort "bad RELA addend" unless s[pos+1,4].unpack("v2")==[2,0]' %t/rela.exe
+# RUN: yaml2obj %t/addend.yaml -o %t/addend.o
+# RUN: ld.lld -m elf_ia16 --oformat=ne --ne-import=ext=USER.42 %t/addend.o -o %t/addend.exe
+# RUN: ruby -e 's=File.binread(ARGV[0]); n=s[60,4].unpack1("V"); h=s[n,64]; t=n+h[34,2].unpack1("v"); d=s[t+8,8].unpack("v4"); abort "missing automatic data and stack" unless h[12,2].unpack1("v")==0x302 && h[14,2].unpack1("v")==2 && h[26,2].unpack1("v")==2 && d==[0,0,0x41,1]' %t/addend.exe
+# RUN: ruby -e 's=File.binread(ARGV[0]); n=s[60,4].unpack1("V"); h=s[n,64]; seg=s[n+h[34,2].unpack1("v"),8].unpack("v4"); pos=seg[0]<<h[50,2].unpack1("v"); r=s[pos+seg[1],10].unpack("vCCvvv"); abort "bad additive fixup" unless s[pos+1,4].unpack("v2")==[2,0] && r==[1,3,5,1,1,42]' %t/addend.exe
+
+#--- input.yaml
+--- !ELF
+FileHeader:
+  Class: ELFCLASS32
+  Data: ELFDATA2LSB
+  Type: ET_REL
+  Machine: EM_386
+Sections:
+  - Name: .text
+    Type: SHT_PROGBITS
+    Flags: [ SHF_ALLOC, SHF_EXECINSTR ]
+    Content: '9A00000000C3'
+  - Name: .rel.text
+    Type: SHT_REL
+    Info: .text
+    Relocations:
+      - Offset: 1
+        Symbol: ext
+        Type: R_386_16
+      - Offset: 1
+        Symbol: ext!
+        Type: R_386_SUB16
+      - Offset: 3
+        Symbol: ext!
+        Type: R_386_SEG16
+  - Name: .data
+    Type: SHT_PROGBITS
+    Flags: [ SHF_ALLOC, SHF_WRITE ]
+    Content: '00000000'
+  - Name: .rel.data
+    Type: SHT_REL
+    Info: .data
+    Relocations:
+      - Offset: 0
+        Symbol: ext
+        Type: R_386_16
+      - Offset: 2
+        Symbol: ext!
+        Type: R_386_SEG16
+Symbols:
+  - Name: _start
+    Binding: STB_GLOBAL
+    Section: .text
+  - Name: ext
+    Binding: STB_GLOBAL
+  - Name: ext!
+    Binding: STB_GLOBAL
+
+#--- addend.yaml
+--- !ELF
+FileHeader:
+  Class: ELFCLASS32
+  Data: ELFDATA2LSB
+  Type: ET_REL
+  Machine: EM_386
+Sections:
+  - Name: .text
+    Type: SHT_PROGBITS
+    Flags: [ SHF_ALLOC, SHF_EXECINSTR ]
+    Content: '9A02000000C3'
+  - Name: .rel.text
+    Type: SHT_REL
+    Info: .text
+    Relocations:
+      - Offset: 1
+        Symbol: ext
+        Type: R_386_16
+      - Offset: 1
+        Symbol: ext!
+        Type: R_386_SUB16
+      - Offset: 3
+        Symbol: ext!
+        Type: R_386_SEG16
+Symbols:
+  - Name: _start
+    Binding: STB_GLOBAL
+    Section: .text
+  - Name: ext
+    Binding: STB_GLOBAL
+  - Name: ext!
+    Binding: STB_GLOBAL
+
+#--- rela.yaml
+
+--- !ELF
+FileHeader:
+  Class: ELFCLASS32
+  Data: ELFDATA2LSB
+  Type: ET_REL
+  Machine: EM_386
+Sections:
+  - Name: .text
+    Type: SHT_PROGBITS
+    Flags: [ SHF_ALLOC, SHF_EXECINSTR ]
+    Content: '9A00000000C3'
+  - Name: .rela.text
+    Type: SHT_RELA
+    Info: .text
+    Relocations:
+      - Offset: 1
+        Symbol: ext
+        Type: R_386_16
+        Addend: 2
+      - Offset: 1
+        Symbol: ext!
+        Type: R_386_SUB16
+      - Offset: 3
+        Symbol: ext!
+        Type: R_386_SEG16
+Symbols:
+  - Name: _start
+    Binding: STB_GLOBAL
+    Section: .text
+  - Name: ext
+    Binding: STB_GLOBAL
+  - Name: ext!
+    Binding: STB_GLOBAL

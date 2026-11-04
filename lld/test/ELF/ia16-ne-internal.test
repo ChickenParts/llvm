@@ -1,0 +1,43 @@
+# REQUIRES: x86
+# RUN: split-file %s %t
+# RUN: yaml2obj %t/input.yaml -o %t/input.o
+# RUN: ld.lld -m elf_ia16 --oformat=ne %t/input.o -o %t/a.exe
+# RUN: ruby -e 's=File.binread(ARGV[0]); n=s[60,4].unpack1("V"); h=s[n,64]; t=n+h[34,2].unpack1("v"); seg=s[t,8].unpack("v4"); pos=(seg[0]<<h[50,2].unpack1("v"))+seg[1]; r=s[pos,18].unpack("vCCvvvCCvvv"); abort "bad internal fixup #{r.inspect}" unless (seg[2]&0x100)!=0 && r==[2,3,0,1,1,5,2,0,6,1,0]' %t/a.exe
+#--- input.yaml
+--- !ELF
+FileHeader:
+  Class: ELFCLASS32
+  Data: ELFDATA2LSB
+  Type: ET_REL
+  Machine: EM_386
+Sections:
+  - Name: .text
+    Type: SHT_PROGBITS
+    Flags: [ SHF_ALLOC, SHF_EXECINSTR ]
+    Content: '9A00000000C30000'
+  - Name: .rel.text
+    Type: SHT_REL
+    Info: .text
+    Relocations:
+      - Offset: 1
+        Symbol: target
+        Type: R_386_16
+      - Offset: 1
+        Symbol: target!
+        Type: R_386_SUB16
+      - Offset: 3
+        Symbol: target!
+        Type: R_386_SEG16
+      - Offset: 6
+        Symbol: target!
+        Type: R_386_SEGRELATIVE
+Symbols:
+  - Name: _start
+    Binding: STB_GLOBAL
+    Section: .text
+  - Name: target
+    Binding: STB_GLOBAL
+    Section: .text
+    Value: 5
+  - Name: target!
+    Binding: STB_GLOBAL
