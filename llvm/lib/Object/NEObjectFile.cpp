@@ -31,7 +31,7 @@ bool NEObjectFile::isNEFile(MemoryBufferRef Buf) {
   if (MZSig != 0x5A4D)
     return false;
   uint32_t NEOffset = read32le(Data.data() + 0x3C);
-  if (NEOffset + 2 > Data.size())
+  if (NEOffset > Data.size() || Data.size() - NEOffset < 2)
     return false;
   uint16_t NESig = read16le(Data.data() + NEOffset);
   return NESig == 0x454E; // 'NE'
@@ -69,7 +69,7 @@ NEObjectFile::NEObjectFile(MemoryBufferRef Object, Error &Err)
   uint32_t NEOffset = read32le(Buf + 0x3C);
 
   // NE header is at least 64 bytes.
-  if (NEOffset + 64 > Data.size()) {
+  if (NEOffset > Data.size() || Data.size() - NEOffset < 64) {
     Err = createStringError(object_error::parse_failed,
                             "NE header extends past end of file");
     return;
@@ -78,8 +78,7 @@ NEObjectFile::NEObjectFile(MemoryBufferRef Object, Error &Err)
   const uint8_t *NE = Buf + NEOffset;
   uint16_t NESig = read16le(NE);
   if (NESig != 0x454E) {
-    Err = createStringError(object_error::parse_failed,
-                            "bad NE signature");
+    Err = createStringError(object_error::parse_failed, "bad NE signature");
     return;
   }
 
@@ -111,10 +110,16 @@ NEObjectFile::NEObjectFile(MemoryBufferRef Object, Error &Err)
   //   0x35: target operating system
   //   0x36: additional flags
 
+  Flags = read16le(NE + 0x0c);
+  AutoData = read16le(NE + 0x0e);
+  HeapSize = read16le(NE + 0x10);
+  StackSize = read16le(NE + 0x12);
+  StackSP = read16le(NE + 0x18);
+  StackSS = read16le(NE + 0x1a);
+  WindowsVersion = read16le(NE + 0x3e);
   EntryIP = read16le(NE + 0x14);
+
   EntryCS = read16le(NE + 0x16);
-  // uint16_t InitSP = read16le(NE + 0x18);
-  // uint16_t InitSS = read16le(NE + 0x1A);
 
   uint16_t NumSegments = read16le(NE + 0x1C);
   uint16_t SegTableOfs = read16le(NE + 0x22);
@@ -122,10 +127,50 @@ NEObjectFile::NEObjectFile(MemoryBufferRef Object, Error &Err)
   if (AlignShift == 0)
     AlignShift = 9; // default: 512-byte sectors
 
+  auto InRange = [&](uint64_t Offset, uint64_t Size) {
+    return Offset <= Data.size() && Size <= Data.size() - Offset;
+  };
+  if (AlignShift >= 32) {
+    Err = createStringError(object_error::parse_failed,
+                            "invalid NE alignment shift");
+    return;
+  }
+  uint16_t NumModules = read16le(NE + 0x1e);
+  uint64_t ModuleTable = uint64_t(NEOffset) + read16le(NE + 0x28);
+  uint64_t Names = uint64_t(NEOffset) + read16le(NE + 0x2a);
+  if (!InRange(ModuleTable, uint64_t(NumModules) * 2) ||
+      (NumModules && !InRange(Names, 1))) {
+    Err = createStringError(object_error::parse_failed,
+                            "invalid NE import tables");
+    return;
+  }
+  // MS-DOS Encyclopedia, Appendix K: imported names are length-prefixed.
+  // Bound the table by the next known table or segment data.
+  uint64_t NamesEnd = Data.size();
+  for (unsigned Offset : {0x04u, 0x22u, 0x24u, 0x26u, 0x28u}) {
+    uint16_t Relative = read16le(NE + Offset);
+    uint64_t Start = uint64_t(NEOffset) + Relative;
+    if (Relative && Start > Names)
+      NamesEnd = std::min(NamesEnd, Start);
+  }
+  uint32_t NonResident = read32le(NE + 0x2c);
+  if (NonResident > Names)
+    NamesEnd = std::min(NamesEnd, uint64_t(NonResident));
+  auto ReadName = [&](uint16_t Offset, StringRef &Name) {
+    uint64_t Start = Names + Offset;
+    if (Start >= NamesEnd || !InRange(Start, 1))
+      return false;
+    uint8_t Length = Buf[Start];
+    if (uint64_t(Length) > NamesEnd - Start - 1 || !InRange(Start + 1, Length))
+      return false;
+    Name = Data.substr(Start + 1, Length);
+    return true;
+  };
   // Parse segment table.
-  uint32_t SegTableStart = NEOffset + SegTableOfs;
+
+  uint64_t SegTableStart = uint64_t(NEOffset) + SegTableOfs;
   // Each segment table entry is 8 bytes.
-  if (SegTableStart + static_cast<uint32_t>(NumSegments) * 8 > Data.size()) {
+  if (!InRange(SegTableStart, uint64_t(NumSegments) * 8)) {
     Err = createStringError(object_error::parse_failed,
                             "NE segment table extends past end of file");
     return;
@@ -141,8 +186,16 @@ NEObjectFile::NEObjectFile(MemoryBufferRef Object, Error &Err)
     Raw.minAllocSize = read16le(Entry + 6);
 
     NESegment Seg;
-    Seg.fileOffset = static_cast<uint32_t>(Raw.fileOffset) << AlignShift;
-    Seg.fileSize = Raw.length == 0 ? 65536u : Raw.length;
+    uint64_t FileOffset = uint64_t(Raw.fileOffset) << AlignShift;
+    if (FileOffset > UINT32_MAX) {
+      Err = createStringError(object_error::parse_failed,
+                              "NE segment offset overflow");
+      return;
+    }
+    Seg.fileOffset = FileOffset;
+
+    Seg.fileSize =
+        Raw.fileOffset == 0 ? 0 : (Raw.length == 0 ? 65536u : Raw.length);
     Seg.allocSize = Raw.minAllocSize == 0 ? 65536u : Raw.minAllocSize;
     Seg.flags = Raw.flags;
     Seg.isCode = !(Raw.flags & NE_SEG_DATA);
@@ -154,15 +207,142 @@ NEObjectFile::NEObjectFile(MemoryBufferRef Object, Error &Err)
     }
 
     // Validate that segment data is within file bounds.
-    if (Raw.fileOffset != 0 &&
-        Seg.fileOffset + Seg.fileSize > Data.size()) {
+    if (Raw.fileOffset != 0 && !InRange(Seg.fileOffset, Seg.fileSize)) {
       Err = createStringError(object_error::parse_failed,
                               "NE segment " + Twine(I) +
                                   " extends past end of file");
       return;
     }
 
+    if (Raw.fileOffset && Seg.fileOffset > Names)
+      NamesEnd = std::min(NamesEnd, uint64_t(Seg.fileOffset));
     Segments.push_back(std::move(Seg));
+  }
+
+  for (unsigned I = 0; I < NumModules; ++I) {
+    StringRef Name;
+    if (!ReadName(read16le(Buf + ModuleTable + I * 2), Name)) {
+      Err = createStringError(object_error::parse_failed,
+                              "invalid NE module name");
+      return;
+    }
+    ImportModules.push_back(Name);
+  }
+
+  // Internal references to movable entries use an ordinal in the entry table.
+  auto HasEntry = [&](uint16_t Ordinal) {
+    uint64_t Pos = uint64_t(NEOffset) + read16le(NE + 4);
+    uint64_t Size = read16le(NE + 6);
+    if (!Ordinal || !InRange(Pos, Size))
+      return false;
+    uint64_t End = Pos + Size;
+    unsigned Base = 1;
+    while (Pos < End) {
+      unsigned Count = Buf[Pos++];
+      if (!Count || Pos == End)
+        return false;
+      unsigned Kind = Buf[Pos++];
+      unsigned Width = Kind == 0 ? 0 : Kind == 0xff ? 6 : 3;
+      if (uint64_t(Count) * Width > End - Pos)
+        return false;
+      if (Ordinal >= Base && Ordinal < Base + Count)
+        return Kind != 0;
+      Base += Count;
+      Pos += Count * Width;
+    }
+    return false;
+  };
+
+  // Parse fixed-size relocation records following each initialized segment.
+  for (NESegment &Seg : Segments) {
+    if (!(Seg.flags & NE_SEG_RELOCINFO))
+      continue;
+    if (!Seg.fileOffset ||
+        !InRange(uint64_t(Seg.fileOffset) + Seg.fileSize, 2)) {
+      Err = createStringError(object_error::parse_failed,
+                              "invalid NE relocation count");
+      return;
+    }
+    uint64_t Start = uint64_t(Seg.fileOffset) + Seg.fileSize;
+    unsigned Count = read16le(Buf + Start);
+    Start += 2;
+    if (!InRange(Start, uint64_t(Count) * 8)) {
+      Err = createStringError(object_error::parse_failed,
+                              "truncated NE relocation records");
+      return;
+    }
+    for (unsigned I = 0; I < Count; ++I) {
+      const uint8_t *R = Buf + Start + I * 8;
+      NERelocation Rel{
+          R[0], R[1], read16le(R + 2), read16le(R + 4), read16le(R + 6),
+          {},   {}};
+      unsigned Width;
+      switch (Rel.sourceType & 0x0f) {
+      case 0:
+        Width = 1;
+        break;
+      case 2:
+      case 5:
+        Width = 2;
+        break;
+      case 3:
+        Width = 4;
+        break;
+      default:
+        Err = createStringError(object_error::parse_failed,
+                                "unsupported NE relocation source type");
+        return;
+      }
+      if (Rel.sourceOffset > Seg.fileSize ||
+          Width > Seg.fileSize - Rel.sourceOffset) {
+        Err = createStringError(object_error::parse_failed,
+                                "invalid NE relocation source offset");
+        return;
+      }
+      unsigned Target = Rel.flags & 3;
+      if (Target == 1 || Target == 2) {
+        if (!Rel.target1 || Rel.target1 > ImportModules.size()) {
+          Err = createStringError(object_error::parse_failed,
+                                  "invalid NE relocation module index");
+          return;
+        }
+        Rel.module = ImportModules[Rel.target1 - 1];
+        if (Target == 2 && !ReadName(Rel.target2, Rel.procedure)) {
+          Err = createStringError(object_error::parse_failed,
+                                  "invalid NE imported procedure name");
+          return;
+        }
+      } else if (Target == 0 && (Rel.target1 & 0xff) != 0xff &&
+                 (!(Rel.target1 & 0xff) ||
+                  (Rel.target1 & 0xff) > Segments.size())) {
+        Err = createStringError(object_error::parse_failed,
+                                "invalid NE relocation segment index");
+        return;
+      }
+      if (Target == 0 && (Rel.target1 & 0xff) == 0xff &&
+          !HasEntry(Rel.target2)) {
+        Err = createStringError(object_error::parse_failed,
+                                "invalid NE relocation entry ordinal");
+        return;
+      }
+      // Non-additive fixups form a chain of 16-bit source offsets ending at
+      // FFFF.
+      if (!(Rel.flags & 4)) {
+        SmallVector<bool, 0> Seen(Seg.fileSize, false);
+        unsigned At = Rel.sourceOffset;
+        while (At != 0xffff) {
+          if (At >= Seg.fileSize || std::max(Width, 2u) > Seg.fileSize - At ||
+              Seen[At]) {
+            Err = createStringError(object_error::parse_failed,
+                                    "invalid NE relocation chain");
+            return;
+          }
+          Seen[At] = true;
+          At = read16le(Buf + Seg.fileOffset + At);
+        }
+      }
+      Seg.relocations.push_back(Rel);
+    }
   }
 }
 
@@ -197,7 +377,8 @@ uint64_t NEObjectFile::getSectionIndex(DataRefImpl Sec) const {
 }
 
 uint64_t NEObjectFile::getSectionSize(DataRefImpl Sec) const {
-  return Segments[Sec.d.a].fileSize;
+  const NESegment &Seg = Segments[Sec.d.a];
+  return Seg.fileOffset ? Seg.fileSize : Seg.allocSize;
 }
 
 Expected<ArrayRef<uint8_t>>
@@ -208,9 +389,7 @@ NEObjectFile::getSectionContents(DataRefImpl Sec) const {
   return ArrayRef<uint8_t>(base() + Seg.fileOffset, Seg.fileSize);
 }
 
-uint64_t NEObjectFile::getSectionAlignment(DataRefImpl Sec) const {
-  return 16;
-}
+uint64_t NEObjectFile::getSectionAlignment(DataRefImpl Sec) const { return 16; }
 
 bool NEObjectFile::isSectionCompressed(DataRefImpl Sec) const { return false; }
 
@@ -222,33 +401,58 @@ bool NEObjectFile::isSectionData(DataRefImpl Sec) const {
   return !Segments[Sec.d.a].isCode;
 }
 
-bool NEObjectFile::isSectionBSS(DataRefImpl Sec) const { return false; }
-bool NEObjectFile::isSectionVirtual(DataRefImpl Sec) const { return false; }
+bool NEObjectFile::isSectionBSS(DataRefImpl Sec) const {
+  return Segments[Sec.d.a].fileOffset == 0;
+}
+bool NEObjectFile::isSectionVirtual(DataRefImpl Sec) const {
+  return isSectionBSS(Sec);
+}
 
-// -- Relocation interface (none for MVP) --
-
+// -- Relocation interface --
 relocation_iterator NEObjectFile::section_rel_begin(DataRefImpl Sec) const {
-  DataRefImpl Rel;
-  Rel.d.a = 0;
+  DataRefImpl Rel{};
+  Rel.d.a = Sec.d.a;
+  Rel.d.b = 0;
   return relocation_iterator(RelocationRef(Rel, this));
 }
-
 relocation_iterator NEObjectFile::section_rel_end(DataRefImpl Sec) const {
-  return section_rel_begin(Sec);
+  DataRefImpl Rel{};
+  Rel.d.a = Sec.d.a;
+  Rel.d.b = Segments[Sec.d.a].relocations.size();
+  return relocation_iterator(RelocationRef(Rel, this));
 }
-
-void NEObjectFile::moveRelocationNext(DataRefImpl &Rel) const {}
-
-uint64_t NEObjectFile::getRelocationOffset(DataRefImpl Rel) const { return 0; }
-
+void NEObjectFile::moveRelocationNext(DataRefImpl &Rel) const { ++Rel.d.b; }
+uint64_t NEObjectFile::getRelocationOffset(DataRefImpl Rel) const {
+  return Segments[Rel.d.a].relocations[Rel.d.b].sourceOffset;
+}
 symbol_iterator NEObjectFile::getRelocationSymbol(DataRefImpl Rel) const {
   return symbol_end();
 }
-
-uint64_t NEObjectFile::getRelocationType(DataRefImpl Rel) const { return 0; }
-
-void NEObjectFile::getRelocationTypeName(
-    DataRefImpl Rel, SmallVectorImpl<char> &Result) const {}
+uint64_t NEObjectFile::getRelocationType(DataRefImpl Rel) const {
+  return Segments[Rel.d.a].relocations[Rel.d.b].sourceType;
+}
+void NEObjectFile::getRelocationTypeName(DataRefImpl Rel,
+                                         SmallVectorImpl<char> &Result) const {
+  StringRef Name;
+  switch (getRelocationType(Rel) & 0x0f) {
+  case 0:
+    Name = "BYTE";
+    break;
+  case 2:
+    Name = "SELECTOR";
+    break;
+  case 3:
+    Name = "POINTER32";
+    break;
+  case 5:
+    Name = "OFFSET16";
+    break;
+  default:
+    Name = "UNKNOWN";
+    break;
+  }
+  Result.append(Name.begin(), Name.end());
+}
 
 // -- Symbol interface (none for MVP) --
 
@@ -277,8 +481,7 @@ uint64_t NEObjectFile::getCommonSymbolSizeImpl(DataRefImpl Symb) const {
   return 0;
 }
 
-Expected<SymbolRef::Type>
-NEObjectFile::getSymbolType(DataRefImpl Symb) const {
+Expected<SymbolRef::Type> NEObjectFile::getSymbolType(DataRefImpl Symb) const {
   return SymbolRef::ST_Unknown;
 }
 
