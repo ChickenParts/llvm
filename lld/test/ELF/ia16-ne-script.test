@@ -1,0 +1,21 @@
+# REQUIRES: x86
+# RUN: split-file %s %t
+# RUN: llvm-mc -triple=ia16-none-elf -filetype=obj %t/input.s -o %t/input.o
+# RUN: ld.lld -m elf_ia16 --oformat=ne -T %t/layout.ld %t/input.o -o %t/output.exe
+# RUN: ruby -e 's=File.binread(ARGV[0]); n=s[60,4].unpack1("V"); h=s[n,64]; t=n+h[34,2].unpack1("v"); c=s[t,8].unpack("v4"); words=s[c[0]<<h[50,2].unpack1("v"),10].unpack("v5"); abort "wrong script values #{words}" unless words==[16,16,10,16,2]' %t/output.exe
+#--- input.s
+.section .text,"ax",@progbits
+.globl _start
+_start: .word object, alias, absolute_alias, data_address, data_size
+.section .data,"aw",@progbits
+.globl object
+object: .byte 0x42,0
+#--- layout.ld
+SECTIONS {
+ .text : { *(.text) }
+ .data : { *(.data) }
+ alias = object;
+ absolute_alias = ABSOLUTE(object);
+ data_address = ADDR(.data);
+ data_size = SIZEOF(.data);
+}

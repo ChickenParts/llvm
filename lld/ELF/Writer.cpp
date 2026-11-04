@@ -3902,6 +3902,8 @@ template <class ELFT> void Writer<ELFT>::assignFileOffsetsNE() {
     return sec.type != SHT_NOBITS && (sec.flags & SHF_ALLOC) && sec.size > 0;
   };
 
+  // Windows InitTask owns the first 16 bytes of every instance data segment.
+  constexpr uint64_t instanceSize = IA16NEInstanceSize;
   uint64_t dataEnd = 0, dataFileEnd = 0;
   neDataBase = UINT64_MAX;
   for (OutputSection *sec : ctx.outputSections) {
@@ -3919,11 +3921,12 @@ template <class ELFT> void Writer<ELFT>::assignFileOffsetsNE() {
         ctx, ".ne.autodata", SHT_NOBITS, SHF_ALLOC | SHF_WRITE);
     neDataSection = neEmptyDataSection.get();
     neDataBase = 0;
-    dataEnd = 1; // A zero minimum allocation encodes 64 KB in NE.
+    dataEnd = 0;
   }
   if (neDataSection) {
-    neDataSize = dataEnd - neDataBase;
-    neDataFileSize = dataFileEnd ? dataFileEnd - neDataBase : 0;
+    neDataSize = instanceSize + dataEnd - neDataBase;
+    neDataFileSize = instanceSize +
+                     (dataFileEnd ? dataFileEnd - neDataBase : 0);
     if (neDataSize > 65536 || neDataSize + 0x2000 > 65536) {
       ErrAlways(ctx) << "NE automatic data, heap and stack exceed 64KB";
       return;
@@ -3987,7 +3990,7 @@ template <class ELFT> void Writer<ELFT>::assignFileOffsetsNE() {
             auto targetSegment = segmentIndices.find(targetSec);
             uint64_t source = isec->outSecOff + r.offset;
             if (!(osec->flags & SHF_EXECINSTR))
-              source += osec->addr - neDataBase;
+              source += instanceSize + osec->addr - neDataBase;
             if (!targetSec || targetSegment == segmentIndices.end() ||
                 targetSegment->second >= 255 || source + 4 > 65536 ||
                 isec->outSecOff + r.offset + 4 > osec->size ||
@@ -4000,7 +4003,9 @@ template <class ELFT> void Writer<ELFT>::assignFileOffsetsNE() {
             }
             uint64_t base = (targetSec->flags & SHF_EXECINSTR) ? targetSec->addr
                                                                : neDataBase;
-            uint64_t offset = r.sym->getVA(ctx) - base;
+            uint64_t offset =
+                r.sym->getVA(ctx) - base +
+                ((targetSec->flags & SHF_EXECINSTR) ? 0 : instanceSize);
             if (offset > UINT16_MAX) {
               ErrAlways(ctx) << "NE internal target offset exceeds 16 bits";
               i += 2;
@@ -4021,6 +4026,12 @@ template <class ELFT> void Writer<ELFT>::assignFileOffsetsNE() {
           if (r.sym->isDefined() && r.type == R_386_16 &&
               i + 1 < rels.size() && rels[i + 1].type == R_386_SUB16 &&
               rels[i + 1].offset == r.offset) {
+            if (rels[i + 1].sym && rels[i + 1].addend == 0 &&
+                rels[i + 1].sym->getName() == (r.sym->getName() + "!").str() &&
+                r.sym->getOutputSection()) {
+              ++i;
+              continue;
+            }
             ErrAlways(ctx) << "unsupported NE segmented relocation for "
                            << r.sym;
             continue;
@@ -4057,7 +4068,7 @@ template <class ELFT> void Writer<ELFT>::assignFileOffsetsNE() {
             auto targetSegment = segmentIndices.find(targetSec);
             uint64_t source = isec->outSecOff + r.offset;
             if (!(osec->flags & SHF_EXECINSTR))
-              source += osec->addr - neDataBase;
+              source += instanceSize + osec->addr - neDataBase;
             if (!targetSec || targetSegment == segmentIndices.end() ||
                 targetSegment->second >= 255 || source + 2 > 65536 ||
                 isec->outSecOff + r.offset + 2 > osec->size ||
@@ -4112,7 +4123,7 @@ template <class ELFT> void Writer<ELFT>::assignFileOffsetsNE() {
           uint64_t sectionSource = isec->outSecOff + r.offset;
           uint64_t source = sectionSource;
           if (!(osec->flags & SHF_EXECINSTR))
-            source += osec->addr - neDataBase;
+            source += instanceSize + osec->addr - neDataBase;
           if (sectionSource + width > osec->size || source + width > 65536) {
             ErrAlways(ctx) << "NE import fixup exceeds section " << osec->name;
             if (pair)
@@ -4229,7 +4240,7 @@ template <class ELFT> void Writer<ELFT>::assignFileOffsetsNE() {
     neDataOffset = currentOffset;
     for (OutputSection *sec : ctx.outputSections)
       if ((sec->flags & SHF_ALLOC) && !(sec->flags & SHF_EXECINSTR))
-        sec->offset = neDataOffset + sec->addr - neDataBase;
+        sec->offset = neDataOffset + instanceSize + sec->addr - neDataBase;
     uint64_t fixupSize = neFixups.count(neDataSection)
                              ? 2 + neFixups[neDataSection].size() * 8
                              : 0;

@@ -8,6 +8,10 @@ typedef unsigned long dword;
 [[clang::ia16_far]] extern dword __attribute__((pascal)) get_sys_color(word);
 [[clang::ia16_far]] extern word __attribute__((pascal)) message_box(word, const char __far *, const char __far *, word);
 typedef dword (__far *version_pointer)(void) __attribute__((pascal));
+#ifdef CDECL
+[[clang::ia16_far]] extern int __attribute__((cdecl)) wsprintf(char __far *, const char __far *, ...);
+static char formatted[32];
+#endif
 #ifdef INDIRECT
 static version_pointer volatile imported_pointer = get_version;
 #endif
@@ -32,7 +36,10 @@ static void trace(const char *p) {
 }
 [[noreturn]] void probe_main(void) {
   serial_init();
-#ifdef INDIRECT
+#if defined(CDECL)
+  trace("LLVM-NE297-CDECL-BEGIN\r\n");
+  dword version = get_version();
+#elif defined(INDIRECT)
   trace("LLVM-NE295-INDIRECT-BEGIN\r\n");
   dword version = imported_pointer();
 #else
@@ -51,8 +58,23 @@ static void trace(const char *p) {
   }
   (void)get_sys_color(15);
   trace("LLVM-NE295-IMPORTS-PASS\r\n");
+#ifdef CDECL
+  int count = wsprintf((char __far *)formatted, (const char __far *)"LLVM C %d", 297);
+  const char *expected = "LLVM C 297";
+  word pos = 0;
+  while (pos < sizeof("LLVM C 297") && formatted[pos] == expected[pos])
+    ++pos;
+  if (count != 10 || pos != sizeof("LLVM C 297")) {
+    trace("LLVM-NE297-CDECL-FAIL\r\n");
+    __asm__ volatile("movw $0x4c01, %%ax; lcallw $\"dos3call!\"@SEG16, $dos3call" : : : "ax", "memory");
+    __builtin_unreachable();
+  }
+  trace("LLVM-NE297-WSPRINTF-PASS\r\n");
+#endif
   word result = message_box(0, (const char __far *)"LLVM NE imports work",
-#ifdef INDIRECT
+#if defined(CDECL)
+                            (const char __far *)"LLVM 297 cdecl",
+#elif defined(INDIRECT)
                             (const char __far *)"LLVM 295 indirect",
 #else
                             (const char __far *)"LLVM 295 direct",
@@ -63,7 +85,9 @@ static void trace(const char *p) {
     __asm__ volatile("movw $0x4c01, %%ax; lcallw $\"dos3call!\"@SEG16, $dos3call" : : : "ax", "memory");
     __builtin_unreachable();
   }
-#ifdef INDIRECT
+#if defined(CDECL)
+  trace("LLVM-NE297-CDECL-PASS\r\n");
+#elif defined(INDIRECT)
   trace("LLVM-NE295-INDIRECT-PASS\r\n");
 #else
   trace("LLVM-NE295-DIRECT-PASS\r\n");

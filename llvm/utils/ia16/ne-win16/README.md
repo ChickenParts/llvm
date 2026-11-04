@@ -5,6 +5,8 @@ Build with this fork's Clang and LLD:
     ruby prepare.rb <llvm-prefix> <new-build-directory>
     ninja -C <new-build-directory>
 
+The probes use `ia16-pc-windows-elf`, selecting Microsoft-compatible Win16 C
+register preservation while producing ELF input for the NE linker.
 An optional third argument selects a separate LLD executable during feature
 qualification. The generated Ninja file tracks both tool executables as inputs.
 These freestanding C programs require no external C library or import library.
@@ -20,6 +22,14 @@ programs call documented KERNEL/USER/GDI functions imported by ordinal and
 USER.MESSAGEBOX imported by name. The indirect variant loads GetVersion from
 a volatile imported far function pointer, ensuring an actual indirect call.
 The source uses Pascal far-call prototypes and far data pointers.
+
+The additional `cdecl.exe` program is compiled at `-O1`. It calls the retail
+USER `_WSPRINTF` export using a C far-call prototype, verifies the returned
+length and complete formatted string, displays "LLVM 297 cdecl", and emits
+`LLVM-NE297-CDECL-PASS` after dismissal and normal exit. The name includes its
+leading underscore, as recorded in the retail module's export table. All
+three programs start after InitTask has written the Windows instance-data
+area, and their initial serial BEGIN text must remain intact.
 
 Inspect imports and loader fixups with:
 

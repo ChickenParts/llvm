@@ -2,8 +2,19 @@
 # RUN: split-file %s %t
 # RUN: llvm-mc -filetype=obj -triple=ia16-unknown-elf %t/large.s -o %t.o
 # RUN: not ld.lld -m elf_ia16 --oformat ne %t.o -o %t.exe 2>&1 | FileCheck %s
+# RUN: llvm-mc -filetype=obj -triple=ia16-unknown-elf %t/fit.s -o %t.fit.o
+# RUN: ld.lld -m elf_ia16 --oformat ne %t.fit.o -o %t.fit.exe
+# RUN: llvm-mc -filetype=obj -triple=ia16-unknown-elf %t/overflow.s -o %t.overflow.o
+# RUN: not ld.lld -m elf_ia16 --oformat ne %t.overflow.o -o %t.overflow.exe 2>&1 | FileCheck %s
 # CHECK: NE automatic data, heap and stack exceed 64KB
 
 #--- large.s
 .section .data,"aw",@progbits
 .space 65537
+
+#--- fit.s
+.section .bss,"aw",@nobits
+.space 57328
+#--- overflow.s
+.section .bss,"aw",@nobits
+.space 57329

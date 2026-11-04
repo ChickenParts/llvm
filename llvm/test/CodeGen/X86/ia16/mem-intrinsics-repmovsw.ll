@@ -1,4 +1,5 @@
 ; RUN: llc -mtriple=ia16-pc-msdos -mcpu=8086 -O2 -verify-machineinstrs < %s | FileCheck %s
+; RUN: llc -mtriple=ia16-pc-windows-elf -mcpu=8086 -O2 -verify-machineinstrs < %s | FileCheck %s
 ; RUN: llc -mtriple=ia16-pc-msdos -mcpu=8086 -O2 -stop-after=finalize-isel -verify-machineinstrs < %s | FileCheck %s --check-prefix=MIR
 ; RUN: llc -mtriple=ia16-pc-msdos -mcpu=8086 -O2 -verify-machineinstrs < %s | FileCheck %s --check-prefix=MIXED
 

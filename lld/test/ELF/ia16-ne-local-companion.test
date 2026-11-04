@@ -2,7 +2,8 @@
 # RUN: split-file %s %t
 # RUN: yaml2obj %t/input.yaml -o %t/input.o
 # RUN: ld.lld -m elf_ia16 --oformat=ne %t/input.o -o %t/a.exe
-# RUN: ruby -e 's=File.binread(ARGV[0]); n=s[60,4].unpack1("V"); h=s[n,64]; t=n+h[34,2].unpack1("v"); seg=s[t+8,8].unpack("v4"); pos=(seg[0]<<h[50,2].unpack1("v"))+seg[1]; r=s[pos,10].unpack("vCCvvv"); abort "bad local companion #{r.inspect}" unless r[0..4]==[1,3,0,0,2]' %t/a.exe
+# RUN: ruby -e 's=File.binread(ARGV[0]); n=s[60,4].unpack1("V"); h=s[n,64]; t=n+h[34,2].unpack1("v"); seg=s[t+8,8].unpack("v4"); pos=(seg[0]<<h[50,2].unpack1("v"))+seg[1]; r=s[pos,10].unpack("vCCvvv"); abort "bad local companion #{r.inspect}" unless r==[1,3,0,16,2,20]' %t/a.exe
+# RUN: ruby -e 's=File.binread(ARGV[0]); n=s[60,4].unpack1("V"); h=s[n,64]; t=n+h[34,2].unpack1("v"); c=s[t,8].unpack("v4"); abort "bad far data offset" unless s[c[0]<<h[50,2].unpack1("v"),2].unpack1("v")==20' %t/a.exe
 #--- input.yaml
 --- !ELF
 FileHeader:
@@ -14,7 +15,17 @@ Sections:
   - Name: .text
     Type: SHT_PROGBITS
     Flags: [ SHF_ALLOC, SHF_EXECINSTR ]
-    Content: 'C3'
+    Content: '0000C3'
+  - Name: .rel.text
+    Type: SHT_REL
+    Info: .text
+    Relocations:
+      - Offset: 0
+        Symbol: target
+        Type: R_386_16
+      - Offset: 0
+        Symbol: target!
+        Type: R_386_SUB16
   - Name: .data.refs
     Type: SHT_PROGBITS
     Flags: [ SHF_ALLOC, SHF_WRITE ]

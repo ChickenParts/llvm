@@ -14,6 +14,8 @@
 #include "llvm/ADT/SmallVector.h"
 #include "llvm/BinaryFormat/IA16.h"
 namespace lld::elf {
+// Windows reserves the first paragraph of the automatic data segment.
+inline constexpr uint64_t IA16NEInstanceSize = 16;
 inline llvm::SmallVector<InputSectionBase *, 1>
 getIA16SegelfPrimarySections(const SectionBase &Companion) {
   llvm::SmallVector<InputSectionBase *, 1> Result;

@@ -427,7 +427,11 @@ X86RegisterInfo::getCalleeSavedRegs(const MachineFunction *MF) const {
   }
 
   if (IsIA16) {
-    if (CC == CallingConv::X86_Pascal16)
+    // Win16 C, like IA-16 Pascal, treats BX as caller-saved. DS is a
+    // reserved register; ordinary far-data loads and stores use ES.
+    if (CC == CallingConv::X86_Pascal16 ||
+        ((CC == CallingConv::C || CC == CallingConv::X86_Far16) &&
+         Subtarget.isOSWindows()))
       return CSR_16_Pascal_SaveList;
     if (CC == CallingConv::X86_WatCall)
       return CSR_16_AllRegs_SaveList;
@@ -582,7 +586,9 @@ X86RegisterInfo::getCallPreservedMask(const MachineFunction &MF,
   }
 
   if (IsIA16) {
-    if (CC == CallingConv::X86_Pascal16)
+    if (CC == CallingConv::X86_Pascal16 ||
+        ((CC == CallingConv::C || CC == CallingConv::X86_Far16) &&
+         Subtarget.isOSWindows()))
       return CSR_16_Pascal_RegMask;
     if (CC == CallingConv::X86_WatCall)
       return CSR_16_WatCall_RegMask;

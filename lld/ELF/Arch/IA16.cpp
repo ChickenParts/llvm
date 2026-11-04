@@ -408,6 +408,27 @@ void IA16::relocateAlloc(InputSection &sec, uint8_t *buf) const {
     if (rel.type == R_386_16 && i + 1 < rels.size()) {
       const Relocation &sub = rels[i + 1];
       if (sub.offset == rel.offset && sub.type == R_386_SUB16) {
+        // NE selectors have independent offset spaces. Normalize a GNU
+        // symbol/symbol! pair to its code or automatic-data segment.
+        if (ctx.arg.oFormatNE && rel.sym && rel.sym->isDefined() && sub.sym &&
+            sub.addend == 0 &&
+            sub.sym->getName() == (rel.sym->getName() + "!").str()) {
+          if (OutputSection *target = rel.sym->getOutputSection()) {
+            uint64_t base = target->addr;
+            uint64_t prefix = 0;
+            if (!(target->flags & SHF_EXECINSTR)) {
+              prefix = IA16NEInstanceSize;
+              for (OutputSection *candidate : ctx.outputSections)
+                if ((candidate->flags & SHF_ALLOC) &&
+                    !(candidate->flags & SHF_EXECINSTR) && candidate->size)
+                  base = std::min(base, candidate->addr);
+            }
+            relocate(loc, rel,
+                     sec.getRelocTargetVA(ctx, rel, p) - base + prefix);
+            ++i;
+            continue;
+          }
+        }
         const uint64_t val =
             SignExtend64(sec.getRelocTargetVA(ctx, rel, p), 32);
 
@@ -519,7 +540,7 @@ void IA16::relocateAlloc(InputSection &sec, uint8_t *buf) const {
               !(candidate->flags & SHF_EXECINSTR) && candidate->size)
             base = std::min(base, candidate->addr);
         if (base != UINT64_MAX)
-          val -= base;
+          val = val - base + IA16NEInstanceSize;
       }
     }
     if (rel.type == R_386_PC16 && rel.sym) {

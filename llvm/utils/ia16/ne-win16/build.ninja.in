@@ -1,14 +1,18 @@
 cc = @CLANG@
 ld = @LLD@
 rule cc
-  command = $cc --target=ia16-none-elf -O0 -ffreestanding -fno-pic -fno-stack-protector $extra -c $in -o $out
+  command = $cc --target=ia16-pc-windows-elf -O0 -ffreestanding -fno-pic -fno-stack-protector $extra -c $in -o $out
 rule ne
-  command = $ld -m elf_ia16 --oformat ne -e _start --ne-import=init_task=KERNEL.91 --ne-import=wait_event=KERNEL.30 --ne-import=init_app=USER.5 --ne-import=get_version=KERNEL.3 --ne-import=get_current_task=KERNEL.36 --ne-import=get_stock_object=GDI.87 --ne-import=get_sys_color=USER.180 --ne-import=message_box=USER.MESSAGEBOX --ne-import=dos3call=KERNEL.102 start.o $in -o $out
+  command = $ld -m elf_ia16 --oformat ne -e _start --ne-import=init_task=KERNEL.91 --ne-import=wait_event=KERNEL.30 --ne-import=init_app=USER.5 --ne-import=get_version=KERNEL.3 --ne-import=get_current_task=KERNEL.36 --ne-import=get_stock_object=GDI.87 --ne-import=get_sys_color=USER.180 --ne-import=message_box=USER.MESSAGEBOX --ne-import=dos3call=KERNEL.102 $imports start.o $in -o $out
 build start.o: cc start.S | $cc
 build direct.o: cc probe.c | $cc
   extra =
 build indirect.o: cc probe.c | $cc
   extra = -DINDIRECT
+build cdecl.o: cc probe.c | $cc
+  extra = -DCDECL -O1
 build direct.exe: ne direct.o | start.o $ld
 build indirect.exe: ne indirect.o | start.o $ld
-default direct.exe indirect.exe
+build cdecl.exe: ne cdecl.o | start.o $ld
+  imports = --ne-import=wsprintf=USER._WSPRINTF
+default direct.exe indirect.exe cdecl.exe
