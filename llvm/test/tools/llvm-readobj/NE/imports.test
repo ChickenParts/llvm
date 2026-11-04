@@ -1,12 +1,15 @@
 # RUN: ruby %S/Inputs/make-imports.rb > %t
 # RUN: llvm-readobj --file-headers --relocations %t | FileCheck %s
 # RUN: llvm-objdump -r %t | FileCheck %s --check-prefix=OBJDUMP
+# RUN: llvm-objdump -p %t | FileCheck %s --check-prefix=PRIVATE
 # RUN: ruby %S/Inputs/make-imports.rb bad-module > %t.bad
 # RUN: not llvm-readobj --file-headers %t.bad 2>&1 | FileCheck %s --check-prefix=BAD
 # RUN: ruby %S/Inputs/make-imports.rb bad-name > %t.bad
 # RUN: not llvm-readobj --file-headers %t.bad 2>&1 | FileCheck %s --check-prefix=BAD
 # RUN: ruby %S/Inputs/make-imports.rb truncated > %t.bad
 # RUN: not llvm-readobj --file-headers %t.bad 2>&1 | FileCheck %s --check-prefix=BAD
+# RUN: ruby %S/Inputs/make-imports.rb zero-tail > %t.tail
+# RUN: llvm-readobj --relocations %t.tail | FileCheck %s --check-prefix=TAIL
 # RUN: ruby %S/Inputs/make-imports.rb movable > %t.movable
 # RUN: llvm-objdump -r %t.movable | FileCheck %s --check-prefix=MOVABLE
 # RUN: ruby %S/Inputs/make-imports.rb bad-movable > %t.bad
@@ -43,3 +46,7 @@
 # OBJDUMP: POINTER32 {{.*}}USER.#42
 # OBJDUMP: OFFSET16 {{.*}}USER.MessageBox
 # MOVABLE: POINTER32 {{.*}}entry #1
+# TAIL: SourceOffset: 0x4
+# TAIL: Ordinal: 42
+# PRIVATE: NE segments (1):
+# PRIVATE: .text0 {{ *}}00000200 {{ *}}16 {{ *}}16 {{ *}}CODE|RELOCS

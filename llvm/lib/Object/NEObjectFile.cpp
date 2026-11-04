@@ -293,8 +293,9 @@ NEObjectFile::NEObjectFile(MemoryBufferRef Object, Error &Err)
                                 "unsupported NE relocation source type");
         return;
       }
-      if (Rel.sourceOffset > Seg.fileSize ||
-          Width > Seg.fileSize - Rel.sourceOffset) {
+      uint32_t MemorySize = std::max(Seg.fileSize, Seg.allocSize);
+      if (Rel.sourceOffset > MemorySize ||
+          Width > MemorySize - Rel.sourceOffset) {
         Err = createStringError(object_error::parse_failed,
                                 "invalid NE relocation source offset");
         return;
@@ -328,17 +329,21 @@ NEObjectFile::NEObjectFile(MemoryBufferRef Object, Error &Err)
       // Non-additive fixups form a chain of 16-bit source offsets ending at
       // FFFF.
       if (!(Rel.flags & 4)) {
-        SmallVector<bool, 0> Seen(Seg.fileSize, false);
+        SmallVector<bool, 0> Seen(MemorySize, false);
         unsigned At = Rel.sourceOffset;
         while (At != 0xffff) {
-          if (At >= Seg.fileSize || std::max(Width, 2u) > Seg.fileSize - At ||
+          if (At >= MemorySize || std::max(Width, 2u) > MemorySize - At ||
               Seen[At]) {
             Err = createStringError(object_error::parse_failed,
                                     "invalid NE relocation chain");
             return;
           }
           Seen[At] = true;
-          At = read16le(Buf + Seg.fileOffset + At);
+          // Bytes beyond the initialized segment are zero-filled in memory.
+          unsigned Low = At < Seg.fileSize ? Buf[Seg.fileOffset + At] : 0;
+          unsigned High =
+              At + 1 < Seg.fileSize ? Buf[Seg.fileOffset + At + 1] : 0;
+          At = Low | (High << 8);
         }
       }
       Seg.relocations.push_back(Rel);

@@ -11,6 +11,7 @@ w(b, 0x200, 0xffff); w(b, 0x210, 2); b[0x212, 8] = [3, 1, 0, 1, 42].pack('CCvvv'
 case ARGV[0]
 when 'bad-module' then w(b, 0x216, 2)
 when 'bad-name' then w(b, 0x220, 0xffff)
+when 'zero-tail' then w(b, 0x82, 6); w(b, 0x86, 8); w(b, 0x204, 0xffff); w(b, 0x206, 1); b[0x208, 8] = [3, 1, 4, 1, 42].pack('CCvvv')
 when 'movable' then w(b, n+4, 0x60); w(b, n+6, 9); b[0xa0, 9] = [1, 255, 0, 0xcd, 0x3f, 1, 0, 0, 0].pack('C*'); b.setbyte(0x213, 0); w(b, 0x216, 0xff); w(b, 0x218, 1)
 when 'bad-movable' then b.setbyte(0x213, 0); w(b, 0x216, 0xff); w(b, 0x218, 1)
 when 'bad-source' then w(b, 0x214, 15)
