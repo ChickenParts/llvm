@@ -3886,8 +3886,18 @@ template <class ELFT> void Writer<ELFT>::assignFileOffsetsNE() {
   // Count code and data segments.
   unsigned numSegments = 0;
   for (OutputSection *sec : ctx.outputSections)
-    if (needsOffset(*sec))
+    if (needsOffset(*sec)) {
+      if (sec->size > 65536) {
+        ErrAlways(ctx) << "NE section " << sec->name
+                       << " exceeds the 64KB segment limit";
+        return;
+      }
       ++numSegments;
+    }
+  if (numSegments > UINT16_MAX) {
+    ErrAlways(ctx) << "NE segment count exceeds 65535";
+    return;
+  }
   if (numSegments == 0)
     numSegments = 1;
 
@@ -3907,15 +3917,24 @@ template <class ELFT> void Writer<ELFT>::assignFileOffsetsNE() {
   uint64_t entryTableSize = 1;
   uint64_t headerEnd = neHeaderOffset + 64 + segTableSize + resNameTableSize +
                         entryTableSize;
+  if (headerEnd - neHeaderOffset > UINT16_MAX) {
+    ErrAlways(ctx) << "NE header tables exceed the 16-bit offset limit";
+    return;
+  }
 
-  // Align to 512-byte sector boundary for segment data.
-  uint64_t segmentDataStart = alignTo(headerEnd, 512);
+  // Segment table file offsets are expressed in 16-byte units.
+  uint64_t segmentDataStart = alignTo(headerEnd, 16);
 
   // Lay out segments sequentially.
   uint64_t currentOffset = segmentDataStart;
   for (OutputSection *sec : ctx.outputSections) {
     if (!needsOffset(*sec))
       continue;
+    if (currentOffset / 16 > UINT16_MAX) {
+      ErrAlways(ctx) << "NE section " << sec->name
+                     << " exceeds the segment file offset limit";
+      return;
+    }
     sec->offset = currentOffset;
     currentOffset = alignTo(currentOffset + sec->size, 16);
   }
@@ -3972,8 +3991,8 @@ template <class ELFT> void Writer<ELFT>::writeSectionsNE() {
   if (!codeSegs.empty())
     entryIP = static_cast<uint16_t>(entryAddr - codeSegs[0]->addr);
 
-  // Sector alignment shift (9 = 512 bytes).
-  uint16_t alignShift = 9;
+  // Match the paragraph-aligned file offsets assigned above.
+  uint16_t alignShift = 4;
 
   // Write the NE header (64 bytes at neHeaderOffset).
   uint8_t *ne = buf + neHeaderOffset;
@@ -4019,8 +4038,8 @@ template <class ELFT> void Writer<ELFT>::writeSectionsNE() {
   for (unsigned i = 0; i < allSegs.size(); ++i) {
     OutputSection *sec = allSegs[i];
     uint16_t fileSector = sec->offset >> alignShift;
-    uint16_t length = static_cast<uint16_t>(
-        std::min(sec->size, static_cast<uint64_t>(0xFFFF)));
+    // Zero represents exactly 65536 bytes in an NE segment entry.
+    uint16_t length = static_cast<uint16_t>(sec->size);
     uint16_t flags = 0;
     if (!(sec->flags & SHF_EXECINSTR))
       flags |= 0x0001; // DATA segment

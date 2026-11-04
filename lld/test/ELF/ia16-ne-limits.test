@@ -1,0 +1,9 @@
+# REQUIRES: x86
+# RUN: split-file %s %t
+# RUN: llvm-mc -filetype=obj -triple=ia16-unknown-elf %t/large.s -o %t.o
+# RUN: not ld.lld -m elf_ia16 --oformat ne %t.o -o %t.exe 2>&1 | FileCheck %s
+# CHECK: NE section .data exceeds the 64KB segment limit
+
+#--- large.s
+.section .data,"aw",@progbits
+.space 65537
