@@ -119,7 +119,8 @@ private:
   };
   DenseMap<OutputSection *, SmallVector<NEFixup, 0>> neFixups;
   SmallVector<uint16_t, 0> neModules;
-  SmallVector<uint8_t, 0> neNames;
+  // Windows 95 treats a module name at offset zero as absent.
+  SmallVector<uint8_t, 0> neNames{0};
   OutputSection *neDataSection = nullptr;
   std::unique_ptr<OutputSection> neEmptyDataSection;
   uint64_t neDataBase = 0, neDataSize = 0, neDataFileSize = 0;

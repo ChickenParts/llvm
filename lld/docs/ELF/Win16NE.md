@@ -17,6 +17,8 @@ procedure name. Module and procedure names are limited to 255 bytes; ordinal
 values must be in the range 1 through 65535. A mapping does not define other
 unresolved symbols, which retain the usual linker diagnostics. The resulting
 program still needs startup and termination code appropriate for Windows.
+The imported-name table starts with a zero byte so that module names use
+nonzero offsets; this is required for imports to resolve on Windows 95.
 
 Allocated non-code sections share the automatic data segment. Its initialized
 contents, uninitialized data, default 4 KB heap and default 4 KB stack must fit
