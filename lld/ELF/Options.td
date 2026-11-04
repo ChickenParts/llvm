@@ -79,6 +79,9 @@ defm compress_sections: EEq<"compress-sections",
 
 defm defsym: Eq<"defsym", "Define a symbol alias">, MetaVarName<"<symbol>=<value>">;
 
+defm ne_import: EEq<"ne-import", "Map an ELF symbol to an NE module and ordinal or name">,
+  MetaVarName<"<symbol>=<module>.<ordinal-or-name>">;
+
 defm optimize_bb_jumps: BB<"optimize-bb-jumps",
     "Remove direct jumps at the end to the next basic block",
     "Do not remove any direct jumps at the end to the next basic block (default)">;

@@ -2,7 +2,7 @@
 # RUN: split-file %s %t
 # RUN: llvm-mc -filetype=obj -triple=ia16-unknown-elf %t/large.s -o %t.o
 # RUN: not ld.lld -m elf_ia16 --oformat ne %t.o -o %t.exe 2>&1 | FileCheck %s
-# CHECK: NE section .data exceeds the 64KB segment limit
+# CHECK: NE automatic data, heap and stack exceed 64KB
 
 #--- large.s
 .section .data,"aw",@progbits

@@ -10,6 +10,7 @@
 #define LLD_ELF_IA16SEGELF_H
 #include "InputFiles.h"
 #include "InputSection.h"
+#include "Symbols.h"
 #include "llvm/ADT/SmallVector.h"
 #include "llvm/BinaryFormat/IA16.h"
 namespace lld::elf {
@@ -25,6 +26,22 @@ getIA16SegelfPrimarySections(const SectionBase &Companion) {
             Companion.name)
       Result.push_back(Sec);
   return Result;
+}
+
+// A selector may use the section symbol for the primary's companion section
+// instead of the named companion used by the offset subtraction.
+inline bool isIA16SegelfSelectorFor(const Symbol &target, const Symbol &sub,
+                                    const Symbol &selector) {
+  if (&sub == &selector)
+    return true;
+  const auto *primary = llvm::dyn_cast<Defined>(&target);
+  const auto *aux = llvm::dyn_cast<Defined>(&selector);
+  if (!primary || !primary->section || !aux || !aux->section)
+    return false;
+  for (InputSectionBase *sec : getIA16SegelfPrimarySections(*aux->section))
+    if (sec == primary->section)
+      return true;
+  return false;
 }
 } // namespace lld::elf
 #endif

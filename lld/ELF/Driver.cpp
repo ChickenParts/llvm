@@ -1612,6 +1612,29 @@ static void readConfigs(Ctx &ctx, opt::InputArgList &args) {
   ctx.arg.oFormatOMF = isOutputFormatOMF(ctx, args);
   ctx.arg.oFormatROM = isOutputFormatROM(ctx, args);
   ctx.arg.oFormatNE = isOutputFormatNE(ctx, args);
+  for (auto *arg : args.filtered(OPT_ne_import)) {
+    StringRef value = arg->getValue();
+    auto [symbol, target] = value.split('=');
+    auto [module, proc] = target.rsplit('.');
+    if (!ctx.arg.oFormatNE || symbol.empty() || module.empty() ||
+        proc.empty() || module.size() > 255 || proc.size() > 255) {
+      ErrAlways(ctx) << "invalid --ne-import: " << value;
+      continue;
+    }
+    Config::NEImport import{module, proc, 0};
+    if (llvm::all_of(proc, llvm::isDigit)) {
+      unsigned ordinal;
+      if (proc.getAsInteger(10, ordinal) || ordinal == 0 ||
+          ordinal > UINT16_MAX) {
+        ErrAlways(ctx) << "invalid NE import ordinal: " << proc;
+        continue;
+      }
+      import.ordinal = ordinal;
+      import.name = {};
+    }
+    if (!ctx.arg.neImports.try_emplace(symbol, import).second)
+      ErrAlways(ctx) << "duplicate NE import for symbol: " << symbol;
+  }
   ctx.arg.omagic = args.hasFlag(OPT_omagic, OPT_no_omagic, false);
   ctx.arg.optRemarksFilename = args.getLastArgValue(OPT_opt_remarks_filename);
   ctx.arg.optStatsFilename = args.getLastArgValue(OPT_plugin_opt_stats_file);

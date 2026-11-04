@@ -202,10 +202,23 @@ void IA16::scanSectionImpl(InputSectionBase &sec, Relocs<RelTy> rels,
     Symbol &sym = sec.getFile<ELFT>()->getSymbol(symIdx);
     const int64_t addend = scanner.getAddend<ELFT>(*it, type);
 
+    StringRef neName = sym.getName();
+    if (neName.ends_with("!"))
+      neName = neName.drop_back();
+    if (ctx.arg.oFormatNE && sym.isUndefined() &&
+        ctx.arg.neImports.contains(neName)) {
+      RelExpr expr = getRelExpr(type, sym, sec.content().data() + it->r_offset);
+      if (expr != R_NONE)
+        sec.addReloc({expr, type, it->r_offset, addend, &sym});
+      continue;
+    }
+
     // LLVM may emit a reference to `foo!` without a definition-side auxiliary
     // section. Keep only that exact IA-16 relocation family for the ordered
     // evaluator below; ordinary undefined symbols retain generic diagnostics.
     if (isUndefinedSegmentAux(type, sym) ||
+        (ctx.arg.oFormatNE && sym.isUndefined() &&
+         sym.getName().ends_with("!") && type == R_386_SEGRELATIVE) ||
         (ctx.arg.oFormatMZ && sym.isDefined() &&
          (type == R_386_SEG16 || type == R_386_SEGRELATIVE))) {
       const uint64_t offset = it->r_offset;
@@ -360,6 +373,32 @@ void IA16::relocateAlloc(InputSection &sec, uint8_t *buf) const {
     if (rel.expr == R_RELAX_HINT)
       continue;
 
+    // The NE loader writes selectors; a flat ELF paragraph is never a
+    // Windows selector. The NE writer validates and records these sites.
+    if (ctx.arg.oFormatNE &&
+        (rel.type == R_386_SEG16 || rel.type == R_386_SEGRELATIVE))
+      continue;
+
+    if (ctx.arg.oFormatNE && rel.type == R_386_16 && rel.sym &&
+        rel.sym->isDefined() && i + 2 < rels.size() &&
+        rels[i + 1].type == R_386_SUB16 && rels[i + 1].offset == rel.offset &&
+        rels[i + 1].sym &&
+        rels[i + 1].sym->getName() == (rel.sym->getName() + "!").str() &&
+        rels[i + 2].type == R_386_SEG16 &&
+        rels[i + 2].offset == rel.offset + 2 && rels[i + 2].sym &&
+        isIA16SegelfSelectorFor(*rel.sym, *rels[i + 1].sym, *rels[i + 2].sym)) {
+      i += 2;
+      continue;
+    }
+
+    if (ctx.arg.oFormatNE && rel.sym && rel.sym->isUndefined()) {
+      StringRef name = rel.sym->getName();
+      if (name.ends_with("!"))
+        name = name.drop_back();
+      if (ctx.arg.neImports.contains(name))
+        continue;
+    }
+
     uint8_t *loc = buf + rel.offset;
     const uint64_t p = secAddr + rel.offset;
 
@@ -467,10 +506,32 @@ void IA16::relocateAlloc(InputSection &sec, uint8_t *buf) const {
       continue;
     }
 
-    const uint64_t val =
-        SignExtend64(sec.getRelocTargetVA(ctx, rel, p), 32);
+    uint64_t val = SignExtend64(sec.getRelocTargetVA(ctx, rel, p), 32);
+    if (ctx.arg.oFormatNE && rel.type == R_386_16 && rel.sym) {
+      OutputSection *target = rel.sym->getOutputSection();
+      if (target && (target->flags & SHF_ALLOC) &&
+          (target->flags & SHF_EXECINSTR)) {
+        val -= target->addr;
+      } else if (target && (target->flags & SHF_ALLOC)) {
+        uint64_t base = UINT64_MAX;
+        for (OutputSection *candidate : ctx.outputSections)
+          if ((candidate->flags & SHF_ALLOC) &&
+              !(candidate->flags & SHF_EXECINSTR) && candidate->size)
+            base = std::min(base, candidate->addr);
+        if (base != UINT64_MAX)
+          val -= base;
+      }
+    }
     if (rel.type == R_386_PC16 && rel.sym) {
       OutputSection *osec = sec.getOutputSection();
+      if (ctx.arg.oFormatNE && osec &&
+          osec == rel.sym->getOutputSection() && osec->size <= 65536) {
+        uint64_t destination = p + 2 + val;
+        if (destination >= osec->addr && destination - osec->addr < 65536) {
+          write16le(loc, val);
+          continue;
+        }
+      }
       uint64_t segmentBase = osec ? osec->addr : 0;
       if (osec && (segmentBase & 0xf)) {
         // A ROM's executable section can start after a header. In that case,
