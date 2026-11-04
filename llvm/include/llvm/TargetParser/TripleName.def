@@ -91,6 +91,7 @@ TRIPLE_OS(QURT, "qurt", "Generic")
 TRIPLE_OS(H2, "h2", "Generic")
 TRIPLE_OS(MSDOS, "msdos", "Generic")
 TRIPLE_OS(ELKS, "elks", "Generic")
+TRIPLE_OS(ChickenOS, "chickenos", "Generic")
 
 #undef TRIPLE_OS
 #undef TRIPLE_OS_ALIAS

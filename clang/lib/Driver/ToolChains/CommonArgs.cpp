@@ -579,7 +579,27 @@ void tools::AddLinkerInputs(const ToolChain &TC, const InputInfoList &Inputs,
   addArchSpecificRPath(TC, Args, CmdArgs);
 }
 
+static const char *getLDMOptionImpl(const llvm::Triple &T, const ArgList &Args);
+
+// ChickenOS links with lld, and lld stamps ELFOSABI_CHICKENOS (42) when the
+// emulation carries a _chickenos suffix; m68k's is the existing m68kchickenos,
+// which also selects the ChickenOS IFUNC ABI.  Another linker (-fuse-ld=bfd,
+// as the m68k kernel uses) gets the plain emulation: it knows no suffix.
 const char *tools::getLDMOption(const llvm::Triple &T, const ArgList &Args) {
+  const char *Emulation = getLDMOptionImpl(T, Args);
+  if (!Emulation || !T.isOSChickenOS())
+    return Emulation;
+  StringRef UseLinker = Args.getLastArgValue(options::OPT_fuse_ld_EQ);
+  if (!UseLinker.empty() && UseLinker != "lld" &&
+      !llvm::sys::path::filename(UseLinker).starts_with("ld.lld"))
+    return Emulation;
+  if (T.getArch() == llvm::Triple::m68k)
+    return "m68kchickenos";
+  return Args.MakeArgString(Twine(Emulation) + "_chickenos");
+}
+
+static const char *getLDMOptionImpl(const llvm::Triple &T,
+                                    const ArgList &Args) {
   switch (T.getArch()) {
   case llvm::Triple::ia16:
     return "elf_ia16";
@@ -590,11 +610,11 @@ const char *tools::getLDMOption(const llvm::Triple &T, const ArgList &Args) {
   case llvm::Triple::aarch64:
     if (T.isOSManagarm())
       return "aarch64managarm";
-    else if (aarch64::isAArch64BareMetal(T))
+    else if (T.isOSChickenOS() || aarch64::isAArch64BareMetal(T))
       return "aarch64elf";
     return "aarch64linux";
   case llvm::Triple::aarch64_be:
-    if (aarch64::isAArch64BareMetal(T))
+    if (T.isOSChickenOS() || aarch64::isAArch64BareMetal(T))
       return "aarch64elfb";
     return "aarch64linuxb";
   case llvm::Triple::arm:
@@ -602,7 +622,7 @@ const char *tools::getLDMOption(const llvm::Triple &T, const ArgList &Args) {
   case llvm::Triple::armeb:
   case llvm::Triple::thumbeb: {
     bool IsBigEndian = tools::arm::isARMBigEndian(T, Args);
-    if (arm::isARMEABIBareMetal(T))
+    if (T.isOSChickenOS() || arm::isARMEABIBareMetal(T))
       return IsBigEndian ? "armelfb" : "armelf";
     return IsBigEndian ? "armelfb_linux_eabi" : "armelf_linux_eabi";
   }

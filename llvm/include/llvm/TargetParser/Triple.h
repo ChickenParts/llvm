@@ -356,7 +356,8 @@ public:
     H2,
     MSDOS,
     ELKS,
-    LastOSType = ELKS
+    ChickenOS,
+    LastOSType = ChickenOS
   };
   enum EnvironmentType {
     UnknownEnvironment,
@@ -862,6 +863,9 @@ public:
 
   /// Tests whether the OS uses glibc.
   bool isOSGlibc() const {
+    // ChickenOS has two userlands; only the -gnu one is glibc (-mlibc is not).
+    if (getOS() == Triple::ChickenOS)
+      return getEnvironment() == Triple::GNU;
     return (getOS() == Triple::Linux || getOS() == Triple::KFreeBSD ||
             getOS() == Triple::Hurd) &&
            !isAndroid() && !isMusl() && getEnvironment() != Triple::PAuthTest;
@@ -970,6 +974,9 @@ public:
   bool isVulkanOS() const { return getOS() == Triple::Vulkan; }
 
   bool isOSManagarm() const { return getOS() == Triple::Managarm; }
+
+  /// Tests whether the OS is ChickenOS.
+  bool isOSChickenOS() const { return getOS() == Triple::ChickenOS; }
 
   bool isOSFirmware() const { return getOS() == Triple::Firmware; }
 

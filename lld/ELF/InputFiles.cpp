@@ -1892,6 +1892,8 @@ static uint8_t getOsAbi(const Triple &t) {
     return ELF::ELFOSABI_AMDGPU_PAL;
   case Triple::Mesa3D:
     return ELF::ELFOSABI_AMDGPU_MESA3D;
+  case Triple::ChickenOS:
+    return ELF::ELFOSABI_CHICKENOS;
   default:
     return ELF::ELFOSABI_NONE;
   }

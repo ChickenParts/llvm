@@ -141,8 +141,10 @@ static std::string computeM68kDataLayout(const Triple &TT, StringRef ABIName) {
   // alignment: NetBSD uses 32-bit scalar and aggregate alignment; NeXTSTEP
   // uses 32-bit stack alignment while retaining 16-bit scalar and aggregate
   // alignment.
+  // ChickenOS, like NetBSD, aligns scalars naturally by default; its aggregate
+  // and stack alignment stay the generic ones below.
   bool AlignInt = ABIName == "align-int" ||
-                  (ABIName.empty() && TT.isOSNetBSD());
+                  (ABIName.empty() && (TT.isOSNetBSD() || TT.isOSChickenOS()));
 
   // M68k pointers are always 32 bit wide even for 16-bit CPUs.
   Ret += AlignInt ? "-p:32:32:32" : "-p:32:16:32";

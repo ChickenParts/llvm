@@ -35,6 +35,7 @@
 #include "ToolChains/MSDOS.h"
 #include "ToolChains/MSP430.h"
 #include "ToolChains/MSVC.h"
+#include "ToolChains/ChickenOS.h"
 #include "ToolChains/Managarm.h"
 #include "ToolChains/MinGW.h"
 #include "ToolChains/MipsLinux.h"
@@ -6266,6 +6267,9 @@ const ToolChain &Driver::getToolChain(const ArgList &Args,
       break;
     case llvm::Triple::Managarm:
       TC = std::make_unique<toolchains::Managarm>(*this, Target, Args);
+      break;
+    case llvm::Triple::ChickenOS:
+      TC = std::make_unique<toolchains::ChickenOS>(*this, Target, Args);
       break;
     case llvm::Triple::Serenity:
       TC = std::make_unique<toolchains::Serenity>(*this, Target, Args);

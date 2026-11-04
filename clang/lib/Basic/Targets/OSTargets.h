@@ -444,6 +444,45 @@ public:
   }
 };
 
+// ChickenOS Target
+//
+// ChickenOS is NOT Linux: it has its own syscall numbers and ABI, so neither
+// __linux__ nor __gnu_linux__ is defined.  Ported software that needs a
+// Linux-only interface checks __chickenos__ for it explicitly.  Two userlands
+// share the OS: -mlibc (mlibc, the native one) and -gnu (glibc, x86_64).
+template <typename Target>
+class LLVM_LIBRARY_VISIBILITY ChickenOSTargetInfo : public OSTargetInfo<Target> {
+protected:
+  void getOSDefines(const LangOptions &Opts, const llvm::Triple &Triple,
+                    MacroBuilder &Builder) const override {
+    DefineStd(Builder, "unix", Opts);
+    Builder.defineMacro("__chickenos__");
+    if (Opts.POSIXThreads)
+      Builder.defineMacro("_REENTRANT");
+    if (Opts.CPlusPlus)
+      Builder.defineMacro("_GNU_SOURCE");
+    if (this->HasFloat128)
+      Builder.defineMacro("__FLOAT128__");
+  }
+
+public:
+  ChickenOSTargetInfo(const llvm::Triple &Triple, const TargetOptions &Opts)
+      : OSTargetInfo<Target>(Triple, Opts) {
+    // One wint_t on every port and in both userlands (owner decision
+    // 2026-11-04); mlibc takes it from __WINT_TYPE__, glibc needs unsigned.
+    this->WIntType = TargetInfo::UnsignedInt;
+    // __float128 on x86 for both userlands (owner decision 2026-11-04).
+    switch (Triple.getArch()) {
+    default:
+      break;
+    case llvm::Triple::x86:
+    case llvm::Triple::x86_64:
+      this->HasFloat128 = true;
+      break;
+    }
+  }
+};
+
 // Managarm Target
 template <typename Target>
 class LLVM_LIBRARY_VISIBILITY ManagarmTargetInfo : public OSTargetInfo<Target> {
