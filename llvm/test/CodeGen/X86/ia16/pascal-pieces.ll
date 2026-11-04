@@ -16,11 +16,12 @@ define void @caller() {
 ; CHECK: pushw %[[P2]]
 ; CHECK: movw $21862, %[[P1:[a-z]+]]
 ; CHECK: pushw %[[P1]]
-; CHECK: pushw %[[HI]]
+; CHECK: movw $30601, %[[P0:[a-z]+]]
+; CHECK: pushw %[[P0]]
 ; CHECK: movw $2, %[[LAST:[a-z]+]]
 ; CHECK: pushw %[[LAST]]
 ; CHECK: callw sink
-  call x86_pascal16cc void @sink(i16 1, i32 2005440938, i64 1234605616436508552, i16 2)
+  call x86_pascal16cc void @sink(i16 1, i32 2005440938, i64 1234605616436508553, i16 2)
   ret void
 }
 
