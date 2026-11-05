@@ -573,7 +573,7 @@ StringRef ARM::computeDefaultTargetABI(const Triple &TT) {
     if (TT.isOSNetBSD())
       return "apcs-gnu";
     if (TT.isOSFreeBSD() || TT.isOSFuchsia() || TT.isOSOpenBSD() ||
-        TT.isOSHaiku() || TT.isOHOSFamily())
+        TT.isOSHaiku() || TT.isOHOSFamily() || TT.isOSChickenOS())
       return "aapcs-linux";
     return "aapcs";
   }
