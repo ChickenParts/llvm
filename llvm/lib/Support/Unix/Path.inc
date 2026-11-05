@@ -519,6 +519,10 @@ static bool is_local_impl(struct STATVFS &Vfs) {
 #elif defined(__Fuchsia__)
   // Fuchsia doesn't yet support remote filesystem mounts.
   return true;
+#elif defined(__chickenos__)
+  // ChickenOS has no remote filesystems yet (ext2/3/4, FAT, HFS, tmpfs and the
+  // pseudo filesystems).  A network filesystem must change this answer.
+  return true;
 #elif defined(__EMSCRIPTEN__)
   // Emscripten doesn't currently support remote filesystem mounts.
   return true;
