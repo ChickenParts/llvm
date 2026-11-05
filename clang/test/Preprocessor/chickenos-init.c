@@ -18,3 +18,10 @@
 // CHECK-NOT: #define __linux
 // CHECK: #define __unix__ 1
 // CHECK-NOT: #define __linux
+
+// ChickenOS on ARM is always EABI (AAPCS), with or without an environment.
+// RUN: %clang_cc1 -E -dM -triple arm-unknown-chickenos < /dev/null | FileCheck -check-prefix ARM-EABI %s
+// RUN: %clang_cc1 -E -dM -triple arm-unknown-chickenos-mlibc < /dev/null | FileCheck -check-prefix ARM-EABI %s
+// RUN: %clang_cc1 -E -dM -triple arm-unknown-chickenos-gnu < /dev/null | FileCheck -check-prefix ARM-EABI %s
+// ARM-EABI: #define __ARM_EABI__ 1
+// ARM-EABI: #define __ARM_PCS 1

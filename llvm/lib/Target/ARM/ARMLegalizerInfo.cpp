@@ -26,7 +26,8 @@ using namespace llvm;
 using namespace LegalizeActions;
 
 static bool AEABI(const ARMSubtarget &ST) {
-  return ST.isTargetAEABI() || ST.isTargetGNUAEABI() || ST.isTargetMuslAEABI();
+  return ST.isTargetAEABI() || ST.isTargetGNUAEABI() || ST.isTargetMuslAEABI() ||
+         ST.getTargetTriple().isOSChickenOS();
 }
 
 ARMLegalizerInfo::ARMLegalizerInfo(const ARMSubtarget &ST) : ST(ST) {

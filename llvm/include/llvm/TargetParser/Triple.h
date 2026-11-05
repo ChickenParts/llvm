@@ -1050,7 +1050,7 @@ public:
             getEnvironment() == Triple::GNUEABIHFT64 ||
             getEnvironment() == Triple::OpenHOS ||
             getEnvironment() == Triple::MuslEABIHF || isOSFuchsia() ||
-            isAndroid()) &&
+            isAndroid() || isOSChickenOS()) &&
            isOSBinFormatELF() && !isOSNetBSD();
   }
 

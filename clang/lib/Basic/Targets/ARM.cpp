@@ -237,6 +237,7 @@ ARMTargetInfo::ARMTargetInfo(const llvm::Triple &Triple,
   bool IsNetBSD = Triple.isOSNetBSD();
   bool IsHaiku = Triple.isOSHaiku();
   bool IsOHOS = Triple.isOHOSFamily();
+  bool IsChickenOS = Triple.isOSChickenOS();
 
   // FIXME: the isOSBinFormatMachO is a workaround for identifying a Darwin-like
   // environment where size_t is `unsigned long` rather than `unsigned int`
@@ -283,6 +284,9 @@ ARMTargetInfo::ARMTargetInfo(const llvm::Triple &Triple,
     setABI("apcs-gnu");
   } else if (Triple.isOSWindows()) {
     setABI("aapcs");
+  } else if (IsChickenOS) {
+    // ChickenOS on ARM is always EABI, whatever the environment (-gnu would otherwise pick APCS below).
+    setABI("aapcs-linux");
   } else {
     // Select the default based on the platform.
     switch (Triple.getEnvironment()) {

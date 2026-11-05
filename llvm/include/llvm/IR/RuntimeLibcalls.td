@@ -31,6 +31,8 @@ def IsWindowsArm64EC : LibcallPredicate<[{TT.isWindowsArm64EC()}]>;
 def IsAndroid : LibcallPredicate<[{TT.isAndroid()}]>;
 def IsGNUEnv : LibcallPredicate<[{TT.isGNUEnvironment()}]>;
 def IsOSFuchsia : LibcallPredicate<[{TT.isOSFuchsia()}]>;
+// ChickenOS on ARM is always EABI, with a libc: the GNU/musl EABI family.
+def IsOSChickenOS : LibcallPredicate<[{TT.isOSChickenOS()}]>;
 
 def IsTargetAEABI : LibcallPredicate<[{TT.isTargetAEABI()}]>;
 def IsTargetGNUAEABI : LibcallPredicate<[{TT.isTargetGNUAEABI()}]>;
@@ -59,7 +61,8 @@ def IsAAPCS_ABI : LibcallPredicate<[{isAAPCS_ABI(TT, ABIName)}]>;
 
 // A numbered EABI (4/5) rather than GNU, i.e. not GNU/Musl AEABI.
 def IsEABIVersion
-  : LibcallPredicate<[{!TT.isTargetGNUAEABI() && !TT.isTargetMuslAEABI()}]>;
+  : LibcallPredicate<[{!TT.isTargetGNUAEABI() && !TT.isTargetMuslAEABI() &&
+                         !TT.isOSChickenOS()}]>;
 
 def IsLongDoubleF128 : LibcallPredicate<[{LongDoubleFormat == LongDoubleFormat::IEEEquad}]>;
 def IsLongDoubleX87 : LibcallPredicate<[{LongDoubleFormat == LongDoubleFormat::X87DoubleExtended}]>;
@@ -2330,13 +2333,13 @@ def isTargetAEABIAndAAPCS_ABI
 
 defvar HasAEABILibcallsDag =
   (any_of IsTargetAEABI, IsTargetGNUAEABI, IsTargetMuslAEABI,
-          IsOSFuchsia, IsAndroid);
+          IsOSFuchsia, IsAndroid, IsOSChickenOS);
 
 def hasAEABILibcalls : RuntimeLibcallAvailability<HasAEABILibcallsDag>;
 
 def hasAEABILibcallsAndAAPCS_ABI : RuntimeLibcallAvailability<
   (all_of (any_of IsTargetAEABI, IsTargetGNUAEABI, IsTargetMuslAEABI,
-                  IsOSFuchsia, IsAndroid),
+                  IsOSFuchsia, IsAndroid, IsOSChickenOS),
           IsAAPCS_ABI)>;
 
 // if (isTargetMachO()) {
@@ -2730,7 +2733,7 @@ def AEABI45MemCalls : LibcallImpls<
   RuntimeLibcallAvailability<
     (all_of IsEABIVersion,
             (any_of IsTargetAEABI, IsTargetGNUAEABI, IsTargetMuslAEABI,
-                    IsOSFuchsia, IsAndroid),
+                    IsOSFuchsia, IsAndroid, IsOSChickenOS),
             IsAAPCS_ABI)>> {
   let CallingConv = ARM_AAPCS;
 }
