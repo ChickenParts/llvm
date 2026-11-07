@@ -179,6 +179,36 @@ void __clear_cache(void *start, void *end) {
 
   for (uintptr_t dword = start_dword; dword < end_dword; dword += dword_size)
     __asm__ volatile("flush %0" : : "r"(dword));
+#elif defined(__chickenos__) && (defined(__riscv) || defined(__m68k__))
+  // ChickenOS's own cache_sync(addr, len, flags) system call, number 0x307
+  // (ChickenOS docs/man/man2/cache_sync.2.md): neither CPU can make written
+  // code visible to instruction fetch from user mode on its own -- the 68040's
+  // CPUSH is privileged, and RISC-V's fence.i covers only the calling hart.
+  // Inlined, like the Linux paths above: the builtins cannot call into libc.
+  const unsigned long len = (unsigned long)((char *)end - (char *)start);
+#if defined(__riscv)
+  register void *a0 __asm("a0") = start;
+  register unsigned long a1 __asm("a1") = len;
+  register unsigned long a2 __asm("a2") = 0;
+  register long a7 __asm("a7") = 0x307;
+  __asm __volatile("ecall"
+                   : "+r"(a0)
+                   : "r"(a1), "r"(a2), "r"(a7)
+                   : "memory");
+  if (a0 != 0)
+    compilerrt_abort(); // cache_sync failed: the range is not mapped
+#else
+  register long d0 __asm("d0") = 0x307;
+  register void *d1 __asm("d1") = start;
+  register unsigned long d2 __asm("d2") = len;
+  register unsigned long d3 __asm("d3") = 0;
+  __asm __volatile("trap #0"
+                   : "+r"(d0)
+                   : "r"(d1), "r"(d2), "r"(d3)
+                   : "memory");
+  if (d0 != 0)
+    compilerrt_abort(); // cache_sync failed: the range is not mapped
+#endif
 #elif defined(__riscv) && defined(__linux__)
   // Inlined for the same reason as __ARM_NR_cacheflush above.
 #ifndef __NR_riscv_flush_icache
