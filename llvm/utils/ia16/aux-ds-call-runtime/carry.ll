@@ -28,3 +28,28 @@ define i16 @probe() addrspace(5) {
 attributes #0 = { "no_caller_saved_registers" "watcom_aux" "watcom_parm_regs"="si,ds" "watcom_value_regs"="bx,ds" }
 attributes #1 = { "no_caller_saved_registers" "watcom_aux" "watcom_modify_exact"="ds" }
 attributes #2 = { "no_caller_saved_registers" "watcom_aux" "watcom_parm_regs"="si,ds" "watcom_value_cf"="bool" }
+
+define x86_watcallcc i16 @callee_ds(ptr addrspace(3) %p, i16 %extra) addrspace(5) #3 {
+  %raw = ptrtoint ptr addrspace(3) %p to i32
+  %param_ok = icmp eq i32 %raw, 1073746484
+  %global = load volatile i16, ptr @resident
+  %global_ok = icmp eq i16 %global, 27227
+  %extra_ok = icmp eq i16 %extra, 13107
+  %both = and i1 %param_ok, %global_ok
+  %ok = and i1 %both, %extra_ok
+  %v = zext i1 %ok to i16
+  ret i16 %v
+}
+attributes #3 = { "no_caller_saved_registers" "watcom_aux" "watcom_parm_regs"="si,ds,ax" "ia16-loadds" "ia16-loadds-segment"="__resident_segment" }
+
+define x86_watcallcc i1 @callee_ds_cf(ptr addrspace(3) %p, i16 %flag) addrspace(5) #4 {
+  %raw = ptrtoint ptr addrspace(3) %p to i32
+  %param_ok = icmp eq i32 %raw, 1073746484
+  %global = load volatile i16, ptr @resident
+  %global_ok = icmp eq i16 %global, 27227
+  %set = icmp ne i16 %flag, 0
+  %both = and i1 %param_ok, %global_ok
+  %ok = and i1 %both, %set
+  ret i1 %ok
+}
+attributes #4 = { "no_caller_saved_registers" "watcom_aux" "watcom_parm_regs"="si,ds,ax" "watcom_value_cf"="bool" "ia16-loadds" "ia16-loadds-segment"="__resident_segment" }

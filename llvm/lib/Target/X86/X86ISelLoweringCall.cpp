@@ -2211,9 +2211,18 @@ SDValue X86TargetLowering::LowerFormalArguments(
   if (Subtarget.isIA16() && F.hasFnAttribute("watcom_parm_regs") &&
       (CallConv != CallingConv::X86_WatCall || IsVarArg))
     report_fatal_error("invalid IA16 aux parameter calling convention");
-  if (Subtarget.isIA16() && F.hasFnAttribute("watcom_parm_regs") &&
-      F.getFnAttribute("watcom_parm_regs").getValueAsString().contains("ds"))
-    report_fatal_error("IA16 auxiliary DS parameter definitions are not implemented");
+  bool HasAuxDSParam = Subtarget.isIA16() && F.hasFnAttribute("watcom_parm_regs") &&
+      F.getFnAttribute("watcom_parm_regs").getValueAsString().contains("ds");
+  if (HasAuxDSParam) {
+    if (!F.hasFnAttribute("watcom_aux") ||
+        !F.hasFnAttribute("no_caller_saved_registers") ||
+        !F.hasFnAttribute("ia16-loadds") || isIA16SavedRegisterFunction(F))
+      report_fatal_error("IA16 auxiliary DS parameter requires a resident DS policy");
+    Attribute Segment = F.getFnAttribute("ia16-loadds-segment");
+    if (Segment.isValid() && Segment.getValueAsString().empty())
+      report_fatal_error("IA16 selected data segment requires a linker symbol");
+    FuncInfo->setIA16AuxDSFrameIndex(MFI.CreateStackObject(2, Align(2), false));
+  }
 
   // Allocate shadow area for Win64.
   if (IsWin64)
@@ -2264,7 +2273,12 @@ SDValue X86TargetLowering::LowerFormalArguments(
 
     if (VA.isRegLoc()) {
       EVT RegVT = VA.getLocVT();
-      if (VA.needsCustom()) {
+      if (VA.getLocReg() == X86::DS && HasAuxDSParam) {
+        int FI = FuncInfo->getIA16AuxDSFrameIndex();
+        SDValue Ptr = DAG.getFrameIndex(FI, getPointerTy(DAG.getDataLayout(), 2));
+        ArgValue = DAG.getLoad(MVT::i16, dl, Chain, Ptr,
+                               MachinePointerInfo::getFixedStack(MF, FI));
+      } else if (VA.needsCustom()) {
         assert(
             VA.getValVT() == MVT::v64i1 &&
             "Currently the only custom case is when we split v64i1 to 2 regs");

@@ -1,5 +1,5 @@
 ; RUN: ulimit -c 0 && not --crash llc -mtriple=ia16-pc-msdos -mcpu=8086 < %s -o /dev/null 2>&1 | FileCheck %s
-; CHECK: LLVM ERROR: IA16 auxiliary DS parameter definitions are not implemented
+; CHECK: LLVM ERROR: IA16 auxiliary DS parameter requires a resident DS policy
 define x86_watcallcc void @definition(ptr addrspace(3) %p) #0 {
   ret void
 }

@@ -3,7 +3,7 @@ bits 16
 cpu 8086
 section .start
 global _start
-extern probe, resident, resident_far_segment, resident_far_offset
+extern probe, callee_ds, callee_ds_cf, resident, resident_far_segment, resident_far_offset
 _start:
   cli
   cld
@@ -30,6 +30,44 @@ _start:
   cmp ax, 0x2000
 %endif
   jne fail
+%ifdef CONTROL_ENTRY_DS
+  mov ax, 0x4001
+%else
+  mov ax, 0x4000
+%endif
+  mov ds, ax
+  mov si, 0x1234
+%ifdef CONTROL_ENTRY_AX
+  mov ax, 0x3332
+%else
+  mov ax, 0x3333
+%endif
+  call callee_ds
+  cmp ax, 1
+  jne fail
+  mov ax, ds
+  cmp ax, 0x4000
+  jne fail
+  mov si, 0x1234
+  mov ax, 1
+  call callee_ds_cf
+%ifdef CONTROL_ENTRY_CF
+  jc fail
+%else
+  jnc fail
+%endif
+  mov ax, ds
+  cmp ax, 0x4000
+  jne fail
+  mov si, 0x1234
+  xor ax, ax
+  call callee_ds_cf
+  jc fail
+  mov ax, ds
+  cmp ax, 0x4000
+  jne fail
+  mov ax, 0x2000
+  mov ds, ax
   mov al, 'P'
   out 0xe9, al
   xor al, al
