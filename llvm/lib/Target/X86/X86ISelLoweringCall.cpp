@@ -54,8 +54,8 @@ template <typename ArgTy>
 static void applyIA16AuxScalarParms(StringRef Contract, ArrayRef<ArgTy> Args,
                                     SmallVectorImpl<CCValAssign> &Locs) {
   SmallVector<StringRef, 6> Names;
-  Contract.split(Names, ',', -1, false);
-  if (Names.size() != Args.size() || Names.size() > 6)
+  Contract.split(Names, ',', -1, true);
+  if (Names.empty() || Names.size() != Args.size() || Names.size() > 6)
     report_fatal_error("invalid IA16 aux scalar parameter contract");
   SmallVector<MCPhysReg, 6> Used;
   for (unsigned I = 0; I != Names.size(); ++I) {
@@ -75,7 +75,7 @@ static void applyIA16AuxScalarParms(StringRef Contract, ArrayRef<ArgTy> Args,
 static void applyIA16AuxResultRegs(StringRef Contract,
                                    SmallVectorImpl<CCValAssign> &Locs) {
   SmallVector<StringRef, 2> Names;
-  Contract.split(Names, ',', -1, false);
+  Contract.split(Names, ',', -1, true);
   if (Names.size() != Locs.size() || Names.empty() || Names.size() > 2)
     report_fatal_error("invalid IA16 aux result register contract");
   SmallVector<MCPhysReg, 2> Used;
@@ -1000,6 +1000,11 @@ X86TargetLowering::LowerReturn(SDValue Chain, CallingConv::ID CallConv,
   CCState CCInfo(CallConv, isVarArg, MF, RVLocs, *DAG.getContext());
   CCInfo.AnalyzeReturn(*OutsPtr, RetCC_X86);
 
+  if (Subtarget.isIA16() &&
+      MF.getFunction().hasFnAttribute("watcom_value_dx") &&
+      MF.getFunction().hasFnAttribute("watcom_value_regs"))
+    report_fatal_error("conflicting IA16 aux result register contracts");
+
   // Open Watcom returns the words of a single 64-bit WatCall result in
   // little-endian order DX, CX, BX, AX. The generic IA-16 convention assigns
   // AX, DX, CX, BX, so remap only the four pieces of an original i64 result.
@@ -1397,7 +1402,8 @@ SDValue X86TargetLowering::LowerCallResult(
     SDValue Chain, SDValue InGlue, CallingConv::ID CallConv, bool isVarArg,
     const SmallVectorImpl<ISD::InputArg> &Ins, const SDLoc &dl,
     SelectionDAG &DAG, SmallVectorImpl<SDValue> &InVals,
-    uint32_t *RegMask, bool IsWatcomValueDX, StringRef WatcomValueRegs) const {
+    uint32_t *RegMask, bool IsWatcomValueDX,
+    std::optional<StringRef> WatcomValueRegs) const {
 
   const TargetRegisterInfo *TRI = Subtarget.getRegisterInfo();
   // Assign locations to each value returned by this call.
@@ -1425,6 +1431,9 @@ SDValue X86TargetLowering::LowerCallResult(
                  *DAG.getContext());
   CCInfo.AnalyzeCallResult(*InsPtr, RetCC_X86);
 
+  if (Subtarget.isIA16() && IsWatcomValueDX && WatcomValueRegs)
+    report_fatal_error("conflicting IA16 aux result register contracts");
+
   // Match Open Watcom's little-endian DX, CX, BX, AX result order for one
   // direct 64-bit WatCall result. Leave other return shapes and conventions
   // on the generic IA-16 layout.
@@ -1451,8 +1460,8 @@ SDValue X86TargetLowering::LowerCallResult(
       RVLocs[0].isRegLoc() && RVLocs[0].getLocReg() == X86::AX &&
       RVLocs[0].getValVT() == MVT::i16)
     RVLocs[0].convertToReg(X86::DX);
-  if (Subtarget.isIA16() && !WatcomValueRegs.empty())
-    applyIA16AuxResultRegs(WatcomValueRegs, RVLocs);
+  if (Subtarget.isIA16() && WatcomValueRegs)
+    applyIA16AuxResultRegs(*WatcomValueRegs, RVLocs);
 
   SmallVector<SDValue, 8> ResultParts;
 
@@ -2110,6 +2119,9 @@ SDValue X86TargetLowering::LowerFormalArguments(
   // Assign locations to all of the incoming arguments.
   SmallVector<CCValAssign, 16> ArgLocs;
   CCState CCInfo(CallConv, IsVarArg, MF, ArgLocs, *DAG.getContext());
+  if (Subtarget.isIA16() && F.hasFnAttribute("watcom_parm_regs") &&
+      (CallConv != CallingConv::X86_WatCall || IsVarArg))
+    report_fatal_error("invalid IA16 aux parameter calling convention");
 
   // Allocate shadow area for Win64.
   if (IsWin64)
@@ -2567,6 +2579,9 @@ X86TargetLowering::LowerCall(TargetLowering::CallLoweringInfo &CLI,
   // Analyze operands of the call, assigning locations to each operand.
   SmallVector<CCValAssign, 16> ArgLocs;
   CCState CCInfo(CallConv, isVarArg, MF, ArgLocs, *DAG.getContext());
+  if (Subtarget.isIA16() && CB && CB->hasFnAttr("watcom_parm_regs") &&
+      (CallConv != CallingConv::X86_WatCall || isVarArg))
+    report_fatal_error("invalid IA16 aux parameter calling convention");
 
   // Allocate shadow area for Win64.
   if (IsWin64)
@@ -3284,8 +3299,8 @@ X86TargetLowering::LowerCall(TargetLowering::CallLoweringInfo &CLI,
                          InVals, RegMask,
                          CB && CB->hasFnAttr("watcom_value_dx"),
                          CB && CB->hasFnAttr("watcom_value_regs")
-                             ? CB->getFnAttr("watcom_value_regs").getValueAsString()
-                             : StringRef());
+                             ? std::optional<StringRef>(CB->getFnAttr("watcom_value_regs").getValueAsString())
+                             : std::nullopt);
 }
 
 //===----------------------------------------------------------------------===//
