@@ -61,7 +61,7 @@ IA16::IA16(Ctx &ctx) : TargetInfo(ctx) {
 static bool isUndefinedSegmentAux(RelType type, const Symbol &sym) {
   return sym.isUndefined() && sym.getName().ends_with("!") &&
          (type == R_386_SUB16 || type == R_386_SUB32 ||
-          type == R_386_SEG16);
+          type == R_386_SEG16 || type == R_386_SEGRELATIVE);
 }
 
 static std::optional<uint64_t> getSyntheticSegmentBase(const Symbol &sym) {
@@ -618,7 +618,8 @@ void IA16::relocateAlloc(InputSection &sec, uint8_t *buf) const {
       continue;
     }
 
-    if (rel.type == R_386_SEG16 && rel.sym) {
+    if ((rel.type == R_386_SEG16 || rel.type == R_386_SEGRELATIVE) &&
+        rel.sym) {
       std::optional<uint64_t> fixedSelector;
       if (auto it = fixedSelectors.find(rel.sym); it != fixedSelectors.end()) {
         fixedSelector = it->second;
