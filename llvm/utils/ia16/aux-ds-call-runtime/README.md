@@ -4,7 +4,10 @@ This LLVM-level fixture calls an assembly routine with a far data argument in
 DS:SI and captures its DS:BX result. The assembly changes DS before returning;
 the caller checks the result, its original DS, and a global before and after
 the call. The guest runs with CS, resident DS, and SS in three distinct
-segments. Each model has a separate linked image. Near-data lanes initialize
+segments. Assembly also calls LLVM definitions that receive DS:SI, preserve
+an additional AX argument during resident DS setup, access the global, return
+an integer or CF, and restore the incoming DS. Each model has a separate linked
+image. Near-data lanes initialize
 2000:8000 (physical 0x28000); far-data lanes initialize 0800:0000 (physical
 0x08000). The linker script places the far segment marker and the object at
 the same paragraph-aligned linked address. The runner audits these addresses
@@ -19,5 +22,5 @@ ruby llvm/utils/ia16/aux-ds-call-runtime/run.rb \
 
 Ninja builds 8086-targeted objects at O0, O1 and O2 with machine verification.
 QEMU uses its 486 CPU model. The negative cases check the passed segment and
-the caller's DS restoration. This fixture does not test C definitions that
-receive or return DS, the source pragma interface, or LTO.
+the caller's DS restoration, entry DS, entry AX, and returned CF. This fixture
+does not test DS result definitions, the C pragma interface, or LTO.

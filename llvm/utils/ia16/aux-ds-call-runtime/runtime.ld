@@ -17,6 +17,7 @@ SECTIONS {
   .bss : { __bss_start = .; *(.bss) *(.bss.*) *(COMMON) __bss_end = .; } :data
   resident_far_segment = DEFINED("resident!") ? ("resident!" >> 4) : 0x2000;
   resident_far_offset = DEFINED("resident!") ? (resident - "resident!") : resident;
+  "__resident_segment!" = 0x20000;
   __bss_size = __bss_end - __bss_start;
   /DISCARD/ : { *(.eh_frame*) *(.comment*) *(.note*) }
 }
