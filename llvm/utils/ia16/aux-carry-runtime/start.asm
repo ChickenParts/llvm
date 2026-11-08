@@ -1,0 +1,123 @@
+; SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+bits 16
+cpu 8086
+section .start
+global _start
+extern cf_nonleaf, ax_cf_nonleaf, cf_far, probe, probe_far
+_start:
+  cli
+  cld
+  mov ax, cs
+  mov ds, ax
+  mov es, ax
+  mov ss, ax
+  mov sp, 0xff00
+  mov bx, 0x1234
+  mov cx, 0x5678
+  mov dx, 0x3579
+  mov si, 0x2468
+  mov di, 0x1357
+  mov ax, 1
+  call cf_nonleaf
+%ifdef CONTROL_CALLER
+  jc fail
+%else
+  jnc fail
+%endif
+  cmp bx, 0x1234
+  jne fail
+  cmp cx, 0x5678
+  jne fail
+  cmp dx, 0x3579
+  jne fail
+  cmp si, 0x2468
+  jne fail
+  cmp di, 0x1357
+  jne fail
+  xor ax, ax
+  call cf_nonleaf
+  jc fail
+  mov ax, 0xffff
+  mov dx, 1
+  call ax_cf_nonleaf
+  jnc fail
+  cmp ax, 0xffff
+  jne fail
+  mov ax, 0xffff
+  xor dx, dx
+  call ax_cf_nonleaf
+  jc fail
+  cmp ax, 0xffff
+  jne fail
+  mov ax, 1
+  push cs
+  call cf_far
+  jnc fail
+  xor ax, ax
+  push cs
+  call cf_far
+  jc fail
+  mov ax, asm_far_cf_set
+  mov dx, cs
+  call probe_far
+  cmp ax, 1
+  jne fail
+  mov ax, asm_far_cf_clear
+  mov dx, cs
+  call probe_far
+  test ax, ax
+  jnz fail
+  call probe
+  cmp ax, 1
+  jne fail
+  mov al, 'P'
+  out 0xe9, al
+  xor al, al
+  out 0xf4, al
+  jmp halt
+fail:
+  mov al, 'F'
+  out 0xe9, al
+  mov al, 1
+  out 0xf4, al
+halt:
+  hlt
+  jmp halt
+
+global helper
+helper:
+  push bp
+  mov bp, sp
+  mov ax, [ss:bp+4]
+  pop bp
+  ret
+
+global asm_cf_set, asm_cf_clear, asm_ax_cf_set, asm_ax_cf_clear
+asm_cf_set:
+%ifdef CONTROL_BOOL
+  clc
+%else
+  stc
+%endif
+  ret
+asm_cf_clear:
+  clc
+  ret
+asm_ax_cf_set:
+%ifdef CONTROL_AX
+  mov ax, 0xfffe
+%else
+  mov ax, 0xffff
+%endif
+  stc
+  ret
+asm_ax_cf_clear:
+  mov ax, 0xffff
+  clc
+  ret
+asm_far_cf_set:
+  stc
+  retf
+asm_far_cf_clear:
+  clc
+  retf

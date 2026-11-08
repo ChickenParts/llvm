@@ -960,6 +960,19 @@ X86TargetLowering::LowerReturn(SDValue Chain, CallingConv::ID CallConv,
   SmallVector<SDValue, 8> SplitOutVals;
   const SmallVectorImpl<ISD::OutputArg> *OutsPtr = &Outs;
   const SmallVectorImpl<SDValue> *OutValsPtr = &OutVals;
+  bool HasCarryResult = Subtarget.isIA16() &&
+                        MF.getFunction().hasFnAttribute("watcom_value_cf");
+  StringRef CarryKind = HasCarryResult
+      ? MF.getFunction().getFnAttribute("watcom_value_cf").getValueAsString()
+      : StringRef();
+  if (HasCarryResult && (isVarArg ||
+      !((CarryKind == "bool" && MF.getFunction().getReturnType()->isIntegerTy(1)) ||
+        (CarryKind == "axcf" && MF.getFunction().getReturnType()->isIntegerTy(32)))))
+    report_fatal_error("invalid IA16 aux carry result contract");
+  if (HasCarryResult && (MF.getFunction().hasFnAttribute("watcom_value_dx") ||
+                         MF.getFunction().hasFnAttribute("watcom_value_regs")))
+    report_fatal_error("conflicting IA16 aux result register contracts");
+  SDValue CarryResult;
   if (Subtarget.isIA16()) {
     for (unsigned I = 0, E = Outs.size(); I != E; ++I) {
       unsigned Parts = Outs[I].VT == MVT::i64 ? 4
@@ -996,6 +1009,20 @@ X86TargetLowering::LowerReturn(SDValue Chain, CallingConv::ID CallConv,
     }
     OutsPtr = &SplitOuts;
     OutValsPtr = &SplitOutVals;
+    if (HasCarryResult) {
+      if (CarryKind == "bool" && SplitOutVals.size() == 1) {
+        CarryResult = SplitOutVals[0];
+        SplitOuts.clear();
+        SplitOutVals.clear();
+      } else if (CarryKind == "axcf" && SplitOutVals.size() == 2) {
+        CarryResult = DAG.getNode(ISD::AND, dl, MVT::i16, SplitOutVals[1],
+                                  DAG.getConstant(1, dl, MVT::i16));
+        SplitOuts.pop_back();
+        SplitOutVals.pop_back();
+      } else {
+        report_fatal_error("invalid IA16 aux carry result shape");
+      }
+    }
   }
 
   SmallVector<CCValAssign, 16> RVLocs;
@@ -1227,6 +1254,20 @@ X86TargetLowering::LowerReturn(SDValue Chain, CallingConv::ID CallConv,
       else
         llvm_unreachable("Unexpected register class in CSRsViaCopy!");
     }
+  }
+
+  if (HasCarryResult) {
+    // NEG sets CF exactly when the normalized bit is nonzero. Glue it to
+    // the return and make EFLAGS live so later passes retain the result.
+    // IA16FrameLowering uses a flag-preserving frame-pointer epilogue here.
+    SDValue Bit = DAG.getZExtOrTrunc(CarryResult, dl, MVT::i16);
+    SmallVector<SDValue, 2> Ops{Bit};
+    if (Glue)
+      Ops.push_back(Glue);
+    SDNode *Neg = DAG.getMachineNode(X86::NEG16r, dl,
+                                     DAG.getVTList(MVT::i16, MVT::Glue), Ops);
+    Glue = SDValue(Neg, 1);
+    RetOps.push_back(DAG.getRegister(X86::EFLAGS, MVT::i16));
   }
 
   RetOps[0] = Chain;  // Update chain.
@@ -3261,6 +3302,38 @@ X86TargetLowering::LowerCall(TargetLowering::CallLoweringInfo &CLI,
   DAG.addNoMergeSiteInfo(Chain.getNode(), CLI.NoMerge);
   DAG.addCallSiteInfo(Chain.getNode(), std::move(CSInfo));
 
+  SDValue CarryResult;
+  SDValue CarryLow;
+  StringRef CarryKind;
+  // Capture CF before CALLSEQ_END: caller stack cleanup may change flags.
+  // The IA16 pseudo expands without SETcc, which is unavailable on 8086.
+  if (Subtarget.isIA16() && CB && CB->hasFnAttr("watcom_value_cf")) {
+    CarryKind = CB->getFnAttr("watcom_value_cf").getValueAsString();
+    if (CB->hasFnAttr("watcom_value_dx") || CB->hasFnAttr("watcom_value_regs"))
+      report_fatal_error("conflicting IA16 aux result register contracts");
+    if (isVarArg || !((CarryKind == "bool" && CB->getType()->isIntegerTy(1) &&
+           Ins.size() == 1) ||
+          (CarryKind == "axcf" && CB->getType()->isIntegerTy(32))))
+      report_fatal_error("invalid IA16 aux carry result contract");
+    if (CarryKind == "axcf") {
+      // The flag-materialization pseudo splits the block and may use AL.
+      // Save AX as a virtual register first, without changing flags.
+      CarryLow = DAG.getCopyFromReg(Chain, dl, X86::AX, MVT::i16, InGlue);
+      Chain = CarryLow.getValue(1);
+      InGlue = CarryLow.getValue(2);
+      if (RegMask) {
+        const TargetRegisterInfo *TRI = Subtarget.getRegisterInfo();
+        for (MCRegAliasIterator AI(X86::AX, TRI, true); AI.isValid(); ++AI)
+          RegMask[*AI / 32] &= ~(1u << (*AI % 32));
+      }
+    }
+    SDNode *Set = DAG.getMachineNode(
+        X86::SETCC_IA16, dl, DAG.getVTList(MVT::i8, MVT::Glue),
+        {DAG.getTargetConstant(X86::COND_B, dl, MVT::i8), InGlue});
+    CarryResult = SDValue(Set, 0);
+    InGlue = SDValue(Set, 1);
+  }
+
   // Save heapallocsite metadata.
   if (CLI.CB)
     if (MDNode *HeapAlloc = CLI.CB->getMetadata("heapallocsite"))
@@ -3293,6 +3366,22 @@ X86TargetLowering::LowerCall(TargetLowering::CallLoweringInfo &CLI,
         break;
       }
     }
+
+  if (CarryResult) {
+    if (CarryKind == "bool") {
+      InVals.push_back(DAG.getZExtOrTrunc(CarryResult, dl, Ins[0].VT));
+      return Chain;
+    }
+    SDValue High = DAG.getZExtOrTrunc(CarryResult, dl, MVT::i16);
+    if (Ins.size() == 1 && Ins[0].VT == MVT::i32)
+      InVals.push_back(DAG.getNode(ISD::BUILD_PAIR, dl, MVT::i32, CarryLow, High));
+    else if (Ins.size() == 2 && Ins[0].VT == MVT::i16 && Ins[1].VT == MVT::i16) {
+      InVals.push_back(CarryLow);
+      InVals.push_back(High);
+    } else
+      report_fatal_error("invalid IA16 aux carry result shape");
+    return Chain;
+  }
 
   // Handle result values, copying them out of physregs into vregs that we
   // return. Watcom value [dx] arrives in DX; the call site carries the
