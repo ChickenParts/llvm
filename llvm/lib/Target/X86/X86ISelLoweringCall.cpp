@@ -1099,9 +1099,18 @@ X86TargetLowering::LowerReturn(SDValue Chain, CallingConv::ID CallConv,
 
   bool HasExact = Subtarget.isIA16() &&
                   MF.getFunction().hasFnAttribute("watcom_modify_exact");
-  if (Subtarget.isIA16() && MF.getFunction().hasFnAttribute("watcom_value_regs") &&
-      MF.getFunction().getFnAttribute("watcom_value_regs").getValueAsString().contains("ds"))
-    report_fatal_error("IA16 auxiliary DS result definitions are not implemented");
+  bool HasDSResult = Subtarget.isIA16() && MF.getFunction().hasFnAttribute("watcom_value_regs") &&
+      MF.getFunction().getFnAttribute("watcom_value_regs").getValueAsString().contains("ds");
+  bool PreserveDSResult = HasDSResult && HasExact &&
+      !MF.getFunction().getFnAttribute("watcom_modify_exact").getValueAsString().contains("ds");
+  if (HasDSResult &&
+      (!MF.getFunction().hasFnAttribute("watcom_aux") ||
+       !MF.getFunction().hasFnAttribute("no_caller_saved_registers") ||
+       !MF.getFunction().getFnAttribute("watcom_value_regs").getValueAsString().ends_with(",ds") ||
+       !MF.getFunction().getReturnType()->isPointerTy() ||
+       (MF.getFunction().getReturnType()->getPointerAddressSpace() != 0 &&
+        MF.getFunction().getReturnType()->getPointerAddressSpace() != 3)))
+    report_fatal_error("invalid IA16 auxiliary DS result contract");
   if (HasExact) {
     if (!MF.getFunction().hasFnAttribute("watcom_aux") ||
         MF.getFunction().hasFnAttribute("watcom_modify_si"))
@@ -1109,19 +1118,20 @@ X86TargetLowering::LowerReturn(SDValue Chain, CallingConv::ID CallConv,
     (void)parseIA16AuxExact(MF.getFunction()
                                 .getFnAttribute("watcom_modify_exact")
                                 .getValueAsString());
-    if (MF.getFunction().getFnAttribute("watcom_modify_exact")
-            .getValueAsString().contains("ds"))
+    if (!HasDSResult && MF.getFunction().getFnAttribute("watcom_modify_exact")
+                            .getValueAsString().contains("ds"))
       report_fatal_error("IA16 auxiliary DS modify definitions are not implemented");
   }
 
   SmallVector<std::pair<Register, SDValue>, 4> RetVals;
+  SDValue DSResult;
   for (unsigned I = 0, OutsIndex = 0, E = RVLocs.size(); I != E;
        ++I, ++OutsIndex) {
     CCValAssign &VA = RVLocs[I];
     assert(VA.isRegLoc() && "Can only return in registers!");
 
     // Add the register to the CalleeSaveDisableRegs list.
-    if (ShouldDisableCalleeSavedRegister && !HasExact)
+    if (ShouldDisableCalleeSavedRegister && !HasExact && VA.getLocReg() != X86::DS)
       MF.getRegInfo().disableCalleeSavedRegister(VA.getLocReg());
 
     SDValue ValToCopy = (*OutValsPtr)[OutsIndex];
@@ -1191,7 +1201,10 @@ X86TargetLowering::LowerReturn(SDValue Chain, CallingConv::ID CallConv,
       }
     }
 
-    if (VA.needsCustom()) {
+    if (HasDSResult && VA.getLocReg() == X86::DS) {
+      if (!PreserveDSResult)
+        DSResult = ValToCopy;
+    } else if (VA.needsCustom()) {
       assert(VA.getValVT() == MVT::v64i1 &&
              "Currently the only custom case is when we split v64i1 to 2 regs");
 
@@ -1311,6 +1324,8 @@ X86TargetLowering::LowerReturn(SDValue Chain, CallingConv::ID CallConv,
     SDValue Bit = DAG.getZExtOrTrunc(CarryResult, dl, MVT::i16);
     RetOps.insert(RetOps.begin() + 2, Bit);
   }
+  if (DSResult)
+    RetOps.insert(RetOps.begin() + 2, DSResult);
 
   RetOps[0] = Chain;  // Update chain.
 
@@ -2213,6 +2228,10 @@ SDValue X86TargetLowering::LowerFormalArguments(
     report_fatal_error("invalid IA16 aux parameter calling convention");
   bool HasAuxDSParam = Subtarget.isIA16() && F.hasFnAttribute("watcom_parm_regs") &&
       F.getFnAttribute("watcom_parm_regs").getValueAsString().contains("ds");
+  bool PreserveAuxDSResult = Subtarget.isIA16() && F.hasFnAttribute("watcom_value_regs") &&
+      F.getFnAttribute("watcom_value_regs").getValueAsString().contains("ds") &&
+      F.hasFnAttribute("watcom_modify_exact") &&
+      !F.getFnAttribute("watcom_modify_exact").getValueAsString().contains("ds");
   if (HasAuxDSParam) {
     if (!F.hasFnAttribute("watcom_aux") ||
         !F.hasFnAttribute("no_caller_saved_registers") ||
@@ -2221,8 +2240,9 @@ SDValue X86TargetLowering::LowerFormalArguments(
     Attribute Segment = F.getFnAttribute("ia16-loadds-segment");
     if (Segment.isValid() && Segment.getValueAsString().empty())
       report_fatal_error("IA16 selected data segment requires a linker symbol");
-    FuncInfo->setIA16AuxDSFrameIndex(MFI.CreateStackObject(2, Align(2), false));
   }
+  if (HasAuxDSParam || PreserveAuxDSResult)
+    FuncInfo->setIA16AuxDSFrameIndex(MFI.CreateStackObject(2, Align(2), false));
 
   // Allocate shadow area for Win64.
   if (IsWin64)

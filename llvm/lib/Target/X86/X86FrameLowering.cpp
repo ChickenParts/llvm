@@ -68,6 +68,17 @@ static bool hasIA16AuxDSParam(const Function &F) {
   return Params.isValid() && Params.getValueAsString().contains("ds");
 }
 
+static bool hasIA16AuxDSResult(const Function &F) {
+  Attribute Result = F.getFnAttribute("watcom_value_regs");
+  return Result.isValid() && Result.getValueAsString().contains("ds");
+}
+
+static bool preserveIA16AuxDSResult(const Function &F) {
+  Attribute Exact = F.getFnAttribute("watcom_modify_exact");
+  return hasIA16AuxDSResult(F) && Exact.isValid() &&
+         !Exact.getValueAsString().contains("ds");
+}
+
 // Keep the private-stack contract fail-closed in the backend as well as in
 // Clang.  Hand-written IR and MIR can bypass Sema, and an assertion here
 // would turn malformed metadata into an opaque release-build crash later in
@@ -363,7 +374,8 @@ bool X86FrameLowering::hasFPImpl(const MachineFunction &MF) const {
     // The IA16 frame-pointer path restores SP with a flag-preserving LEA.
     if (MF.getFunction().hasFnAttribute("watcom_value_cf"))
       return true;
-    if (hasIA16AuxDSParam(MF.getFunction()))
+    if (hasIA16AuxDSParam(MF.getFunction()) ||
+        hasIA16AuxDSResult(MF.getFunction()))
       return true;
     if (preserveIA16AuxES(MF.getFunction()))
       return true;
@@ -3113,10 +3125,11 @@ void X86FrameLowering::emitPrologue(MachineFunction &MF,
         .addReg(X86::SS).addReg(X86::DS)
         .setMIFlag(MachineInstr::FrameSetup);
     Attribute Segment = Fn.getFnAttribute("ia16-loadds-segment");
-    if (Segment.isValid()) {
+    if (hasIA16AuxDSParam(Fn) && Segment.isValid()) {
       // The selector setup borrows AX even when the body has no AX live-in.
       // Preserve its architectural entry value for the auxiliary contract.
-      MBB.addLiveIn(X86::AX);
+      if (!MBB.isLiveIn(X86::AX))
+        MBB.addLiveIn(X86::AX);
       BuildMI(MBB, MBBI, DL, TII.get(X86::PUSH16r)).addReg(X86::AX)
           .setMIFlag(MachineInstr::FrameSetup);
       BuildMI(MBB, MBBI, DL, TII.get(X86::MOV16ri), X86::AX)
@@ -3127,7 +3140,7 @@ void X86FrameLowering::emitPrologue(MachineFunction &MF,
           .setMIFlag(MachineInstr::FrameSetup);
       BuildMI(MBB, MBBI, DL, TII.get(X86::POP16r), X86::AX)
           .setMIFlag(MachineInstr::FrameSetup);
-    } else {
+    } else if (hasIA16AuxDSParam(Fn)) {
       BuildMI(MBB, MBBI, DL, TII.get(X86::PUSHCS16))
           .setMIFlag(MachineInstr::FrameSetup);
       BuildMI(MBB, MBBI, DL, TII.get(X86::POPDS16))
@@ -3451,7 +3464,16 @@ void X86FrameLowering::emitEpilogue(MachineFunction &MF,
     Terminator->removeOperand(1);
     Terminator->addOperand(MachineOperand::CreateReg(X86::EFLAGS, false, true));
   }
-  if (IsIA16 && X86FI->getIA16AuxDSFrameIndex() >= 0) {
+  if (IsIA16 && hasIA16AuxDSResult(MF.getFunction()) &&
+      !preserveIA16AuxDSResult(MF.getFunction())) {
+    if (Terminator == MBB.end() || Terminator->getOpcode() != X86::RET ||
+        Terminator->getNumOperands() < 2 || !Terminator->getOperand(1).isReg())
+      report_fatal_error("invalid IA16 auxiliary DS return");
+    Register Result = Terminator->getOperand(1).getReg();
+    BuildMI(MBB, FirstCSPop, DL, TII.get(X86::MOV16sr), X86::DS).addReg(Result);
+    Terminator->removeOperand(1);
+    Terminator->addOperand(MachineOperand::CreateReg(X86::DS, false, true));
+  } else if (IsIA16 && X86FI->getIA16AuxDSFrameIndex() >= 0) {
     Register Base;
     auto Ref = getFrameIndexReference(MF, X86FI->getIA16AuxDSFrameIndex(), Base);
     if (Base != X86::BP || Ref.getScalable())
@@ -3459,6 +3481,8 @@ void X86FrameLowering::emitEpilogue(MachineFunction &MF,
     BuildMI(MBB, FirstCSPop, DL, TII.get(X86::MOV16sm), X86::DS)
         .addReg(Base).addImm(1).addReg(X86::NoRegister).addImm(Ref.getFixed())
         .addReg(X86::SS).setMIFlag(MachineInstr::FrameDestroy);
+    if (hasIA16AuxDSResult(MF.getFunction()))
+      Terminator->addOperand(MachineOperand::CreateReg(X86::DS, false, true));
   }
   if (IsIA16 && preserveIA16AuxES(MF.getFunction())) {
     auto Pop = BuildMI(MBB, FirstCSPop, DL, TII.get(X86::POPES16))
@@ -4072,6 +4096,13 @@ bool X86FrameLowering::spillCalleeSavedRegisters(
     if (isIA16PrivateStackEntry(MF.getFunction()) &&
         (Reg == X86::AX || Reg == X86::SI)) {
       MBB.addLiveIn(Reg);
+      return false;
+    }
+    if (STI.isIA16() && hasIA16AuxDSParam(MF.getFunction()) &&
+        MF.getFunction().hasFnAttribute("ia16-loadds-segment") &&
+        Reg == X86::AX) {
+      if (!MBB.isLiveIn(Reg))
+        MBB.addLiveIn(Reg);
       return false;
     }
     // Do not set a kill flag on values that are also marked as live-in. This
@@ -5067,7 +5098,8 @@ bool X86FrameLowering::canUseAsEpilogue(const MachineBasicBlock &MBB) const {
 }
 
 bool X86FrameLowering::enableShrinkWrapping(const MachineFunction &MF) const {
-  if (STI.isIA16() && hasIA16AuxDSParam(MF.getFunction()))
+  if (STI.isIA16() && (hasIA16AuxDSParam(MF.getFunction()) ||
+                       hasIA16AuxDSResult(MF.getFunction())))
     return false;
   // Every CF-result return must pass through frame lowering so its result bit
   // is turned into carry after stack-protector control flow has been formed.
