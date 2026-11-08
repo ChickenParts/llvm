@@ -6,6 +6,7 @@ declare x86_watcallcc i1 @asm_cf_set() addrspace(5) #0
 declare x86_watcallcc i1 @asm_cf_clear() addrspace(5) #0
 declare x86_watcallcc i32 @asm_ax_cf_set() addrspace(5) #1
 declare x86_watcallcc i32 @asm_ax_cf_clear() addrspace(5) #1
+declare x86_watcallcc i16 @asm_exact_ax(i16) addrspace(5) #2
 
 define x86_watcallcc i1 @cf_nonleaf(i16 %v) addrspace(5) #0 {
   %slot = alloca i16, addrspace(2)
@@ -42,19 +43,33 @@ define x86_watcallcc i16 @probe_far(i32 %raw) addrspace(5) {
   ret i16 %r
 }
 
+define x86_watcallcc i16 @exact_impl(i16 %v) addrspace(5) #2 {
+  %ignored = call i16 asm sideeffect "incw $0", "={bx},0"(i16 %v)
+  %r = add i16 %v, 1
+  ret i16 %r
+}
+
 define i16 @probe() addrspace(5) {
   %a = call x86_watcallcc addrspace(5) i1 @asm_cf_set() #0
   %b = call x86_watcallcc addrspace(5) i1 @asm_cf_clear() #0
   %c = call x86_watcallcc addrspace(5) i32 @asm_ax_cf_set() #1
   %d = call x86_watcallcc addrspace(5) i32 @asm_ax_cf_clear() #1
+  %seed = call i16 asm sideeffect "movw $$0x1234, $0", "={bx}"()
+  %e = call x86_watcallcc addrspace(5) i16 @asm_exact_ax(i16 %seed) #2
+  %after = call i16 asm sideeffect "movw $1, $0", "={ax},{bx}"(i16 %seed)
   %x = xor i1 %b, true
   %eqc = icmp eq i32 %c, 131071
   %eqd = icmp eq i32 %d, 65535
   %ab = and i1 %a, %x
   %cd = and i1 %eqc, %eqd
-  %ok = and i1 %ab, %cd
+  %eqe = icmp eq i16 %e, 4661
+  %eqa = icmp eq i16 %after, 4660
+  %ef = and i1 %eqe, %eqa
+  %abcd = and i1 %ab, %cd
+  %ok = and i1 %abcd, %ef
   %ret = zext i1 %ok to i16
   ret i16 %ret
 }
 attributes #0 = { "no_caller_saved_registers" "watcom_aux" "watcom_value_cf"="bool" }
 attributes #1 = { "no_caller_saved_registers" "watcom_aux" "watcom_value_cf"="axcf" }
+attributes #2 = { "no_caller_saved_registers" "watcom_aux" "watcom_parm_regs"="bx" "watcom_modify_exact"="ax" }

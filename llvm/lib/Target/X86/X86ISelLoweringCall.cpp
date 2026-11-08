@@ -95,6 +95,26 @@ static void applyIA16AuxResultRegs(StringRef Contract,
   }
 }
 
+static SmallVector<MCPhysReg, 6> parseIA16AuxExact(StringRef Contract) {
+  SmallVector<MCPhysReg, 6> Result;
+  if (Contract.empty())
+    return Result;
+  SmallVector<StringRef, 6> Names;
+  Contract.split(Names, ',', -1, true);
+  for (StringRef Name : Names) {
+    MCPhysReg Reg = StringSwitch<MCPhysReg>(Name)
+                        .Case("ax", X86::AX).Case("bx", X86::BX)
+                        .Case("cx", X86::CX).Case("dx", X86::DX)
+                        .Case("si", X86::SI).Case("di", X86::DI)
+                        .Case("es", X86::ES)
+                        .Default(0);
+    if (!Reg || llvm::is_contained(Result, Reg))
+      report_fatal_error("invalid IA16 aux exact modify contract");
+    Result.push_back(Reg);
+  }
+  return Result;
+}
+
 static unsigned getIA16CallAddressSpace(
     const TargetLowering::CallLoweringInfo &CLI, SDValue Callee) {
   if (CLI.CB)
@@ -1066,6 +1086,21 @@ X86TargetLowering::LowerReturn(SDValue Chain, CallingConv::ID CallConv,
         MF.getFunction().getFnAttribute("watcom_value_regs").getValueAsString(),
         RVLocs);
 
+  bool HasExact = Subtarget.isIA16() &&
+                  MF.getFunction().hasFnAttribute("watcom_modify_exact");
+  SmallVector<MCPhysReg, 6> ExactRegs;
+  if (HasExact) {
+    if (!MF.getFunction().hasFnAttribute("watcom_aux") ||
+        MF.getFunction().hasFnAttribute("watcom_modify_si"))
+      report_fatal_error("invalid IA16 aux exact modify contract");
+    ExactRegs = parseIA16AuxExact(MF.getFunction()
+                                      .getFnAttribute("watcom_modify_exact")
+                                      .getValueAsString());
+    for (const CCValAssign &VA : RVLocs)
+      if (!VA.isRegLoc() || !llvm::is_contained(ExactRegs, VA.getLocReg()))
+        report_fatal_error("IA16 aux exact definition must list result registers");
+  }
+
   SmallVector<std::pair<Register, SDValue>, 4> RetVals;
   for (unsigned I = 0, OutsIndex = 0, E = RVLocs.size(); I != E;
        ++I, ++OutsIndex) {
@@ -1073,7 +1108,7 @@ X86TargetLowering::LowerReturn(SDValue Chain, CallingConv::ID CallConv,
     assert(VA.isRegLoc() && "Can only return in registers!");
 
     // Add the register to the CalleeSaveDisableRegs list.
-    if (ShouldDisableCalleeSavedRegister)
+    if (ShouldDisableCalleeSavedRegister && !HasExact)
       MF.getRegInfo().disableCalleeSavedRegister(VA.getLocReg());
 
     SDValue ValToCopy = (*OutValsPtr)[OutsIndex];
@@ -2409,15 +2444,22 @@ SDValue X86TargetLowering::LowerFormalArguments(
     }
   }
 
-  if (shouldDisableArgRegFromCSR(CallConv) ||
+  bool HasExact = Subtarget.isIA16() && F.hasFnAttribute("watcom_modify_exact");
+  if (!HasExact && (shouldDisableArgRegFromCSR(CallConv) ||
       F.hasFnAttribute("no_caller_saved_registers") ||
-      (Subtarget.isIA16() && CallConv == CallingConv::X86_WatCall)) {
+      (Subtarget.isIA16() && CallConv == CallingConv::X86_WatCall))) {
     MachineRegisterInfo &MRI = MF.getRegInfo();
     for (std::pair<MCRegister, Register> Pair : MRI.liveins())
       MRI.disableCalleeSavedRegister(Pair.first);
   }
 
-  if (Subtarget.isIA16() && F.hasFnAttribute("watcom_aux")) {
+  if (HasExact) {
+    if (!F.hasFnAttribute("watcom_aux") || F.hasFnAttribute("watcom_modify_si"))
+      report_fatal_error("invalid IA16 aux exact modify contract");
+    for (MCPhysReg Reg : parseIA16AuxExact(
+             F.getFnAttribute("watcom_modify_exact").getValueAsString()))
+      MF.getRegInfo().disableCalleeSavedRegister(Reg);
+  } else if (Subtarget.isIA16() && F.hasFnAttribute("watcom_aux")) {
     // Watcom permits its nominal result register to change even for void.
     MF.getRegInfo().disableCalleeSavedRegister(
         F.hasFnAttribute("watcom_value_dx") ? X86::DX : X86::AX);
@@ -3201,8 +3243,13 @@ X86TargetLowering::LowerCall(TargetLowering::CallLoweringInfo &CLI,
   // from the reg mask. Create a new RegMask for such calling conventions.
   // RegMask for calling conventions that disable only return registers (e.g.
   // preserve_most) will be modified later in LowerCallResult.
-  bool ShouldDisableArgRegs = shouldDisableArgRegFromCSR(CallConv) || HasNCSR ||
-                              UseDynamicWatCallMask;
+  bool HasExact = Subtarget.isIA16() && CB && CB->hasFnAttr("watcom_modify_exact");
+  if (HasExact && (!CB->hasFnAttr("watcom_aux") ||
+                   !CB->hasFnAttr("no_caller_saved_registers") ||
+                   CB->hasFnAttr("watcom_modify_si")))
+    report_fatal_error("invalid IA16 aux exact modify contract");
+  bool ShouldDisableArgRegs = !HasExact &&
+      (shouldDisableArgRegFromCSR(CallConv) || HasNCSR || UseDynamicWatCallMask);
   if (ShouldDisableArgRegs || shouldDisableRetRegFromCSR(CallConv) ||
       Subtarget.isIA16()) {
     const TargetRegisterInfo *TRI = Subtarget.getRegisterInfo();
@@ -3213,7 +3260,7 @@ X86TargetLowering::LowerCall(TargetLowering::CallLoweringInfo &CLI,
     memcpy(RegMask, Mask, sizeof(RegMask[0]) * RegMaskSize);
 
     // Void Watcom calls may still clobber the nominal result register.
-    if (Subtarget.isIA16() && CB && CB->hasFnAttr("watcom_aux")) {
+    if (Subtarget.isIA16() && CB && CB->hasFnAttr("watcom_aux") && !HasExact) {
       MCRegister Result = CB->hasFnAttr("watcom_value_dx") ? X86::DX : X86::AX;
       for (MCRegAliasIterator AI(Result, TRI, true); AI.isValid(); ++AI)
         RegMask[*AI / 32] &= ~(1u << (*AI % 32));
@@ -3225,6 +3272,11 @@ X86TargetLowering::LowerCall(TargetLowering::CallLoweringInfo &CLI,
     if (Subtarget.isIA16() && CB && CB->hasFnAttr("watcom_modify_si"))
       for (MCRegAliasIterator AI(X86::SI, TRI, true); AI.isValid(); ++AI)
         RegMask[*AI / 32] &= ~(1u << (*AI % 32));
+    if (HasExact)
+      for (MCPhysReg Reg : parseIA16AuxExact(
+               CB->getFnAttr("watcom_modify_exact").getValueAsString()))
+        for (MCRegAliasIterator AI(Reg, TRI, true); AI.isValid(); ++AI)
+          RegMask[*AI / 32] &= ~(1u << (*AI % 32));
 
     // Make sure all sub registers of the argument registers are reset
     // in the RegMask.
