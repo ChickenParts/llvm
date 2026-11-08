@@ -1,10 +1,9 @@
 #!/usr/bin/env ruby
 # SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 require 'fileutils'
-require 'pathname'
 require 'shellwords'
 
-abort 'usage: run.rb TOOLCHAIN_BIN OUTPUT_DIR' unless ARGV.size == 2
+abort 'usage: run.rb TOOLCHAIN_BIN EMPTY_OUTPUT_DIR' unless ARGV.size == 2
 bin, output = ARGV.map { |x| File.expand_path(x) }
 here = File.realpath(__dir__)
 flags = File.realpath(File.join(here, '../flags-runtime'))
@@ -18,24 +17,36 @@ tool = ->(s) { sh.call(File.join(bin, s)) }
 lines = [
   'rule nasm', '  command = nasm -f elf32 $flags $in -o $out',
   'rule boot', '  command = nasm -f bin $in -o $out',
-  'rule cc', "  command = #{tool.call('clang')} --target=ia16-none-elf -march=8086 -mmemory-model=small -fstack-protector-all -O1 -fno-omit-frame-pointer $flags -c $in -o $out",
+  'rule cc', "  command = #{tool.call('clang')} --target=ia16-none-elf -march=8086 -mmemory-model=$model -fstack-protector-all -O1 -fno-omit-frame-pointer $flags -c $in -o $out",
   'rule link', "  command = #{tool.call('ld.lld')} -m elf_ia16 -T #{sh.call(File.join(here, 'runtime.ld'))} $in -o $out",
   'rule objcopy', "  command = #{tool.call('llvm-objcopy')} -O binary $in $out",
   'rule pack', "  command = ruby #{sh.call(File.join(flags, 'pack-floppy.rb'))} boot.bin $in $out",
-  "build boot.bin: boot #{escape.call(File.join(flags, 'boot.asm'))}",
-  "build good-start.o: nasm #{path.call('start.asm')}",
-  "build bad-start.o: nasm #{path.call('start.asm')}", '  flags = -DCORRUPT',
-  "build good.o: cc #{path.call('fixture.c')}",
-  "build bad.o: cc #{path.call('fixture.c')}", '  flags = -DCORRUPT'
+  "build boot.bin: boot #{escape.call(File.join(flags, 'boot.asm'))}"
 ]
-%w[good bad].each do |case_name|
-  lines += ["build #{case_name}.elf: link #{case_name}-start.o #{case_name}.o",
-            "build #{case_name}.bin: objcopy #{case_name}.elf",
-            "build #{case_name}.img: pack #{case_name}.bin | boot.bin"]
+cases = []
+%w[tiny small medium compact large].each do |model|
+  far_code = %w[medium large].include?(model)
+  far_data = %w[compact large].include?(model)
+  (far_data ? %w[good low high] : %w[good low]).each do |mode|
+    name = "#{model}-#{mode}"
+    cases << name
+    defines = []
+    defines << '-DFAR_CODE' if far_code
+    defines << '-DFAR_DATA' if far_data
+    defines << '-DCORRUPT' unless mode == 'good'
+    defines << '-DCORRUPT_HIGH' if mode == 'high'
+    lines += ["build #{name}-start.o: nasm #{path.call('start.asm')}",
+              "  flags = #{defines.join(' ')}",
+              "build #{name}.o: cc #{path.call('fixture.c')}",
+              "  model = #{model}", "  flags = #{defines.join(' ')}",
+              "build #{name}.elf: link #{name}-start.o #{name}.o",
+              "build #{name}.bin: objcopy #{name}.elf",
+              "build #{name}.img: pack #{name}.bin | boot.bin"]
+  end
 end
 File.write(File.join(output, 'build.ninja'), lines.join("\n") + "\n")
-abort 'build failed' unless system('ninja', '-C', output, 'good.img', 'bad.img')
-%w[good bad].each do |case_name|
+abort 'build failed' unless system('ninja', '-C', output, *cases.map { |name| name + '.img' })
+cases.each do |case_name|
   pid = nil
   begin
     pid = Process.spawn('qemu-system-i386', '-display', 'none', '-serial', 'none',
