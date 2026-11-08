@@ -31,7 +31,7 @@ models = %w[tiny small medium compact large]
 names = []
 models.each do |model|
   ninja << "build start#{model}.o: assemble_elf #{q.call("#{src}/start.asm")}\n"
-  ninja << "  defines = -DFAR_DATA\n" if %w[compact large].include?(model)
+  ninja << "  defines = -DC_SOURCE#{' -DFAR_DATA' if %w[compact large].include?(model)}\n"
   %w[0 1 2].each do |opt|
     name = "#{model}#{opt}"
     names << name
@@ -45,16 +45,16 @@ models.each do |model|
     NINJA
   end
 end
-%w[DS RESTORE ENTRY_DS ENTRY_AX ENTRY_CF RESULT_SEG RESULT_REG NO_IO].each do |control|
+%w[DS RESTORE ENTRY_DS ENTRY_AX ENTRY_CF RESULT_SEG RESULT_REG NO_IO PACKED].each do |control|
   ninja << <<~NINJA
     build start#{control}.o: assemble_elf #{q.call("#{src}/start.asm")}
-      defines = -DCONTROL_#{control}
+      defines = -DC_SOURCE -DCONTROL_#{control}
     build bad#{control}.elf: link start#{control}.o small1.o | #{q.call("#{src}/runtime.ld")}
     build bad#{control}.bin: objcopy bad#{control}.elf
     build bad#{control}.img: pack bad#{control}.bin | boot.bin
   NINJA
 end
-names.concat(%w[badDS badRESTORE badENTRY_DS badENTRY_AX badENTRY_CF badRESULT_SEG badRESULT_REG badNO_IO])
+names.concat(%w[badDS badRESTORE badENTRY_DS badENTRY_AX badENTRY_CF badRESULT_SEG badRESULT_REG badNO_IO badPACKED])
 ninja << "default #{names.map { |name| "#{name}.img" }.join(' ')}\n"
 File.write("#{out}/build.ninja", ninja)
 abort 'Ninja build failed' unless system('ninja', '-C', out)

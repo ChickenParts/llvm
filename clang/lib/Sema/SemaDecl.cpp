@@ -4070,6 +4070,19 @@ bool Sema::MergeFunctionDecl(FunctionDecl *New, NamedDecl *&OldD, Scope *S,
   // other tests to run.
   QualType OldQType = Context.getCanonicalType(Old->getType());
   QualType NewQType = Context.getCanonicalType(New->getType());
+  // A near and a far code address use different call and return sequences.
+  // The generic pointer-size compatibility fallback below must not merge
+  // explicitly contradictory code distances on an auxiliary contract.
+  if (Context.getTargetInfo().getTriple().getArch() == llvm::Triple::ia16 &&
+      (Old->hasAttr<WatcomAuxAttr>() || New->hasAttr<WatcomAuxAttr>())) {
+    unsigned OldAS = Context.getTargetAddressSpace(OldQType.getAddressSpace());
+    unsigned NewAS = Context.getTargetAddressSpace(NewQType.getAddressSpace());
+    if ((OldAS == 5 && NewAS == 6) || (OldAS == 6 && NewAS == 5)) {
+      Diag(New->getLocation(), diag::err_conflicting_types) << New;
+      Diag(OldLocation, diag::note_previous_declaration);
+      return true;
+    }
+  }
   const FunctionType *OldType = cast<FunctionType>(OldQType);
   const FunctionType *NewType = cast<FunctionType>(NewQType);
   FunctionType::ExtInfo OldTypeInfo = OldType->getExtInfo();
@@ -4230,9 +4243,15 @@ bool Sema::MergeFunctionDecl(FunctionDecl *New, NamedDecl *&OldD, Scope *S,
   }
 
   if (RequiresAdjustment) {
-    const FunctionType *AdjustedType = New->getType()->getAs<FunctionType>();
-    AdjustedType = Context.adjustFunctionType(AdjustedType, NewTypeInfo);
-    New->setType(QualType(AdjustedType, 0));
+    // Preserve type sugar and qualifiers, including an IA16 function's
+    // explicit code address space, when inheriting a calling convention.
+    New->setType(Context.adjustType(New->getType(), [&](QualType T) {
+      const auto *FT = T->getAs<FunctionType>();
+      if (!FT)
+        return T;
+      return Context.getQualifiedType(Context.adjustFunctionType(FT, NewTypeInfo),
+                                      T.getQualifiers());
+    }));
     NewQType = Context.getCanonicalType(New->getType());
   }
 
