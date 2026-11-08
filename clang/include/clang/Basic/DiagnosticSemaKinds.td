@@ -489,7 +489,7 @@ def err_ia16_private_stack_model : Error<
 def err_ia16_private_stack_cpu : Error<
   "IA16 private stack currently requires an 8086 target">;
 def err_ia16_private_stack_handler : Error<
-  "IA16 private stack requires an interrupt handler without naked, noreturn, returns_twice, or raw-entry attributes">;
+  "IA16 private stack requires an interrupt handler or saved-register far callback without naked, noreturn, returns_twice, or raw-entry attributes">;
 def err_ia16_private_stack_linker : Error<
   "IA16 private stack operand must name an external linker declaration">;
 def err_ia16_private_stack_width : Error<

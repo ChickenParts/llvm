@@ -58,7 +58,11 @@ volatile unsigned char resident_mode;
 volatile unsigned char entry_observed;
 volatile unsigned short body_flags_observed;
 
-extern unsigned short probe_body_flags(void);
+#ifdef TEST_NESTED
+volatile unsigned char nested_depth, nested_ok;
+#endif
+
+extern unsigned short probe_body_flags(void) __attribute__((address_space(5)));
 
 static unsigned resident_helper(unsigned a, unsigned b) {
   volatile unsigned local_a = a + 1u;
@@ -76,6 +80,22 @@ static unsigned resident_helper(unsigned a, unsigned b) {
   gnu::section(".text.isr")]]
 void resident_isr(ia16_interrupt_frame_ptr_t frame) {
   ia16_saved_registers_ptr_t regs = ia16_interrupt_registers();
+
+#ifdef TEST_NESTED
+  if (nested_depth) {
+    nested_ok = 1;
+    regs->ax = 0x6969u;
+    return;
+  }
+  volatile unsigned short outer_local = 0x5a3cu;
+  unsigned short returned_ax;
+  nested_depth = 1;
+  __asm__ volatile("sti\n\tint $0x60\n\tcli"
+                   : "=a"(returned_ax) : "0"(0x3434u) : "cc", "memory");
+  if (returned_ax != 0x6969u || outer_local != 0x5a3cu)
+    nested_ok = 0;
+  nested_depth = 0;
+#endif
 
   /* This call must observe DF clear, with IF and TF still masked. */
   body_flags_observed = probe_body_flags();

@@ -1,17 +1,36 @@
 bits 16
+%ifdef TEST_CALL_ON_STACK_IF_CLEAR
+%define TEST_CALL_ON_STACK 1
+%endif
+%ifdef TEST_PRIVATE_STACK
+%define TEST_OWNED_STACK 1
+%endif
+%ifdef TEST_CALL_ON_STACK
+%define TEST_OWNED_STACK 1
+%endif
 cpu 8086
 
 section .start
 global _start
 extern callback
 extern callback_near_data
+%ifdef TEST_OWNED_STACK
+extern private_guard_lo, private_guard_hi
+%ifdef TEST_PRIVATE_STACK
+extern nested_depth
+%endif
+%endif
 
 _start:
     cli
 
     ; Make the callback's incoming stack and segments visibly foreign to its
     ; code segment. The code and callback data are loaded at CS=1000.
+%ifdef TEST_SAME_SEGMENT_FOREIGN
+    mov ax, cs
+%else
     mov ax, 0x2000
+%endif
     mov ss, ax
     mov sp, 0xff00
     mov ax, 0x3000
@@ -26,6 +45,13 @@ _start:
     mov word [ss:0xfe00], 0xa55a
     mov word [ss:0xff00], 0x5aa5
     mov word [cs:resume_marker], 0
+%ifdef TEST_OWNED_STACK
+%ifdef TEST_PRIVATE_STACK
+    mov byte [cs:nested_depth], 0
+%endif
+    mov word [cs:private_guard_lo], 0xa55a
+    mov word [cs:private_guard_hi], 0x5aa5
+%endif
     mov ax, cs
     mov word [cs:callback_far_ptr + 2], ax
 
@@ -75,7 +101,11 @@ after_callback:
     cmp ax, 0x1000
     jne fail_continuation
     mov ax, ss
+%ifdef TEST_SAME_SEGMENT_FOREIGN
+    cmp ax, 0x1000
+%else
     cmp ax, 0x2000
+%endif
     jne fail_segments
     mov ax, ds
     cmp ax, 0x3000
@@ -89,6 +119,12 @@ after_callback:
     jne fail_stack
     cmp word [ss:0xff00], 0x5aa5
     jne fail_stack
+%ifdef TEST_OWNED_STACK
+    cmp word [cs:private_guard_lo], 0xa55a
+    jne fail_stack
+    cmp word [cs:private_guard_hi], 0x5aa5
+    jne fail_stack
+%endif
     cmp word [cs:resume_marker], 0xc0de
     jne fail_continuation
 
@@ -128,6 +164,24 @@ fail:
     cli
     hlt
     jmp fail
+
+%ifdef TEST_PRIVATE_STACK
+section .text
+global invoke_nested
+invoke_nested:
+    mov ax, 0x1234
+    call far [cs:callback_far_ptr]
+    ret
+%endif
+
+%ifdef TEST_CALL_ON_STACK
+section .text
+extern stack_target
+global stack_target_offset
+stack_target_offset:
+    mov ax, stack_target
+    ret
+%endif
 
 section .data
 callback_far_ptr:

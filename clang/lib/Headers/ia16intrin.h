@@ -257,6 +257,83 @@ _Static_assert(__builtin_offsetof(ia16_context_t, flags) == 26,
   __builtin_ia16_farcall((__address), (__regs))
 
 
+/* A far __watcall function taking and returning one word.  The word may be a
+ * handle or an offset into data whose segment the callback already knows. */
+typedef unsigned short __ia16_stack_function_t(unsigned short)
+    __attribute__((__watcall__, address_space(6)));
+
+/* Call on [bottom, top) in segment, preserving the caller's SS:SP and FLAGS.
+ * Stack storage and near-data DS must satisfy the contract in IA16Interrupts.md.
+ * The far function receives context in AX and returns its result in AX. */
+static __inline__ __attribute__((__always_inline__, __nodebug__)) unsigned short
+__ia16_call_on_stack(unsigned short __segment, unsigned short __bottom,
+                     unsigned short __top, __ia16_stack_function_t *__target,
+                     unsigned short __context) {
+  union {
+    __ia16_stack_function_t *function;
+    unsigned short word[2];
+  } __packed;
+  __packed.function = __target;
+  unsigned short __result;
+  typedef volatile unsigned short __attribute__((address_space(2)))
+      *__stack_word_ptr;
+  volatile unsigned short __record[5] = {
+      __segment, __top, __bottom, __packed.word[1], __packed.word[0]};
+  unsigned short __record_offset = (unsigned short)(__stack_word_ptr)__record;
+  __asm__ volatile(
+      "pushfw\n\t"
+      "cli\n\t"
+      "pushw %%si\n\t"
+      "pushw %%di\n\t"
+      "pushw %%es\n\t"
+      "pushw %%ss:(%%si)\n\t"
+      "pushw %%ss:2(%%si)\n\t"
+      "pushw %%ss:4(%%si)\n\t"
+      "pushw %%ss:6(%%si)\n\t"
+      "pushw %%ss:8(%%si)\n\t"
+      "movw %%ss, %%si\n\t"
+      "movw %%sp, %%di\n\t"
+      "movw %%si, %%es\n\t"
+      "movw %%es:8(%%di), %%dx\n\t"
+      "movw %%es:6(%%di), %%cx\n\t"
+      "cmpw %%si, %%dx\n\t"
+      "jne .Lia16_stack_switch%=\n\t"
+      "movw %%di, %%bx\n\t"
+      "addw $18, %%bx\n\t"
+      "cmpw %%es:4(%%di), %%bx\n\t"
+      "jb .Lia16_stack_switch%=\n\t"
+      "cmpw %%cx, %%bx\n\t"
+      "jae .Lia16_stack_switch%=\n\t"
+      "movw %%di, %%cx\n"
+      ".Lia16_stack_switch%=:\n\t"
+      "movw %%dx, %%ss\n\t"
+      "movw %%cx, %%sp\n\t"
+      "pushw %%si\n\t"
+      "pushw %%di\n\t"
+      "pushw %%es:2(%%di)\n\t"
+      "pushw %%es:(%%di)\n\t"
+      "movw %%sp, %%si\n\t"
+      "pushw %%es:16(%%di)\n\t"
+      "popfw\n\t"
+      "cld\n\t"
+      "lcallw *%%ss:(%%si)\n\t"
+      "cli\n\t"
+      "addw $4, %%sp\n\t"
+      "popw %%di\n\t"
+      "popw %%si\n\t"
+      "movw %%si, %%ss\n\t"
+      "movw %%di, %%sp\n\t"
+      "addw $10, %%sp\n\t"
+      "popw %%es\n\t"
+      "popw %%di\n\t"
+      "popw %%si\n\t"
+      "popfw"
+      : "=a"(__result), "+S"(__record_offset)
+      : "0"(__context)
+      : "bx", "cx", "dx", "di", "cc", "memory");
+  return __result;
+}
+
 typedef union {
   unsigned long long value;
   struct {

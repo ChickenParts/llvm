@@ -78,6 +78,11 @@ inline bool isIA16PrivateStackInterrupt(const Function &F) {
          F.hasFnAttribute("ia16-private-stack");
 }
 
+inline bool isIA16PrivateStackEntry(const Function &F) {
+  return isIA16SavedRegisterFunction(F) &&
+         F.hasFnAttribute("ia16-private-stack");
+}
+
 /// Return whether F owns the compiler-managed 386+ real-mode interrupt
 /// service boundary. The type-level calling convention distinguishes this
 /// near helper from an ordinary function; the string marker is retained so
