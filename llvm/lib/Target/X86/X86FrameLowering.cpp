@@ -345,6 +345,10 @@ bool X86FrameLowering::hasFPImpl(const MachineFunction &MF) const {
   // introduce a frame pointer after assignCalleeSavedSpillSlots has already
   // decided whether to reserve the BP save slot.
   if (IsIA16) {
+    // A carry-result epilogue must not use an ADD to discard its frame.
+    // The IA16 frame-pointer path restores SP with a flag-preserving LEA.
+    if (MF.getFunction().hasFnAttribute("watcom_value_cf"))
+      return true;
     if (isIA16InterruptService32(MF.getFunction()))
       return true;
     // A raw entry establishes its compiler-owned parameter frame only after
