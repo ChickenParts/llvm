@@ -150,5 +150,8 @@ void Raster::AddClangSystemIncludeArgs(
 
   const std::string SysRoot = computeSysRoot();
   addExternCSystemInclude(DriverArgs, CC1Args, SysRoot + "/include");
-  addExternCSystemInclude(DriverArgs, CC1Args, SysRoot + "/usr/include");
+  // Native MCXE must not accidentally inherit a POSIX /usr/include tree;
+  // only the mlibc environment may use that optional compatibility layout.
+  if (!isNativeMCXE())
+    addExternCSystemInclude(DriverArgs, CC1Args, SysRoot + "/usr/include");
 }
