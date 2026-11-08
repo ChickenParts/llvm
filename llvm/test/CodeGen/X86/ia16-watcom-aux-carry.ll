@@ -27,6 +27,7 @@ attributes #0 = { "watcom_value_cf"="bool" }
 define x86_watcallcc i1 @carry_stack(i16 %v) #0 {
 ; CHECK-LABEL: carry_stack:
 ; CHECK: negw
+; CHECK-NEXT: negw
 ; CHECK-NOT: {{addw|subw|cmpw|xorw|andw|orw|negw|shlw|shrw}}
 ; CHECK: {{l?retw}}
   %slot = alloca i16, addrspace(2)
@@ -52,6 +53,7 @@ define i1 @stack_caller(i16 %v, i16 %n) {
 define x86_watcallcc i32 @ax_cf_callee(i16 %ax, i1 %carry) #1 {
 ; CHECK-LABEL: ax_cf_callee:
 ; CHECK: negw
+; CHECK-NEXT: negw
 ; CHECK-NOT: {{addw|subw|cmpw|xorw|andw|orw|negw|shlw|shrw}}
 ; CHECK: {{l?retw}}
   %a = zext i16 %ax to i32
@@ -77,6 +79,7 @@ define x86_watcallcc i32 @ax_ffff_cf_set() #1 {
 ; CHECK: movw $1, %cx
 ; CHECK: movw $-1, %ax
 ; CHECK: negw %cx
+; CHECK-NEXT: negw %cx
 ; CHECK-NOT: {{addw|subw|cmpw|xorw|andw|orw|negw|shlw|shrw}}
 ; CHECK: {{l?retw}}
   ret i32 131071
@@ -87,7 +90,27 @@ define x86_watcallcc i32 @ax_ffff_cf_clear() #1 {
 ; CHECK: xorw %cx, %cx
 ; CHECK: movw $-1, %ax
 ; CHECK: negw %cx
+; CHECK-NEXT: negw %cx
 ; CHECK-NOT: {{addw|subw|cmpw|xorw|andw|orw|negw|shlw|shrw}}
 ; CHECK: {{l?retw}}
   ret i32 65535
 }
+
+define x86_watcallcc i1 @preserved_false() #2 {
+; CHECK-LABEL: preserved_false:
+; CHECK: negw
+; CHECK-NEXT: negw
+; CHECK-NOT: {{addw|subw|cmpw|xorw|andw|orw|negw|shlw|shrw}}
+; CHECK: {{l?retw}}
+  ret i1 false
+}
+
+define x86_watcallcc i1 @preserved_true() #2 {
+; CHECK-LABEL: preserved_true:
+; CHECK: negw
+; CHECK-NEXT: negw
+; CHECK-NOT: {{addw|subw|cmpw|xorw|andw|orw|negw|shlw|shrw}}
+; CHECK: {{l?retw}}
+  ret i1 true
+}
+attributes #2 = { "no_caller_saved_registers" "watcom_aux" "watcom_modify_exact"="" "watcom_value_cf"="bool" }
