@@ -49,6 +49,20 @@ define x86_watcallcc i16 @exact_impl(i16 %v) addrspace(5) #2 {
   ret i16 %r
 }
 
+define x86_watcallcc ptr addrspace(3) @exact_far_next(ptr addrspace(3) %p) addrspace(5) #3 {
+  %slot = alloca i16, addrspace(2)
+  store volatile i16 1, ptr addrspace(2) %slot
+  call void asm sideeffect "movw $0, %es", "r,~{es}"(i16 12288)
+  %step = load volatile i16, ptr addrspace(2) %slot
+  %next = getelementptr i8, ptr addrspace(3) %p, i16 %step
+  ret ptr addrspace(3) %next
+}
+
+define x86_watcallcc void @exact_es_clobber() addrspace(5) #4 {
+  call void asm sideeffect "movw $0, %es", "r,~{es}"(i16 12288)
+  ret void
+}
+
 define i16 @probe() addrspace(5) {
   %a = call x86_watcallcc addrspace(5) i1 @asm_cf_set() #0
   %b = call x86_watcallcc addrspace(5) i1 @asm_cf_clear() #0
@@ -73,3 +87,5 @@ define i16 @probe() addrspace(5) {
 attributes #0 = { "no_caller_saved_registers" "watcom_aux" "watcom_value_cf"="bool" }
 attributes #1 = { "no_caller_saved_registers" "watcom_aux" "watcom_value_cf"="axcf" }
 attributes #2 = { "no_caller_saved_registers" "watcom_aux" "watcom_parm_regs"="bx" "watcom_modify_exact"="ax" }
+attributes #3 = { "no_caller_saved_registers" "watcom_aux" "watcom_parm_regs"="di,es" "watcom_value_regs"="bx,es" "watcom_modify_exact"="bx" }
+attributes #4 = { "no_caller_saved_registers" "watcom_aux" "watcom_modify_exact"="bx" }

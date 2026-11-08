@@ -54,6 +54,15 @@ STATISTIC(NumFunctionUsingPush2Pop2, "Number of functions using push2/pop2");
 
 using namespace llvm;
 
+static bool preserveIA16AuxES(const Function &F) {
+  Attribute Exact = F.getFnAttribute("watcom_modify_exact");
+  if (!Exact.isValid() || isIA16SavedRegisterFunction(F))
+    return false;
+  SmallVector<StringRef, 6> Names;
+  Exact.getValueAsString().split(Names, ',', -1, false);
+  return !llvm::is_contained(Names, "es");
+}
+
 // Keep the private-stack contract fail-closed in the backend as well as in
 // Clang.  Hand-written IR and MIR can bypass Sema, and an assertion here
 // would turn malformed metadata into an opaque release-build crash later in
@@ -348,6 +357,8 @@ bool X86FrameLowering::hasFPImpl(const MachineFunction &MF) const {
     // A carry-result epilogue must not use an ADD to discard its frame.
     // The IA16 frame-pointer path restores SP with a flag-preserving LEA.
     if (MF.getFunction().hasFnAttribute("watcom_value_cf"))
+      return true;
+    if (preserveIA16AuxES(MF.getFunction()))
       return true;
     if (isIA16InterruptService32(MF.getFunction()))
       return true;
@@ -2658,6 +2669,11 @@ void X86FrameLowering::emitPrologue(MachineFunction &MF,
       ++MBBI;
     }
   }
+  // Exact aux contracts can require an ES save even when no GPR is saved.
+  // Emit it here independently of the optional callee-save spill hook.
+  if (IsIA16 && preserveIA16AuxES(Fn))
+    BuildMI(MBB, MBBI, DL, TII.get(X86::PUSHES16))
+        .setMIFlag(MachineInstr::FrameSetup);
 
   // The hardware frame remains at the first six bytes reserved at the top of
   // the private stack.  Copy it immediately after the fixed X86_INTR saves
@@ -3383,6 +3399,11 @@ void X86FrameLowering::emitEpilogue(MachineFunction &MF,
 
     --MBBI;
   }
+  if (IsIA16 && preserveIA16AuxES(MF.getFunction())) {
+    auto Pop = BuildMI(MBB, FirstCSPop, DL, TII.get(X86::POPES16))
+                   .setMIFlag(MachineInstr::FrameDestroy);
+    FirstCSPop = Pop->getIterator();
+  }
   if (ArgBaseReg.isValid()) {
     // Restore argument base pointer.
     auto *MI = X86FI->getStackPtrSaveMI();
@@ -3912,6 +3933,10 @@ bool X86FrameLowering::assignCalleeSavedSpillSlots(
       CalleeSavedFrameSize += SlotSize;
       MFI.CreateFixedSpillStackObject(SlotSize, SpillSlotOffset);
     }
+  } else if (STI.isIA16() && preserveIA16AuxES(MF.getFunction())) {
+    SpillSlotOffset -= SlotSize;
+    CalleeSavedFrameSize += SlotSize;
+    MFI.CreateFixedSpillStackObject(SlotSize, SpillSlotOffset);
   }
 
   // Adjust the offset of spill slot as we know the accurate callee saved frame
