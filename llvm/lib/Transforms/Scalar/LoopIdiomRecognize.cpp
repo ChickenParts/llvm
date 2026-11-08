@@ -191,6 +191,10 @@ static cl::opt<CRCStrategyKind> CRCStrategy(
 namespace {
 
 class LoopIdiomRecognize {
+  // Limit this exception to compact aggregates so its worst-case inline
+  // expansion is bounded to sixteen byte stores.
+  static constexpr uint64_t SmallInlineMemsetLimit = 16;
+
   Loop *CurLoop = nullptr;
   AliasAnalysis *AA;
   DominatorTree *DT;
@@ -201,6 +205,7 @@ class LoopIdiomRecognize {
   const DataLayout *DL;
   OptimizationRemarkEmitter &ORE;
   bool ApplyCodeSizeHeuristics;
+  bool AllowSmallInlineMemset;
   std::unique_ptr<MemorySSAUpdater> MSSAU;
 
 public:
@@ -245,12 +250,14 @@ private:
   bool runOnCountableLoop();
   bool runOnLoopBlock(BasicBlock *BB, const SCEV *BECount,
                       SmallVectorImpl<BasicBlock *> &ExitBlocks);
+  bool isSmallInlinePreTestLoop(BasicBlock *StoreBB,
+                                const SCEV *BECount) const;
 
-  void collectStores(BasicBlock *BB);
-  LegalStoreKind isLegalStore(StoreInst *SI);
+  void collectStores(BasicBlock *BB, bool AllowInlineMemset);
+  LegalStoreKind isLegalStore(StoreInst *SI, bool AllowInlineMemset);
   enum class ForMemset { No, Yes };
   bool processLoopStores(SmallVectorImpl<StoreInst *> &SL, const SCEV *BECount,
-                         ForMemset For);
+                         ForMemset For, bool UseInlineMemset);
 
   template <typename MemInst>
   bool processLoopMemIntrinsic(
@@ -265,7 +272,8 @@ private:
                                Instruction *TheStore,
                                SmallPtrSetImpl<Instruction *> &Stores,
                                const SCEVAddRecExpr *Ev, const SCEV *BECount,
-                               bool IsNegStride, bool IsLoopMemset = false);
+                               bool IsNegStride, bool IsLoopMemset = false,
+                               bool UseInlineMemset = false);
   bool processLoopStoreOfLoopLoad(StoreInst *SI, const SCEV *BECount);
   bool processLoopStoreOfLoopLoad(Value *DestPtr, Value *SourcePtr,
                                   const SCEV *StoreSize, MaybeAlign StoreAlign,
@@ -364,6 +372,12 @@ bool LoopIdiomRecognize::runOnLoop(Loop *L) {
       L->getHeader()->getParent()->hasOptSize() && UseLIRCodeSizeHeurs;
 
   HasMemset = TLI->has(LibFunc_memset);
+  // A small, fixed-size memset.inline is safe when a library memset is not
+  // available: the intrinsic is required to lower without an external call.
+  // Keep this optsize-only and narrowly apply it to simple pretest byte-store
+  // loops below. In particular, do not use it to replace a general memset
+  // libcall.
+  AllowSmallInlineMemset = ApplyCodeSizeHeuristics && !HasMemset;
   // TODO: Unconditionally enable use of the memset pattern intrinsic (or at
   // least, opt-in via target hook) once we are confident it will never result
   // in worse codegen than without. For now, use it only when the target
@@ -373,7 +387,7 @@ bool LoopIdiomRecognize::runOnLoop(Loop *L) {
   HasMemcpy = TLI->has(LibFunc_memcpy);
 
   if (HasMemset || HasMemsetPattern || ForceMemsetPatternIntrinsic ||
-      HasMemcpy || !DisableLIRP::HashRecognize)
+      HasMemcpy || AllowSmallInlineMemset || !DisableLIRP::HashRecognize)
     if (SE->hasLoopInvariantBackedgeTakenCount(L))
       return runOnCountableLoop();
 
@@ -474,7 +488,7 @@ static Constant *getMemSetPatternValue(Value *V, const DataLayout *DL) {
 }
 
 LoopIdiomRecognize::LegalStoreKind
-LoopIdiomRecognize::isLegalStore(StoreInst *SI) {
+LoopIdiomRecognize::isLegalStore(StoreInst *SI, bool AllowInlineMemset) {
   // Don't touch volatile stores.
   if (SI->isVolatile())
     return LegalStoreKind::None;
@@ -532,7 +546,10 @@ LoopIdiomRecognize::isLegalStore(StoreInst *SI) {
 
   // If we're allowed to form a memset, and the stored value would be
   // acceptable for memset, use it.
-  if (!MustPreserveExternalState && !UnorderedAtomic && HasMemset &&
+  bool CanFormMemset = HasMemset ||
+                       (AllowInlineMemset &&
+                        StoredVal->getType()->isIntegerTy(8));
+  if (!MustPreserveExternalState && !UnorderedAtomic && CanFormMemset &&
       SplatValue && !DisableLIRP::Memset &&
       // Verify that the stored value is loop invariant.  If not, we can't
       // promote the memset.
@@ -588,7 +605,8 @@ LoopIdiomRecognize::isLegalStore(StoreInst *SI) {
   return LegalStoreKind::None;
 }
 
-void LoopIdiomRecognize::collectStores(BasicBlock *BB) {
+void LoopIdiomRecognize::collectStores(BasicBlock *BB,
+                                       bool AllowInlineMemset) {
   StoreRefsForMemset.clear();
   StoreRefsForMemsetPattern.clear();
   StoreRefsForMemcpy.clear();
@@ -598,7 +616,7 @@ void LoopIdiomRecognize::collectStores(BasicBlock *BB) {
       continue;
 
     // Make sure this is a strided store with a constant stride.
-    switch (isLegalStore(SI)) {
+    switch (isLegalStore(SI, AllowInlineMemset)) {
     case LegalStoreKind::None:
       // Nothing to do
       break;
@@ -629,25 +647,33 @@ void LoopIdiomRecognize::collectStores(BasicBlock *BB) {
 bool LoopIdiomRecognize::runOnLoopBlock(
     BasicBlock *BB, const SCEV *BECount,
     SmallVectorImpl<BasicBlock *> &ExitBlocks) {
+  bool IsSmallInlinePreTestLoop =
+      isSmallInlinePreTestLoop(BB, BECount);
+
   // We can only promote stores in this block if they are unconditionally
   // executed in the loop.  For a block to be unconditionally executed, it has
-  // to dominate all the exit blocks of the loop.  Verify this now.
+  // to dominate all the exit blocks of the loop.  A narrowly recognized
+  // small inline pretest loop is also safe: its store block is the unique
+  // latch, and a positive constant backedge count proves that it executes
+  // exactly once per backedge.
   for (BasicBlock *ExitBlock : ExitBlocks)
-    if (!DT->dominates(BB, ExitBlock))
+    if (!DT->dominates(BB, ExitBlock) && !IsSmallInlinePreTestLoop)
       return false;
 
   bool MadeChange = false;
   // Look for store instructions, which may be optimized to memset/memcpy.
-  collectStores(BB);
+  collectStores(BB, IsSmallInlinePreTestLoop);
 
   // Look for a single store or sets of stores with a common base, which can be
   // optimized into a memset (memset_pattern).  The latter most commonly happens
   // with structs and handunrolled loops.
   for (auto &SL : StoreRefsForMemset)
-    MadeChange |= processLoopStores(SL.second, BECount, ForMemset::Yes);
+    MadeChange |= processLoopStores(SL.second, BECount, ForMemset::Yes,
+                                    IsSmallInlinePreTestLoop);
 
   for (auto &SL : StoreRefsForMemsetPattern)
-    MadeChange |= processLoopStores(SL.second, BECount, ForMemset::No);
+    MadeChange |= processLoopStores(SL.second, BECount, ForMemset::No,
+                                    /*UseInlineMemset=*/false);
 
   // Optimize the store into a memcpy, if it feeds an similarly strided load.
   for (auto &SI : StoreRefsForMemcpy)
@@ -661,9 +687,69 @@ bool LoopIdiomRecognize::runOnLoopBlock(
   return MadeChange;
 }
 
+bool LoopIdiomRecognize::isSmallInlinePreTestLoop(
+    BasicBlock *StoreBB, const SCEV *BECount) const {
+  if (!AllowSmallInlineMemset || CurLoop->getNumBlocks() != 2 ||
+      StoreBB == CurLoop->getHeader() || CurLoop->getLoopLatch() != StoreBB)
+    return false;
+
+  auto *Count = dyn_cast<SCEVConstant>(BECount);
+  if (!Count || Count->getAPInt().isZero() ||
+      Count->getAPInt().getLimitedValue(SmallInlineMemsetLimit + 1) >
+          SmallInlineMemsetLimit)
+    return false;
+
+  BasicBlock *Header = CurLoop->getHeader();
+  SmallVector<BasicBlock *, 1> ExitingBlocks;
+  CurLoop->getExitingBlocks(ExitingBlocks);
+  if (ExitingBlocks.size() != 1 || ExitingBlocks.front() != Header)
+    return false;
+
+  SmallVector<BasicBlock *, 1> UniqueExitBlocks;
+  CurLoop->getUniqueExitBlocks(UniqueExitBlocks);
+  if (UniqueExitBlocks.size() != 1)
+    return false;
+
+  auto *HeaderBranch = dyn_cast<CondBrInst>(Header->getTerminator());
+  if (!HeaderBranch)
+    return false;
+
+  bool HasLoopSuccessor = false;
+  bool HasExitSuccessor = false;
+  for (unsigned I = 0, E = HeaderBranch->getNumSuccessors(); I != E; ++I) {
+    BasicBlock *Succ = HeaderBranch->getSuccessor(I);
+    HasLoopSuccessor |= CurLoop->contains(Succ) && Succ == StoreBB;
+    HasExitSuccessor |= !CurLoop->contains(Succ);
+  }
+  if (!HasLoopSuccessor || !HasExitSuccessor)
+    return false;
+
+  auto *LatchBranch = dyn_cast<UncondBrInst>(StoreBB->getTerminator());
+  if (!LatchBranch || LatchBranch->getSuccessor() != Header)
+    return false;
+
+  for (Instruction &I : *Header)
+    if (I.mayReadOrWriteMemory())
+      return false;
+
+  StoreInst *OnlyStore = nullptr;
+  for (Instruction &I : *StoreBB) {
+    if (auto *SI = dyn_cast<StoreInst>(&I)) {
+      if (OnlyStore || !SI->isSimple() ||
+          !SI->getValueOperand()->getType()->isIntegerTy(8))
+        return false;
+      OnlyStore = SI;
+    } else if (I.mayReadOrWriteMemory()) {
+      return false;
+    }
+  }
+  return OnlyStore != nullptr;
+}
+
 /// See if this store(s) can be promoted to a memset.
 bool LoopIdiomRecognize::processLoopStores(SmallVectorImpl<StoreInst *> &SL,
-                                           const SCEV *BECount, ForMemset For) {
+                                           const SCEV *BECount, ForMemset For,
+                                           bool UseInlineMemset) {
   // Try to find consecutive stores that can be transformed into memsets.
   SetVector<StoreInst *> Heads, Tails;
   SmallDenseMap<StoreInst *, StoreInst *> ConsecutiveChain;
@@ -795,7 +881,8 @@ bool LoopIdiomRecognize::processLoopStores(SmallVectorImpl<StoreInst *> &SL,
     if (processLoopStridedStore(StorePtr, StoreSizeSCEV,
                                 MaybeAlign(HeadStore->getAlign()), StoredVal,
                                 HeadStore, AdjacentStores, StoreEv, BECount,
-                                IsNegStride)) {
+                                IsNegStride, /*IsLoopMemset=*/false,
+                                UseInlineMemset)) {
       TransformedStores.insert_range(AdjacentStores);
       Changed = true;
     }
@@ -1095,7 +1182,14 @@ bool LoopIdiomRecognize::processLoopStridedStore(
     Value *DestPtr, const SCEV *StoreSizeSCEV, MaybeAlign StoreAlignment,
     Value *StoredVal, Instruction *TheStore,
     SmallPtrSetImpl<Instruction *> &Stores, const SCEVAddRecExpr *Ev,
-    const SCEV *BECount, bool IsNegStride, bool IsLoopMemset) {
+    const SCEV *BECount, bool IsNegStride, bool IsLoopMemset,
+    bool UseInlineMemset) {
+  // The pretest-loop count is the number of body executions. The existing
+  // negative-stride base adjustment is expressed in terms of a latch-tested
+  // loop's (BECount + 1) stores, so do not use it for this special case.
+  if (UseInlineMemset && IsNegStride)
+    return false;
+
   Module *M = TheStore->getModule();
 
   // The trip count of the loop and the base pointer of the addrec SCEV is
@@ -1143,9 +1237,6 @@ bool LoopIdiomRecognize::processLoopStridedStore(
                             StoreSizeSCEV, *AA, Stores, SplatValue, DL))
     return Changed;
 
-  if (avoidLIRForMultiBlockLoop(/*IsMemset=*/true, IsLoopMemset))
-    return Changed;
-
   // Okay, everything looks good, insert the memset.
   Constant *PatternValue = nullptr;
   if (!SplatValue)
@@ -1183,8 +1274,19 @@ bool LoopIdiomRecognize::processLoopStridedStore(
           CI->getZExtValue() * ConstStoreSize->getValue()->getZExtValue();
 
   } else {
-    const SCEV *NumBytesS =
-        getNumBytes(BECount, IntIdxTy, StoreSizeSCEV, CurLoop, DL, SE);
+    const SCEV *NumBytesS;
+    if (UseInlineMemset) {
+      // In the restricted pretest-loop case, the body executes once per
+      // backedge. The final header check exits without executing the store.
+      const SCEV *NumStoresS =
+          SE->getTruncateOrZeroExtend(BECount, IntIdxTy);
+      NumBytesS = SE->getMulExpr(
+          NumStoresS, SE->getTruncateOrZeroExtend(StoreSizeSCEV, IntIdxTy),
+          SCEV::FlagNUW);
+    } else {
+      NumBytesS =
+          getNumBytes(BECount, IntIdxTy, StoreSizeSCEV, CurLoop, DL, SE);
+    }
 
     // TODO: ideally we should still be able to generate memset if SCEV expander
     // is taught to generate the dependencies at the latest point.
@@ -1197,6 +1299,15 @@ bool LoopIdiomRecognize::processLoopStridedStore(
   }
   assert(MemsetArg && "MemsetArg should have been set");
 
+  bool EmitInlineMemset =
+      UseInlineMemset && SplatValue && BytesWritten && *BytesWritten > 0 &&
+      static_cast<uint64_t>(*BytesWritten) <= SmallInlineMemsetLimit;
+  if ((UseInlineMemset && !EmitInlineMemset) ||
+      (avoidLIRForMultiBlockLoop(/*IsMemset=*/true, IsLoopMemset) &&
+       !EmitInlineMemset) ||
+      (!HasMemset && SplatValue && !EmitInlineMemset))
+    return Changed;
+
   AAMDNodes AATags = TheStore->getAAMetadata();
   for (Instruction *Store : Stores)
     AATags = AATags.merge(Store->getAAMetadata());
@@ -1206,7 +1317,11 @@ bool LoopIdiomRecognize::processLoopStridedStore(
     AATags = AATags.extendTo(-1);
 
   CallInst *NewCall;
-  if (SplatValue) {
+  if (EmitInlineMemset) {
+    NewCall = Builder.CreateMemSetInline(
+        BasePtr, MaybeAlign(StoreAlignment), SplatValue, MemsetArg,
+        /*isVolatile=*/false, AATags);
+  } else if (SplatValue) {
     NewCall = Builder.CreateMemSet(BasePtr, SplatValue, MemsetArg,
                                    MaybeAlign(StoreAlignment),
                                    /*isVolatile=*/false, AATags);
