@@ -111,6 +111,8 @@ class X86MachineFunctionInfo : public MachineFunctionInfo {
   int RegSaveFrameIndex = 0;
   /// Full-width entry snapshots used by the IA-16 386+ interrupt service ABI.
   SmallVector<int, 5> IA16Service32FrameIndices;
+  /// Slot containing an auxiliary function's incoming DS parameter.
+  int IA16AuxDSFrameIndex = -1;
   /// VarArgsGPOffset - X86-64 vararg func int reg offset.
   unsigned VarArgsGPOffset = 0;
   /// VarArgsFPOffset - X86-64 vararg func fp reg offset.
@@ -247,6 +249,9 @@ public:
   void setIA16Service32FrameIndices(ArrayRef<int> Indices) {
     IA16Service32FrameIndices.assign(Indices.begin(), Indices.end());
   }
+
+  int getIA16AuxDSFrameIndex() const { return IA16AuxDSFrameIndex; }
+  void setIA16AuxDSFrameIndex(int FI) { IA16AuxDSFrameIndex = FI; }
 
   unsigned getVarArgsGPOffset() const { return VarArgsGPOffset; }
   void setVarArgsGPOffset(unsigned Offset) { VarArgsGPOffset = Offset; }

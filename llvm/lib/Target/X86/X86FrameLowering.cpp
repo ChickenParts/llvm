@@ -63,6 +63,11 @@ static bool preserveIA16AuxES(const Function &F) {
   return !llvm::is_contained(Names, "es");
 }
 
+static bool hasIA16AuxDSParam(const Function &F) {
+  Attribute Params = F.getFnAttribute("watcom_parm_regs");
+  return Params.isValid() && Params.getValueAsString().contains("ds");
+}
+
 // Keep the private-stack contract fail-closed in the backend as well as in
 // Clang.  Hand-written IR and MIR can bypass Sema, and an assertion here
 // would turn malformed metadata into an opaque release-build crash later in
@@ -357,6 +362,8 @@ bool X86FrameLowering::hasFPImpl(const MachineFunction &MF) const {
     // A carry-result epilogue must not use an ADD to discard its frame.
     // The IA16 frame-pointer path restores SP with a flag-preserving LEA.
     if (MF.getFunction().hasFnAttribute("watcom_value_cf"))
+      return true;
+    if (hasIA16AuxDSParam(MF.getFunction()))
       return true;
     if (preserveIA16AuxES(MF.getFunction()))
       return true;
@@ -3095,6 +3102,39 @@ void X86FrameLowering::emitPrologue(MachineFunction &MF,
     Entry->setFlag(MachineInstr::FrameSetup);
   }
 
+  if (IsIA16 && X86FI->getIA16AuxDSFrameIndex() >= 0) {
+    Register Base;
+    auto Ref = getFrameIndexReference(MF, X86FI->getIA16AuxDSFrameIndex(), Base);
+    if (Base != X86::BP || Ref.getScalable())
+      report_fatal_error("IA16 auxiliary DS slot must be BP-relative");
+    MBB.addLiveIn(X86::DS);
+    BuildMI(MBB, MBBI, DL, TII.get(X86::MOV16ms))
+        .addReg(Base).addImm(1).addReg(X86::NoRegister).addImm(Ref.getFixed())
+        .addReg(X86::SS).addReg(X86::DS)
+        .setMIFlag(MachineInstr::FrameSetup);
+    Attribute Segment = Fn.getFnAttribute("ia16-loadds-segment");
+    if (Segment.isValid()) {
+      // The selector setup borrows AX even when the body has no AX live-in.
+      // Preserve its architectural entry value for the auxiliary contract.
+      MBB.addLiveIn(X86::AX);
+      BuildMI(MBB, MBBI, DL, TII.get(X86::PUSH16r)).addReg(X86::AX)
+          .setMIFlag(MachineInstr::FrameSetup);
+      BuildMI(MBB, MBBI, DL, TII.get(X86::MOV16ri), X86::AX)
+          .addExternalSymbol(MF.createExternalSymbolName(Segment.getValueAsString()),
+                             X86II::MO_IA16_SEGMENT)
+          .setMIFlag(MachineInstr::FrameSetup);
+      BuildMI(MBB, MBBI, DL, TII.get(X86::MOV16sr), X86::DS).addReg(X86::AX)
+          .setMIFlag(MachineInstr::FrameSetup);
+      BuildMI(MBB, MBBI, DL, TII.get(X86::POP16r), X86::AX)
+          .setMIFlag(MachineInstr::FrameSetup);
+    } else {
+      BuildMI(MBB, MBBI, DL, TII.get(X86::PUSHCS16))
+          .setMIFlag(MachineInstr::FrameSetup);
+      BuildMI(MBB, MBBI, DL, TII.get(X86::POPDS16))
+          .setMIFlag(MachineInstr::FrameSetup);
+    }
+  }
+
   // At this point we know if the function has WinCFI or not.
   MF.setHasWinCFI(HasWinCFI);
 }
@@ -3410,6 +3450,15 @@ void X86FrameLowering::emitEpilogue(MachineFunction &MF,
     BuildMI(MBB, FirstCSPop, DL, TII.get(X86::NEG16r), Bit).addReg(Bit);
     Terminator->removeOperand(1);
     Terminator->addOperand(MachineOperand::CreateReg(X86::EFLAGS, false, true));
+  }
+  if (IsIA16 && X86FI->getIA16AuxDSFrameIndex() >= 0) {
+    Register Base;
+    auto Ref = getFrameIndexReference(MF, X86FI->getIA16AuxDSFrameIndex(), Base);
+    if (Base != X86::BP || Ref.getScalable())
+      report_fatal_error("IA16 auxiliary DS slot must be BP-relative");
+    BuildMI(MBB, FirstCSPop, DL, TII.get(X86::MOV16sm), X86::DS)
+        .addReg(Base).addImm(1).addReg(X86::NoRegister).addImm(Ref.getFixed())
+        .addReg(X86::SS).setMIFlag(MachineInstr::FrameDestroy);
   }
   if (IsIA16 && preserveIA16AuxES(MF.getFunction())) {
     auto Pop = BuildMI(MBB, FirstCSPop, DL, TII.get(X86::POPES16))
@@ -5018,6 +5067,8 @@ bool X86FrameLowering::canUseAsEpilogue(const MachineBasicBlock &MBB) const {
 }
 
 bool X86FrameLowering::enableShrinkWrapping(const MachineFunction &MF) const {
+  if (STI.isIA16() && hasIA16AuxDSParam(MF.getFunction()))
+    return false;
   // Every CF-result return must pass through frame lowering so its result bit
   // is turned into carry after stack-protector control flow has been formed.
   if (STI.isIA16() && MF.getFunction().hasFnAttribute("watcom_value_cf"))
