@@ -113,6 +113,26 @@ offsets therefore move by two bytes relative to a near entry, regardless of the
 function's argument convention. Return expansion selects `RETF` or `RETF imm`
 from the function code address space.
 
+## Static code addresses
+
+Static far-pointer and 32-bit integer initializers can name near functions,
+interrupt handlers, and far callbacks. Near code addresses widened to far
+pointers use the same offset, segment-base subtraction, and segment relocation
+chain as far code addresses. Explicit near code pointers work in far-code
+memory models as well.
+
+`__builtin_ia16_offset((unsigned long)(void __far *)callback)` can initialize a
+16-bit device-header entry. A symbolic offset becomes a linker relocation; it
+is not a known integer value for an enum, case label, static assertion, or C++
+`constexpr` expression. Numeric arguments can be evaluated at compile time on
+IA-16. Taking a callback's address does not permit calling a saved-register
+callback as an ordinary C function.
+
+ELF object emission supports these initializers in all five memory models.
+Executing static segment relocations requires a suitable loader and runtime:
+the DOS MZ runtime supplies them, while the existing tiny COM runtime does not
+supply far-callback sections or load-time segment fixups.
+
 ## Validation gate
 
 The far-call completion utilities are fail-closed against the exact source blobs
