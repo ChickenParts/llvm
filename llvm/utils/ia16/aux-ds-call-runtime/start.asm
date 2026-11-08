@@ -3,7 +3,7 @@ bits 16
 cpu 8086
 section .start
 global _start
-extern probe, callee_ds, callee_ds_cf, resident, resident_far_segment, resident_far_offset
+extern probe, callee_ds, callee_ds_cf, result_ds, result_ds_preserved, result_ds_resident, resident, resident_far_segment, resident_far_offset
 _start:
   cli
   cld
@@ -65,6 +65,57 @@ _start:
   jc fail
   mov ax, ds
   cmp ax, 0x4000
+  jne fail
+  mov ax, 0x2000
+  mov ds, ax
+  mov ax, 0x7654
+  call result_ds_resident
+  cmp ax, 0x7654
+  jne fail
+  mov ax, ds
+  cmp ax, 0x2000
+  jne fail
+  cmp bx, 0x4567
+  jne fail
+  mov ax, 0x7654
+  call result_ds
+  cmp ax, 0x7654
+  jne fail
+  mov ax, ds
+%ifdef CONTROL_RESULT_SEG
+  cmp ax, 0x5001
+%else
+  cmp ax, 0x5000
+%endif
+  jne fail
+  cmp bx, 0x4567
+  jne fail
+  mov ax, 0x4000
+  mov ds, ax
+  mov si, 0x1234
+  mov ax, 0x7654
+  mov cx, 0x5678
+  mov dx, 0x3579
+  mov di, 0x2468
+  call result_ds_preserved
+%ifdef CONTROL_RESULT_REG
+  cmp ax, 0x7653
+%else
+  cmp ax, 0x7654
+%endif
+  jne fail
+  cmp cx, 0x5678
+  jne fail
+  cmp dx, 0x3579
+  jne fail
+  cmp si, 0x1234
+  jne fail
+  cmp di, 0x2468
+  jne fail
+  mov ax, ds
+  cmp ax, 0x4000
+  jne fail
+  cmp bx, 0x1235
   jne fail
   mov ax, 0x2000
   mov ds, ax

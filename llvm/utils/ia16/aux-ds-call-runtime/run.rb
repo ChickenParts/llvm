@@ -45,7 +45,7 @@ models.each do |model|
     NINJA
   end
 end
-%w[DS RESTORE ENTRY_DS ENTRY_AX ENTRY_CF].each do |control|
+%w[DS RESTORE ENTRY_DS ENTRY_AX ENTRY_CF RESULT_SEG RESULT_REG].each do |control|
   ninja << <<~NINJA
     build start#{control}.o: assemble_elf #{q.call("#{src}/start.asm")}
       defines = -DCONTROL_#{control}
@@ -54,7 +54,7 @@ end
     build bad#{control}.img: pack bad#{control}.bin | boot.bin
   NINJA
 end
-names.concat(%w[badDS badRESTORE badENTRY_DS badENTRY_AX badENTRY_CF])
+names.concat(%w[badDS badRESTORE badENTRY_DS badENTRY_AX badENTRY_CF badRESULT_SEG badRESULT_REG])
 ninja << "default #{names.map { |name| "#{name}.img" }.join(' ')}\n"
 File.write("#{out}/build.ninja", ninja)
 abort 'Ninja build failed' unless system('ninja', '-C', out)
