@@ -4,6 +4,9 @@ cpu 8086
 section .start
 global _start
 extern probe, callee_ds, callee_ds_cf, callee_change_ds, result_ds, result_ds_preserved, result_ds_resident, resident, resident_far_segment, resident_far_offset
+%ifdef C_SOURCE
+extern c_packed
+%endif
 _start:
   cli
   cld
@@ -126,6 +129,24 @@ _start:
   jne fail
   mov ax, 0x2000
   mov ds, ax
+%ifdef C_SOURCE
+  mov ax, 0xffff
+  mov dx, 1
+  call c_packed
+%ifdef CONTROL_PACKED
+  jc fail
+%else
+  jnc fail
+%endif
+  cmp ax, 0xffff
+  jne fail
+  mov ax, 0xffff
+  xor dx, dx
+  call c_packed
+  jc fail
+  cmp ax, 0xffff
+  jne fail
+%endif
   mov al, 'P'
   out 0xe9, al
   xor al, al
@@ -191,5 +212,15 @@ asm_ds_cf_clear:
   jne fail
   cmp si, 0x1234
   jne fail
+  clc
+  ret
+
+global asm_packed_set, asm_packed_clear
+asm_packed_set:
+  mov ax, 0xffff
+  stc
+  ret
+asm_packed_clear:
+  mov ax, 0xffff
   clc
   ret
