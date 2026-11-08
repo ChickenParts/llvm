@@ -2406,6 +2406,18 @@ def WatcomParmBXCX : InheritableAttr, TargetSpecificAttr<TargetIA16> {
   }];
 }
 
+// Versioned explicit-parameter/result contract, serialized through
+// AST files. The backend receives separate low-word-first IR attributes.
+def WatcomParmRegs : InheritableAttr, TargetSpecificAttr<TargetIA16> {
+  let Spellings = [Pragma<"", "watcom_parm_regs">];
+  let Subjects = SubjectList<[Function]>;
+  let Args = [StringArgument<"Registers">];
+  let Documentation = [Undocumented];
+  let AdditionalMembers = [{
+  void printPrettyPragma(raw_ostream &OS, const PrintingPolicy &Policy) const {}
+  }];
+}
+
 def M68kInterrupt : InheritableAttr, TargetSpecificAttr<TargetM68k> {
   // NOTE: If you add any additional spellings, ARMInterrupt's, MipsInterrupt's
   // MSP430Interrupt's and AnyX86Interrupt's spellings must match.
