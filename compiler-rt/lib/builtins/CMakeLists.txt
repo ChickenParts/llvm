@@ -1202,10 +1202,12 @@ else ()
         list(APPEND BUILTIN_CFLAGS_${arch} -fomit-frame-pointer -DCOMPILER_RT_ARMHF_TARGET)
       endif()
 
-      # For RISCV32 and 32-bit SPARC, we must force enable int128 for compiling long
-      # double routines.
-      if (COMPILER_RT_ENABLE_SOFTWARE_INT128 OR ("${arch}" MATCHES "riscv32|sparc$"
-        AND NOT CMAKE_COMPILER_IS_GNUCC))
+      # IA16's _BitInt(128) conversions use the generic TI compiler-rt
+      # routines. Force-enable int128 while building this runtime even though
+      # Clang keeps the __int128 language extension disabled for IA16 users.
+      # RISCV32 and 32-bit SPARC also need this for long double routines.
+      if ("${arch}" STREQUAL "ia16" OR COMPILER_RT_ENABLE_SOFTWARE_INT128 OR
+          ("${arch}" MATCHES "riscv32|sparc$" AND NOT CMAKE_COMPILER_IS_GNUCC))
         list(APPEND BUILTIN_CFLAGS_${arch} -fforce-enable-int128)
       endif()
 
