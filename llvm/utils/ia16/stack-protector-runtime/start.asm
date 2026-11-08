@@ -46,7 +46,7 @@ corrupt:
   mov word [ss:bp-10], 0
 %endif
 %else
-  mov word [ss:bp-2], 0
+  mov word [ss:bp-4], 0
 %endif
 %ifdef FAR_CODE
   retf
