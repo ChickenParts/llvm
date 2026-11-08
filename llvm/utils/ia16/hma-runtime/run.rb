@@ -39,11 +39,15 @@ models.each do |model|
     handler = File.join(__dir__, 'handler.c')
     vector = File.join(__dir__, 'vector.S')
     identity = File.join(__dir__, 'identity.ll')
+    huge_probe = File.join(__dir__, 'huge_probe.ll')
     script = File.join(__dir__, 'runtime.ld')
     rules << edge(["#{prefix}-handler.o"], [handler, File.join(root, 'clang/lib/Headers/ia16intrin.h')],
                   [*flags, '-c', handler, '-o', "#{prefix}-handler.o"])
     rules << edge(["#{prefix}-vector.o"], [vector], [*flags, '-c', vector, '-o', "#{prefix}-vector.o"])
     rules << edge(["#{prefix}-identity.o"], [identity], [*flags, '-x', 'ir', '-c', identity, '-o', "#{prefix}-identity.o"])
+    rules << edge(["#{prefix}-huge.o"], [huge_probe], [*flags, '-x', 'ir', '-c', huge_probe, '-o', "#{prefix}-huge.o"])
+    rules << edge(["#{prefix}-huge.bin"], ["#{prefix}-huge.o"],
+                  [objcopy, '--dump-section', ".huge_probe=#{prefix}-huge.bin", "#{prefix}-huge.o", '/dev/null'])
     rules << edge(["#{prefix}.elf"], ["#{prefix}-handler.o", "#{prefix}-vector.o", "#{prefix}-identity.o", script],
                   [linker, '-m', 'elf_ia16', '-T', script, "#{prefix}-handler.o", "#{prefix}-vector.o", "#{prefix}-identity.o", '-o', "#{prefix}.elf"])
     rules << edge(["#{prefix}-text.bin", "#{prefix}-vector.bin"], ["#{prefix}.elf"],
@@ -58,10 +62,15 @@ models.each do |model|
     prefix = File.join(out, "#{model}-#{opt}")
     code = File.binread("#{prefix}-text.bin")
     vector = File.binread("#{prefix}-vector.bin")
+    huge_probe = File.binread("#{prefix}-huge.bin")
     abort 'HMA code exceeds 8176 bytes' if code.bytesize > 0x1ff0
     abort 'bad vector encoding' unless vector.bytesize == 8
+    abort 'huge pointer probe too large' if huge_probe.bytesize > 0xf0
+    data = vector.ljust(512, "\0")
+    data[0x100, huge_probe.bytesize] = huge_probe
+    data[0x1f0, 2] = [0x1357].pack('v')
     boots.each do |mode, boot|
-      image = File.binread(boot) + code.ljust(8192, "\0") + vector.ljust(512, "\0")
+      image = File.binread(boot) + code.ljust(8192, "\0") + data
       disk = "#{prefix}-#{mode}.img"
       File.binwrite(disk, image.ljust(1_474_560, "\0"))
       debug = "#{prefix}-#{mode}.debug"

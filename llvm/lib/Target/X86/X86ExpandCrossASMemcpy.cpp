@@ -386,15 +386,25 @@ private:
         } else if (isDataAddressSpace(DstAS)) {
           Value *Packed = Builder.CreatePtrToInt(
               ASC->getOperand(0), Builder.getInt32Ty(), "huge.cast.packed");
-          unsigned DstBits = DL.getPointerSizeInBits(DstAS);
-          if (DstBits == 16)
-            Packed = Builder.CreateTrunc(Packed, Builder.getInt16Ty(),
-                                         "huge.cast.offset");
-          else if (DstBits != 32)
-            Packed = nullptr;
-          if (Packed)
-            Result = Builder.CreateIntToPtr(Packed, ASC->getType(),
-                                            "huge.cast.result");
+          if (DstAS == CSDataAS) {
+            // A huge-to-CS LLVM addrspacecast preserves the addressed byte.
+            // Keep the selector so target lowering can adjust the offset
+            // relative to CS instead of merely discarding the high word.
+            Value *Far = Builder.CreateIntToPtr(
+                Packed, Builder.getPtrTy(FarDataAS), "huge.cast.far");
+            Result = Builder.CreateAddrSpaceCast(Far, ASC->getType(),
+                                                 "huge.cast.cs");
+          } else {
+            unsigned DstBits = DL.getPointerSizeInBits(DstAS);
+            if (DstBits == 16)
+              Packed = Builder.CreateTrunc(Packed, Builder.getInt16Ty(),
+                                           "huge.cast.offset");
+            else if (DstBits != 32)
+              Packed = nullptr;
+            if (Packed)
+              Result = Builder.CreateIntToPtr(Packed, ASC->getType(),
+                                              "huge.cast.result");
+          }
         }
 
         if (!Result) {

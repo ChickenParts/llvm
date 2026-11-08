@@ -16,3 +16,11 @@ define ptr addrspace(7) @default_to_cs(ptr %p) {
   %q = addrspacecast ptr %p to ptr addrspace(7)
   ret ptr addrspace(7) %q
 }
+
+define ptr addrspace(7) @huge_to_cs(ptr addrspace(4) %p) {
+; CHECK-LABEL: huge_to_cs:
+; CHECK: %cs
+; CHECK: retw
+  %q = addrspacecast ptr addrspace(4) %p to ptr addrspace(7)
+  ret ptr addrspace(7) %q
+}
