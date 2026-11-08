@@ -7,3 +7,5 @@
 // FAR-no-diagnostics
 #pragma aux default_data parm [es di] value [es bx] // NEAR-error {{parm type is not supported}}
 char *default_data(char *);
+#pragma aux default_ds parm [ds si] value [ds bx] // NEAR-error {{parm type is not supported}}
+char *default_ds(char *);

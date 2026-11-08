@@ -8,5 +8,5 @@ unsigned defined(unsigned x) { return x + 1; }
 unsigned identity(unsigned x) { return x; }
 #pragma aux duplicate parm [bx] modify exact [ax ax] // expected-error {{exact modify set is not supported}}
 void duplicate(unsigned);
-#pragma aux bad_segment parm [bx] modify exact [ds] // expected-error {{modify register 'ds' is not supported}}
+#pragma aux bad_segment parm [bx] modify exact [bp] // expected-error {{exact modify set is not supported}}
 void bad_segment(unsigned);

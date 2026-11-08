@@ -54,7 +54,7 @@ unsigned char backward_narrow();
 
 #pragma aux empty_modify parm routine [] modify [] // expected-error {{empty or exact modify set is not supported}}
 void empty_modify(void);
-#pragma aux exact_modify parm routine [] modify exact [] // expected-error {{empty or exact modify set is not supported}}
+#pragma aux exact_modify parm routine [] modify exact []
 void exact_modify(void);
 #pragma aux wide_group parm [ax dx bx cx] // expected-error {{parm register set is not supported}}
 int wide_group(int, int, int, int);
