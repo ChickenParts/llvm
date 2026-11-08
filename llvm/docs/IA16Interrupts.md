@@ -42,6 +42,11 @@ segment. Use it only when the linked program satisfies that layout. It does not
 make arbitrary small-model data segments equal to CS. SS-qualified pointers
 remain SS-relative, even when held in BX, SI or DI.
 
+`ia16_loadds(data_segment)` instead obtains the DS selector from an external
+linker declaration. The operand names a link-time segment origin, not a
+variable to read through incoming DS; `R_386_SEG16` converts that origin to a
+paragraph selector. The runtime must use that selector for near data.
+
 ## Private-stack interrupt handlers
 
 For an 8086 resident handler, declare three distinct,
@@ -61,14 +66,22 @@ void disk_interrupt(ia16_interrupt_frame_ptr_t frame) {
 }
 ```
 
-The declarations do not allocate storage. The linker must place the stack and
-scratch in the handler's CS segment. Stack bounds must name byte or word
+The declarations do not allocate storage. By default the linker must place
+the stack and scratch in the handler's CS segment. Stack bounds must name byte or word
 objects with at least two-byte alignment; scratch must be writable, complete,
 at least 12 bytes, and similarly aligned. Definitions, pointer expressions,
 casts, and overlapping or out-of-segment storage do not satisfy this contract.
 Clang checks declaration shape and alignment; placement and range sizes remain
 the linker's responsibility. All redeclarations must inherit or repeat the
 same three symbols.
+
+The optional fourth operand of `ia16_private_stack(bottom, top, scratch,
+segment)` is an external linker declaration selecting the segment containing
+both scratch and the owned stack. It uses the same segment-origin relocation
+contract as `ia16_loadds(segment)`. The three-operand form retains the CS
+contract. In near-data models, if `ia16_loadds` is present its chosen segment
+must match the private stack segment so ordinary pointers to locals work.
+Without `ia16_loadds` the caller must establish compatible DS when needed.
 
 The stack grows downward from the even, one-past `irq_stack_top` offset.
 Reserve space for the 30-byte hardware/saved-register frame and metadata,
@@ -81,10 +94,11 @@ for every nested invocation and its call chain. The compiler does not detect
 stack overflow.
 
 Before ordinary prologue pushes, the compiler snapshots live FLAGS, disables
-maskable interrupts, and uses scratch to select a stack. If incoming SS is CS
+maskable interrupts, and uses scratch to select a stack. If incoming SS is the
+selected stack segment
 and incoming SP lies in the owned range, the entry grows the existing stack;
 otherwise it starts at the top. The latter case requires that no other active
-invocation owns that stack. An incoming stack in CS may be recognized as owned
+invocation owns that stack. An incoming stack in that segment may be recognized as owned
 only when its SP lies in the declared range; keep foreign stacks disjoint from
 that range. The selection does not diagnose overflow below the bottom. Do not
 permit a nested entry after exhausting the owned stack.
@@ -94,14 +108,14 @@ used only while maskable interrupts are disabled during entry and exit, so an
 interrupt handler can enable interrupts after entry and permit nesting. Every
 stack switch uses adjacent `MOV SS` and `MOV SP` instructions. The existing
 AS2 pointers refer to private copies of the hardware frame and register image.
-DF is clear for C; `ia16_loadds` independently selects DS=CS for resident near
+DF is clear for C; `ia16_loadds` independently selects DS for resident near
 data. Bounds and scratch operands are linker symbol **addresses**, not values
 read from variables; this interface does not provide a runtime stack descriptor.
 
 In every memory model the stack bounds and scratch must be writable in the
-entry's CS segment. Near-data models additionally require DS=SS while generic
-pointers to locals are in use. `ia16_loadds` provides that condition only when
-CS is also the program's intended near-data segment. In far-data models an AS2
+selected stack segment. Near-data models additionally require DS=SS while generic
+pointers to locals are in use. `ia16_loadds` provides that condition when it
+selects the same segment as the stack. In far-data models an AS2
 to far-data conversion uses SS. These placement and segment rules are the
 linker's and runtime's responsibility; the attribute does not select DGROUP or
 an arbitrary runtime-allocated stack segment.
@@ -113,6 +127,11 @@ bytes immediately below its six-byte incoming hardware frame, with 16-bit
 offset wrap. A foreign stack must not alias the private stack or scratch. The
 compiler uses explicit word copies with wrapped offsets rather than a string
 copy.
+
+With an explicit private-stack segment, reserve 22 writable bytes immediately
+below incoming SP for a terminal tailchain; returning callbacks require 20
+bytes, and ordinary interrupt returns require 18. Entry staging itself uses
+eight bytes. These ranges wrap at 16 bits, just like the original save area.
 
 Dynamic stack allocation, realignment, unwinding, exceptions, coroutines,
 returns-twice control flow, and naked/raw entry are unsupported. Maskable
@@ -167,7 +186,7 @@ are restored before `RETF`. The image has no return IP, CS or FLAGS fields, and
 the foreign SS:SP and the far return address remain distinct and unchanged.
 
 `ia16_loadds` is optional. When present, the callback saves incoming DS and
-establishes DS=CS for its C body; the saved DS is restored on return. The
+establishes the selected DS for its C body; the saved DS is restored on return. The
 compiler clears DF before C execution. `CALL FAR` supplies no FLAGS image, so
 IF and other FLAGS remain as the callback body leaves them; code that needs to
 preserve IF must do so explicitly. A callback may use `ia16_private_stack` with the same linker symbols and segment

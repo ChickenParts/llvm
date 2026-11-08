@@ -14514,3 +14514,10 @@ def err_scalar_storage_order_argument_not_supported : Error<
 def err_scalar_storage_order_typedef_redefinition : Error<
   "redefinition of typedef %0 with incompatible scalar storage order">;
 }
+
+let Component = "Sema" in {
+def err_ia16_loadds_redecl : Error<
+  "ia16_loadds redeclaration uses a different segment">;
+def err_ia16_private_stack_data_segment : Error<
+  "IA16 near-data private stack and data segment must match">;
+}

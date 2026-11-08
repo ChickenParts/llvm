@@ -2323,9 +2323,10 @@ def : MutualExclusions<[IA16Near, IA16Far, IA16Huge]>;
 
 def IA16LoadDS : InheritableAttr, TargetSpecificAttr<TargetIA16> {
   let Spellings = [Clang<"ia16_loadds">];
+  let Args = [ExprArgument<"Segment", 1>];
   let Subjects = SubjectList<[Function]>;
   let Documentation = [Undocumented];
-  let SimpleHandler = 1;
+  let HasCustomParsing = 1;
 }
 
 def IA16SaveRegs : InheritableAttr, TargetSpecificAttr<TargetIA16> {
@@ -4169,7 +4170,7 @@ def IA16RawEntry : InheritableAttr, TargetSpecificAttr<TargetIA16> {
 def IA16PrivateStack : InheritableAttr, TargetSpecificAttr<TargetIA16> {
   let Spellings = [Clang<"ia16_private_stack">];
   let Args = [ExprArgument<"StackBottom">, ExprArgument<"StackTop">,
-              ExprArgument<"Scratch">];
+              ExprArgument<"Scratch">, ExprArgument<"Segment", 1>];
   let Subjects = SubjectList<[HasFunctionProto], ErrorDiag>;
   let HasCustomParsing = 1;
   let Documentation = [Undocumented];
