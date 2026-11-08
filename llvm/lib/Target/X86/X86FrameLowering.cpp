@@ -73,6 +73,11 @@ static bool hasIA16AuxDSResult(const Function &F) {
   return Result.isValid() && Result.getValueAsString().contains("ds");
 }
 
+static bool hasIA16AuxDSModify(const Function &F) {
+  Attribute Exact = F.getFnAttribute("watcom_modify_exact");
+  return Exact.isValid() && Exact.getValueAsString().contains("ds");
+}
+
 static bool preserveIA16AuxDSResult(const Function &F) {
   Attribute Exact = F.getFnAttribute("watcom_modify_exact");
   return hasIA16AuxDSResult(F) && Exact.isValid() &&
@@ -375,7 +380,8 @@ bool X86FrameLowering::hasFPImpl(const MachineFunction &MF) const {
     if (MF.getFunction().hasFnAttribute("watcom_value_cf"))
       return true;
     if (hasIA16AuxDSParam(MF.getFunction()) ||
-        hasIA16AuxDSResult(MF.getFunction()))
+        hasIA16AuxDSResult(MF.getFunction()) ||
+        hasIA16AuxDSModify(MF.getFunction()))
       return true;
     if (preserveIA16AuxES(MF.getFunction()))
       return true;
@@ -5099,7 +5105,8 @@ bool X86FrameLowering::canUseAsEpilogue(const MachineBasicBlock &MBB) const {
 
 bool X86FrameLowering::enableShrinkWrapping(const MachineFunction &MF) const {
   if (STI.isIA16() && (hasIA16AuxDSParam(MF.getFunction()) ||
-                       hasIA16AuxDSResult(MF.getFunction())))
+                       hasIA16AuxDSResult(MF.getFunction()) ||
+                       hasIA16AuxDSModify(MF.getFunction())))
     return false;
   // Every CF-result return must pass through frame lowering so its result bit
   // is turned into carry after stack-protector control flow has been formed.
