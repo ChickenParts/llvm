@@ -7,6 +7,7 @@
 //===----------------------------------------------------------------------===//
 
 #include "Raster.h"
+#include "clang/Basic/DiagnosticDriver.h"
 #include "clang/Driver/CommonArgs.h"
 #include "clang/Driver/Compilation.h"
 #include "clang/Driver/Driver.h"
