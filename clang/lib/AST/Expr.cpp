@@ -28,6 +28,7 @@
 #include "clang/AST/StmtVisitor.h"
 #include "clang/AST/TypeBase.h"
 #include "clang/Basic/Builtins.h"
+#include "clang/Basic/TargetBuiltins.h"
 #include "clang/Basic/CharInfo.h"
 #include "clang/Basic/SourceManager.h"
 #include "clang/Basic/TargetInfo.h"
@@ -3601,6 +3602,18 @@ bool Expr::isConstantInitializer(ASTContext &Ctx, bool IsForRef,
     return cast<CXXDefaultInitExpr>(this)->getExpr()
       ->isConstantInitializer(Ctx, false, Culprit);
   }
+  // A symbolic IA-16 offset is a link-time relocation, not an integer
+  // constant expression. Accept it only as an initializer, without allowing
+  // the constant evaluator to infer a numerical value from its address.
+  if (Ctx.getTargetInfo().getTriple().getArch() == llvm::Triple::ia16)
+    if (const auto *Call = dyn_cast<CallExpr>(IgnoreParens()))
+      if (Call->getBuiltinCallee() == X86::BI__builtin_ia16_offset) {
+        EvalResult Result;
+        if (Call->getArg(0)->EvaluateAsRValue(Result, Ctx) &&
+            !Result.HasSideEffects && Result.Val.isLValue())
+          return true;
+      }
+
   // Allow certain forms of UB in constant initializers: signed integer
   // overflow and floating-point division by zero. We'll give a warning on
   // these, but they're common enough that we have to accept them.

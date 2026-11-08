@@ -27,6 +27,7 @@
 #include "clang/AST/RecordLayout.h"
 #include "clang/AST/StmtVisitor.h"
 #include "clang/Basic/Builtins.h"
+#include "clang/Basic/TargetBuiltins.h"
 #include "llvm/ADT/STLExtras.h"
 #include "llvm/ADT/Sequence.h"
 #include "llvm/Analysis/ConstantFolding.h"
@@ -1235,6 +1236,20 @@ public:
     return Visit(CE->getSubExpr(), T);
   }
 
+  llvm::Constant *VisitCallExpr(const CallExpr *E, QualType T) {
+    if (CGM.getTarget().getTriple().getArch() != llvm::Triple::ia16 ||
+        E->getBuiltinCallee() != X86::BI__builtin_ia16_offset)
+      return nullptr;
+    Expr::EvalResult Result;
+    if (E->getArg(0)->EvaluateAsRValue(Result, CGM.getContext()) &&
+        !Result.HasSideEffects && Result.Val.isLValue())
+      return Emitter.tryEmitPrivate(Result.Val, E->getType());
+    llvm::Constant *Arg = Emitter.tryEmitPrivate(E->getArg(0),
+                                                E->getArg(0)->getType());
+    return Arg ? llvm::ConstantExpr::getTrunc(Arg, ConvertType(E->getType()))
+               : nullptr;
+  }
+
   llvm::Constant *VisitParenExpr(const ParenExpr *PE, QualType T) {
     return Visit(PE->getSubExpr(), T);
   }
@@ -1283,6 +1298,19 @@ public:
     const Expr *subExpr = E->getSubExpr();
 
     switch (E->getCastKind()) {
+    case CK_PointerToIntegral: {
+      // Preserve the far-pointer conversion: APValue's lvalue representation
+      // does not retain address-space casts when converted to an integer.
+      if (CGM.getTarget().getTriple().getArch() != llvm::Triple::ia16 ||
+          !subExpr->getType()->isPointerType() ||
+          CGM.getContext().getTypeSize(subExpr->getType()) != 32 ||
+          CGM.getContext().getTypeSize(E->getType()) != 32)
+        return nullptr;
+      llvm::Constant *C = Emitter.tryEmitPrivate(subExpr, subExpr->getType());
+      return C ? llvm::ConstantExpr::getPtrToInt(C, ConvertType(E->getType()))
+               : nullptr;
+    }
+
     case CK_ToUnion: {
       // GCC cast to union extension
       assert(E->getType()->isUnionType() &&
@@ -1407,7 +1435,6 @@ public:
     case CK_IntegralComplexToBoolean:
     case CK_IntegralComplexCast:
     case CK_IntegralComplexToFloatingComplex:
-    case CK_PointerToIntegral:
     case CK_PointerToBoolean:
     case CK_BooleanToSignedIntegral:
     case CK_IntegralToPointer:
