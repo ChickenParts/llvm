@@ -36,6 +36,7 @@
 #include "ToolChains/MSP430.h"
 #include "ToolChains/MSVC.h"
 #include "ToolChains/ChickenOS.h"
+#include "ToolChains/Raster.h"
 #include "ToolChains/Managarm.h"
 #include "ToolChains/MinGW.h"
 #include "ToolChains/MipsLinux.h"
@@ -6270,6 +6271,19 @@ const ToolChain &Driver::getToolChain(const ArgList &Args,
       break;
     case llvm::Triple::ChickenOS:
       TC = std::make_unique<toolchains::ChickenOS>(*this, Target, Args);
+      break;
+    case llvm::Triple::Raster:
+      // Raster has distinct native MCXE/BEAM and POSIXd/mlibc userlands.
+      // Never infer one from an omitted/unknown environment, and do not
+      // silently fall back to a Linux or ChickenOS toolchain.
+      if (Target.getEnvironment() != llvm::Triple::MCXE &&
+          Target.getEnvironment() != llvm::Triple::Mlibc)
+        Diag(diag::err_drv_unsupported_option_argument) << "-target"
+                                                        << Target.str();
+      if (Target.getArch() != llvm::Triple::x86_64)
+        Diag(diag::err_drv_unsupported_opt_for_target) << "Raster toolchain"
+                                                       << Target.str();
+      TC = std::make_unique<toolchains::Raster>(*this, Target, Args);
       break;
     case llvm::Triple::Serenity:
       TC = std::make_unique<toolchains::Serenity>(*this, Target, Args);

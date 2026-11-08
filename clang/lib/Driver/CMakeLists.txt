@@ -78,6 +78,7 @@ add_clang_library(clangDriver
   ToolChains/Linux.cpp
   ToolChains/Managarm.cpp
   ToolChains/ChickenOS.cpp
+  ToolChains/Raster.cpp
   ToolChains/MipsLinux.cpp
   ToolChains/MinGW.cpp
   ToolChains/ELKS.cpp

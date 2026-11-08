@@ -357,7 +357,8 @@ public:
     MSDOS,
     ELKS,
     ChickenOS,
-    LastOSType = ChickenOS
+    Raster,
+    LastOSType = Raster
   };
   enum EnvironmentType {
     UnknownEnvironment,
@@ -422,7 +423,8 @@ public:
 
     PAuthTest,
     MTIA,
-    LastEnvironmentType = MTIA
+    MCXE,
+    LastEnvironmentType = MCXE
   };
   enum ObjectFormatType {
     UnknownObjectFormat,
@@ -977,6 +979,9 @@ public:
 
   /// Tests whether the OS is ChickenOS.
   bool isOSChickenOS() const { return getOS() == Triple::ChickenOS; }
+
+  /// Tests whether the target is Raster OS (distinct from ChickenOS).
+  bool isOSRaster() const { return getOS() == Triple::Raster; }
 
   bool isOSFirmware() const { return getOS() == Triple::Firmware; }
 

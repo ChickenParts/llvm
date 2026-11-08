@@ -77,6 +77,40 @@ TEST(TripleTest, BasicParsing) {
   EXPECT_EQ("d", T.getEnvironmentName().str());
 }
 
+// Raster has two OS personalities on the same x86-64 architecture and
+// ELF object format. The MCXE target produces ELF intermediate link inputs;
+// the RIFF/MCXE package is a separate Raster toolchain stage.
+TEST(TripleTest, RasterDualUserlandTargets) {
+  Triple Native("x86_64-unknown-raster-mcxe");
+  EXPECT_EQ(Triple::x86_64, Native.getArch());
+  EXPECT_EQ(Triple::Raster, Native.getOS());
+  EXPECT_EQ(Triple::MCXE, Native.getEnvironment());
+  EXPECT_TRUE(Native.isOSRaster());
+  EXPECT_FALSE(Native.isOSChickenOS());
+  EXPECT_FALSE(Native.isOSGlibc());
+  EXPECT_EQ(Triple::ELF, Native.getObjectFormat());
+  EXPECT_EQ("raster", Triple::getOSTypeName(Triple::Raster));
+  EXPECT_EQ("mcxe", Triple::getEnvironmentTypeName(Triple::MCXE));
+
+  Triple Posix("x86_64-unknown-raster-mlibc");
+  EXPECT_EQ(Triple::x86_64, Posix.getArch());
+  EXPECT_EQ(Triple::Raster, Posix.getOS());
+  EXPECT_EQ(Triple::Mlibc, Posix.getEnvironment());
+  EXPECT_TRUE(Posix.isOSRaster());
+  EXPECT_FALSE(Posix.isOSGlibc());
+  EXPECT_EQ(Triple::ELF, Posix.getObjectFormat());
+
+  // The kernel's freestanding target and the fork's ChickenOS target
+  // must retain their existing parsing and ABI identities.
+  Triple Kernel("x86_64-unknown-none-elf");
+  EXPECT_EQ(Triple::UnknownOS, Kernel.getOS());
+  EXPECT_EQ(Triple::ELF, Kernel.getObjectFormat());
+
+  Triple Chicken("x86_64-unknown-chickenos-mlibc");
+  EXPECT_EQ(Triple::ChickenOS, Chicken.getOS());
+  EXPECT_FALSE(Chicken.isOSRaster());
+}
+
 TEST(TripleTest, ParsedIDs) {
   Triple T;
 
