@@ -1,4 +1,4 @@
-# IA16 `_BitInt(128)` floating conversions
+# IA16 `_BitInt` floating conversions
 
 This test builds the maintained compiler-rt builtins from the current source
 tree for all five IA16 memory models, then links and runs the same conversion
@@ -23,7 +23,16 @@ signed and unsigned `float`/`double` conversion helpers, `__clzti2`, and
 DOSBox runs offscreen and is stopped after each guest writes its receipt. The
 test covers round-to-nearest, ties-to-even for integer-to-floating conversions,
 truncation toward zero for floating-to-integer conversions, signed and unsigned
-values wider than 64 bits, and IA16 `long double`'s binary64 conversion path.
-Each model must report `PASS BITINT FP 226` for both driver and direct links.
-No execution timeout is imposed; `guest-ownership.json` records each emulator
-process and its reaping state.
+65-, 80-, 127-, and 128-bit values. It exercises every conversion direction
+for `float`, `double`, and IA16 `long double`'s binary64 format. Each model must
+report `PASS BITINT FP 226` for both driver and direct links.
+
+The runner checks that the generated Ninja graph relinks both images when the
+source-built archive changes. It also checks that all nine new helper objects
+were compiled with `-march=8086` and audits their 16-bit disassembly for
+instructions outside the 8086 instruction set. DOSBox execution uses its 386
+CPU model: this verifies runtime behavior on the emulator, while the compiler
+flag and object audit qualify the generated code floor. This environment has no
+8086-capable execution emulator, so the guest receipts do not claim execution
+on a real 8086. No execution timeout is imposed; `guest-ownership.json` records
+each emulator process and its reaping state.

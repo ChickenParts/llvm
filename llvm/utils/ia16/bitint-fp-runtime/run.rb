@@ -11,6 +11,10 @@ require 'pathname'
 require 'shellwords'
 
 MODELS = %w[tiny small medium compact large].freeze
+TI_CONVERSION_OBJECTS = %w[
+  floatuntisf floattisf floatuntidf floattidf
+  fixunssfti fixsfti fixunsdfti fixdfti clzti2
+].freeze
 ROOT = Pathname(__dir__).realpath
 SOURCE_ROOT = (ROOT / '../../../..').realpath
 
@@ -71,6 +75,103 @@ def ninja_path(path)
   path.to_s.gsub('$', '$$').gsub(' ', '$ ').gsub(':', '$:')
 end
 
+def verify_8086_helper_floor(build, model, model_out)
+  commands, stderr, status = Open3.capture3('ninja', '-C', build.to_s, '-t', 'commands', 'builtins')
+  abort "#{model}: cannot inspect compiler-rt Ninja commands: #{stderr}" unless status.success?
+  audit = []
+  object_dir = build / 'lib/builtins/CMakeFiles/clang_rt.builtins-ia16.dir'
+
+  TI_CONVERSION_OBJECTS.each do |name|
+    source = SOURCE_ROOT / "compiler-rt/lib/builtins/#{name}.c"
+    command = commands.lines.find { |line| line.include?(" -c #{source}") }
+    abort "#{model}/#{name}: missing compile command" unless command
+    unless command.include?('-march=8086') && command.include?("-mmemory-model=#{model}")
+      abort "#{model}/#{name}: compiler command does not enforce the 8086 floor and #{model} model\n#{command}"
+    end
+
+    object = object_dir / "#{name}.c.obj"
+    abort "#{model}/#{name}: expected compiled helper object #{object}" unless object.file?
+    disassembly, disassembly_stderr, disassembly_status = Open3.capture3(
+      'objdump', '-d', '-Mintel,addr16,data16', object.to_s
+    )
+    unless disassembly_status.success?
+      abort "#{model}/#{name}: objdump failed: #{disassembly_stderr}"
+    end
+
+    instructions = disassembly.each_line.filter_map do |line|
+      match = line.match(/^\s*[0-9a-f]+:\s+(?:[0-9a-f]{2}\s+)+\s*([a-z][a-z0-9]*)\s*(.*)$/i)
+      [match[1].downcase, match[2].strip] if match
+    end
+    abort "#{model}/#{name}: no instructions found in helper object" if instructions.empty?
+
+    supported_8086 = %w[
+      adc add and call cbw clc cld cli cmc cmp cwd daa das dec div hlt idiv
+      imul in inc int int3 into iret ja jae jb jbe jc jcxz je jg jge jl jle
+      jna jnae jnb jnbe jnc jne jng jnge jnl jnle jno jnp jns jnz jo jp
+      jpe jpo js jz jmp lahf lds lea les lock lodsb lodsw loop loope loopne
+      loopnz loopz mov movsb movsw mul neg nop not or out pop popf push pushf
+      rcl rcr rep repe repne repnz repz ret retf rol ror sahf sal sar sbb
+      scasb scasw shl shr stc std sti stosb stosw sub test wait xchg xlat xor
+    ]
+    unsupported = instructions.reject { |mnemonic, _operands| supported_8086.include?(mnemonic) }
+    unsupported.concat(instructions.select do |mnemonic, operands|
+      (mnemonic == 'push' && operands.match?(/\A(?:0x[0-9a-f]+|[0-9]+)\b/i)) ||
+        (%w[rol ror rcl rcr shl sal shr sar].include?(mnemonic) &&
+         operands.match?(/,\s*(?:0x[2-9a-f][0-9a-f]*|[2-9][0-9]*|1[0-9]+)\s*\z/i)) ||
+        (mnemonic == 'imul' && operands.split(',').length > 2)
+    end)
+    unsupported.concat(instructions.select do |_mnemonic, operands|
+      operands.match?(/\b(?:eax|ebx|ecx|edx|esi|edi|ebp|esp)\b/i)
+    end)
+    unless unsupported.empty?
+      abort "#{model}/#{name}: post-8086 instruction(s): #{unsupported.uniq.inspect}"
+    end
+
+    audit << "=== #{name}.c.obj sha256=#{Digest::SHA256.file(object).hexdigest} ===\n"
+    audit << disassembly
+  end
+
+  File.write(model_out / 'helper-8086-audit.txt', audit.join("\n"))
+  {
+    compile_commands: TI_CONVERSION_OBJECTS.size,
+    object_sha256: TI_CONVERSION_OBJECTS.to_h do |name|
+      object = object_dir / "#{name}.c.obj"
+      [name, Digest::SHA256.file(object).hexdigest]
+    end,
+    disassembly: (model_out / 'helper-8086-audit.txt').to_s,
+    cpu_execution: 'DOSBox 386 model; static -march=8086 compile and disassembly audit only'
+  }
+end
+
+def verify_archive_relink(model, model_out, archive)
+  archive_times = archive.stat
+  begin
+    future = Time.now + 5
+    File.utime(future, future, archive)
+    dry_run, dry_stderr, dry_status = Open3.capture3('ninja', '-C', model_out.to_s, '-n', 'all')
+    File.write(model_out / 'archive-relink-dry-run.log', "$ ninja -C #{model_out} -n all\n#{dry_run}#{dry_stderr}")
+    abort "#{model}: archive mtime dry-run failed: #{dry_stderr}" unless dry_status.success?
+    expected = ["Driver link IA16 #{model} BitInt FP guest", "Direct link IA16 #{model} BitInt FP guest"]
+    missing = expected.reject { |description| dry_run.include?(description) }
+    abort "#{model}: touching the source-built archive did not schedule both link edges: #{missing.inspect}\n#{dry_run}" unless missing.empty?
+
+    actual, actual_stderr, actual_status = Open3.capture3('ninja', '-C', model_out.to_s, 'all')
+    File.write(model_out / 'archive-relink.log', "$ ninja -C #{model_out} all\n#{actual}#{actual_stderr}")
+    abort "#{model}: archive-triggered link rebuild failed: #{actual_stderr}" unless actual_status.success?
+    missing = expected.reject { |description| actual.include?(description) }
+    abort "#{model}: archive mtime did not execute both link edges: #{missing.inspect}\n#{actual}" unless missing.empty?
+  ensure
+    File.utime(archive_times.atime, archive_times.mtime, archive)
+  end
+
+  clean, clean_stderr, clean_status = Open3.capture3('ninja', '-C', model_out.to_s, '-n', 'all')
+  File.write(model_out / 'archive-relink-clean.log', "$ ninja -C #{model_out} -n all after restoring archive mtime\n#{clean}#{clean_stderr}")
+  abort "#{model}: graph remains dirty after restoring the archive mtime: #{clean}" unless clean_status.success? && clean.include?('no work to do')
+  { dry_run: (model_out / 'archive-relink-dry-run.log').to_s,
+    rebuild: (model_out / 'archive-relink.log').to_s,
+    clean_graph: (model_out / 'archive-relink-clean.log').to_s }
+end
+
 prefix = { 'tiny' => 't', 'small' => 's', 'medium' => 'm', 'compact' => 'c', 'large' => 'l' }
 results = {}
 options[:models].each do |model|
@@ -128,6 +229,8 @@ options[:models].each do |model|
     object.to_s, '--start-group', '-lc', "-ldos-#{prefix.fetch(model)}", '-lm', archive.to_s,
     '--end-group', "--Map=#{model_out / 'direct.map'}", '-o', direct_image.to_s
   ])
+  link_dependencies = [profile, archive, linker_script, startup, linker]
+  link_dependency_paths = link_dependencies.map { |path| ninja_path(path) }.join(' ')
   ninja_contents = <<~NINJA
     ninja_required_version = 1.3
     rule compile
@@ -140,13 +243,16 @@ options[:models].each do |model|
       command = #{shell_rule(direct_command)}
       description = Direct link IA16 #{model} BitInt FP guest
     build #{ninja_path(object)}: compile #{ninja_path(source)} | #{ninja_path(profile)}
-    build #{ninja_path(driver_image)}: driver_link #{ninja_path(object)} | #{ninja_path(profile)}
-    build #{ninja_path(direct_image)}: direct_link #{ninja_path(object)} | #{ninja_path(profile)}
+    build #{ninja_path(driver_image)}: driver_link #{ninja_path(object)} | #{link_dependency_paths}
+    build #{ninja_path(direct_image)}: direct_link #{ninja_path(object)} | #{link_dependency_paths}
     build all: phony #{ninja_path(driver_image)} #{ninja_path(direct_image)}
     default all
   NINJA
   File.write(graph, ninja_contents)
   run_to_log(model_out / 'guest-build.log', 'ninja', '-C', model_out.to_s, 'all')
+
+  helper_floor = verify_8086_helper_floor(build, model, model_out)
+  relink_evidence = verify_archive_relink(model, model_out, archive)
 
   required_symbols = %w[
     __floatuntisf __floattisf __floatuntidf __floattidf
@@ -253,6 +359,7 @@ options[:models].each do |model|
     status: passed ? 'pass' : 'fail', archive: archive.to_s,
     archive_sha256: Digest::SHA256.file(archive).hexdigest,
     fixture_sha256: Digest::SHA256.file(source).hexdigest,
+    helper_8086_floor: helper_floor, archive_relink: relink_evidence,
     driver_map: (model_out / 'driver.map').to_s, direct_map: (model_out / 'direct.map').to_s,
     guest_receipts: receipts, guest_exit: status&.exitstatus,
     guest_signal: status&.termsig,
@@ -265,4 +372,4 @@ end
 
 File.write(out / 'results.json', JSON.pretty_generate({ status: 'pass', models: results,
                                                         profile_sha256: Digest::SHA256.file(profile).hexdigest }) + "\n")
-puts 'IA16 _BitInt(128) floating conversion runtime PASS'
+puts 'IA16 _BitInt floating conversion runtime PASS'
