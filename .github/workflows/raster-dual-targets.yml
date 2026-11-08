@@ -8,6 +8,7 @@ on:
       - .github/workflows/raster-dual-targets.yml
       - clang/**
       - cmake/**
+      - compiler-rt/**
       - lld/**
       - llvm/**
   workflow_dispatch:
@@ -98,7 +99,7 @@ jobs:
           fi
           echo 'The checkout under GITHUB_WORKSPACE is a temporary transport copy; builds use only the archived source under RASTER_CI_RUN_ROOT.'
 
-      - name: Build, test, and compile both Raster target probes
+      - name: Build and test both Raster targets and compiler runtimes
         shell: bash
         run: bash "$RASTER_CI_RUN_ROOT/source/llvm/utils/raster/validate-targets.sh"
 

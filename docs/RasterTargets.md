@@ -24,6 +24,11 @@ would duplicate an otherwise identical x86_64 native ABI.
 Both triples use Clang's C23 front end, LLVM's existing X86 code generator,
 ELF object files, and LLD. There is **no new CPU backend**.
 
+For Raster userland, Clang defaults to `-mno-red-zone` because Raster signal
+frames use space immediately below the saved stack pointer. Explicit
+`-mred-zone` remains an override for code that intentionally follows an ABI
+that reserves that space.
+
 For `-mlibc`, Clang reuses the fork's established mlibc linker
 implementation through the Raster toolchain, but **does not use**
 the ChickenOS-specific LLD emulation or `ELFOSABI_CHICKENOS=42`. It
@@ -42,12 +47,12 @@ LLD itself understands RIFF/MCXE. To select a server or test-specific
 link profile, pass `-nostdlib` and provide the appropriate Raster
 startup object, linker script and explicit libraries.
 
-The default driver link expects an SDK populated with those native
-objects/scripts and the corresponding compiler-rt builtins. As of this
-initial target registration, the current Raster bootstrap only stages
-the **POSIX mlibc** sysroot. The native SDK staging/install process
-must be qualified **before** the new native link can succeed. A driver
-`-###` test is not proof of runnable Raster binaries.
+The default driver link needs those native SDK objects/scripts and matching
+compiler-rt builtins in Clang's resource tree. Raster's
+[native SDK staging PR](https://github.com/ChickenParts/Raster/pull/34) exports
+the native inputs separately from its POSIX mlibc bootstrap sysroot.
+Linking that SDK with this newly built target driver still needs independent
+qualification. A driver `-###` test is not proof of runnable Raster binaries.
 
 Linking default Raster startup/runtime inputs requires an explicit `--sysroot`.
 With no sysroot, compile-only
@@ -76,6 +81,40 @@ Using `x86_64-unknown-raster` without an explicit environment, or
 requesting `-raster-gnu`, is a driver error rather than an implicit
 runtime selection. Other CPU architectures are not yet validated by
 this first implementation (the triple parser can still recognize them).
+
+## compiler-rt builtins gate
+
+`clang/cmake/caches/RasterBuiltins.cmake` appends the two Raster userland
+triples to the existing `LLVM_BUILTIN_TARGETS` list, preserving any earlier
+entries. The workflow explicitly builds the two Raster `builtins-<triple>`
+targets and does not enable the full compiler-rt runtime collection. Each
+target is configured as `Generic` with an empty sysroot and static-library
+try-compiles, using the built Clang for the exact triple, freestanding flags,
+no stack protector or sanitizer, no unwind tables, and PIC enabled. The runtime
+CMake cache and source manifest are checked before linking probes.
+
+The CI probe uses generated unsigned `__int128` division and remainder plus an
+explicit `__floatundixf` reference. It queries each archive from the newly built
+Clang, copies that archive into the CI evidence, and links a static test ELF
+with `-nostdlib` and that archive alone. It checks generated undefined symbols,
+archive definitions, target ELF headers, and absence of unresolved symbols,
+`PT_INTERP`, and `DT_NEEDED`. This verifies a small set of compiler builtins.
+It does not link Raster app/server startup objects or mlibc, run `mcxe_pack`, or
+execute a guest binary.
+
+The Raster-specific source gate requires the generic `floatundixf.c` and
+excludes `x86_64/floatundixf.S`, whose hand-written implementation uses the
+x86_64 red zone even when compiled with `-mno-red-zone`. This selects the
+Raster-compatible implementation for that helper. Other compiler-rt routines
+and the full archive ABI still need qualification before the archive is
+treated as a complete Raster runtime.
+
+Foghorn's GitHub runner is a disposable Coop container without a shared
+`/mnt/build/llvm` host mount. Its CI source copy, build, logs, and evidence use a
+unique directory under `RUNNER_TEMP`; ordinary local experiments remain under
+`/mnt/build/llvm/`. The compiler-rt archives stay in Clang's resource tree.
+The Raster SDK manifest, including its CRT/runtime/ROM sysroot content, is
+separate and does not stage these archives; that integration remains open.
 
 ## Acceptance and next steps
 
