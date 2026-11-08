@@ -427,8 +427,12 @@ if (NOT MSVC)
     )
 
     # TODO(compnerd) floatundixf.S currently implements the SysV calling
-    # convention, this must be ported to the Windows ABI.
-    if(NOT WIN32)
+    # convention, this must be ported to the Windows ABI. Raster's userland
+    # ABI also forbids red-zone accesses, and this assembly implementation
+    # stores through -8(%rsp). The generic floatundixf.c source above already
+    # provides the implementation for Raster targets.
+    if(NOT WIN32 AND NOT COMPILER_RT_DEFAULT_TARGET_TRIPLE MATCHES
+        "^x86_64-[^-]+-raster-")
       set(x86_64_SOURCES
         ${x86_64_SOURCES}
         x86_64/floatundixf.S

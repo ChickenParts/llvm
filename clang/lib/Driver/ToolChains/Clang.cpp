@@ -2221,9 +2221,11 @@ void Clang::AddSystemZTargetArgs(const ArgList &Args,
 void Clang::AddX86TargetArgs(const ArgList &Args,
                              ArgStringList &CmdArgs) const {
   const Driver &D = getToolChain().getDriver();
+  const llvm::Triple &Triple = getToolChain().getEffectiveTriple();
   addX86AlignBranchArgs(D, Args, CmdArgs, /*IsLTO=*/false);
 
-  if (!Args.hasFlag(options::OPT_mred_zone, options::OPT_mno_red_zone, true) ||
+  if (!Args.hasFlag(options::OPT_mred_zone, options::OPT_mno_red_zone,
+                    !Triple.isOSRaster()) ||
       Args.hasArg(options::OPT_mkernel) ||
       Args.hasArg(options::OPT_fapple_kext))
     CmdArgs.push_back("-disable-red-zone");

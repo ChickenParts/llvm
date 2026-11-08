@@ -1,5 +1,12 @@
 // RUN: %clang -### --target=x86_64-unknown-raster-mcxe --sysroot=/raster/sdk -std=c23 -c %s 2>&1 | FileCheck --check-prefix=MCXE-C %s
 // RUN: %clang -### --target=x86_64-unknown-raster-mlibc --sysroot=/raster/sdk -std=c23 -c %s 2>&1 | FileCheck --check-prefix=POSIX-C %s
+// RUN: %clang -### --target=x86_64-unknown-raster-mcxe -mred-zone -c %s 2>&1 | FileCheck --check-prefix=MCXE-REDZONE %s --implicit-check-not='"-disable-red-zone"'
+// RUN: %clang -### --target=x86_64-unknown-raster-mlibc -mred-zone -c %s 2>&1 | FileCheck --check-prefix=POSIX-REDZONE %s --implicit-check-not='"-disable-red-zone"'
+// RUN: %clang -### --target=x86_64-unknown-raster-mcxe -mred-zone -mno-red-zone -c %s 2>&1 | FileCheck --check-prefix=MCXE-NO-REDZONE %s
+// RUN: %clang -### --target=x86_64-unknown-linux-gnu -c %s 2>&1 | FileCheck --check-prefix=HOST-C %s --implicit-check-not='"-disable-red-zone"'
+// RUN: %clang --target=x86_64-unknown-raster-mcxe -O1 -fomit-frame-pointer -fno-stack-protector -S -o - %s | FileCheck --check-prefix=RASTER-CODEGEN %s
+// RUN: %clang --target=x86_64-unknown-raster-mlibc -O1 -fomit-frame-pointer -fno-stack-protector -S -o - %s | FileCheck --check-prefix=RASTER-CODEGEN %s
+// RUN: %clang --target=x86_64-unknown-linux-gnu -mred-zone -O1 -fomit-frame-pointer -fno-stack-protector -S -o - %s | FileCheck --check-prefix=HOST-CODEGEN %s
 // RUN: %clang -### --target=x86_64-unknown-raster-mcxe --sysroot=/raster/sdk -fuse-ld=lld %s 2>&1 | FileCheck --check-prefix=MCXE-LINK %s
 // RUN: %clang -### --target=x86_64-unknown-raster-mlibc --sysroot=/raster/sdk -fuse-ld=lld %s 2>&1 | FileCheck --check-prefix=POSIX-LINK %s
 // RUN: %clang -### --target=x86_64-unknown-raster-mcxe --sysroot=/raster/sdk -nostdlib -fuse-ld=lld %s 2>&1 | FileCheck --check-prefix=MCXE-EXPLICIT %s
@@ -16,13 +23,33 @@
 //
 // MCXE-C: "-cc1"
 // MCXE-C-SAME: "-triple" "x86_64-unknown-raster-mcxe"
+// MCXE-C: "-disable-red-zone"
 // MCXE-C: "-internal-externc-isystem" "/raster/sdk/include"
 // MCXE-C-NOT: "/raster/sdk/usr/include"
 //
 // POSIX-C: "-cc1"
 // POSIX-C-SAME: "-triple" "x86_64-unknown-raster-mlibc"
+// POSIX-C: "-disable-red-zone"
 // POSIX-C: "-internal-externc-isystem" "/raster/sdk/include"
 // POSIX-C: "-internal-externc-isystem" "/raster/sdk/usr/include"
+
+// MCXE-REDZONE: "-cc1"
+// MCXE-REDZONE-SAME: "-triple" "x86_64-unknown-raster-mcxe"
+// POSIX-REDZONE: "-cc1"
+// POSIX-REDZONE-SAME: "-triple" "x86_64-unknown-raster-mlibc"
+// MCXE-NO-REDZONE: "-disable-red-zone"
+// HOST-C: "-cc1"
+// HOST-C-SAME: "-triple" "x86_64-unknown-linux-gnu"
+
+// Raster code generation reserves stack space for locals instead of placing
+// them below the incoming stack pointer. Ordinary x86_64 keeps its red zone.
+// RASTER-CODEGEN-LABEL: raster_red_zone_probe:
+// RASTER-CODEGEN: {{(pushq %r[a-z0-9]+|subq \$[0-9]+, %rsp)}}
+// RASTER-CODEGEN: movl %edi, {{[0-9]*}}(%rsp)
+// RASTER-CODEGEN-NOT: -{{[0-9]+}}(%rsp)
+// RASTER-CODEGEN: retq
+// HOST-CODEGEN-LABEL: raster_red_zone_probe:
+// HOST-CODEGEN: movl %edi, -{{[0-9]+}}(%rsp)
 //
 // MCXE-LINK: "{{[^"]*}}ld.lld"
 // MCXE-LINK: "-m" "elf_x86_64"
@@ -57,7 +84,13 @@
 // WRONG-ENV: error: unsupported argument 'x86_64-unknown-raster-gnu' to option '-target'
 // UNQUALIFIED-ARCH: error: unsupported option 'Raster toolchain' for target 'aarch64-unknown-raster-mlibc'
 
+__attribute__((noinline)) int raster_red_zone_probe(int value) {
+  volatile int slot = value;
+  return slot;
+}
+
 int main(void) { return 23; }
 
 // UNSUPPORTED: system-windows
+// REQUIRES: x86-registered-target
 //
