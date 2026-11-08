@@ -2900,6 +2900,33 @@ void CodeGenModule::ConstructAttributeList(StringRef Name,
         FuncAttrs.addAttribute("watcom_parm_bx");
       if (TargetFD->hasAttr<WatcomParmBXCXAttr>())
         FuncAttrs.addAttribute("watcom_parm_bx_cx");
+      if (const auto *Regs = TargetFD->getAttr<WatcomParmRegsAttr>()) {
+        StringRef Contract = Regs->getRegisters();
+        assert(Contract.starts_with("v1:") && "invalid IA16 aux contract");
+        auto [Groups, Rest] = Contract.drop_front(3).split('|');
+        auto [Value, Modify] = Rest.split('|');
+        if (!Groups.empty()) {
+          std::string Words = Groups.str();
+          for (char &C : Words)
+            if (C == ';' || C == '+')
+              C = ',';
+          FuncAttrs.addAttribute("watcom_parm_regs", Words);
+        }
+        if (Value != "ax" && Value != "dx" && Value != "cf" &&
+            Value != "axcf")
+          FuncAttrs.addAttribute("watcom_value_regs", Value);
+        else if (Value == "cf")
+          FuncAttrs.addAttribute("watcom_value_cf", "bool");
+        else if (Value == "axcf")
+          FuncAttrs.addAttribute("watcom_value_cf", "axcf");
+        if (Modify.starts_with("exact:"))
+          FuncAttrs.addAttribute("watcom_modify_exact",
+                                 Modify.drop_front(6).split(';').first);
+        if (Modify == "nomemory" || Modify.ends_with(";nomemory"))
+          // This promise is relative to caller-reachable memory and does not
+          // exclude I/O or private state. Keep LLVM memory effects conservative.
+          FuncAttrs.addAttribute("watcom_modify_nomemory");
+      }
     }
     if (TargetDecl->hasAttr<AnyX86NoCfCheckAttr>())
       FuncAttrs.addAttribute(llvm::Attribute::NoCfCheck);

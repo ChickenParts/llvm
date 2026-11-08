@@ -23,18 +23,17 @@ int bad_reverse(unsigned short a);
 #pragma aux bad_unknown parm [bx] frobnicate // expected-error {{'#pragma aux' clause 'frobnicate' is not supported}}
 int bad_unknown(unsigned short a);
 
-// Register sets outside the supported subset are rejected, not reduced to
-// generic watcall (parm [bx] puts arg 1 in BX; parm [bx] [cx] keeps groups).
-#pragma aux bad_ax parm [ax] // expected-error {{'#pragma aux' parm register set is not supported}}
+// Duplicate registers cannot represent distinct scalar arguments.
+#pragma aux bad_ax parm [ax] [ax] // expected-error {{'#pragma aux' parm register set is not supported}}
 int bad_ax(unsigned short a);
 
-#pragma aux bad_dx parm [dx] // expected-error {{'#pragma aux' parm register set is not supported}}
+#pragma aux bad_dx parm [ax] [bx] [cx] [dx] [si] [di] [ax] // expected-error {{'#pragma aux' parm register set is not supported}}
 int bad_dx(unsigned short a);
 
-// Multi-register value lists have no lowering here.
+// A two-word result cannot be used with a one-word C return type.
 #pragma aux bad_value parm [bx] value [ax dx] // expected-error {{'#pragma aux' value register set is not supported}}
 int bad_value(unsigned short a);
 
-// Modify sets other than [si]/exact [] have no call-site lowering here.
+// Modify sets other than [si] have no call-site lowering here.
 #pragma aux bad_modify parm [bx] modify [ax] // expected-error {{'#pragma aux' modify [ax] is not supported}}
 int bad_modify(unsigned short a);

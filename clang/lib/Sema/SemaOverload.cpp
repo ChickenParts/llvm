@@ -11904,6 +11904,7 @@ static bool checkAddressOfFunctionIsAvailable(Sema &S, const FunctionDecl *FD,
     // calls (which lower with the decl attributes) accepted.
     if (FD->hasAttr<WatcomParmBXAttr>() ||
         FD->hasAttr<WatcomParmBXCXAttr>() ||
+        FD->hasAttr<WatcomParmRegsAttr>() ||
         FD->hasAttr<WatcomValueDXAttr>() ||
         FD->hasAttr<WatcomModifySIAttr>()) {
       if (Complain) {
