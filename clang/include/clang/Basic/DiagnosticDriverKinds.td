@@ -18,6 +18,8 @@ def err_drv_unsupported_opt_for_target : Error<
   "unsupported option '%0' for target '%1'">;
 def err_drv_nextstep_sysroot_required : Error<
   "linking for NeXTSTEP requires an explicit SDK sysroot">;
+def err_drv_raster_sysroot_required : Error<
+  "linking the Raster runtime requires an explicit SDK --sysroot">;
 def err_drv_unsupported_opt_for_language_mode : Error<
   "unsupported option '%0' for language mode '%1'">;
 def err_drv_unsupported_option_argument : Error<
@@ -1010,3 +1012,4 @@ def warn_drv_option_valid_for_c_objc_only : Warning<
   "command-line option '%0' is valid for C/ObjC but not for C++">,
   InGroup<UnusedCommandLineArgument>;
 }
+

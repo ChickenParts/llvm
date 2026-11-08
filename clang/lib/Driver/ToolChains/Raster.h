@@ -68,6 +68,13 @@ public:
       const llvm::opt::ArgList &DriverArgs,
       llvm::opt::ArgStringList &CC1Args) const override;
 
+  void addLibCxxIncludePaths(
+      const llvm::opt::ArgList &DriverArgs,
+      llvm::opt::ArgStringList &CC1Args) const override;
+
+  /// Startup files belong to the selected SDK, never the compiler host.
+  std::string getSDKFilePath(const char *Name) const;
+
   std::string getDynamicLinker(const llvm::opt::ArgList &Args) const override {
     return isNativeMCXE() ? std::string()
                           : ChickenOS::getDynamicLinker(Args);
@@ -82,3 +89,4 @@ protected:
 } // namespace clang
 
 #endif // LLVM_CLANG_LIB_DRIVER_TOOLCHAINS_RASTER_H
+

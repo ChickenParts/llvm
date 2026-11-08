@@ -15,6 +15,7 @@
 #include "llvm/ADT/SmallString.h"
 #include "llvm/Option/ArgList.h"
 #include "llvm/Support/Path.h"
+#include "llvm/Support/VirtualFileSystem.h"
 
 using namespace clang;
 using namespace clang::driver;
@@ -47,6 +48,19 @@ void tools::raster::NativeLinker::ConstructJob(
   if (Args.hasArg(options::OPT_static_pie)) {
     D.Diag(diag::err_drv_unsupported_opt_for_target) << "-static-pie"
                                                      << T.str();
+    return;
+  }
+
+  if (const Arg *A = Args.getLastArg(options::OPT_pie, options::OPT_no_pie)) {
+    if (A->getOption().matches(options::OPT_pie)) {
+      D.Diag(diag::err_drv_unsupported_opt_for_target) << "-pie" << T.str();
+      return;
+    }
+  }
+
+  if (!IsRelocatable && !IsShared && (!NoStartFiles || !NoDefaultLibs) &&
+      TC.computeSysRoot().empty()) {
+    D.Diag(diag::err_drv_raster_sysroot_required);
     return;
   }
 
@@ -84,14 +98,14 @@ void tools::raster::NativeLinker::ConstructJob(
   // The SDK's default native application CRT calls BEAMInit/main/BEAMQuit.
   // Native servers deliberately select their own CRT and linker script via
   // -nostdlib/-nostartfiles instead of requiring a third target triple.
-  if (!IsRelocatable && !IsShared && !NoStdLib) {
+  if (!IsRelocatable && !IsShared && !NoStartFiles) {
     CmdArgs.push_back("-T");
     CmdArgs.push_back(
-        Args.MakeArgString(TC.GetFilePath("linker_app_x86_64.ld")));
+        Args.MakeArgString(TC.getSDKFilePath("linker_app_x86_64.ld")));
   }
   if (!IsRelocatable && !IsShared && !NoStartFiles)
     CmdArgs.push_back(
-        Args.MakeArgString(TC.GetFilePath("start_app_x86_64.o")));
+        Args.MakeArgString(TC.getSDKFilePath("start_app_x86_64.o")));
 
   Args.addAllArgs(CmdArgs, {options::OPT_L, options::OPT_u});
   TC.AddFilePathLibArgs(Args, CmdArgs);
@@ -121,9 +135,31 @@ void tools::raster::NativeLinker::ConstructJob(
 Raster::Raster(const Driver &D, const llvm::Triple &Triple,
                const ArgList &Args)
     : ChickenOS(D, Triple, Args) {
-  // Unlike ChickenOS's /usr/include-only mlibc profile, Raster's current
-  // generated SDK is rooted at <sysroot>/include and <sysroot>/lib.
-  // ChickenOS already discovers /lib and /usr/lib without GCC probing.
+  // Discard inherited host paths when there is no SDK, and keep MCXE out
+  // of the optional POSIX /usr/lib layout. Compiler-rt's target-specific
+  // getLibraryPaths() is independent of these SDK library directories.
+  path_list &Paths = getFilePaths();
+  Paths.clear();
+  const std::string SysRoot = computeSysRoot();
+  if (SysRoot.empty())
+    return;
+  tools::addPathIfExists(D, SysRoot + "/lib", Paths);
+  if (!isNativeMCXE())
+    tools::addPathIfExists(D, SysRoot + "/usr/lib", Paths);
+}
+
+std::string Raster::getSDKFilePath(const char *Name) const {
+  for (const auto &Dir : getFilePaths()) {
+    llvm::SmallString<128> Path(Dir);
+    llvm::sys::path::append(Path, Name);
+    if (getVFS().exists(Path))
+      return std::string(Path);
+  }
+  // Keep a missing input rooted in the SDK so LLD diagnoses it there;
+  // Driver::GetFilePath would also probe the host resource/install trees.
+  llvm::SmallString<128> Path(computeSysRoot());
+  llvm::sys::path::append(Path, "lib", Name);
+  return std::string(Path);
 }
 
 Tool *Raster::buildLinker() const {
@@ -149,9 +185,38 @@ void Raster::AddClangSystemIncludeArgs(
     return;
 
   const std::string SysRoot = computeSysRoot();
+  if (SysRoot.empty())
+    return;
   addExternCSystemInclude(DriverArgs, CC1Args, SysRoot + "/include");
   // Native MCXE must not accidentally inherit a POSIX /usr/include tree;
   // only the mlibc environment may use that optional compatibility layout.
   if (!isNativeMCXE())
     addExternCSystemInclude(DriverArgs, CC1Args, SysRoot + "/usr/include");
 }
+
+void Raster::addLibCxxIncludePaths(const ArgList &DriverArgs,
+                                  ArgStringList &CC1Args) const {
+  const std::string SysRoot = computeSysRoot();
+  if (SysRoot.empty())
+    return;
+
+  auto AddSDKHeaders = [&](StringRef IncludeDir) {
+    const std::string Version = detectLibcxxVersion(IncludeDir);
+    if (Version.empty())
+      return false;
+    if (auto TargetDir = getTargetSubDirPath(IncludeDir)) {
+      llvm::SmallString<128> Path(*TargetDir);
+      llvm::sys::path::append(Path, "c++", Version);
+      if (getVFS().exists(Path))
+        addSystemInclude(DriverArgs, CC1Args, Path);
+    }
+    addSystemInclude(DriverArgs, CC1Args, IncludeDir + "/c++/" + Version);
+    return true;
+  };
+
+  if (AddSDKHeaders(SysRoot + "/include"))
+    return;
+  if (!isNativeMCXE())
+    AddSDKHeaders(SysRoot + "/usr/include");
+}
+

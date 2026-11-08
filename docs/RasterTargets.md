@@ -49,6 +49,29 @@ the **POSIX mlibc** sysroot. The native SDK staging/install process
 must be qualified **before** the new native link can succeed. A driver
 `-###` test is not proof of runnable Raster binaries.
 
+Linking default Raster startup/runtime inputs requires an explicit `--sysroot`.
+With no sysroot, compile-only
+and explicit freestanding `-nostdlib` links remain available, but Clang adds
+no host `/include`, `/usr/include`, `/lib` or `/usr/lib` SDK paths. MCXE searches
+only `<sysroot>/include` and `<sysroot>/lib`; mlibc also permits its optional
+`usr/include` and `usr/lib` layout, after the canonical SDK directories.
+Startup objects and native linker scripts are resolved within that SDK even
+if matching filenames exist in the compiler host's resource directory.
+
+libc++ headers, when provided, are discovered only under the selected SDK's
+`include/c++/<version>` (or the mlibc-only `usr/include/c++/<version>` fallback),
+including matching target-specific configuration directories. The compiler
+host's adjacent libc++ tree is not an SDK fallback. This lookup policy does
+not mean that a Raster libc++ runtime has been built or qualified. compiler-rt
+builtins retain their target-specific Clang resource layout, normally
+`lib/clang/<version>/lib/<exact-raster-triple>/libclang_rt.builtins.a`;
+placing an archive only in the SDK's `lib/` does not satisfy that lookup.
+
+`-nostartfiles` suppresses both the default native app CRT and its linker
+script while retaining default runtime libraries. Use `-nostdlib` for the
+explicit server profile. Native `-pie` and `-static-pie` links are rejected
+until their loader and packaging contracts are supported.
+
 Using `x86_64-unknown-raster` without an explicit environment, or
 requesting `-raster-gnu`, is a driver error rather than an implicit
 runtime selection. Other CPU architectures are not yet validated by
@@ -85,3 +108,4 @@ and the raster-mlibc ABI and RPC work.
 In this fork, changes are developed on feature branches first, without
 a pull request unless explicitly requested. Rebase tested work rather
 than merging it into `metachicken` without the owner's permission.
+

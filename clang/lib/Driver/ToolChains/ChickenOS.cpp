@@ -7,6 +7,8 @@
 //===----------------------------------------------------------------------===//
 
 #include "ChickenOS.h"
+#include "Raster.h"
+#include "clang/Basic/DiagnosticDriver.h"
 #include "clang/Config/config.h"
 #include "clang/Driver/CommonArgs.h"
 #include "clang/Driver/Compilation.h"
@@ -91,13 +93,25 @@ void tools::chickenos::Linker::ConstructJob(Compilation &C, const JobAction &JA,
   const bool LinkLibCXX =
       D.CCCIsCXX() && !HasNoStdLibXX && !HasNoStdLib && !HasNoDefaultLibs;
 
+  if (T.isOSRaster() && TC.computeSysRoot().empty() &&
+      (LinkStartFiles || LinkLibC || LinkLibCXX)) {
+    D.Diag(diag::err_drv_raster_sysroot_required);
+    return;
+  }
+
+  auto GetStartFile = [&](const char *Name) {
+    if (T.isOSRaster())
+      return static_cast<const toolchains::Raster &>(TC).getSDKFilePath(Name);
+    return TC.GetFilePath(Name);
+  };
+
   // mlibc's start files: crt1.o (the entry point, not for a shared object)
   // and crti.o first, crtn.o last.  No crtbegin/crtend: mlibc runs
   // .init_array itself.
   if (LinkStartFiles) {
     if (!IsShared)
-      CmdArgs.push_back(Args.MakeArgString(TC.GetFilePath("crt1.o")));
-    CmdArgs.push_back(Args.MakeArgString(TC.GetFilePath("crti.o")));
+      CmdArgs.push_back(Args.MakeArgString(GetStartFile("crt1.o")));
+    CmdArgs.push_back(Args.MakeArgString(GetStartFile("crti.o")));
   }
 
   Args.addAllArgs(CmdArgs, {options::OPT_L, options::OPT_u});
@@ -136,7 +150,7 @@ void tools::chickenos::Linker::ConstructJob(Compilation &C, const JobAction &JA,
     AddRunTimeLibs(TC, D, CmdArgs, Args);
 
   if (LinkStartFiles)
-    CmdArgs.push_back(Args.MakeArgString(TC.GetFilePath("crtn.o")));
+    CmdArgs.push_back(Args.MakeArgString(GetStartFile("crtn.o")));
 
   const char *Exec = Args.MakeArgString(TC.GetLinkerPath());
   C.addCommand(std::make_unique<Command>(JA, *this,
@@ -297,3 +311,4 @@ void ChickenOS::addExtraOpts(ArgStringList &CmdArgs) const {
   for (const auto &Opt : ExtraOpts)
     CmdArgs.push_back(Opt.c_str());
 }
+
