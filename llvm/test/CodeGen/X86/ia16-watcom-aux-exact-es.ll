@@ -27,6 +27,7 @@ define x86_watcallcc i1 @carry_with_es(i16 %v) #2 {
 ; CHECK-LABEL: carry_with_es:
 ; CHECK: pushw %es
 ; CHECK: negw
+; CHECK-NEXT: negw
 ; CHECK: popw %es
 ; CHECK: retw
   %slot = alloca i16, addrspace(2)

@@ -3,7 +3,7 @@ bits 16
 cpu 8086
 section .start
 global _start
-extern cf_nonleaf, ax_cf_nonleaf, cf_far, probe, probe_far, exact_impl, exact_far_next, exact_es_clobber, exact_cf, exact_identity
+extern cf_nonleaf, ax_cf_nonleaf, cf_far, probe, probe_far, exact_impl, exact_far_next, exact_es_clobber, exact_cf, exact_identity, exact_cf_false, exact_cf_true
 _start:
   cli
   cld
@@ -61,6 +61,28 @@ _start:
   cmp ax, 0x6543
 %endif
   jne fail
+  mov ax, 0x6543
+  mov bx, 0x1234
+  mov cx, 0x5678
+  mov dx, 0x3579
+  mov si, 0x2468
+  mov di, 0x1357
+  call exact_cf_false
+%ifdef CONTROL_CONST_CF
+  jnc fail
+%else
+  jc fail
+%endif
+  call check_exact_sentinels
+  mov ax, 0x6543
+  mov bx, 0x1234
+  mov cx, 0x5678
+  mov dx, 0x3579
+  mov si, 0x2468
+  mov di, 0x1357
+  call exact_cf_true
+  jnc fail
+  call check_exact_sentinels
   mov ax, 0x2000
   mov es, ax
   mov di, 0x1234
@@ -128,6 +150,20 @@ halt:
   jmp halt
 
 global helper
+check_exact_sentinels:
+  cmp ax, 0x6543
+  jne fail
+  cmp bx, 0x1234
+  jne fail
+  cmp cx, 0x5678
+  jne fail
+  cmp dx, 0x3579
+  jne fail
+  cmp si, 0x2468
+  jne fail
+  cmp di, 0x1357
+  jne fail
+  ret
 helper:
   push bp
   mov bp, sp

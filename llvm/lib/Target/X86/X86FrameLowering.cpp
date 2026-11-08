@@ -3417,6 +3417,18 @@ void X86FrameLowering::emitEpilogue(MachineFunction &MF,
 
     --MBBI;
   }
+  if (IsIA16 && MF.getFunction().hasFnAttribute("watcom_value_cf")) {
+    if (Terminator == MBB.end() || Terminator->getOpcode() != X86::RET ||
+        Terminator->getNumOperands() < 2 || !Terminator->getOperand(1).isReg())
+      report_fatal_error("invalid IA16 auxiliary carry return");
+    Register Bit = Terminator->getOperand(1).getReg();
+    // Two negations set CF from a nonzero bit while restoring the physical
+    // register, including when an exact contract preserves every GPR.
+    BuildMI(MBB, FirstCSPop, DL, TII.get(X86::NEG16r), Bit).addReg(Bit);
+    BuildMI(MBB, FirstCSPop, DL, TII.get(X86::NEG16r), Bit).addReg(Bit);
+    Terminator->removeOperand(1);
+    Terminator->addOperand(MachineOperand::CreateReg(X86::EFLAGS, false, true));
+  }
   if (IsIA16 && preserveIA16AuxES(MF.getFunction())) {
     auto Pop = BuildMI(MBB, FirstCSPop, DL, TII.get(X86::POPES16))
                    .setMIFlag(MachineInstr::FrameDestroy);
@@ -5024,6 +5036,10 @@ bool X86FrameLowering::canUseAsEpilogue(const MachineBasicBlock &MBB) const {
 }
 
 bool X86FrameLowering::enableShrinkWrapping(const MachineFunction &MF) const {
+  // Every CF-result return must pass through frame lowering so its result bit
+  // is turned into carry after stack-protector control flow has been formed.
+  if (STI.isIA16() && MF.getFunction().hasFnAttribute("watcom_value_cf"))
+    return false;
   if (STI.isIA16() && isIA16InterruptService32(MF.getFunction()))
     return false;
   // A private interrupt must install its resident SS:SP pair before any body
