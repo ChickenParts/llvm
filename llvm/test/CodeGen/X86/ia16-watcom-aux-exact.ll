@@ -72,3 +72,10 @@ define void @caller_none() {
   ret void
 }
 attributes #2 = { "no_caller_saved_registers" "watcom_aux" "watcom_modify_exact"="" }
+
+define x86_watcallcc i16 @exact_identity(i16 %v) #3 {
+; CHECK-LABEL: exact_identity:
+; CHECK: {{l?retw}}
+  ret i16 %v
+}
+attributes #3 = { "no_caller_saved_registers" "watcom_aux" "watcom_parm_regs"="ax" "watcom_modify_exact"="" }

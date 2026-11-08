@@ -1088,17 +1088,13 @@ X86TargetLowering::LowerReturn(SDValue Chain, CallingConv::ID CallConv,
 
   bool HasExact = Subtarget.isIA16() &&
                   MF.getFunction().hasFnAttribute("watcom_modify_exact");
-  SmallVector<MCPhysReg, 6> ExactRegs;
   if (HasExact) {
     if (!MF.getFunction().hasFnAttribute("watcom_aux") ||
         MF.getFunction().hasFnAttribute("watcom_modify_si"))
       report_fatal_error("invalid IA16 aux exact modify contract");
-    ExactRegs = parseIA16AuxExact(MF.getFunction()
-                                      .getFnAttribute("watcom_modify_exact")
-                                      .getValueAsString());
-    for (const CCValAssign &VA : RVLocs)
-      if (!VA.isRegLoc() || !llvm::is_contained(ExactRegs, VA.getLocReg()))
-        report_fatal_error("IA16 aux exact definition must list result registers");
+    (void)parseIA16AuxExact(MF.getFunction()
+                                .getFnAttribute("watcom_modify_exact")
+                                .getValueAsString());
   }
 
   SmallVector<std::pair<Register, SDValue>, 4> RetVals;
