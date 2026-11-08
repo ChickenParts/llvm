@@ -44,7 +44,7 @@ models.each do |model|
     NINJA
   end
 end
-%w[CALLER BOOL AX].each do |control|
+%w[CALLER BOOL AX EXACT EXACT_CALLER].each do |control|
   ninja << <<~NINJA
     build start#{control}.o: assemble_elf #{q.call("#{src}/start.asm")}
       defines = -DCONTROL_#{control}
@@ -53,7 +53,7 @@ end
     build bad#{control}.img: pack bad#{control}.bin | boot.bin
   NINJA
 end
-names.concat(%w[badCALLER badBOOL badAX])
+names.concat(%w[badCALLER badBOOL badAX badEXACT badEXACT_CALLER])
 ninja << "default #{names.map { |name| "#{name}.img" }.join(' ')}\n"
 File.write("#{out}/build.ninja", ninja)
 abort 'Ninja build failed' unless system('ninja', '-C', out)

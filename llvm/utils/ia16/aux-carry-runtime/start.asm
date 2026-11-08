@@ -3,7 +3,7 @@ bits 16
 cpu 8086
 section .start
 global _start
-extern cf_nonleaf, ax_cf_nonleaf, cf_far, probe, probe_far
+extern cf_nonleaf, ax_cf_nonleaf, cf_far, probe, probe_far, exact_impl
 _start:
   cli
   cld
@@ -42,6 +42,16 @@ _start:
   call ax_cf_nonleaf
   jnc fail
   cmp ax, 0xffff
+  jne fail
+  mov bx, 0x1234
+  call exact_impl
+  cmp ax, 0x1235
+  jne fail
+%ifdef CONTROL_EXACT_CALLER
+  cmp bx, 0x1235
+%else
+  cmp bx, 0x1234
+%endif
   jne fail
   mov ax, 0xffff
   xor dx, dx
@@ -92,7 +102,7 @@ helper:
   pop bp
   ret
 
-global asm_cf_set, asm_cf_clear, asm_ax_cf_set, asm_ax_cf_clear
+global asm_cf_set, asm_cf_clear, asm_ax_cf_set, asm_ax_cf_clear, asm_exact_ax
 asm_cf_set:
 %ifdef CONTROL_BOOL
   clc
@@ -121,3 +131,10 @@ asm_far_cf_set:
 asm_far_cf_clear:
   clc
   retf
+asm_exact_ax:
+  mov ax, bx
+  inc ax
+%ifdef CONTROL_EXACT
+  inc bx
+%endif
+  ret
