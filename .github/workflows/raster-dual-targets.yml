@@ -1,0 +1,120 @@
+name: Raster dual userland targets
+
+on:
+  push:
+    branches:
+      - feature/raster-dual-userland-targets
+    paths:
+      - .github/workflows/raster-dual-targets.yml
+      - clang/**
+      - cmake/**
+      - lld/**
+      - llvm/**
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: raster-dual-targets-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build-and-test:
+    if: ${{ github.repository == 'ChickenParts/llvm' && github.ref == 'refs/heads/feature/raster-dual-userland-targets' }}
+    runs-on: [self-hosted, Linux, X64, foghorn]
+    timeout-minutes: 240
+    env:
+      # Foghorn is a disposable Coop container without a shared host /mnt/build/llvm mount.
+      RASTER_CI_RUN_ROOT: ${{ runner.temp }}/llvm/raster-ci/${{ github.run_id }}-${{ github.run_attempt }}
+    steps:
+      - name: Preflight isolated build location and host tools
+        id: preflight
+        shell: bash
+        run: |
+          set -euo pipefail
+          run_root="$RASTER_CI_RUN_ROOT"
+          expected_root="$RUNNER_TEMP/llvm/raster-ci/${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          if [[ "$run_root" != "$expected_root" ]]; then
+            echo "::error::Refusing unexpected build root: $run_root (expected $expected_root)"
+            exit 1
+          fi
+          if [[ -e "$run_root" ]]; then
+            echo "::error::Unique run directory already exists: $run_root"
+            exit 1
+          fi
+          if ! mkdir -p "$run_root/source" "$run_root/build" "$run_root/logs" "$run_root/evidence"; then
+            echo "::error::Cannot create disposable Foghorn run directory $run_root as $(id -un). No packages or permissions were changed."
+            exit 1
+          fi
+          if ! : > "$run_root/.write-probe" || ! rm -f "$run_root/.write-probe"; then
+            echo "::error::Build root is not writable: $run_root"
+            exit 1
+          fi
+          for tool in bash cmake ninja python3 git tar clang clang++ ld.lld sha256sum; do
+            if ! command -v "$tool" >/dev/null 2>&1; then
+              echo "::error::Required Foghorn dependency is missing: $tool"
+              exit 1
+            fi
+          done
+          checkout_path="raster-transport-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          checkout_dir="$GITHUB_WORKSPACE/$checkout_path"
+          if [[ -e "$checkout_dir" || -L "$checkout_dir" ]]; then
+            echo "::error::Refusing to reuse transport checkout path: $checkout_dir"
+            exit 1
+          fi
+          echo "checkout_path=$checkout_path" >> "$GITHUB_OUTPUT"
+
+      - name: Checkout exact feature-branch commit
+        uses: actions/checkout@v5
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 1
+          persist-credentials: false
+          path: ${{ steps.preflight.outputs.checkout_path }}
+
+      - name: Archive source into the isolated run directory
+        shell: bash
+        run: |
+          set -euo pipefail
+          checkout_path="raster-transport-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          checkout_dir="$GITHUB_WORKSPACE/$checkout_path"
+          source_dir="$RASTER_CI_RUN_ROOT/source"
+          archive_log="$RASTER_CI_RUN_ROOT/logs/source-archive.log"
+          actual_sha="$(git -C "$checkout_dir" rev-parse HEAD)"
+          if [[ "$actual_sha" != "$GITHUB_SHA" ]]; then
+            echo "::error::Checkout SHA $actual_sha does not match event SHA $GITHUB_SHA"
+            exit 1
+          fi
+          printf '%s\n' "$actual_sha" > "$RASTER_CI_RUN_ROOT/evidence/source-sha.txt"
+          printf '%s\n' 'runner_storage=disposable container-local RUNNER_TEMP; no shared /mnt/build/llvm host mount is available' > "$RASTER_CI_RUN_ROOT/evidence/storage-scope.txt"
+          if git -C "$checkout_dir" archive --format=tar "$GITHUB_SHA" 2>"$archive_log" | tar -xf - -C "$source_dir" >>"$archive_log" 2>&1; then
+            printf 'Archived exact commit %s into %s\n' "$actual_sha" "$source_dir"
+          else
+            status=$?
+            echo "::error::Could not archive exact source commit (exit $status)"
+            sed -n '1,100p' "$archive_log" || true
+            tail -n 80 "$archive_log" || true
+            exit "$status"
+          fi
+          if [[ ! -f "$source_dir/llvm/CMakeLists.txt" || ! -f "$source_dir/clang/CMakeLists.txt" ]]; then
+            echo "::error::Archived source tree is incomplete"
+            exit 1
+          fi
+          echo 'The checkout under GITHUB_WORKSPACE is a temporary transport copy; builds use only the archived source under RASTER_CI_RUN_ROOT.'
+
+      - name: Build, test, and compile both Raster target probes
+        shell: bash
+        run: bash "$RASTER_CI_RUN_ROOT/source/llvm/utils/raster/validate-targets.sh"
+
+      - name: Upload logs and evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        continue-on-error: true
+        with:
+          name: raster-dual-targets-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            ${{ env.RASTER_CI_RUN_ROOT }}/evidence
+            ${{ env.RASTER_CI_RUN_ROOT }}/logs
+          if-no-files-found: warn
+          retention-days: 14
