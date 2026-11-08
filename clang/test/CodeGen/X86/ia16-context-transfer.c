@@ -4,6 +4,8 @@
 // RUN: %clang -target ia16-none-elf -march=8086 -mmemory-model=tiny -std=gnu23 -O2 -S %s -o - | FileCheck %s --check-prefix=ASM
 // RUN: %clang -target ia16-none-elf -march=8086 -mmemory-model=tiny -std=gnu23 -Oz -S %s -o - | FileCheck %s --check-prefix=ASM
 // RUN: %clang -target ia16-none-elf -march=8086 -mmemory-model=tiny -std=gnu23 -Oz -S %s -o - | FileCheck %s --check-prefix=FLAGS
+// RUN: %clang -target ia16-none-elf -march=8086 -mmemory-model=tiny -std=gnu23 -O0 -S %s -o - | FileCheck %s --check-prefix=FAST
+// RUN: %clang -target ia16-none-elf -march=8086 -mmemory-model=tiny -std=gnu23 -Oz -S %s -o - | FileCheck %s --check-prefix=FAST
 
 #include <ia16intrin.h>
 
@@ -17,9 +19,50 @@ void direct(void) {
       .ip = 0x5678, .flags = IA16_FLAGS_DEFAULT}));
 }
 
+// The bootsector profile needs the constant path even without optimization.
+[[noreturn]] void boot_context_direct(void) {
+  __builtin_ia16_context_transfer(0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+                                  0x7c00, 0x0070, 0, IA16_FLAGS_IF);
+}
+
+[[noreturn]] void boot_context_macro(void) {
+  ia16_context_transfer(
+      (ia16_context_t){.sp = 0x7c00, .cs = 0x0070, .flags = IA16_FLAGS_IF});
+}
+
+// An odd, wrapping SP is still a valid 16-bit stack offset. The direct path
+// stages its words below SP and leaves the final offset exact.
+[[noreturn]] void odd_context(void) {
+  ia16_context_transfer((ia16_context_t){.sp = 3,
+                                          .ss = 0x1000,
+                                          .cs = 0x0070,
+                                          .ip = 0x1234,
+                                          .flags = IA16_FLAGS_IF |
+                                                   IA16_FLAGS_DF});
+}
+
+// A target FLAGS value with TF must retain the generic IRET path.
+[[noreturn]] void trap_context(void) {
+  ia16_context_transfer((ia16_context_t){.sp = 0x7c00,
+                                          .cs = 0x0070,
+                                          .flags = IA16_FLAGS_TF});
+}
+
 // A caller-provided value is copied into a private SS record before the
 // non-returning generic IRET transfer.
 void dynamic(ia16_context_t context) { ia16_context_transfer(context); }
+
+static unsigned short next_word(void) {
+  static unsigned short value;
+  return ++value;
+}
+
+[[noreturn]] void side_effect_macro(void) {
+  ia16_context_transfer((ia16_context_t){.dx = next_word(),
+                                          .sp = 0x7c00,
+                                          .cs = 0x0070,
+                                          .flags = IA16_FLAGS_IF});
+}
 
 // The writable FLAGS request is IF alone. A dynamic CS forces the IRET form;
 // later processors must not inherit the 8086 read-as-one bits as NT or IOPL.
@@ -50,6 +93,60 @@ void dynamic(ia16_context_t context) { ia16_context_transfer(context); }
 // IR: and i16 {{%.*}}, 4053
 // IR: or i16 {{%.*}}, 2
 // IR: call addrspace(1) void @llvm.x86.ia16.context.transfer(ptr addrspace(2)
+// IR-LABEL: define{{.*}} void @side_effect_macro
+// IR-COUNT-1: call addrspace(1) i16 @next_word()
+// IR-NOT: call addrspace(1) i16 @next_word()
+// IR: call addrspace(1) void @llvm.x86.ia16.context.transfer(ptr addrspace(2)
+
+// FAST-LABEL: direct:
+// FAST: rep{{.*}}stosw
+// FAST: movw $4369, %es:-20(%di)
+// FAST: movw $8738, %es:-18(%di)
+// FAST: movw $13107, %es:-16(%di)
+// FAST: movw $17476, %es:-14(%di)
+// FAST: movw $21845, %es:-12(%di)
+// FAST: movw $26214, %es:-10(%di)
+// FAST: movw $30583, %es:-8(%di)
+// FAST: movw $-30584, %es:-6(%di)
+// FAST: movw $-26215, %es:-4(%di)
+// FAST: movw{{.*}}%es:-2(%di)
+// FAST: movw %dx, %ss
+// FAST-NEXT: movw %di, %sp
+// FAST: popfw
+// FAST-NOT: sti
+// FAST: ljmpw $4660, $22136
+
+// The all-zero register context still captures/restores the complete state,
+// but needs no private 28-byte source record.
+// FAST-LABEL: boot_context_direct:
+// FAST: rep{{.*}}stosw
+// FAST: movw %dx, %ss
+// FAST-NEXT: movw %di, %sp
+// FAST: popfw
+// FAST-NEXT: sti
+// FAST-NEXT: ljmpw $112, $0
+// FAST-LABEL: boot_context_macro:
+// FAST: rep{{.*}}stosw
+// FAST: movw %dx, %ss
+// FAST-NEXT: movw %di, %sp
+// FAST: popfw
+// FAST-NEXT: sti
+// FAST-NEXT: ljmpw $112, $0
+
+// FAST-LABEL: odd_context:
+// FAST: movw $3, %di
+// FAST-NEXT: subw $20, %di
+// FAST: rep{{.*}}stosw
+// FAST: movw %dx, %ss
+// FAST-NEXT: movw %di, %sp
+// FAST: popfw
+// FAST-NEXT: sti
+// FAST-NEXT: ljmpw $112, $4660
+
+// FAST-LABEL: trap_context:
+// FAST-NOT: rep{{.*}}stosw
+// FAST: iretw
+// FAST-NOT: ljmpw
 
 // A complete context transfer must consume the current frame before restoring
 // destination registers. An ordinary callee-save epilogue would clobber BX.

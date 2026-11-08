@@ -30,6 +30,14 @@ void com_entry(snapshot_t incoming) {
   }
 }
 
+[[noreturn]] [[clang::ia16_raw_entry(__stack_end, 1, 1, 0, 1, 1,
+                                      __entry_snapshot_scratch)]]
+void preserve_entry(snapshot_t incoming) {
+  (void)incoming.ax;
+  for (;;) {
+  }
+}
+
 // The setup starts with a compiler-owned save of incoming BP and registers,
 // then records the original state before changing SS:SP or the data segments.
 // ASM-LABEL: com_entry:
@@ -49,26 +57,51 @@ void com_entry(snapshot_t incoming) {
 // ASM: movw %cs, %ax
 // ASM: movw %ax, %es
 // ASM: movw %ss:-4(%bp), %ax
+// ASM-NEXT: movw %ax, %es:(%di)
 // ASM: movw %ss:-6(%bp), %ax
+// ASM-NEXT: movw %ax, %es:2(%di)
 // ASM: movw %ss:-8(%bp), %ax
+// ASM-NEXT: movw %ax, %es:4(%di)
 // ASM: movw %ss:-10(%bp), %ax
+// ASM-NEXT: movw %ax, %es:6(%di)
 // ASM: movw %ss:-2(%bp), %ax
+// ASM-NEXT: movw %ax, %es:8(%di)
 // ASM: movw %ss:-12(%bp), %ax
+// ASM-NEXT: movw %ax, %es:10(%di)
 // ASM: movw %ss:(%bp), %ax
+// ASM-NEXT: movw %ax, %es:12(%di)
 // ASM: movw %ss:-14(%bp), %ax
+// ASM-NEXT: movw %ax, %es:14(%di)
 // ASM: movw %ss:-16(%bp), %ax
+// ASM-NEXT: movw %ax, %es:16(%di)
 // ASM: movw %ss:-18(%bp), %ax
+// ASM-NEXT: movw %ax, %es:18(%di)
 // ASM: leaw 2(%bp), %ax
+// ASM-NEXT: movw %ax, %es:20(%di)
 // ASM: movw %cs, %ax
+// ASM-NEXT: movw %ax, %es:22(%di)
+// ASM: movw $com_entry, %ax
+// ASM-NEXT: movw %ax, %es:24(%di)
 // ASM: movw %ss:-20(%bp), %ax
+// ASM-NEXT: movw %ax, %es:26(%di)
 // ASM: cli
 // ASM: movw{{.*}}%ss
-// ASM: movw{{.*}}%sp
+// ASM-NEXT: movw %ax, %sp
 // ASM: subw $28, %sp
 // ASM: movw %sp, %di
 // ASM: movw $__entry_snapshot_scratch, %si
-// ASM: movw %cs, %ax
-// ASM: movw %ax, %es
+// ASM: movw %cs, %bx
+// ASM: movw %bx, %ds
+// ASM: movw %dx, %es
+// ASM: movw $14, %cx
 // ASM: cld
+// ASM-NEXT: rep{{.*}}movsw
+// ASM: movw %bx, %es
+// ASM: movw $0, %ax
+// ASM: pushw %ax
+// ASM: sti
+// ASM-LABEL: preserve_entry:
+// ASM-NOT: rep{{.*}}movsw
+// ASM: movw %es:{{.*}}, %ax
 // ASM: st
 // ASM-NOT: retw
