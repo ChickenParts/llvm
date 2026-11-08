@@ -10,7 +10,9 @@ For each of the five memory models, a good guest requires the protected function
 to return its argument without calling the failure routine; a low-word guest
 corrupts the saved guard through SS and requires failure. The compact and large
 models also have high-word corruption guests, testing the full 32-bit guard.
-The corruption helper targets the O1 frame's saved-guard offset (SS:BP-2 for
-near data and SS:BP-10/-8 for far data). Changing that frame layout requires
+The C fixture uses a volatile stack local and a no-argument callback; it does
+not pass an SS address as a near DS pointer. The corruption helper targets the
+O1 frame's saved-guard offset: SS:BP-4 for near data and SS:BP-10/-8 for far
+data. Changing that frame layout requires
 updating the fixture and checking the generated code. The test is not a guard
 entropy provider and is not a replacement runtime.
