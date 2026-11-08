@@ -2,14 +2,15 @@
 # RUN: split-file %s %t
 # RUN: llvm-mc -triple=ia16-none-elf -filetype=obj %t/input.s -o %t.o
 # RUN: llvm-mc -triple=ia16-none-elf -filetype=obj %t/near.s -o %t.near.o
-# RUN: ld.lld -m elf_ia16 -T %t/layout.ld %t.o -o %t.exe
+# RUN: llvm-mc -triple=ia16-none-elf -filetype=obj %t/segrel.s -o %t.segrel.o
+# RUN: ld.lld -m elf_ia16 -T %t/layout.ld %t.o %t.segrel.o -o %t.exe
 # RUN: llvm-objdump -s --section=.calls %t.exe | FileCheck %s
 # RUN: not ld.lld -m elf_ia16 -T %t/missing.ld %t.o -o %t.bad 2>&1 | FileCheck %s --check-prefix=BAD
 # RUN: not ld.lld -m elf_ia16 -T %t/range.ld %t.o -o %t.bad 2>&1 | FileCheck %s --check-prefix=RANGE
 # RUN: not ld.lld -m elf_ia16 --oformat=mz -T %t/layout.ld %t.o -o %t.bad 2>&1 | FileCheck %s --check-prefix=BAD
 # RUN: not ld.lld -m elf_ia16 -T %t/layout.ld %t.o %t.near.o -o %t.bad 2>&1 | FileCheck %s --check-prefix=CROSS
 # CHECK: 9a1000ff ff9a1200 3412ffff 12009a30
-# CHECK-NEXT: {{[0-9a-f]+}} 04002030 04
+# CHECK-NEXT: {{[0-9a-f]+}} 04002030 04ffffff ff
 # BAD: invalid or unsupported fixed IA-16 segment layout for .text
 # RANGE: IA-16 offset outside selected segment
 # CROSS: near IA-16 relocation crosses code selectors
@@ -33,9 +34,15 @@ lcallw $"other!"@SEG16, $other
 .word other
 lcallw $"data_word!"@SEG16, $data_word
 .word data_word
+.word 0
+.reloc .-2, R_386_SEGRELATIVE, "entry!"
 #--- near.s
 .section .calls,"ax",@progbits
 callw other
+#--- segrel.s
+.section .calls,"ax",@progbits
+.word 0
+.reloc .-2, R_386_SEGRELATIVE, "entry!"
 #--- layout.ld
 __ia16_selector_.text = 0xffff;
 __ia16_offset_origin_.text = 0;
