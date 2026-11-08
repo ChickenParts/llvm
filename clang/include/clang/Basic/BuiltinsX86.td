@@ -5066,7 +5066,8 @@ let Attributes = [NoThrow, Const] in {
   def __builtin_ia16_selector : X86NoPrefixBuiltin<"unsigned short(unsigned int)">;
   def __builtin_ia16_mkfp : X86NoPrefixBuiltin<"unsigned long int(unsigned short, unsigned short)">;
   def __builtin_ia16_segment : X86NoPrefixBuiltin<"unsigned short(unsigned long int)">;
-  def __builtin_ia16_offset : X86NoPrefixBuiltin<"unsigned short(unsigned long int)">;
+  let Attributes = [NoThrow, Const, Constexpr] in
+    def __builtin_ia16_offset : X86NoPrefixBuiltin<"unsigned short(unsigned long int)">;
 }
 
 // IA-16 system programming builtins (INT, CLI, STI, HLT, port I/O)

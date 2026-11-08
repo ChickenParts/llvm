@@ -57,9 +57,32 @@
 
 using namespace llvm;
 
+const MCExpr *X86AsmPrinter::lowerConstant(const Constant *CV,
+                                           const Constant *BaseCV,
+                                           uint64_t Offset) {
+  // A static near code address widened to a far pointer is represented by
+  // the same symbol as a far code address; emitTargetConstant supplies the
+  // segment and offset relocations for the destination field.
+  if (TM.getTargetTriple().getArch() == Triple::ia16)
+    if (const auto *CE = dyn_cast<ConstantExpr>(CV))
+      if (CE->getOpcode() == Instruction::AddrSpaceCast &&
+          CE->getType()->getPointerAddressSpace() == 3 &&
+          (CE->getOperand(0)->getType()->getPointerAddressSpace() == 1 ||
+           CE->getOperand(0)->getType()->getPointerAddressSpace() == 5) &&
+          isa<Function>(CE->getOperand(0)->stripPointerCasts()))
+        return AsmPrinter::lowerConstant(CE->getOperand(0), BaseCV, Offset);
+  return AsmPrinter::lowerConstant(CV, BaseCV, Offset);
+}
+
 bool X86AsmPrinter::emitTargetConstant(const Constant *CV, const MCExpr *Expr) {
-  auto *PtrTy = dyn_cast<PointerType>(CV->getType());
-  if (TM.getTargetTriple().getArch() != Triple::ia16 || !PtrTy ||
+  if (TM.getTargetTriple().getArch() != Triple::ia16)
+    return false;
+  Type *Ty = CV->getType();
+  if (const auto *CE = dyn_cast<ConstantExpr>(CV))
+    if (CE->getOpcode() == Instruction::PtrToInt && Ty->isIntegerTy(32))
+      Ty = CE->getOperand(0)->getType();
+  auto *PtrTy = dyn_cast<PointerType>(Ty);
+  if (!PtrTy ||
       getDataLayout().getPointerSizeInBits(PtrTy->getAddressSpace()) != 32)
     return false;
 

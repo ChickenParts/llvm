@@ -10530,6 +10530,7 @@ unsigned ConvertBuiltinIDToX86BuiltinID(const ASTContext &Ctx,
   // x86 and x86_64 share a single builtin set and are the only architectures
   // whose target-specific builtins the constant evaluators currently fold.
   switch (OwningTarget->getTriple().getArch()) {
+  case llvm::Triple::ia16:
   case llvm::Triple::x86:
   case llvm::Triple::x86_64:
     return BuiltinOp;
@@ -17016,6 +17017,17 @@ bool IntExprEvaluator::VisitBuiltinCallExpr(const CallExpr *E,
   switch (BuiltinOp) {
   default:
     return false;
+
+  case X86::BI__builtin_ia16_offset: {
+    if (Info.Ctx.getTargetInfo().getTriple().getArch() != llvm::Triple::ia16)
+      return false;
+    APValue Value;
+    if (!Evaluate(Value, Info, E->getArg(0)))
+      return false;
+    if (!Value.isInt())
+      return false;
+    return Success(Value.getInt().trunc(Info.Ctx.getIntWidth(E->getType())), E);
+  }
 
   case X86::BI__builtin_ia32_crc32qi:
     return HandleCRC32(1);

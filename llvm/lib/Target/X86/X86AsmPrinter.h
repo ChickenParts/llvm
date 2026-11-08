@@ -193,6 +193,8 @@ public:
   }
 
   bool runOnMachineFunction(MachineFunction &MF) override;
+  const MCExpr *lowerConstant(const Constant *CV, const Constant *BaseCV = nullptr,
+                              uint64_t Offset = 0) override;
   bool emitTargetConstant(const Constant *CV, const MCExpr *Expr) override;
 
   void emitFunctionBodyStart() override;
