@@ -5,9 +5,9 @@ C pragma interface is enabled. NASM callers invoke nonleaf LLVM definitions
 that return CF alone or AX plus CF, with both carry states and AX=0xffff.
 LLVM callers invoke distinct assembly routines and check the returned values.
 The test includes direct far entry and an indirect far assembly call, as well as
-near calls in each of the five memory models. Three deliberately corrupted
-assembly cases verify that the fixture detects a bad LLVM callee observation,
-a bad assembly carry result, and a bad assembly AX result.
+near calls in each of the five memory models. It checks an exact AX clobber with
+BX preserved in both call directions. Deliberately corrupted assembly cases
+test the carry, AX and exact-preservation observations.
 
 Run an isolated candidate and save the artifacts under `/mnt/build/llvm/`:
 
