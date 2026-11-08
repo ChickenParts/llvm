@@ -799,16 +799,18 @@ static Value *EmitIA16ConstantContextTransfer(CodeGenFunction &CGF,
   // falls through to the once-evaluated generic path below.
   SmallVector<uint16_t, 14> Words;
   for (unsigned I = 0; I != 14; ++I) {
-    auto Constant = E->getArg(I)->getIntegerConstantExpr(CGF.getContext());
-    if (!Constant)
+    Expr::EvalResult Constant;
+    if (!E->getArg(I)->EvaluateAsRValue(Constant, CGF.getContext()) ||
+        Constant.hasSideEffects() || !Constant.Val.isInt())
       return nullptr;
-    Words.push_back(static_cast<uint16_t>(Constant->getZExtValue()));
+    Words.push_back(
+        static_cast<uint16_t>(Constant.Val.getInt().getZExtValue()));
   }
 
   // Keep FLAGS normalization identical to the generic IRET/POPF path. TF
   // requires IRET so that single-step begins at the destination instruction,
   // rather than in the small transfer sequence.
-  const uint16_t Flags = (Words[13] & 0x0fd5) | 0xf002;
+  const uint16_t Flags = (Words[13] & 0x0fd5) | 0x0002;
   if (Flags & 0x0100)
     return nullptr;
 
@@ -829,14 +831,12 @@ static Value *EmitIA16ConstantContextTransfer(CodeGenFunction &CGF,
   // nonzero state words need immediate stores. DI is advanced to final SP by
   // REP STOSW, so negative offsets address the 20-byte record, including
   // records whose 16-bit offset wraps or whose SP is odd.
-  static constexpr unsigned ContextOffsets[] = {0,  2,  4,  6,  8,
-                                                10, 12, 14, 16, 26};
   for (unsigned I = 0; I != 10; ++I) {
     uint16_t Value = I == 9 ? Flags & ~0x0200 : Words[I];
     if (!Value)
       continue;
     Asm += "movw $$" + llvm::utostr(Value) + ", %es:" +
-           std::to_string(static_cast<int>(ContextOffsets[I]) - 20) +
+           std::to_string(static_cast<int>(I * 2) - 20) +
            "(%di)\n\t";
   }
 

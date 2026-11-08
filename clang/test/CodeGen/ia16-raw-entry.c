@@ -85,12 +85,13 @@ void preserve_entry(snapshot_t incoming) {
 // ASM: movw %ss:-20(%bp), %ax
 // ASM-NEXT: movw %ax, %es:26(%di)
 // ASM: cli
-// ASM: movw{{.*}}%ss
+// ASM: movw %cs, %dx
+// ASM-NEXT: movw %cs, %bx
+// ASM-NEXT: movw %dx, %ss
 // ASM-NEXT: movw %ax, %sp
 // ASM: subw $28, %sp
 // ASM: movw %sp, %di
 // ASM: movw $__entry_snapshot_scratch, %si
-// ASM: movw %cs, %bx
 // ASM: movw %bx, %ds
 // ASM: movw %dx, %es
 // ASM: movw $14, %cx

@@ -149,11 +149,11 @@ _Static_assert(__builtin_offsetof(ia16_context_t, flags) == 26,
 #define IA16_FLAGS_8086_RESERVED 0x0028u
 #define IA16_FLAGS_DEFAULT IA16_FLAGS_BIT1
 
-/* The all-fields constant test keeps a compound literal on the direct
- * constant path at -O0. If any field may have side effects,
- * __builtin_constant_p is false and the source expression is assigned exactly
- * once to the private value before the generic builtin is called. The variadic
- * form is required for compound literals whose initializer contains commas. */
+/* The all-fields constant test permits harmless repeated use of a constant
+ * compound literal at -O0. Otherwise, snapshot the source exactly once in a
+ * private const value before passing its fields to the generic builtin. The
+ * variadic form is required for compound literals whose initializer contains
+ * commas. */
 #define ia16_context_transfer(...)                                             \
   do {                                                                         \
     if (__builtin_constant_p((__VA_ARGS__).ax) &&                              \
@@ -177,7 +177,7 @@ _Static_assert(__builtin_offsetof(ia16_context_t, flags) == 26,
           (__VA_ARGS__).ss, (__VA_ARGS__).sp, (__VA_ARGS__).cs,                \
           (__VA_ARGS__).ip, (__VA_ARGS__).flags);                              \
     } else {                                                                   \
-      ia16_context_t __ia16_context_value__ = (__VA_ARGS__);                   \
+      const ia16_context_t __ia16_context_value__ = (__VA_ARGS__);             \
       __builtin_ia16_context_transfer(                                         \
           __ia16_context_value__.ax, __ia16_context_value__.bx,                \
           __ia16_context_value__.cx, __ia16_context_value__.dx,                \

@@ -41,6 +41,22 @@ void direct(void) {
                                                    IA16_FLAGS_DF});
 }
 
+// The constant path shares generic normalization: reserved high bits clear,
+// while CF, SF, IF, DF and OF survive into the FLAGS word at SP-2.
+[[noreturn]] void flags_context(void) {
+  ia16_context_transfer((ia16_context_t){.sp = 0x7c00,
+                                          .cs = 0x0070,
+                                          .ip = 0x1234,
+                                          .flags = 0xfe85});
+}
+
+[[noreturn]] void dynamic_flags_context(unsigned short cs) {
+  ia16_context_transfer((ia16_context_t){.sp = 0x7c00,
+                                          .cs = cs,
+                                          .ip = 0x1234,
+                                          .flags = 0xfe85});
+}
+
 // A target FLAGS value with TF must retain the generic IRET path.
 [[noreturn]] void trap_context(void) {
   ia16_context_transfer((ia16_context_t){.sp = 0x7c00,
@@ -78,10 +94,13 @@ static unsigned short next_word(void) {
 }
 
 // IR-LABEL: define{{.*}} void @direct
-// IR: alloca [14 x i16], align 2, addrspace(2)
-// IR: store i16 {{.*}}, ptr addrspace(2) {{.*}}
-// IR: call addrspace(1) void @llvm.x86.ia16.context.transfer.direct(ptr addrspace(2) {{.*}}, i16 22136, i16 4660, i16 2)
+// IR: call addrspace(0) void asm sideeffect
 // IR-NEXT: unreachable
+// IR-LABEL: define{{.*}} void @dynamic_flags_context
+// IR: alloca [14 x i16], align 2, addrspace(2)
+// IR: and i16 {{%.*}}, 4053
+// IR: or i16 {{%.*}}, 2
+// IR: call addrspace(1) void @llvm.x86.ia16.context.transfer(ptr addrspace(2)
 // IR-LABEL: define{{.*}} void @dynamic
 // IR: alloca [14 x i16], align 2, addrspace(2)
 // IR: and i16 {{%.*}}, 4053
@@ -89,13 +108,13 @@ static unsigned short next_word(void) {
 // IR: call addrspace(1) void @llvm.x86.ia16.context.transfer(ptr addrspace(2)
 // IR-NOT: @llvm.x86.ia16.context.transfer.direct
 // IR: unreachable
-// IR-LABEL: define{{.*}} void @if_only
-// IR: and i16 {{%.*}}, 4053
-// IR: or i16 {{%.*}}, 2
-// IR: call addrspace(1) void @llvm.x86.ia16.context.transfer(ptr addrspace(2)
 // IR-LABEL: define{{.*}} void @side_effect_macro
 // IR-COUNT-1: call addrspace(1) i16 @next_word()
 // IR-NOT: call addrspace(1) i16 @next_word()
+// IR: call addrspace(1) void @llvm.x86.ia16.context.transfer(ptr addrspace(2)
+// IR-LABEL: define{{.*}} void @if_only
+// IR: and i16 {{%.*}}, 4053
+// IR: or i16 {{%.*}}, 2
 // IR: call addrspace(1) void @llvm.x86.ia16.context.transfer(ptr addrspace(2)
 
 // FAST-LABEL: direct:
@@ -107,9 +126,10 @@ static unsigned short next_word(void) {
 // FAST: movw $21845, %es:-12(%di)
 // FAST: movw $26214, %es:-10(%di)
 // FAST: movw $30583, %es:-8(%di)
-// FAST: movw $-30584, %es:-6(%di)
-// FAST: movw $-26215, %es:-4(%di)
-// FAST: movw{{.*}}%es:-2(%di)
+// FAST: movw $34952, %es:-6(%di)
+// FAST: movw $39321, %es:-4(%di)
+// FAST: movw $2, %es:-2(%di)
+// FAST-NOT: %es:6(%di)
 // FAST: movw %dx, %ss
 // FAST-NEXT: movw %di, %sp
 // FAST: popfw
@@ -143,6 +163,25 @@ static unsigned short next_word(void) {
 // FAST-NEXT: sti
 // FAST-NEXT: ljmpw $112, $4660
 
+// FLAGS above SP are preserved: every initialization store remains in the
+// twenty-byte record, with the normalized FLAGS word in the final slot.
+// FAST-LABEL: flags_context:
+// FAST: rep{{.*}}stosw
+// IF is enabled with STI after POPF, so the stored image carries it clear.
+// FAST: movw $3207, %es:-2(%di)
+// FAST-NOT: %es:6(%di)
+// FAST: movw %dx, %ss
+// FAST-NEXT: movw %di, %sp
+// FAST: popfw
+// FAST-NEXT: sti
+// FAST-NEXT: ljmpw $112, $4660
+
+// Dynamic CS uses IRET but normalizes the same requested FLAGS value.
+// FAST-LABEL: dynamic_flags_context:
+// FAST-NOT: rep{{.*}}stosw
+// FAST: iretw
+// FAST-NOT: ljmpw
+
 // FAST-LABEL: trap_context:
 // FAST-NOT: rep{{.*}}stosw
 // FAST: iretw
@@ -152,14 +191,10 @@ static unsigned short next_word(void) {
 // destination registers. An ordinary callee-save epilogue would clobber BX.
 // The transfer's own POP BX follows the SS:SP switch, outside these windows.
 // ASM-LABEL: direct:
-// ASM: leaw{{.*}}%bx
-// ASM-NOT: popw %bx
-// ASM: movw %bx, %si
-// ASM: movw{{.*}}%ss
-// ASM: movw{{.*}}%es
 // ASM: cli
-// ASM-NEXT: movw %dx, %ss
-// ASM-NEXT: movw %bx, %sp
+// ASM: rep{{.*}}stosw
+// ASM: movw %dx, %ss
+// ASM-NEXT: movw %di, %sp
 // ASM: popfw
 // ASM: ljmpw
 // ASM-LABEL: dynamic:
@@ -171,7 +206,7 @@ static unsigned short next_word(void) {
 // ASM-NEXT: movw %bx, %sp
 // ASM: iretw
 // FLAGS-LABEL: direct:
-// FLAGS: movw $2, %ss:
+// FLAGS: movw $2, %es:-2(%di)
 // FLAGS-NOT: 0xF002
 // FLAGS: popfw
 // FLAGS-LABEL: if_only:
