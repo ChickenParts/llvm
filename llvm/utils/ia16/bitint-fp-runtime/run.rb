@@ -208,7 +208,9 @@ options[:models].each do |model|
   sysroot_match = profile_body.match(/--sysroot\\?=([^\s]+)/)
   abort "#{model}: cannot find its sysroot in #{profile}" unless sysroot_match
   sysroot = Pathname(sysroot_match[1]).realpath
-  linker = Pathname(profile_output(profile, 'command -v ld.lld')).realpath
+  # LLD dispatches on argv[0]. Resolving ld.lld's symlink to lld would invoke
+  # its generic driver instead of the ELF linker used by the compiler driver.
+  linker = Pathname(profile_output(profile, 'command -v ld.lld')).expand_path
   abort "#{model}: missing sysroot #{sysroot}" unless sysroot.directory?
   startup = sysroot / "lib/dos-#{prefix.fetch(model)}-c0.o"
   linker_script = sysroot / "lib/dos-clang-#{model}.ld"

@@ -6,14 +6,17 @@ fixture through both the Clang driver and direct LLD. It does not reuse or copy
 an existing builtins archive.
 
 ```sh
-ruby llvm/utils/ia16/bitint-fp-runtime/run.rb \
+PATH=/path/to/toolchain/bin:$PATH ruby llvm/utils/ia16/bitint-fp-runtime/run.rb \
   --clang /path/to/clang \
   --profile /path/to/generated-ia16-dos-profile.sh \
   --out /mnt/build/llvm/issue226-bitint-fp-runtime
 ```
 
 The profile supplies the candidate compiler, DOS sysroots, startup objects,
-linker, and libraries for each memory model. The runner uses builtin headers
+and libraries for each memory model. Put the matching `ld.lld` on `PATH` for
+both the compiler driver and direct-link acceptance. The runner preserves the
+`ld.lld` invocation name when it is a symlink to the generic `lld` executable.
+The runner uses builtin headers
 from this source tree, configures five standalone
 compiler-rt builds and invokes their `builtins` Ninja targets. It uses the
 source-built archive for both link paths and checks the link maps for the eight
