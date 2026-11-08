@@ -349,10 +349,17 @@ public:
                       getIA16RawEntryOperandName(CGM, Private->getStackTop()));
         Fn->addFnAttr("ia16-private-stack-scratch",
                       getIA16RawEntryOperandName(CGM, Private->getScratch()));
+        if (const Expr *Segment = Private->getSegment())
+          Fn->addFnAttr("ia16-private-stack-segment",
+                        getIA16RawEntryOperandName(CGM, Segment));
         Fn->addFnAttr("disable-tail-calls", "true");
       }
-      if (FD->hasAttr<IA16LoadDSAttr>())
+      if (const auto *LoadDS = FD->getAttr<IA16LoadDSAttr>()) {
         Fn->addFnAttr("ia16-loadds");
+        if (const Expr *Segment = LoadDS->getSegment())
+          Fn->addFnAttr("ia16-loadds-segment",
+                        getIA16RawEntryOperandName(CGM, Segment));
+      }
       // The incoming pointer denotes the real hardware frame. Do not mark it
       // byval: optimizers may discard writes to an ordinary by-value copy, but
       // edits to interrupt FLAGS must remain visible on IRET.
@@ -387,10 +394,17 @@ public:
                       getIA16RawEntryOperandName(CGM, Private->getStackTop()));
         Fn->addFnAttr("ia16-private-stack-scratch",
                       getIA16RawEntryOperandName(CGM, Private->getScratch()));
+        if (const Expr *Segment = Private->getSegment())
+          Fn->addFnAttr("ia16-private-stack-segment",
+                        getIA16RawEntryOperandName(CGM, Segment));
         Fn->addFnAttr("disable-tail-calls", "true");
       }
-      if (FD->hasAttr<IA16LoadDSAttr>())
+      if (const auto *LoadDS = FD->getAttr<IA16LoadDSAttr>()) {
         Fn->addFnAttr("ia16-loadds");
+        if (const Expr *Segment = LoadDS->getSegment())
+          Fn->addFnAttr("ia16-loadds-segment",
+                        getIA16RawEntryOperandName(CGM, Segment));
+      }
     }
   }
 };

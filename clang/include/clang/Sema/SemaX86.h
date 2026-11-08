@@ -45,6 +45,7 @@ public:
 
   void handleAnyInterruptAttr(Decl *D, const ParsedAttr &AL);
   void handleIA16RawEntryAttr(Decl *D, const ParsedAttr &AL);
+  void handleIA16LoadDSAttr(Decl *D, const ParsedAttr &AL);
   void handleIA16PrivateStackAttr(Decl *D, const ParsedAttr &AL);
   bool checkIA16PrivateStackAttributes(FunctionDecl *FD,
                                        const FunctionDecl *Previous);

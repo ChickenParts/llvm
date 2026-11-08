@@ -93,6 +93,19 @@ static void validateIA16PrivateStackInterrupt(const MachineFunction &MF) {
     report_fatal_error(
         "IA16 private-stack interrupt requires three distinct linker "
         "symbols");
+  Attribute StackSegment = Fn.getFnAttribute("ia16-private-stack-segment");
+  Attribute DataSegment = Fn.getFnAttribute("ia16-loadds-segment");
+  if ((StackSegment.isValid() && StackSegment.getValueAsString().empty()) ||
+      (DataSegment.isValid() && DataSegment.getValueAsString().empty()))
+    report_fatal_error("IA16 selected segment requires a linker symbol");
+  if (DataSegment.isValid() && !Fn.hasFnAttribute("ia16-loadds"))
+    report_fatal_error("IA16 data segment requires ia16-loadds");
+  if (Fn.hasFnAttribute("ia16-loadds") &&
+      Fn.getParent()->getDataLayout().getPointerSizeInBits(0) == 16 &&
+      ((StackSegment.isValid() != DataSegment.isValid()) ||
+       (StackSegment.isValid() && StackSegment.getValueAsString() !=
+                                      DataSegment.getValueAsString())))
+    report_fatal_error("IA16 near-data private stack and data segment must match");
 
   const MachineFrameInfo &MFI = MF.getFrameInfo();
   if (MFI.hasVarSizedObjects() || MFI.hasOpaqueSPAdjustment())
@@ -4017,10 +4030,22 @@ bool X86FrameLowering::spillCalleeSavedRegisters(
       // Establish the handler's small-model data segment only after preserving
       // the interrupted DS. This balanced pair is available on the 8086 and
       // leaves all general-purpose registers and the save area intact.
-      BuildMI(MBB, MI, DL, TII.get(X86::PUSHCS16))
-          .setMIFlag(MachineInstr::FrameSetup);
-      BuildMI(MBB, MI, DL, TII.get(X86::POPDS16))
-          .setMIFlag(MachineInstr::FrameSetup);
+      Attribute Segment = MF.getFunction().getFnAttribute("ia16-loadds-segment");
+      if (Segment.isValid()) {
+        BuildMI(MBB, MI, DL, TII.get(X86::MOV16ri), X86::AX)
+            .addExternalSymbol(MBB.getParent()->createExternalSymbolName(
+                                   Segment.getValueAsString()),
+                               X86II::MO_IA16_SEGMENT)
+            .setMIFlag(MachineInstr::FrameSetup);
+        BuildMI(MBB, MI, DL, TII.get(X86::MOV16sr), X86::DS)
+            .addReg(X86::AX)
+            .setMIFlag(MachineInstr::FrameSetup);
+      } else {
+        BuildMI(MBB, MI, DL, TII.get(X86::PUSHCS16))
+            .setMIFlag(MachineInstr::FrameSetup);
+        BuildMI(MBB, MI, DL, TII.get(X86::POPDS16))
+            .setMIFlag(MachineInstr::FrameSetup);
+      }
     }
   }
 

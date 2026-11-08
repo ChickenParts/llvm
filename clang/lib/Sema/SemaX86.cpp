@@ -1561,9 +1561,25 @@ void SemaX86::handleIA16RawEntryAttr(Decl *D, const ParsedAttr &AL) {
   }
 }
 
+void SemaX86::handleIA16LoadDSAttr(Decl *D, const ParsedAttr &AL) {
+  if (AL.getNumArgs() > 1) {
+    AL.checkAtMostNumArgs(SemaRef, 1);
+    return;
+  }
+  Expr *Segment = AL.getNumArgs() ? AL.getArgAsExpr(0) : nullptr;
+  if (Segment && !getIA16RawEntryLinkerDecl(Segment)) {
+    Diag(Segment->getExprLoc(), diag::err_ia16_raw_entry_linker_symbol)
+        << "data-segment";
+    return;
+  }
+  D->addAttr(::new (getASTContext()) IA16LoadDSAttr(getASTContext(), AL,
+                                                   Segment));
+}
+
 void SemaX86::handleIA16PrivateStackAttr(Decl *D, const ParsedAttr &AL) {
   ASTContext &Context = getASTContext();
-  if (!AL.checkExactlyNumArgs(SemaRef, 3))
+  if (!AL.checkAtLeastNumArgs(SemaRef, 3) ||
+      !AL.checkAtMostNumArgs(SemaRef, 4))
     return;
   const VarDecl *Symbols[3];
   for (unsigned I = 0; I != 3; ++I) {
@@ -1592,13 +1608,36 @@ void SemaX86::handleIA16PrivateStackAttr(Decl *D, const ParsedAttr &AL) {
     Diag(AL.getArgAsExpr(2)->getExprLoc(), diag::err_ia16_private_stack_scratch);
     return;
   }
+  Expr *Segment = AL.getNumArgs() == 4 ? AL.getArgAsExpr(3) : nullptr;
+  if (Segment && !getIA16RawEntryLinkerDecl(Segment)) {
+    Diag(Segment->getExprLoc(), diag::err_ia16_raw_entry_linker_symbol)
+        << "stack-segment";
+    return;
+  }
   D->addAttr(::new (Context) IA16PrivateStackAttr(
-      Context, AL, AL.getArgAsExpr(0), AL.getArgAsExpr(1), AL.getArgAsExpr(2)));
+      Context, AL, AL.getArgAsExpr(0), AL.getArgAsExpr(1), AL.getArgAsExpr(2),
+      Segment));
 }
 
 bool SemaX86::checkIA16PrivateStackAttributes(FunctionDecl *FD,
                                                const FunctionDecl *Previous) {
   ASTContext &Context = getASTContext();
+  const auto *OldDS = Previous ? Previous->getAttr<IA16LoadDSAttr>() : nullptr;
+  auto *LoadDS = FD->getAttr<IA16LoadDSAttr>();
+  if (OldDS && LoadDS) {
+    const VarDecl *OldSegment = getIA16RawEntryLinkerDecl(OldDS->getSegment());
+    const VarDecl *NewSegment = getIA16RawEntryLinkerDecl(LoadDS->getSegment());
+    if ((OldSegment == nullptr) != (NewSegment == nullptr) ||
+        (OldSegment && OldSegment->getCanonicalDecl() !=
+                           NewSegment->getCanonicalDecl())) {
+      Diag(FD->getLocation(), diag::err_ia16_loadds_redecl);
+      return true;
+    }
+  } else if (OldDS) {
+    LoadDS = OldDS->clone(Context);
+    LoadDS->setInherited(true);
+    FD->addAttr(LoadDS);
+  }
   const auto *Old = Previous ? Previous->getAttr<IA16PrivateStackAttr>() : nullptr;
   auto *Private = FD->getAttr<IA16PrivateStackAttr>();
   if (Old && Private) {
@@ -1609,7 +1648,9 @@ bool SemaX86::checkIA16PrivateStackAttributes(FunctionDecl *FD,
     };
     if (!Same(Old->getStackBottom(), Private->getStackBottom()) ||
         !Same(Old->getStackTop(), Private->getStackTop()) ||
-        !Same(Old->getScratch(), Private->getScratch())) {
+        !Same(Old->getScratch(), Private->getScratch()) ||
+        ((Old->getSegment() || Private->getSegment()) &&
+         !Same(Old->getSegment(), Private->getSegment()))) {
       Diag(FD->getLocation(), diag::err_ia16_private_stack_redecl);
       return true;
     }
@@ -1620,6 +1661,17 @@ bool SemaX86::checkIA16PrivateStackAttributes(FunctionDecl *FD,
   }
   if (!Private)
     return false;
+  StringRef Model = Context.getTargetInfo().getABI();
+  if (LoadDS && Model != "compact" && Model != "large") {
+    const VarDecl *StackSeg = getIA16RawEntryLinkerDecl(Private->getSegment());
+    const VarDecl *DataSeg = getIA16RawEntryLinkerDecl(LoadDS->getSegment());
+    if ((StackSeg == nullptr) != (DataSeg == nullptr) ||
+        (StackSeg && StackSeg->getCanonicalDecl() !=
+                         DataSeg->getCanonicalDecl())) {
+      Diag(FD->getLocation(), diag::err_ia16_private_stack_data_segment);
+      return true;
+    }
+  }
   if (!FD->hasAttr<AnyX86InterruptAttr>() && Previous) {
     if (const auto *IRQ = Previous->getAttr<AnyX86InterruptAttr>()) {
       auto *Inherited = IRQ->clone(Context);

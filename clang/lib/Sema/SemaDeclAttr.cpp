@@ -7767,6 +7767,9 @@ ProcessDeclAttribute(Sema &S, Decl *D, const ParsedAttr &AL,
   case ParsedAttr::AT_IA16PrivateStack:
     S.X86().handleIA16PrivateStackAttr(D, AL);
     break;
+  case ParsedAttr::AT_IA16LoadDS:
+    S.X86().handleIA16LoadDSAttr(D, AL);
+    break;
   case ParsedAttr::AT_IA16RawEntry:
     S.X86().handleIA16RawEntryAttr(D, AL);
     break;
