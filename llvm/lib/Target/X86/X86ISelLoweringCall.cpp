@@ -50,24 +50,25 @@ static void errorUnsupported(SelectionDAG &DAG, const SDLoc &dl,
 
 // The frontend validates this contract against the source prototype. Keep the
 // IR check here too: silently falling back to WatCall would change the ABI.
-static void applyIA16AuxScalarParms(StringRef Contract,
+template <typename ArgTy>
+static void applyIA16AuxScalarParms(StringRef Contract, ArrayRef<ArgTy> Args,
                                     SmallVectorImpl<CCValAssign> &Locs) {
-  SmallVector<StringRef, 4> Names;
+  SmallVector<StringRef, 6> Names;
   Contract.split(Names, ',', -1, false);
-  if (Names.size() != Locs.size() || Names.size() > 4)
+  if (Names.size() != Args.size() || Names.size() > 6)
     report_fatal_error("invalid IA16 aux scalar parameter contract");
-  SmallVector<MCPhysReg, 4> Used;
+  SmallVector<MCPhysReg, 6> Used;
   for (unsigned I = 0; I != Names.size(); ++I) {
     MCPhysReg Reg = StringSwitch<MCPhysReg>(Names[I])
                         .Case("ax", X86::AX).Case("bx", X86::BX)
                         .Case("cx", X86::CX).Case("dx", X86::DX)
                         .Case("si", X86::SI).Case("di", X86::DI)
                         .Default(0);
-    if (!Reg || llvm::is_contained(Used, Reg) || !Locs[I].isRegLoc() ||
-        Locs[I].getValVT() != MVT::i16)
+    if (!Reg || llvm::is_contained(Used, Reg) || Args[I].VT != MVT::i16)
       report_fatal_error("invalid IA16 aux scalar parameter contract");
     Used.push_back(Reg);
-    Locs[I].convertToReg(Reg);
+    Locs.push_back(CCValAssign::getReg(I, MVT::i16, Reg, MVT::i16,
+                                       CCValAssign::Full));
   }
 }
 
@@ -2088,6 +2089,10 @@ SDValue X86TargetLowering::LowerFormalArguments(
 
   if (CallConv == CallingConv::X86_Pascal16)
     analyzePascalArguments(Ins, CCInfo, ArgLocs);
+  else if (Subtarget.isIA16() && CallConv == CallingConv::X86_WatCall &&
+           F.hasFnAttribute("watcom_parm_regs"))
+    applyIA16AuxScalarParms<ISD::InputArg>(
+        F.getFnAttribute("watcom_parm_regs").getValueAsString(), Ins, ArgLocs);
   else
     CCInfo.AnalyzeArguments(Ins, CC_X86);
 
@@ -2102,9 +2107,6 @@ SDValue X86TargetLowering::LowerFormalArguments(
   // pragma decl by CodeGen). Remap the generic AX/DX assignment to BX/CX
   // so definitions read the same registers the callers wrote.
   if (Subtarget.isIA16() && CallConv == CallingConv::X86_WatCall) {
-    if (F.hasFnAttribute("watcom_parm_regs"))
-      applyIA16AuxScalarParms(
-          F.getFnAttribute("watcom_parm_regs").getValueAsString(), ArgLocs);
     bool IsBX = F.hasFnAttribute("watcom_parm_bx");
     bool IsBXCX = F.hasFnAttribute("watcom_parm_bx_cx");
     if ((IsBX || IsBXCX) && ArgLocs.size() >= 1 && ArgLocs[0].isRegLoc() &&
@@ -2544,6 +2546,10 @@ X86TargetLowering::LowerCall(TargetLowering::CallLoweringInfo &CLI,
 
   if (CallConv == CallingConv::X86_Pascal16)
     analyzePascalArguments(Outs, CCInfo, ArgLocs);
+  else if (Subtarget.isIA16() && CallConv == CallingConv::X86_WatCall && CB &&
+           CB->hasFnAttr("watcom_parm_regs"))
+    applyIA16AuxScalarParms<ISD::OutputArg>(
+        CB->getFnAttr("watcom_parm_regs").getValueAsString(), Outs, ArgLocs);
   else
     CCInfo.AnalyzeArguments(Outs, CC_X86);
 
@@ -2558,9 +2564,6 @@ X86TargetLowering::LowerCall(TargetLowering::CallLoweringInfo &CLI,
   // (1-arg form) or BX then CX (2-arg form). Remap genuinely so caller
   // and callee agree; anything else keeps the generic assignment.
   if (Subtarget.isIA16() && CallConv == CallingConv::X86_WatCall && CB) {
-    if (CB->hasFnAttr("watcom_parm_regs"))
-      applyIA16AuxScalarParms(
-          CB->getFnAttr("watcom_parm_regs").getValueAsString(), ArgLocs);
     bool IsBX = CB->hasFnAttr("watcom_parm_bx");
     bool IsBXCX = CB->hasFnAttr("watcom_parm_bx_cx");
     if ((IsBX || IsBXCX) && ArgLocs.size() >= 1 && ArgLocs[0].isRegLoc() &&
