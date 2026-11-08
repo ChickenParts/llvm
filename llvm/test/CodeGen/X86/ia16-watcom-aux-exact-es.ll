@@ -23,5 +23,18 @@ define x86_watcallcc void @clobber_es() #1 {
   call void asm sideeffect "movw $0, %es", "r,~{es}"(i16 12288)
   ret void
 }
+define x86_watcallcc i1 @carry_with_es(i16 %v) #2 {
+; CHECK-LABEL: carry_with_es:
+; CHECK: pushw %es
+; CHECK: negw
+; CHECK: popw %es
+; CHECK: retw
+  %slot = alloca i16, addrspace(2)
+  store volatile i16 %v, ptr addrspace(2) %slot
+  %loaded = load volatile i16, ptr addrspace(2) %slot
+  %result = icmp ne i16 %loaded, 0
+  ret i1 %result
+}
 attributes #0 = { "no_caller_saved_registers" "watcom_aux" "watcom_parm_regs"="di,es" "watcom_value_regs"="bx,es" "watcom_modify_exact"="bx" }
 attributes #1 = { "no_caller_saved_registers" "watcom_aux" "watcom_modify_exact"="bx" }
+attributes #2 = { "no_caller_saved_registers" "watcom_aux" "watcom_modify_exact"="ax" "watcom_value_cf"="bool" }
