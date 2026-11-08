@@ -62,3 +62,51 @@ define i16 @si_return_caller() {
   ret i16 %r
 }
 attributes #2 = { "watcom_value_regs"="si" }
+
+define x86_watcallcc i16 @bx_return() #3 {
+; CHECK-LABEL: bx_return:
+; CHECK: movw $17, %bx
+; CHECK: {{l?retw}}
+  ret i16 17
+}
+declare x86_watcallcc i16 @bx_return_external() #3
+define i16 @bx_return_caller() {
+; CHECK-LABEL: bx_return_caller:
+; CHECK: {{l?callw.*bx_return_external}}
+; CHECK: movw %bx, %ax
+  %r = call x86_watcallcc i16 @bx_return_external() #3
+  ret i16 %r
+}
+attributes #3 = { "watcom_value_regs"="bx" }
+
+define x86_watcallcc i16 @cx_return() #4 {
+; CHECK-LABEL: cx_return:
+; CHECK: movw $17, %cx
+; CHECK: {{l?retw}}
+  ret i16 17
+}
+declare x86_watcallcc i16 @cx_return_external() #4
+define i16 @cx_return_caller() {
+; CHECK-LABEL: cx_return_caller:
+; CHECK: {{l?callw.*cx_return_external}}
+; CHECK: movw %cx, %ax
+  %r = call x86_watcallcc i16 @cx_return_external() #4
+  ret i16 %r
+}
+attributes #4 = { "watcom_value_regs"="cx" }
+
+define x86_watcallcc i16 @di_return() #5 {
+; CHECK-LABEL: di_return:
+; CHECK: movw $17, %di
+; CHECK: {{l?retw}}
+  ret i16 17
+}
+declare x86_watcallcc i16 @di_return_external() #5
+define i16 @di_return_caller() {
+; CHECK-LABEL: di_return_caller:
+; CHECK: {{l?callw.*di_return_external}}
+; CHECK: movw %di, %ax
+  %r = call x86_watcallcc i16 @di_return_external() #5
+  ret i16 %r
+}
+attributes #5 = { "watcom_value_regs"="di" }
