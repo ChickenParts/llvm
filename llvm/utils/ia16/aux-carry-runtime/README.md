@@ -9,6 +9,7 @@ near calls in each of the five memory models. It checks an exact AX clobber with
 BX preserved in both call directions. It also calls a far-data-pointer
 definition with a distinct ES, checks the advanced offset and preserved ES,
 and exercises an ES clobber and a volatile stack local in that definition.
+An exact contract with a CF result tests both carry states across ES restore.
 Deliberately corrupted assembly cases test the carry, AX and
 exact-preservation observations.
 
