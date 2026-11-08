@@ -15,6 +15,9 @@ _start:
   mov sp, 0xff00
   mov ax, 0x1234
   push ax
+%ifdef FAR_CODE
+  push cs
+%endif
   call protected
   add sp, 2
 %ifdef CORRUPT
@@ -27,13 +30,29 @@ _start:
 
 global touch
 touch:
+%ifdef FAR_CODE
+  retf
+%else
   ret
+%endif
 
 global corrupt
 corrupt:
-  ; The tested small-model frame saves its two-byte guard at SS:BP-2.
+  ; The fixture checks both words of the far-data guard independently.
+%ifdef FAR_DATA
+%ifdef CORRUPT_HIGH
+  mov word [ss:bp-8], 0
+%else
+  mov word [ss:bp-10], 0
+%endif
+%else
   mov word [ss:bp-2], 0
+%endif
+%ifdef FAR_CODE
+  retf
+%else
   ret
+%endif
 
 global __stack_chk_fail
 __stack_chk_fail:
@@ -52,4 +71,4 @@ fail:
   jmp $
 section .data
 global __stack_chk_guard
-__stack_chk_guard: dw 0x6a3b
+__stack_chk_guard: dw 0x6a3b, 0x719c

@@ -3128,7 +3128,9 @@ void SelectionDAGBuilder::visitSPDescriptorParent(StackProtectorDescriptor &SPD,
   const TargetLowering &TLI = DAG.getTargetLoweringInfo();
   auto &DL = DAG.getDataLayout();
   EVT PtrTy = TLI.getFrameIndexTy(DL);
-  EVT PtrMemTy = TLI.getPointerMemTy(DL, DL.getAllocaAddrSpace());
+  // The slot holds a default-address-space pointer, even when the slot
+  // itself is addressed through a different alloca address space.
+  EVT PtrMemTy = TLI.getPointerMemTy(DL);
 
   MachineFrameInfo &MFI = ParentBB->getParent()->getFrameInfo();
   int FI = MFI.getStackProtectorIndex();
@@ -3137,8 +3139,7 @@ void SelectionDAGBuilder::visitSPDescriptorParent(StackProtectorDescriptor &SPD,
   SDLoc dl = getCurSDLoc();
   SDValue StackSlotPtr = DAG.getFrameIndex(FI, PtrTy);
   const Module &M = *ParentBB->getParent()->getFunction().getParent();
-  Align Align = DL.getPrefTypeAlign(
-      PointerType::get(M.getContext(), DL.getAllocaAddrSpace()));
+  Align Align = DL.getPrefTypeAlign(PointerType::getUnqual(M.getContext()));
 
   // Generate code to load the content of the guard slot.
   SDValue GuardVal = DAG.getLoad(
@@ -3262,15 +3263,15 @@ void SelectionDAGBuilder::visitSPDescriptorFailure(
     // First create the loads to the guard/stack slot for the comparison.
     auto &DL = DAG.getDataLayout();
     EVT PtrTy = TLI.getFrameIndexTy(DL);
-    EVT PtrMemTy = TLI.getPointerMemTy(DL, DL.getAllocaAddrSpace());
+    // The slot contains a default-address-space pointer.
+    EVT PtrMemTy = TLI.getPointerMemTy(DL);
 
     MachineFrameInfo &MFI = ParentBB->getParent()->getFrameInfo();
     int FI = MFI.getStackProtectorIndex();
 
     SDLoc dl = getCurSDLoc();
     SDValue StackSlotPtr = DAG.getFrameIndex(FI, PtrTy);
-    Align Align = DL.getPrefTypeAlign(
-        PointerType::get(M.getContext(), DL.getAllocaAddrSpace()));
+    Align Align = DL.getPrefTypeAlign(PointerType::getUnqual(M.getContext()));
 
     // Generate code to load the content of the guard slot.
     SDValue GuardVal = DAG.getLoad(
