@@ -32,6 +32,11 @@ address space. Its IA-16 lowering adjusts the near offset for the difference
 between segment selectors. Ordinary data continues to use the memory model's
 data segment and is not implicitly placed in CS.
 
+The IA-16 LLVM data layout now declares `p7:16:16`. Regenerate older IR and
+LTO bitcode with the current compiler before linking; do not retain an older
+hardcoded module layout. Native object layouts and the ordinary calling ABI
+are unchanged by the addition of AS7.
+
 Atomic operations through AS7 are diagnosed: the current IA-16 atomic
 runtime ABI has no CS-qualified pointer parameter. Non-atomic memory
 intrinsics preserve the address space; transfers involving AS7 compare
