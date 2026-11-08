@@ -765,7 +765,8 @@ namespace llvm {
                             SmallVectorImpl<SDValue> &InVals,
                             uint32_t *RegMask,
                             bool IsWatcomValueDX = false,
-                            std::optional<StringRef> WatcomValueRegs = std::nullopt) const;
+                            std::optional<StringRef> WatcomValueRegs = std::nullopt,
+                            SDValue RestoreIA16DS = SDValue()) const;
     SDValue LowerMemArgument(SDValue Chain, CallingConv::ID CallConv,
                              const SmallVectorImpl<ISD::InputArg> &ArgInfo,
                              const SDLoc &dl, SelectionDAG &DAG,

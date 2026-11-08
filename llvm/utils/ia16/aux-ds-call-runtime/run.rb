@@ -1,0 +1,100 @@
+#!/usr/bin/env ruby
+# SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+require 'fileutils'
+require 'open3'
+require 'shellwords'
+
+abort 'usage: run.rb LLC OUTPUT-DIRECTORY' unless ARGV.size == 2
+llc, out = ARGV.map { |x| File.expand_path(x) }
+abort 'output must be under /mnt/build/llvm/' unless out.start_with?('/mnt/build/llvm/')
+src = File.expand_path(__dir__)
+flags = File.expand_path('../flags-runtime', src)
+tools = '/mnt/build/llvm/metachicken-llvm/bin'
+FileUtils.mkdir_p(out)
+q = ->(s) { Shellwords.escape(s) }
+ninja = <<~NINJA
+  rule assemble_elf
+    command = nasm $defines -f elf32 $in -o $out
+  rule assemble_bin
+    command = nasm -f bin $in -o $out
+  rule compile
+    command = #{q.call(llc)} -mtriple=ia16-none-elf -mcpu=8086 -target-abi=$model -verify-machineinstrs -O$opt -filetype=obj $in -o $out
+  rule link
+    command = #{q.call("#{tools}/ld.lld")} -m elf_ia16 -T #{q.call("#{src}/runtime.ld")} $in -o $out
+  rule objcopy
+    command = #{q.call("#{tools}/llvm-objcopy")} -O binary $in $out
+  rule pack
+    command = ruby #{q.call("#{flags}/pack-floppy.rb")} boot.bin $in $out
+  build boot.bin: assemble_bin #{q.call("#{flags}/boot.asm")}
+NINJA
+models = %w[tiny small medium compact large]
+names = []
+models.each do |model|
+  ninja << "build start#{model}.o: assemble_elf #{q.call("#{src}/start.asm")}\n"
+  ninja << "  defines = -DFAR_DATA\n" if %w[compact large].include?(model)
+  %w[0 1 2].each do |opt|
+    name = "#{model}#{opt}"
+    names << name
+    ninja << <<~NINJA
+      build #{name}.o: compile #{q.call("#{src}/carry.ll")} | #{q.call(llc)}
+        opt = #{opt}
+        model = #{model}
+      build #{name}.elf: link start#{model}.o #{name}.o | #{q.call("#{src}/runtime.ld")}
+      build #{name}.bin: objcopy #{name}.elf
+      build #{name}.img: pack #{name}.bin | boot.bin
+    NINJA
+  end
+end
+%w[DS RESTORE].each do |control|
+  ninja << <<~NINJA
+    build start#{control}.o: assemble_elf #{q.call("#{src}/start.asm")}
+      defines = -DCONTROL_#{control}
+    build bad#{control}.elf: link start#{control}.o small1.o | #{q.call("#{src}/runtime.ld")}
+    build bad#{control}.bin: objcopy bad#{control}.elf
+    build bad#{control}.img: pack bad#{control}.bin | boot.bin
+  NINJA
+end
+names.concat(%w[badDS badRESTORE])
+ninja << "default #{names.map { |name| "#{name}.img" }.join(' ')}\n"
+File.write("#{out}/build.ninja", ninja)
+abort 'Ninja build failed' unless system('ninja', '-C', out)
+models.each do |model|
+  %w[0 1 2].each do |opt|
+    name = "#{model}#{opt}"
+    output, status = Open3.capture2("#{tools}/llvm-nm", '-an', "#{out}/#{name}.elf")
+    abort "#{name}: cannot inspect linked symbols" unless status.success?
+    symbols = output.lines.filter_map do |line|
+      m = line.match(/\A([0-9a-fA-F]+)\s+\S\s+(resident(?:!|_far_segment|_far_offset)?)\s*\z/)
+      [m[2], m[1].to_i(16)] if m
+    end.to_h
+    resident = symbols.fetch('resident')
+    abort "#{name}: unexpected global offset" unless resident == 0x8000
+    far = %w[compact large].include?(model)
+    if far
+      seg = symbols.fetch('resident_far_segment')
+      off = symbols.fetch('resident_far_offset')
+      abort "#{name}: far representation does not address resident" unless
+        seg * 16 + off == resident && symbols.fetch('resident!') == resident
+    else
+      seg, off = 0x2000, resident
+    end
+    puts format('%s: resident %04x:%04x -> physical %05x', name, seg, off,
+                seg * 16 + off)
+  end
+end
+names.each do |name|
+  log = "#{out}/#{name}.debug"
+  FileUtils.rm_f(log)
+  cmd = ['qemu-system-i386', '-machine', 'pc', '-cpu', '486', '-m', '16',
+         '-display', 'none', '-monitor', 'none', '-serial', 'none', '-no-reboot',
+         '-device', 'isa-debug-exit,iobase=0xf4,iosize=0x04',
+         '-debugcon', "file:#{log}", '-global', 'isa-debugcon.iobase=0xe9',
+         '-drive', "file=#{out}/#{name}.img,format=raw,if=floppy", '-boot', 'order=a']
+  stdout, stderr, status = Open3.capture3(*cmd)
+  File.write("#{out}/#{name}.host.log", "$ #{cmd.shelljoin}\n#{stdout}#{stderr}\nexit #{status.exitstatus.inspect}\n")
+  result = File.file?(log) ? File.binread(log) : ''
+  expected_status, expected_result = name.start_with?('bad') ? [3, 'F'] : [1, 'P']
+  abort "#{name}: FAIL (exit #{status.exitstatus.inspect}, debug #{result.inspect})" unless status.exitstatus == expected_status && result == expected_result
+  puts "#{name}: PASS (debug #{result.inspect})"
+end
+puts 'All DS caller checks passed.'
