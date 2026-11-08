@@ -1,0 +1,15 @@
+# IA16 auxiliary register contracts implementation plan
+
+**Goal:** Implement issue #221 for direct C calls and definitions while retaining the existing diagnosed boundary for function pointers.
+
+**Architecture:** Carry a validated complete contract from pragma parsing through serializable declaration attributes to LLVM call and function attributes. Apply identical locations and preservation rules when lowering callers and callees. Leave ordinary WatCall and the previously supported pragma forms unchanged. Contract fields must survive redeclarations, PCH and LTO and must participate in conflict and late-change checks.
+
+## Stages and acceptance
+
+1. Scalar arguments: assign each distinct AX/BX/CX/DX/SI/DI directly, including six arguments without allocating phantom stack slots. Validate the number and type of operands before lowering; cover both pragma positions and reject address escape and conflicts. The backend-only string attribute `watcom_parm_regs` currently represents a comma-separated list of 16-bit scalar registers; it is not a supported user-facing IR interface.
+2. Two-word arguments and results: preserve bracket groups, require exact compatible source types, and assign least-significant word to the rightmost register (for example `[cx dx]` means CX:DX high:low). Segment halves of far data pointers need legal segment-register moves and must preserve active DS semantics across both directions of a call. Exercise `[es di]`, `[ds si]`, `[es bx]`, `[cx dx]`, `[dx ax]`, and `[es bx]` results with real assembly callers and callees.
+3. Exact clobbers and memory: `modify exact` must preserve every argument and value register omitted from the list, including the nominal result register, and may clobber the listed set. `modify nomemory` promises no caller-visible memory writes but permits reads; it must not be modeled as no memory access. The Open Watcom C guide describes these distinctions: https://open-watcom.github.io/open-watcom-v2-wikidocs/cguide.html (16-bit auxiliary pragmas). Test live values across real assembly calls and optimizations involving memory reads and writes.
+4. Carry result: choose and document a C representation capable of both a boolean CF result and the DOS AX-plus-CF pattern. Lower the caller's flag capture and callee's flag production as explicit flag dependencies, not ordinary integer copies, so scheduling and optimization cannot insert a flag-clobbering instruction between the call/return and CF use. Test both carry states and actual assembly interoperability on 8086.
+5. Run diagnostics, repeated/conflicting/late pragmas, PCH, ordinary ABI negative controls, and native/full/thin LTO where applicable. Test all five memory models and both directions of mixed C/assembly calls, using an isolated feature compiler before shared-toolchain promotion.
+
+The current backend stages cover only the scalar LLVM boundary. They do not close issue #221 or establish the source-level interface, segment pairs, clobbers, memory effects, or carry result.
