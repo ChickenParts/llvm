@@ -787,6 +787,92 @@ Value *CodeGenFunction::EmitX86CpuInit() {
 // intentional: it lets a constant compound literal carry constant CS:IP and
 // FLAGS through -O0, while the record itself remains independent of the
 // caller's data segment and of any live C stack temporaries.
+static Value *EmitIA16ConstantContextTransfer(CodeGenFunction &CGF,
+                                             const CallExpr *E) {
+  assert(E->getNumArgs() == 14 &&
+         "IA16 context transfer expects fourteen words");
+
+  // Inspect the source expressions before emitting them. Besides avoiding the
+  // SS source record, this is what makes a constant compound literal cheap at
+  // -O0: its member expressions are compile-time values, not fourteen runtime
+  // copies of the literal. A side-effecting expression is not an ICE and
+  // falls through to the once-evaluated generic path below.
+  SmallVector<uint16_t, 14> Words;
+  for (unsigned I = 0; I != 14; ++I) {
+    auto Constant = E->getArg(I)->getIntegerConstantExpr(CGF.getContext());
+    if (!Constant)
+      return nullptr;
+    Words.push_back(static_cast<uint16_t>(Constant->getZExtValue()));
+  }
+
+  // Keep FLAGS normalization identical to the generic IRET/POPF path. TF
+  // requires IRET so that single-step begins at the destination instruction,
+  // rather than in the small transfer sequence.
+  const uint16_t Flags = (Words[13] & 0x0fd5) | 0xf002;
+  if (Flags & 0x0100)
+    return nullptr;
+
+  std::string Asm =
+      "cli\n\t"
+      // ES addresses the destination stack while SS still names the current
+      // stack. A 20-byte record below the requested SP is consumed by POPs.
+      "movw $$" + llvm::utostr(Words[9]) + ", %dx\n\t"
+      "movw %dx, %es\n\t"
+      "movw $$" + llvm::utostr(Words[10]) + ", %di\n\t"
+      "subw $$20, %di\n\t"
+      "xorw %ax, %ax\n\t"
+      "movw $$10, %cx\n\t"
+      "cld\n\t"
+      "rep stosw\n\t";
+
+  // The zero fill handles the common boot-sector context compactly. Only
+  // nonzero state words need immediate stores. DI is advanced to final SP by
+  // REP STOSW, so negative offsets address the 20-byte record, including
+  // records whose 16-bit offset wraps or whose SP is odd.
+  static constexpr unsigned ContextOffsets[] = {0,  2,  4,  6,  8,
+                                                10, 12, 14, 16, 26};
+  for (unsigned I = 0; I != 10; ++I) {
+    uint16_t Value = I == 9 ? Flags & ~0x0200 : Words[I];
+    if (!Value)
+      continue;
+    Asm += "movw $$" + llvm::utostr(Value) + ", %es:" +
+           std::to_string(static_cast<int>(ContextOffsets[I]) - 20) +
+           "(%di)\n\t";
+  }
+
+  Asm += "subw $$20, %di\n\t"
+         // Keep MOV SS and MOV SP adjacent for the 8086 interrupt shadow.
+         "movw %dx, %ss\n\t"
+         "movw %di, %sp\n\t"
+         "popw %ax\n\t"
+         "popw %bx\n\t"
+         "popw %cx\n\t"
+         "popw %dx\n\t"
+         "popw %si\n\t"
+         "popw %di\n\t"
+         "popw %bp\n\t"
+         "popw %ds\n\t"
+         "popw %es\n\t"
+         "popfw\n\t";
+  if (Flags & 0x0200)
+    Asm += "sti\n\t";
+  Asm += "ljmpw $$" + llvm::utostr(Words[11]) + ", $$" +
+         llvm::utostr(Words[12]);
+
+  auto *FTy = llvm::FunctionType::get(CGF.VoidTy, {}, false);
+  auto *IA = llvm::InlineAsm::get(
+      FTy, Asm,
+      "~{ax},~{bx},~{cx},~{dx},~{si},~{di},~{bp},~{ds},~{es},~{ss},"
+      "~{dirflag},~{flags},~{memory}",
+      /*hasSideEffects=*/true);
+  CallInst *Call = CGF.Builder.CreateCall(IA, {});
+  Call->setDoesNotReturn();
+  Call->setDoesNotThrow();
+  CGF.Builder.CreateUnreachable();
+  CGF.EmitBlock(CGF.createBasicBlock("ia16.context.cont"));
+  return Call;
+}
+
 static Value *EmitIA16ContextTransfer(CodeGenFunction &CGF, const CallExpr *E,
                                       ArrayRef<Value *> Ops) {
   assert(Ops.size() == 14 && "IA16 context transfer expects fourteen words");
@@ -1192,6 +1278,13 @@ Value *CodeGenFunction::EmitX86BuiltinExpr(unsigned BuiltinID,
   // evaluation.
   if (std::optional<MSVCIntrin> MsvcIntId = translateX86ToMsvcIntrin(BuiltinID))
     return EmitMSVCBuiltinExpr(*MsvcIntId, E);
+
+  // Do this before evaluating scalar arguments. A constant compound literal
+  // can otherwise be materialized once per field at -O0, even though the
+  // transfer discards the current stack and only needs literal values.
+  if (BuiltinID == X86::BI__builtin_ia16_context_transfer)
+    if (Value *Call = EmitIA16ConstantContextTransfer(*this, E))
+      return Call;
 
   SmallVector<Value*, 4> Ops;
   bool IsMaskFCmp = false;

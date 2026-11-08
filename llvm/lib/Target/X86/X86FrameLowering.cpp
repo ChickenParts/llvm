@@ -2156,10 +2156,14 @@ void X86FrameLowering::emitPrologue(MachineFunction &MF,
 
     // Resolve all linker operands while the incoming stack is still valid.
     // The destination scratch image remains in ES until the by-value copy is
-    // complete.
+    // complete. The incoming register image is already complete in scratch,
+    // so BX may hold the data segment for the DF-clearing REP copy.
+    const bool ClearDirection =
+        GetRawAttr("ia16-raw-entry-direction") == "1";
     EmitMovImm(X86::AX, GetRawAttr("ia16-raw-entry-stack-end"));
     EmitSegment(X86::DX, GetRawAttr("ia16-raw-entry-stack-segment"));
-    EmitSegment(X86::CX, GetRawAttr("ia16-raw-entry-data-segment"));
+    Register DataSegmentReg = ClearDirection ? X86::BX : X86::CX;
+    EmitSegment(DataSegmentReg, GetRawAttr("ia16-raw-entry-data-segment"));
 
     BuildMI(MBB, MBBI, DL, TII.get(X86::MOV16sr), X86::SS).addReg(X86::DX);
     // Keep MOV SS and MOV SP adjacent: on the 8086 the pair is the protected
@@ -2175,10 +2179,28 @@ void X86FrameLowering::emitPrologue(MachineFunction &MF,
     BuildMI(MBB, MBBI, DL, TII.get(X86::MOV16rr), X86::DI)
         .addReg(X86::SP);
     EmitMovImm(X86::SI, Scratch);
-    EmitSegment(X86::ES, DataSegment);
-    for (unsigned Offset = 0; Offset != 28; Offset += 2) {
-      LoadScratchWord(X86::AX, Offset);
-      StoreStackWord(X86::AX, Offset);
+    if (ClearDirection) {
+      // The scratch array and destination stack are disjoint by the raw-entry
+      // contract. Copy the complete captured image with DS:SI -> ES:DI. The
+      // snapshot was saved before DS/ES/CX/SI/DI are repurposed here.
+      BuildMI(MBB, MBBI, DL, TII.get(X86::MOV16sr), X86::DS)
+          .addReg(DataSegmentReg);
+      BuildMI(MBB, MBBI, DL, TII.get(X86::MOV16sr), X86::ES).addReg(X86::DX);
+      BuildMI(MBB, MBBI, DL, TII.get(X86::MOV16ri), X86::CX).addImm(14);
+      BuildMI(MBB, MBBI, DL, TII.get(X86::CLD));
+      BuildMI(MBB, MBBI, DL, TII.get(X86::REP_MOVSW_16));
+      BuildMI(MBB, MBBI, DL, TII.get(X86::MOV16sr), X86::ES)
+          .addReg(DataSegmentReg);
+    } else {
+      EmitSegment(X86::ES, GetRawAttr("ia16-raw-entry-data-segment"));
+      for (unsigned Offset = 0; Offset != 28; Offset += 2) {
+        LoadScratchWord(X86::AX, Offset);
+        StoreStackWord(X86::AX, Offset);
+      }
+      BuildMI(MBB, MBBI, DL, TII.get(X86::MOV16sr), X86::DS)
+          .addReg(DataSegmentReg);
+      BuildMI(MBB, MBBI, DL, TII.get(X86::MOV16sr), X86::ES)
+          .addReg(DataSegmentReg);
     }
 
     // Reserve a synthetic return slot so that the normal frame prologue can
@@ -2186,10 +2208,6 @@ void X86FrameLowering::emitPrologue(MachineFunction &MF,
     EmitMovImm(X86::AX, "0");
     BuildMI(MBB, MBBI, DL, TII.get(X86::PUSH16r)).addReg(X86::AX);
 
-    BuildMI(MBB, MBBI, DL, TII.get(X86::MOV16sr), X86::DS).addReg(X86::CX);
-    BuildMI(MBB, MBBI, DL, TII.get(X86::MOV16sr), X86::ES).addReg(X86::CX);
-    if (GetRawAttr("ia16-raw-entry-direction") == "1")
-      BuildMI(MBB, MBBI, DL, TII.get(X86::CLD));
     if (GetRawAttr("ia16-raw-entry-interrupt") == "1")
       BuildMI(MBB, MBBI, DL, TII.get(X86::STI));
 

@@ -68,9 +68,12 @@ and must not be shared by a reentrant invocation.
 The new stack must accommodate the 28-byte parameter, a synthetic two-byte
 return slot, the ordinary compiler frame, locals, calls, and interrupts.
 The compiler switches SS and SP with adjacent instructions and establishes
-DS and ES from the data-segment operand before executing the C body. The
-synthetic slot exists for normal parameter addressing; it is never a valid
-return destination.
+DS and ES from the data-segment operand before executing the C body. With the
+clear-DF policy, it copies the captured image to the new stack with REP MOVSW
+after the full input state has been saved. With the preserve-DF policy, it
+uses the non-string copy sequence and leaves DF unchanged. The synthetic slot
+exists for normal parameter addressing; it is never a valid return
+destination.
 
 Direct and indirect ordinary calls, casts to an ordinary function calling
 convention, returning bodies, incompatible calling conventions, and

@@ -8,8 +8,10 @@ and never returns. The fields are AX, BX, CX, DX, SI, DI, BP, DS, ES, SS, SP,
 CS, IP, and FLAGS, in that order. ``ia16_context_ss_ptr_t`` names a context
 through the SS address space; the operation itself accepts a value.
 
-The compiler first copies the input into a private SS record. It stages the
-restoration words below the destination SP before changing segments or stack.
+For dynamic values, the compiler first copies the input into a private SS
+record. When all fourteen fields are constants and normalized FLAGS has TF
+clear, it builds the restoration record directly below the destination SP.
+Both paths stage the restoration words before changing segments or stack.
 It disables interrupts, emits adjacent MOV SS/MOV SP instructions, restores
 the registers, and transfers control without an epilogue or any further
 access through the source context. Literal CS:IP and FLAGS use POPF and a far
