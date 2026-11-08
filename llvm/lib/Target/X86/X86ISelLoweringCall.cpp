@@ -72,6 +72,27 @@ static void applyIA16AuxScalarParms(StringRef Contract, ArrayRef<ArgTy> Args,
   }
 }
 
+static void applyIA16AuxResultRegs(StringRef Contract,
+                                   SmallVectorImpl<CCValAssign> &Locs) {
+  SmallVector<StringRef, 2> Names;
+  Contract.split(Names, ',', -1, false);
+  if (Names.size() != Locs.size() || Names.empty() || Names.size() > 2)
+    report_fatal_error("invalid IA16 aux result register contract");
+  SmallVector<MCPhysReg, 2> Used;
+  for (unsigned I = 0; I != Names.size(); ++I) {
+    MCPhysReg Reg = StringSwitch<MCPhysReg>(Names[I])
+                        .Case("ax", X86::AX).Case("bx", X86::BX)
+                        .Case("cx", X86::CX).Case("dx", X86::DX)
+                        .Case("si", X86::SI).Case("di", X86::DI)
+                        .Default(0);
+    if (!Reg || llvm::is_contained(Used, Reg) || !Locs[I].isRegLoc() ||
+        Locs[I].getValVT() != MVT::i16)
+      report_fatal_error("invalid IA16 aux result register contract");
+    Used.push_back(Reg);
+    Locs[I].convertToReg(Reg);
+  }
+}
+
 static unsigned getIA16CallAddressSpace(
     const TargetLowering::CallLoweringInfo &CLI, SDValue Callee) {
   if (CLI.CB)
@@ -1005,6 +1026,11 @@ X86TargetLowering::LowerReturn(SDValue Chain, CallingConv::ID CallConv,
       RVLocs[0].getLocReg() == X86::AX &&
       RVLocs[0].getValVT() == MVT::i16)
     RVLocs[0].convertToReg(X86::DX);
+  if (Subtarget.isIA16() &&
+      MF.getFunction().hasFnAttribute("watcom_value_regs"))
+    applyIA16AuxResultRegs(
+        MF.getFunction().getFnAttribute("watcom_value_regs").getValueAsString(),
+        RVLocs);
 
   SmallVector<std::pair<Register, SDValue>, 4> RetVals;
   for (unsigned I = 0, OutsIndex = 0, E = RVLocs.size(); I != E;
@@ -1371,7 +1397,7 @@ SDValue X86TargetLowering::LowerCallResult(
     SDValue Chain, SDValue InGlue, CallingConv::ID CallConv, bool isVarArg,
     const SmallVectorImpl<ISD::InputArg> &Ins, const SDLoc &dl,
     SelectionDAG &DAG, SmallVectorImpl<SDValue> &InVals,
-    uint32_t *RegMask, bool IsWatcomValueDX) const {
+    uint32_t *RegMask, bool IsWatcomValueDX, StringRef WatcomValueRegs) const {
 
   const TargetRegisterInfo *TRI = Subtarget.getRegisterInfo();
   // Assign locations to each value returned by this call.
@@ -1425,6 +1451,8 @@ SDValue X86TargetLowering::LowerCallResult(
       RVLocs[0].isRegLoc() && RVLocs[0].getLocReg() == X86::AX &&
       RVLocs[0].getValVT() == MVT::i16)
     RVLocs[0].convertToReg(X86::DX);
+  if (Subtarget.isIA16() && !WatcomValueRegs.empty())
+    applyIA16AuxResultRegs(WatcomValueRegs, RVLocs);
 
   SmallVector<SDValue, 8> ResultParts;
 
@@ -3254,7 +3282,10 @@ X86TargetLowering::LowerCall(TargetLowering::CallLoweringInfo &CLI,
   // "watcom_value_dx" fn attr (propagated from the target decl by CodeGen).
   return LowerCallResult(Chain, InGlue, CallConv, isVarArg, Ins, dl, DAG,
                          InVals, RegMask,
-                         CB && CB->hasFnAttr("watcom_value_dx"));
+                         CB && CB->hasFnAttr("watcom_value_dx"),
+                         CB && CB->hasFnAttr("watcom_value_regs")
+                             ? CB->getFnAttr("watcom_value_regs").getValueAsString()
+                             : StringRef());
 }
 
 //===----------------------------------------------------------------------===//
