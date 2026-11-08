@@ -5,6 +5,7 @@ issue #276 supports all five memory models: tiny, small, medium, compact and
 large, with native, Full LTO and Thin LTO compile/link lanes.
 Consumers use its target headers, startup objects, libraries and complete
 compiler-rt builtins together. Preen uses this runtime rather than a private libc.
+The alignment follow-up below supplies the corrected linker layout for #301.
 
 ## Current all-model handoff (#276)
 
@@ -68,6 +69,38 @@ The records below are historical snapshots. Their immutable prefixes retain
 their original model, LTO and loader limitations; #276 does not add far-model
 support to those old installations. Adopt #276 through a new compiler/runtime
 build and its generated profile.
+
+## Alignment follow-up (#301)
+
+[ia16-newlib `903835101`](https://github.com/ChickenParts/ia16-newlib/commit/903835101aa906fb474aaca7a702d836dcf0299d)
+fixes the Clang MZ script's forced two-byte BSS address. LLD now chooses BSS
+alignment from the selected inputs, while its load address retains the same
+offset within DGROUP. This includes COMMON and explicitly near BSS in compact
+and large models; far-bank placement and tiny COM output remain covered.
+
+The replacement immutable runtime package uses compiler
+[LLVM `72e2fb3a4c40`](https://github.com/ChickenParts/llvm/commit/72e2fb3a4c40cc97039aea0380c030a34399b34d).
+Its `IA16-DOS-HANDOFF.json` binds the source pins, compiler package, generated
+profile, installed files and guest receipts. The manifest SHA-256 is
+`c606635a78603256818a7fba3726060a0fc761177e7651a679c46d295faf36d6`.
+Use the new package's profile rather than editing an older installed script:
+
+```sh
+. /path/to/alignment-fixed-runtime/profile.sh
+ia16_clang_medium -c application.c -o application.o
+ia16_link_medium application.o -o APPLICATION.EXE
+```
+
+Fresh qualification passed 18 host tests with 1,066 assertions and all five
+freshly source-built runtimes in native, Full LTO and Thin LTO lanes. Each lane
+used both driver and direct links, for 30 successful DOSBox Staging 386 program
+executions. Runtime checks verify 4-, 8- and 16-byte alignment, initialized and
+zeroed data, neighboring bytes, and explicitly near BSS in far-data models.
+The volatile address checks remain live after optimization. These results do
+not extend the original #276 package's independent 8086-emulator qualification
+to the new compiler/runtime pair. DOS loads MZ images at paragraph boundaries;
+physical alignment above 16 bytes needs additional runtime/loader support.
+No new LLVM compiler build was required for this linker-script repair.
 
 ## Historical small-model LTO handoff (#243)
 
