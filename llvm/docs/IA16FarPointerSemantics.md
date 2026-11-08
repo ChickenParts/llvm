@@ -13,3 +13,7 @@ retaining their 32-bit representation. The wrap rule describes the target
 address calculation; it does not make an out-of-bounds C pointer dereference
 valid. Programs using implementation-defined segmented addresses must still
 observe the applicable object and pointer rules.
+
+Recompile existing IA-16 LLVM IR and LTO bitcode that specifies the older
+32-bit far-pointer index layout before linking with this toolchain. The native
+pointer representation and calling convention have not changed.

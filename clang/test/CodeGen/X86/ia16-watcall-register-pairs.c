@@ -141,11 +141,15 @@ unsigned short __watcall call_far_after_short(unsigned short prefix,
 // returns the low word in AX and makes its incoming register independently
 // observable.
 // ASM-LABEL: i64_argument_low:
-// ASM-DAG: movw %dx, [[I64_LOW:-[0-9]+\(%bp\)]]
-// ASM-DAG: movw %cx, [[I64_WORD1:-[0-9]+\(%bp\)]]
-// ASM-DAG: movw %bx, [[I64_WORD2:-[0-9]+\(%bp\)]]
-// ASM-DAG: movw %ax, [[I64_HIGH:-[0-9]+\(%bp\)]]
-// ASM: movw [[I64_LOW]], %ax
+// The preferred i64 alignment uses a realigned SS-relative local. Capture
+// the incoming high words before BX becomes the aligned frame base.
+// ASM: movw %ax, [[I64_HIGH_REG:%[a-z]+]]
+// ASM-NEXT: movw %bx, [[I64_WORD2_REG:%[a-z]+]]
+// ASM: movw [[I64_HIGH_REG]], %ss:6([[I64_BASE:%[a-z]+]])
+// ASM-NEXT: movw [[I64_WORD2_REG]], %ss:4([[I64_BASE]])
+// ASM-NEXT: movw %cx, %ss:2([[I64_BASE]])
+// ASM-NEXT: movw %dx, %ss:([[I64_BASE]])
+// ASM-NEXT: movw %ss:([[I64_BASE]]), %ax
 // The returned constant independently pins low-to-high return order. For
 // 0x0123456789abcdef, WCC returns AX=0123, BX=4567, CX=89ab, DX=cdef.
 // ASM-LABEL: i64_return_constant:
