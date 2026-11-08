@@ -14,6 +14,8 @@ low data results, and restored DS, SS and SP. A debug-port byte and
 The guest also checks IF/DF on the tail and callback paths, mixed AS0/2/3/7
 memory transfers, zero-length operations, overlap, and an unsigned 0x8001-byte
 copy. Its FFFE/FFFF alias check exercises a representable LLVM `addrspacecast`.
+Before entering the HMA, a low-code-segment probe casts a huge pointer with a
+different selector to CS-relative data and reads through the resulting alias.
 
 Run with a validated candidate compiler and linker, for example:
 

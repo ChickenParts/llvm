@@ -37,6 +37,16 @@ start:
     mov di, 0x2000
     mov cx, 512
     rep movsb
+    ; A huge pointer to 221f:0000 aliases 2200:01f0. The probe must
+    ; preserve that address when converting it to a CS-relative pointer.
+    mov ax, 0x221f
+    push ax
+    xor ax, ax
+    push ax
+    call 0x2200:0x0100
+    add sp, 4
+    cmp ax, 0x1357
+    jne fail
     xor si, si
     mov ax, 0xffff
     mov es, ax
