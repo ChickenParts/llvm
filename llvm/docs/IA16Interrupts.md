@@ -283,6 +283,41 @@ regs)` whenever the BIOS consumes another register, or whenever returned
 registers or FLAGS are needed; that full-frame API keeps its input/output
 contract unchanged.
 
+### Full-width foreground INT calls
+
+`__ia16_intcall32(vector, regs)` is the ordinary-function 386+ form for BIOS
+services such as INT 15h E820. `ia16_regs32_t` is a 28-byte frame containing
+EAX, EBX, ECX, and EDX as `unsigned long`, followed by word SI, DI, BP, DS, ES,
+and FLAGS. Every field except FLAGS is an input and output. The input FLAGS
+field is ignored; returned FLAGS are captured from the BIOS IRET frame.
+
+The function containing this call must be targeted to 80386 or later. A
+dispatcher compiled for the 8086 can keep a runtime-checked path in a separate
+targeted ordinary C function:
+
+```c
+__attribute__((target("arch=i386"), noinline))
+static void e820_call(ia16_regs32_t *regs) {
+  __ia16_intcall32(0x15, regs);
+}
+
+void query_memory(ia16_regs32_t *regs) {
+  if (cpu_is_386_or_later())
+    e820_call(regs);
+}
+```
+
+The compiler stages the frame on SS, preserves the function's full GPR state,
+DS, ES and SS:SP around the BIOS, captures the full-width result registers,
+and clears DF before returning to C. The caller's IF follows the BIOS's IRET
+FLAGS. The BIOS must preserve SS:SP and return with IRET. The public frame can
+be in the caller's data segment; the private staging frame remains valid when
+DS and SS differ. The vector must be an integer constant in `[0, 255]`, and
+memory effects are unrestricted. This interface is available in each of the
+five IA-16 memory models; its 386 instruction requirement applies only to the
+function containing the call, not to the translation-unit baseline or other
+16-bit APIs.
+
 ## 386+ extended interrupt registers
 
 The default interrupt ABI remains 8086-compatible and exposes the nine saved

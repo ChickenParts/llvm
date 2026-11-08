@@ -14513,6 +14513,10 @@ def err_scalar_storage_order_argument_not_supported : Error<
 
 def err_scalar_storage_order_typedef_redefinition : Error<
   "redefinition of typedef %0 with incompatible scalar storage order">;
+
+// Keep new diagnostics appended so existing diagnostic IDs remain stable.
+def err_ia16_intcall32_cpu : Error<
+  "full-width IA16 INT call requires a function target of 80386 or later">;
 }
 
 let Component = "Sema" in {
