@@ -4,7 +4,7 @@
 ; RUN: not --crash llc -mtriple=ia16-pc-msdos -mcpu=8086 -O0 %t/dynamic.ll -o /dev/null 2>&1 | FileCheck %s --check-prefix=DYNAMIC
 ; RUN: not --crash llc -mtriple=ia16-pc-msdos -mcpu=8086 -O0 %t/twice.ll -o /dev/null 2>&1 | FileCheck %s --check-prefix=TWICE
 ; MISSING: requires bottom, top, and scratch linker symbols
-; CONVENTION: requires the X86_INTR calling convention
+; CONVENTION: requires interrupt or saved-register far callback calling convention
 ; DYNAMIC: does not support dynamic stack allocation or stack switching
 ; TWICE: does not support setjmp or returns-twice calls
 

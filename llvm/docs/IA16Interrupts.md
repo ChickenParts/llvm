@@ -44,7 +44,7 @@ remain SS-relative, even when held in BX, SI or DI.
 
 ## Private-stack interrupt handlers
 
-For an 8086 tiny- or small-model resident handler, declare three distinct,
+For an 8086 resident handler, declare three distinct,
 external linker symbols and add `ia16_private_stack` to the interrupt function:
 
 ```c
@@ -71,33 +71,53 @@ the linker's responsibility. All redeclarations must inherit or repeat the
 same three symbols.
 
 The stack grows downward from the even, one-past `irq_stack_top` offset.
-Reserve space for the 24-byte hardware/saved-register frame, frame-copy
-temporaries, locals, maximum call depth, and any supported NMI handler. Place
+Reserve space for the 30-byte hardware/saved-register frame and metadata,
+frame-copy temporaries, locals, maximum call depth, and any supported NMI
+handler. Place
 guards outside the usable range. Scratch is separate from this stack and from
-the interrupted frame. Its 12 bytes hold old SS, old hardware-frame SP, saved
-AX, tail target offset, tail target segment, and live entry FLAGS, respectively.
-The scratch and stack support one active private invocation.
+the interrupted frame. During transitions its 12 bytes stage old SS:SP,
+registers, entry FLAGS, and a tail target. The stack must have enough space
+for every nested invocation and its call chain. The compiler does not detect
+stack overflow.
 
-Before ordinary prologue pushes, the compiler saves incoming state using CS
-accesses, disables maskable interrupts, and switches to SS=CS and
-SP=`irq_stack_top-6`. Every stack switch uses adjacent `MOV SS` and `MOV SP`
-instructions. It then constructs the standard nine-word register save area
-and copies the incoming IP/CS/FLAGS to the private hardware frame. The existing
-AS2 pointers refer to these private copies while C runs. DF is clear for C;
-`ia16_loadds` independently selects DS=CS for resident near data.
+Before ordinary prologue pushes, the compiler snapshots live FLAGS, disables
+maskable interrupts, and uses scratch to select a stack. If incoming SS is CS
+and incoming SP lies in the owned range, the entry grows the existing stack;
+otherwise it starts at the top. The latter case requires that no other active
+invocation owns that stack. An incoming stack in CS may be recognized as owned
+only when its SP lies in the declared range; keep foreign stacks disjoint from
+that range. The selection does not diagnose overflow below the bottom. Do not
+permit a nested entry after exhausting the owned stack.
+
+The private frame holds this invocation's old SS:SP and live FLAGS. Scratch is
+used only while maskable interrupts are disabled during entry and exit, so an
+interrupt handler can enable interrupts after entry and permit nesting. Every
+stack switch uses adjacent `MOV SS` and `MOV SP` instructions. The existing
+AS2 pointers refer to private copies of the hardware frame and register image.
+DF is clear for C; `ia16_loadds` independently selects DS=CS for resident near
+data. Bounds and scratch operands are linker symbol **addresses**, not values
+read from variables; this interface does not provide a runtime stack descriptor.
+
+In every memory model the stack bounds and scratch must be writable in the
+entry's CS segment. Near-data models additionally require DS=SS while generic
+pointers to locals are in use. `ia16_loadds` provides that condition only when
+CS is also the program's intended near-data segment. In far-data models an AS2
+to far-data conversion uses SS. These placement and segment rules are the
+linker's and runtime's responsibility; the attribute does not select DGROUP or
+an arbitrary runtime-allocated stack segment.
 
 A normal return copies all edited register and hardware-frame words back to
 the interrupted stack, restores its SS:SP, pops the nine saved registers, and
 executes IRET. The interrupted stack therefore still requires 18 writable
 bytes immediately below its six-byte incoming hardware frame, with 16-bit
-offset wrap. It must not alias the private stack or scratch. The compiler uses
-explicit word copies with wrapped offsets rather than a string copy.
+offset wrap. A foreign stack must not alias the private stack or scratch. The
+compiler uses explicit word copies with wrapped offsets rather than a string
+copy.
 
 Dynamic stack allocation, realignment, unwinding, exceptions, coroutines,
-returns-twice control flow, and naked/raw entry are unsupported. The handler
-must not enable interrupts or recursively enter a handler sharing its scratch.
-Direct interrupt-enable builtins are diagnosed; called code and arbitrary
-inline assembly must also honor this requirement.
+returns-twice control flow, and naked/raw entry are unsupported. Maskable
+interrupts may be enabled in the C body. NMI handlers must not share the scratch
+or enter this interface during either stack transition.
 
 ### Terminal transfer to a saved vector
 
@@ -120,9 +140,9 @@ frame; use it when C execution must resume after the old handler.
 CLI does not mask NMI. The adjacent SS/SP sequence requires the target's
 segment-load interrupt shadow to protect the transition. An ordinary NMI
 handler needs its own entry path, must preserve the private scratch, and needs
-reserved headroom on whichever stack it interrupts. Nested private handlers
-sharing scratch and private-stack NMI handlers are unsupported. Platforms or
-CPU revisions without the required transition protection need a separate
+reserved headroom on whichever stack it interrupts. Private-stack NMI handlers
+and NMI handlers sharing transition scratch are unsupported. Platforms or CPU
+revisions without the required transition protection need a separate
 platform workaround before using this interface.
 
 Code-generation tests check the adjacent switches and compiler frame layout.
@@ -150,10 +170,46 @@ the foreign SS:SP and the far return address remain distinct and unchanged.
 establishes DS=CS for its C body; the saved DS is restored on return. The
 compiler clears DF before C execution. `CALL FAR` supplies no FLAGS image, so
 IF and other FLAGS remain as the callback body leaves them; code that needs to
-preserve IF must do so explicitly. No private-stack switch or hardware-frame
-copying is part of this callback contract. The
+preserve IF must do so explicitly. A callback may use `ia16_private_stack` with the same linker symbols and segment
+placement rules as the interrupt interface. It copies the far return address
+and editable register image to the private stack and returns with RETF. A
+private callback enters its C body with the caller's IF and returns with that
+IF restored and DF clear; the switch itself masks interrupts. Per-invocation
+metadata permits nested callbacks and interrupts when all share enough owned
+stack space. As with interrupts, NMI must not use the transition scratch.
+Without this attribute the callback uses its incoming stack. The
 `llvm/utils/ia16/far-callback-runtime` fixture checks edited registers, foreign
 segments and stack, near data access, RETF, and a negative control in QEMU.
+
+## Calling a function on an owned stack
+
+`__ia16_call_on_stack(segment, bottom, top, target, context)` calls a far
+`__watcall` function of type `__ia16_stack_function_t` with one 16-bit context
+word in AX and returns its 16-bit AX result. This typed callback can unpack a
+context record and call ordinary C functions with their normal arguments. The
+bridge saves the caller's SS:SP and FLAGS, switches with interrupts masked,
+restores incoming IF before the call, and restores FLAGS and SS:SP on return.
+DF is clear while the target runs. A target must return normally with RETF and
+obey the `__watcall` callee-saved register convention. The bridge clobbers the
+ordinary caller-saved registers as a call would. The incoming stack needs 18
+writable bytes below the bridge's SP for its transition record, in addition to
+the caller's normal frame and any interrupt headroom.
+
+The caller supplies a writable stack in `segment` with the nonwrapping range
+`[bottom, top)` and enough space for the complete call chain. When the current
+SS:SP is within that range, the call grows the existing stack, allowing nested
+calls and private entries. Otherwise the range must not already have an active
+owner. NMI handlers must allow stack-switch interrupt shadow semantics and not
+interfere with a transition. No overflow check is performed. In near-data models
+DS must equal the selected stack segment whenever a target forms generic
+pointers to locals. Far-data models can use SS-qualified pointers or far
+pointers for those objects. The target pointer is always a far function pointer;
+its segment must be valid at runtime, including any executable load relocation.
+
+Unlike the static interrupt attribute, the three numeric stack arguments are
+runtime values; this is the supported call-on-stack spelling for dynamically
+allocated storage. It does not change the separate static interrupt and far
+callback entry interfaces into runtime descriptor interfaces.
 
 ## Calling an existing BIOS vector
 

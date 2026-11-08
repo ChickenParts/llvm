@@ -23,7 +23,11 @@
     .intel_syntax noprefix
 
     .equ CODE_SEG, 0x07c0
+#ifdef TEST_SAME_SEGMENT_FOREIGN
+    .equ FOREIGN_SS, CODE_SEG
+#else
     .equ FOREIGN_SS, 0x2000
+#endif
     .equ FOREIGN_DS, 0x3000
     .equ FOREIGN_ES, 0x4000
     .equ ENTRY_FLAGS, 0x04c2
@@ -32,6 +36,10 @@
     .extern resident_mode
     .extern entry_observed
     .extern body_flags_observed
+#ifdef TEST_NESTED
+    .extern nested_depth
+    .extern nested_ok
+#endif
     .extern __resident_stack_guard_lo
     .extern __resident_stack_guard_hi
     .extern __resident_scratch_guard_lo
@@ -93,6 +101,10 @@ normalized_start:
     mov byte ptr cs:resident_mode, MODE
     mov byte ptr cs:entry_observed, 0
     mov word ptr cs:body_flags_observed, 0
+#ifdef TEST_NESTED
+    mov byte ptr cs:nested_depth, 0
+    mov byte ptr cs:nested_ok, 0
+#endif
 
     /* Initialize every guard explicitly; flat-image NOLOAD semantics must not
      * be relied upon by a real-mode acceptance image. */
@@ -193,6 +205,11 @@ after_interrupt:
     mov ax, word ptr es:body_flags_observed
     and ax, 0x0700
     jnz runtime_fail
+
+    #ifdef TEST_NESTED
+    cmp byte ptr cs:nested_ok, 1
+    jne runtime_fail
+    #endif
 
     /* Guards around the guest frame and all compiler-owned CS storage. */
     cmp word ptr ss:GUARD_BEFORE, 0x6b6b

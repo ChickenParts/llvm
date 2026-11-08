@@ -47,3 +47,17 @@ The script writes each ELF, binary, image, compiler assembly, QEMU log, and
 result under `runs/`. `python3 check-oracle.py` re-runs the negative image in
 QEMU and checks that the expected register failure is observable. It is safe
 to run both commands only after the parent compiler build is available.
+
+The owned-stack callback and typed call-on-stack variants can also be run in
+all five memory models at O0, O2, and Oz using the Ruby runner:
+
+```sh
+CLANG=/path/to/clang LD_LLD=/path/to/ld.lld \
+  OUT_DIR=/mnt/build/llvm/owned-stack-runtime \
+  ruby run-owned-stacks.rb
+```
+
+These lanes use a single code/data bank and apply the MZ relocation table for
+its actual load segment. They exercise nested entries, AX context and result,
+IF, DF, foreign segments, register sentinels, and guard words. The runner does
+not impose a time limit on a guest; each guest must reach its exit port.

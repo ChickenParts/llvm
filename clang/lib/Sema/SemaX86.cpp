@@ -765,13 +765,6 @@ bool SemaX86::CheckBuiltinFunctionCall(const TargetInfo &TI, unsigned BuiltinID,
         !FD->hasAttr<IA16PrivateStackAttr>())
       return Diag(TheCall->getBeginLoc(), diag::err_ia16_private_tailchain_context);
   }
-  if (BuiltinID == X86::BI__builtin_ia16_sti) {
-    const auto *FD = SemaRef.getCurFunctionDecl();
-    if (FD && FD->hasAttr<IA16PrivateStackAttr>())
-      return Diag(TheCall->getBeginLoc(),
-                  diag::err_ia16_private_stack_enable_interrupts);
-  }
-
   if (BuiltinID == X86::BI__builtin_ia16_context_transfer) {
     // The first context-transfer implementation deliberately has one
     // architectural profile. Do not silently apply 8086 FLAGS normalization
@@ -1572,11 +1565,6 @@ void SemaX86::handleIA16PrivateStackAttr(Decl *D, const ParsedAttr &AL) {
   ASTContext &Context = getASTContext();
   if (!AL.checkExactlyNumArgs(SemaRef, 3))
     return;
-  StringRef Model = Context.getTargetInfo().getABI();
-  if (Model != "tiny" && Model != "small") {
-    Diag(AL.getLoc(), diag::err_ia16_private_stack_model);
-    return;
-  }
   const VarDecl *Symbols[3];
   for (unsigned I = 0; I != 3; ++I) {
     Symbols[I] = getIA16RawEntryLinkerDecl(AL.getArgAsExpr(I));
@@ -1639,7 +1627,15 @@ bool SemaX86::checkIA16PrivateStackAttributes(FunctionDecl *FD,
       FD->addAttr(Inherited);
     }
   }
-  if (!FD->hasAttr<AnyX86InterruptAttr>() || FD->hasAttr<NakedAttr>() ||
+  const bool FarCallback =
+      (FD->hasAttr<IA16FarAttr>() ||
+       (Previous && (Previous->hasAttr<IA16FarAttr>() ||
+                     isIA16FarCallback(Previous)))) &&
+      (FD->hasAttr<IA16SaveRegsAttr>() ||
+       (Previous && (Previous->hasAttr<IA16SaveRegsAttr>() ||
+                     isIA16FarCallback(Previous))));
+  if ((!FD->hasAttr<AnyX86InterruptAttr>() && !FarCallback) ||
+      FD->hasAttr<NakedAttr>() ||
       FD->hasAttr<ReturnsTwiceAttr>() || FD->isNoReturn() ||
       FD->hasAttr<IA16RawEntryAttr>()) {
     Diag(FD->getLocation(), diag::err_ia16_private_stack_handler);

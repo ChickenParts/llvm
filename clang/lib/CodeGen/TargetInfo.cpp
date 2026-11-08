@@ -379,6 +379,16 @@ public:
     if (FT && FT->getCallConv() == CC_IA16FarCallback) {
       Fn->setCallingConv(llvm::CallingConv::X86_IA16_FarCallback);
       Fn->addFnAttr("ia16-far-callback");
+      if (const auto *Private = FD->getAttr<IA16PrivateStackAttr>()) {
+        Fn->addFnAttr("ia16-private-stack");
+        Fn->addFnAttr("ia16-private-stack-bottom",
+                      getIA16RawEntryOperandName(CGM, Private->getStackBottom()));
+        Fn->addFnAttr("ia16-private-stack-top",
+                      getIA16RawEntryOperandName(CGM, Private->getStackTop()));
+        Fn->addFnAttr("ia16-private-stack-scratch",
+                      getIA16RawEntryOperandName(CGM, Private->getScratch()));
+        Fn->addFnAttr("disable-tail-calls", "true");
+      }
       if (FD->hasAttr<IA16LoadDSAttr>())
         Fn->addFnAttr("ia16-loadds");
     }

@@ -17,19 +17,10 @@ attributes #0 = { nounwind "ia16-private-stack"
                    "ia16-private-stack-scratch"="__resident_irq_scratch" }
 
 ; CHECK-LABEL: private_handler:
-; CHECK:       movw %ax, %cs:{{.*}}__resident_irq_scratch{{.*}}+4
 ; CHECK:       pushfw
-; CHECK-NEXT:  popw %ax
-; CHECK:       movw %ax, %cs:{{.*}}__resident_irq_scratch{{.*}}+10
-; CHECK:       cli
-; CHECK:       movw %sp, %ax
-; CHECK:       movw %ax, %cs:{{.*}}__resident_irq_scratch{{.*}}+2
-; CHECK:       movw %ss, %ax
-; CHECK:       movw %ax, %cs:{{.*}}__resident_irq_scratch{{.*}}
-; CHECK:       movw %cs, %ax
-; CHECK-NEXT:  movw %ax, %ss
-; CHECK-NEXT:  movw ${{.*}}__resident_stack_top{{.*}}-6, %sp
-; CHECK:       movw %cs:{{.*}}__resident_irq_scratch{{.*}}+4, %ax
+; CHECK-NEXT:  cli
+; CHECK:       movw %ax, %ss
+; CHECK-NEXT:  movw %bx, %sp
 ; CHECK:       pushw %bp
 ; CHECK:       movw %sp, %bp
 ; CHECK:       movw %cs:{{.*}}__resident_irq_scratch{{.*}}, %ax
@@ -48,18 +39,13 @@ attributes #0 = { nounwind "ia16-private-stack"
 ; CHECK:       movw %ss:-12(%bp), %ax
 ; CHECK:       movw %ss:-4(%bp), %si
 ; CHECK:       cld
-; CHECK:       movw ${{.*}}__resident_irq_scratch{{.*}}, %di
-; CHECK:       movw %cs:(%di), %dx
-; CHECK:       movw %cs:2(%di), %bx
-; CHECK:       movw %dx, %es
-; CHECK:       movw %bx, %di
-; CHECK:       subw $18, %di
-; CHECK:       movw %bp, %si
-; CHECK:       subw $16, %si
-; CHECK:       movw %ss:(%si), %ax
-; CHECK:       movw %ax, %es:(%di)
 ; CHECK:       cli
-; CHECK-NEXT:  movw %dx, %ss
+; CHECK:       movw %ss:8(%bp), %dx
+; CHECK:       movw %ss:10(%bp), %bx
+; CHECK:       movw %dx, %es
+; CHECK:       movw %ss:22(%si), %ax
+; CHECK:       movw %ax, %es:22(%di)
+; CHECK:       movw %dx, %ss
 ; CHECK-NEXT:  movw %di, %sp
 ; CHECK:       popw %es
 ; CHECK-NEXT:  popw %ds

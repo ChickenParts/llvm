@@ -63,9 +63,9 @@ static void validateIA16PrivateStackInterrupt(const MachineFunction &MF) {
   if (!Fn.hasFnAttribute("ia16-private-stack"))
     return;
 
-  if (Fn.getCallingConv() != CallingConv::X86_INTR)
+  if (!isIA16SavedRegisterFunction(Fn))
     report_fatal_error(
-        "IA16 private-stack marker requires the X86_INTR calling convention");
+        "IA16 private-stack marker requires interrupt or saved-register far callback calling convention");
 
   const X86Subtarget &STI = MF.getSubtarget<X86Subtarget>();
   if (!STI.isIA16())
@@ -78,13 +78,6 @@ static void validateIA16PrivateStackInterrupt(const MachineFunction &MF) {
     report_fatal_error(
         "IA16 private-stack interrupt currently requires an 8086 target");
 
-  StringRef ABI = MF.getTarget().getTargetABIName(*Fn.getParent());
-  // An empty ABI is the target's default tiny model (and is what bare llc IR
-  // uses); an explicit ABI must be one of the two models supported by v1.
-  if (!ABI.empty() && ABI != "tiny" && ABI != "small")
-    report_fatal_error(
-        "IA16 private-stack interrupt requires the tiny or small memory "
-        "model");
 
   StringRef Bottom =
       Fn.getFnAttribute("ia16-private-stack-bottom").getValueAsString();
@@ -618,7 +611,7 @@ MachineInstrBuilder X86FrameLowering::BuildStackAdjustment(
     const Function &Fn = MBB.getParent()->getFunction();
     const bool HasSavedIA16EntryFlags =
         STI.isIA16() &&
-        (isIA16PrivateStackInterrupt(Fn) ||
+        (isIA16PrivateStackEntry(Fn) ||
          Fn.hasFnAttribute("ia16-raw-entry"));
     // Check if inserting the prologue at the beginning
     // of MBB would require to use LEA operations.
@@ -803,7 +796,7 @@ void X86FrameLowering::BuildCFI(MachineBasicBlock &MBB,
 void X86FrameLowering::emitCalleeSavedFrameMovesFullCFA(
     MachineBasicBlock &MBB, MachineBasicBlock::iterator MBBI) const {
   MachineFunction &MF = *MBB.getParent();
-  if (STI.isIA16() && isIA16PrivateStackInterrupt(MF.getFunction()))
+  if (STI.isIA16() && isIA16PrivateStackEntry(MF.getFunction()))
     return;
 
   if (!hasFP(MF)) {
@@ -1790,7 +1783,7 @@ bool X86FrameLowering::needsDwarfCFI(const MachineFunction &MF) const {
   // resident stack and back.  The ordinary CFA rules cannot describe that
   // transition, so leave CFI/unwinding unsupported for this v1 contract rather
   // than emitting a frame description that names the wrong stack.
-  if (STI.isIA16() && isIA16PrivateStackInterrupt(MF.getFunction()))
+  if (STI.isIA16() && isIA16PrivateStackEntry(MF.getFunction()))
     return false;
 
   return !isWin64Prologue(MF) && MF.needsFrameMoves();
@@ -2199,7 +2192,7 @@ void X86FrameLowering::emitPrologue(MachineFunction &MF,
   // register-save layout.  Its entry pseudo only owns the stack transition;
   // the existing prologue below then saves the incoming registers on the
   // private stack exactly as it does for a normal interrupt.
-  if (IsIA16 && isIA16PrivateStackInterrupt(Fn)) {
+  if (IsIA16 && isIA16PrivateStackEntry(Fn)) {
     auto AddPrivateSymbol = [&](MachineInstrBuilder &MIB, StringRef AttrName) {
       StringRef Name = Fn.getFnAttribute(AttrName).getValueAsString();
       if (Name.empty())
@@ -2655,7 +2648,7 @@ void X86FrameLowering::emitPrologue(MachineFunction &MF,
   // can repurpose AX/SI.  The pseudo restores those two incoming values as
   // part of its temporary segment setup, so placing it later in the generic
   // prologue could overwrite a value that the prologue has already made live.
-  if (IsIA16 && isIA16PrivateStackInterrupt(Fn)) {
+  if (IsIA16 && isIA16PrivateStackEntry(Fn)) {
     auto AddPrivateSymbol = [&](MachineInstrBuilder &MIB, StringRef AttrName) {
       StringRef Name = Fn.getFnAttribute(AttrName).getValueAsString();
       if (Name.empty())
@@ -3181,9 +3174,11 @@ void X86FrameLowering::emitEpilogue(MachineFunction &MF,
   // the late pseudo expansion.  In particular, do not let the generic frame
   // code pop BP, adjust SP over private locals, or emit a second IRET before
   // the old-stack copy and adjacent SS:SP restore have completed.
-  if (STI.isIA16() && isIA16PrivateStackInterrupt(MF.getFunction()) &&
+  if (STI.isIA16() && isIA16PrivateStackEntry(MF.getFunction()) &&
       Terminator != MBB.end() &&
       (Terminator->getOpcode() == X86::IRET ||
+       (isIA16FarCallback(MF.getFunction()) &&
+        Terminator->getOpcode() == X86::RET) ||
        Terminator->getOpcode() == X86::IA16_PRIVATE_INTR_TAILCHAIN)) {
     auto AddPrivateSymbol = [&](MachineInstrBuilder &MIB, StringRef AttrName) {
       StringRef Name =
@@ -3971,7 +3966,7 @@ bool X86FrameLowering::spillCalleeSavedRegisters(
     // values live through the pushes; the pseudo restores both registers from
     // the fixed frame before the first body instruction. Other handlers retain
     // the ordinary kill optimization.
-    if (isIA16PrivateStackInterrupt(MF.getFunction()) &&
+    if (isIA16PrivateStackEntry(MF.getFunction()) &&
         (Reg == X86::AX || Reg == X86::SI)) {
       MBB.addLiveIn(Reg);
       return false;
@@ -4092,7 +4087,7 @@ bool X86FrameLowering::restoreCalleeSavedRegisters(
   // the final IRET.  Suppress the ordinary CSR pops even when a future target
   // change happens to produce an empty CSI list for a leaf body.
   if (STI.isIA16() &&
-      isIA16PrivateStackInterrupt(MBB.getParent()->getFunction()))
+      isIA16PrivateStackEntry(MBB.getParent()->getFunction()))
     return true;
 
   if (CSI.empty())
@@ -4963,7 +4958,7 @@ bool X86FrameLowering::enableShrinkWrapping(const MachineFunction &MF) const {
   // instruction and must copy the frame back from one fixed BP layout.  Keep
   // the complete prologue/epilogue at the function entry and return blocks;
   // shrink wrapping would otherwise place the stack switch in a later block.
-  if (STI.isIA16() && isIA16PrivateStackInterrupt(MF.getFunction()))
+  if (STI.isIA16() && isIA16PrivateStackEntry(MF.getFunction()))
     return false;
 
   // If we may need to emit frameless compact unwind information, give

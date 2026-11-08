@@ -513,6 +513,7 @@ bool X86ExpandPseudoImpl::expandMI(MachineBasicBlock &MBB,
     // until expansion so each CS-relative field can carry an ordinary
     // near-symbol addend.
     const bool IsTailchain = Opcode == X86::IA16_PRIVATE_INTR_TAILCHAIN;
+    const bool IsCallback = isIA16FarCallback(MBB.getParent()->getFunction());
     const unsigned SymbolBase = IsTailchain ? 2 : 0;
     const unsigned RequiredOperands = IsTailchain ? 5 : 3;
     if (MBBI->getNumExplicitOperands() < RequiredOperands)
@@ -551,8 +552,19 @@ bool X86ExpandPseudoImpl::expandMI(MachineBasicBlock &MBB,
       // MachineOperand::CreateES initializes offsets to zero, but the MC
       // lowering accepts an offset on an external symbol as well.  This keeps
       // top-6 valid when frontend IR carries only the validated symbol name.
-      if (Addend)
-        MIB->getOperand(MIB->getNumOperands() - 1).setOffset(Addend);
+      if (Addend) {
+        // BuildMI may already contain implicit operands and the instruction
+        // may still be missing later explicit operands, so neither the last
+        // operand nor getNumExplicitOperands() identifies the one just added.
+        for (unsigned I = MIB->getNumOperands(); I != 0; --I) {
+          MachineOperand &MO = MIB->getOperand(I - 1);
+          if (MO.isSymbol()) {
+            MO.setOffset(Addend);
+            return;
+          }
+        }
+        llvm_unreachable("missing IA16 private stack external symbol");
+      }
     };
 
     auto AddDirectAddress = [&](MachineInstrBuilder &MIB,
@@ -625,7 +637,7 @@ bool X86ExpandPseudoImpl::expandMI(MachineBasicBlock &MBB,
       // Use explicit 16-bit displacements for all three words.  The 8086
       // effective-address addition then wraps each word independently at
       // FFFF, including an odd or boundary-crossing incoming SP.
-      for (unsigned Offset = 0; Offset != 6; Offset += 2) {
+      for (unsigned Offset = 0; Offset != (IsCallback ? 4u : 6u); Offset += 2) {
         LoadRegisterWord(X86::SI, Offset, X86::ES, X86::AX);
         MachineInstrBuilder Store =
             BuildMI(MBB, MBBI, DL, TII->get(X86::MOV16mr));
@@ -638,41 +650,107 @@ bool X86ExpandPseudoImpl::expandMI(MachineBasicBlock &MBB,
       BuildMI(MBB, MBBI, DL, TII->get(X86::POPDS16));
       LoadRegisterWord(X86::BP, -12, X86::SS, X86::AX);
       LoadRegisterWord(X86::BP, -4, X86::SS, X86::SI);
+      if (IsCallback) {
+        MachineInstrBuilder PushFlags =
+            BuildMI(MBB, MBBI, DL, TII->get(X86::PUSH16rmm));
+        AddDirectAddress(PushFlags, Scratch, 10, X86::CS);
+        AddVolatileMemory(PushFlags, MachineMemOperand::MOLoad);
+        BuildMI(MBB, MBBI, DL, TII->get(X86::POPF16));
+      }
       MBB.erase(MBBI);
       return true;
     }
 
     if (Opcode == X86::IA16_PRIVATE_INTR_ENTRY) {
-      // Only AX is used as a temporary.  This keeps every incoming general
-      // register available for the ordinary X86_INTR save sequence that
-      // follows the pseudo.
-      StoreDirectWord(Scratch, 4, X86::CS, X86::AX);
+      // Scratch is transition-only. Mask interrupts before touching it so
+      // an interrupt-enabled caller cannot race a nested entry.
       BuildMI(MBB, MBBI, DL, TII->get(X86::PUSHF16));
+      BuildMI(MBB, MBBI, DL, TII->get(X86::CLI));
+      StoreDirectWord(Scratch, 4, X86::CS, X86::AX);
+      StoreDirectWord(Scratch, 6, X86::CS, X86::BX);
       BuildMI(MBB, MBBI, DL, TII->get(X86::POP16r), X86::AX);
       StoreDirectWord(Scratch, 10, X86::CS, X86::AX);
-      // Once the entry FLAGS have been captured, maskable interrupts must be
-      // disabled before any old-stack SP/SS values are read or the private
-      // pair is installed.  Keeping CLI here also makes the ordering visible
-      // in the expanded stream rather than relying on a later barrier.
-      BuildMI(MBB, MBBI, DL, TII->get(X86::CLI));
       BuildMI(MBB, MBBI, DL, TII->get(X86::MOV16rr), X86::AX)
           .addReg(X86::SP);
       StoreDirectWord(Scratch, 2, X86::CS, X86::AX);
       BuildMI(MBB, MBBI, DL, TII->get(X86::MOV16rs), X86::AX)
           .addReg(X86::SS);
       StoreDirectWord(Scratch, 0, X86::CS, X86::AX);
+
+      // Compute a mask for SS == CS and bottom <= SP < top. If it is set,
+      // grow from the current stack rather than resetting a live frame.
+      BuildMI(MBB, MBBI, DL, TII->get(X86::MOV16rs), X86::BX)
+          .addReg(X86::CS);
+      BuildMI(MBB, MBBI, DL, TII->get(X86::XOR16rr), X86::AX)
+          .addReg(X86::AX).addReg(X86::BX);
+      BuildMI(MBB, MBBI, DL, TII->get(X86::NEG16r), X86::AX)
+          .addReg(X86::AX);
+      BuildMI(MBB, MBBI, DL, TII->get(X86::SBB16rr), X86::AX)
+          .addReg(X86::AX).addReg(X86::AX);
+      BuildMI(MBB, MBBI, DL, TII->get(X86::NOT16r), X86::AX)
+          .addReg(X86::AX);
+      LoadDirectWord(Scratch, 2, X86::CS, X86::BX);
+      MachineInstrBuilder CompareBottom =
+          BuildMI(MBB, MBBI, DL, TII->get(X86::CMP16ri)).addReg(X86::BX);
+      AddLinkerOperand(CompareBottom, StackBottom, 0);
+      BuildMI(MBB, MBBI, DL, TII->get(X86::SBB16rr), X86::BX)
+          .addReg(X86::BX).addReg(X86::BX);
+      BuildMI(MBB, MBBI, DL, TII->get(X86::NOT16r), X86::BX)
+          .addReg(X86::BX);
+      BuildMI(MBB, MBBI, DL, TII->get(X86::AND16rr), X86::AX)
+          .addReg(X86::AX).addReg(X86::BX);
+      LoadDirectWord(Scratch, 2, X86::CS, X86::BX);
+      MachineInstrBuilder CompareTop =
+          BuildMI(MBB, MBBI, DL, TII->get(X86::CMP16ri)).addReg(X86::BX);
+      AddLinkerOperand(CompareTop, StackTop, 0);
+      BuildMI(MBB, MBBI, DL, TII->get(X86::SBB16rr), X86::BX)
+          .addReg(X86::BX).addReg(X86::BX);
+      BuildMI(MBB, MBBI, DL, TII->get(X86::AND16rr), X86::AX)
+          .addReg(X86::AX).addReg(X86::BX);
+      LoadDirectWord(Scratch, 2, X86::CS, X86::BX);
+      MachineInstrBuilder XorTop =
+          BuildMI(MBB, MBBI, DL, TII->get(X86::XOR16ri), X86::BX)
+              .addReg(X86::BX);
+      AddLinkerOperand(XorTop, StackTop, 0);
+      BuildMI(MBB, MBBI, DL, TII->get(X86::AND16rr), X86::BX)
+          .addReg(X86::BX).addReg(X86::AX);
+      MachineInstrBuilder SelectTop =
+          BuildMI(MBB, MBBI, DL, TII->get(X86::XOR16ri), X86::BX)
+              .addReg(X86::BX);
+      AddLinkerOperand(SelectTop, StackTop, 0);
+      // Six bytes for the synthetic hardware frame, followed by the
+      // per-invocation old SS, old SP, and live entry FLAGS.
+      BuildMI(MBB, MBBI, DL, TII->get(X86::SUB16ri), X86::BX)
+          .addReg(X86::BX).addImm(12);
       BuildMI(MBB, MBBI, DL, TII->get(X86::MOV16rs), X86::AX)
           .addReg(X86::CS);
       BuildMI(MBB, MBBI, DL, TII->get(X86::MOV16sr), X86::SS)
           .addReg(X86::AX);
-      // The MOV SS/MOV SP pair is intentionally adjacent.  The immediate
-      // addend is the six-byte synthetic hardware frame at stack top.
-      MachineInstrBuilder SetSP =
-          BuildMI(MBB, MBBI, DL, TII->get(X86::MOV16ri), X86::SP);
-      AddLinkerOperand(SetSP, StackTop, -6);
+      BuildMI(MBB, MBBI, DL, TII->get(X86::MOV16rr), X86::SP)
+          .addReg(X86::BX);
+      for (unsigned Offset = 0; Offset != 6; Offset += 2) {
+        LoadDirectWord(Scratch, Offset == 4 ? 10 : Offset, X86::CS, X86::AX);
+        StoreRegisterWord(X86::BX, 6 + Offset, X86::SS, X86::AX);
+      }
       LoadDirectWord(Scratch, 4, X86::CS, X86::AX);
+      LoadDirectWord(Scratch, 6, X86::CS, X86::BX);
       MBB.erase(MBBI);
       return true;
+    }
+
+    // The incoming arithmetic flags are dead here; the exit restores flags
+    // from its frame. CLI nevertheless models EFLAGS as an implicit use.
+    BuildMI(MBB, MBBI, DL, TII->get(TargetOpcode::IMPLICIT_DEF), X86::EFLAGS);
+    // Keep scratch and the old-stack copy exclusive to this invocation.
+    BuildMI(MBB, MBBI, DL, TII->get(X86::CLI));
+
+    if (IsCallback) {
+      LoadRegisterWord(X86::BP, 12, X86::SS, X86::AX);
+      // Preserve incoming IF and the other entry flags, while retaining the
+      // callback ABI guarantee that DF is clear on return.
+      BuildMI(MBB, MBBI, DL, TII->get(X86::AND16ri), X86::AX)
+          .addReg(X86::AX).addImm(0xfbff);
+      StoreDirectWord(Scratch, 10, X86::CS, X86::AX);
     }
 
     if (IsTailchain) {
@@ -684,16 +762,15 @@ bool X86ExpandPseudoImpl::expandMI(MachineBasicBlock &MBB,
       const Register TargetSegment = MBBI->getOperand(1).getReg();
       StoreDirectWord(Scratch, 6, X86::CS, TargetOffset);
       StoreDirectWord(Scratch, 8, X86::CS, TargetSegment);
+      LoadRegisterWord(X86::BP, 12, X86::SS, X86::AX);
+      StoreDirectWord(Scratch, 10, X86::CS, X86::AX);
     }
 
     // The compiler's private frame has the established order
     // ES, DS, AX, CX, DX, BX, SI, DI, BP, IP, CS, FLAGS at BP-16.
     // Copy it to the documented old-stack save area before changing SS.
-    MachineInstrBuilder ScratchBase =
-        BuildMI(MBB, MBBI, DL, TII->get(X86::MOV16ri), X86::DI);
-    AddLinkerOperand(ScratchBase, Scratch, 0);
-    LoadRegisterWord(X86::DI, 0, X86::CS, X86::DX);
-    LoadRegisterWord(X86::DI, 2, X86::CS, X86::BX);
+    LoadRegisterWord(X86::BP, 8, X86::SS, X86::DX);
+    LoadRegisterWord(X86::BP, 10, X86::SS, X86::BX);
     BuildMI(MBB, MBBI, DL, TII->get(X86::MOV16sr), X86::ES)
         .addReg(X86::DX);
     BuildMI(MBB, MBBI, DL, TII->get(X86::MOV16rr), X86::DI)
@@ -706,11 +783,10 @@ bool X86ExpandPseudoImpl::expandMI(MachineBasicBlock &MBB,
     BuildMI(MBB, MBBI, DL, TII->get(X86::SUB16ri), X86::SI)
         .addReg(X86::SI)
         .addImm(16);
-    for (unsigned Offset = 0; Offset != 24; Offset += 2) {
+    for (int Offset = IsCallback ? 20 : 22; Offset >= 0; Offset -= 2) {
       LoadRegisterWord(X86::SI, Offset, X86::SS, X86::AX);
       StoreRegisterWord(X86::DI, Offset, X86::ES, X86::AX);
     }
-    BuildMI(MBB, MBBI, DL, TII->get(X86::CLI));
     if (IsTailchain) {
       // Reinstall the flags captured at hardware entry. The old target is a
       // true interrupt tail destination, so it must observe the entry
@@ -738,6 +814,13 @@ bool X86ExpandPseudoImpl::expandMI(MachineBasicBlock &MBB,
           BuildMI(MBB, MBBI, DL, TII->get(X86::FARJMP16m));
       AddDirectAddress(Jump, Scratch, 6, X86::CS);
       AddVolatileMemory(Jump, MachineMemOperand::MOLoad, /*Size=*/4);
+    } else if (IsCallback) {
+      MachineInstrBuilder PushFlags =
+          BuildMI(MBB, MBBI, DL, TII->get(X86::PUSH16rmm));
+      AddDirectAddress(PushFlags, Scratch, 10, X86::CS);
+      AddVolatileMemory(PushFlags, MachineMemOperand::MOLoad);
+      BuildMI(MBB, MBBI, DL, TII->get(X86::POPF16));
+      BuildMI(MBB, MBBI, DL, TII->get(X86::LRET16));
     } else {
       BuildMI(MBB, MBBI, DL, TII->get(X86::IRET16));
     }
