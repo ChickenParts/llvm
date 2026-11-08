@@ -53,3 +53,26 @@ define x86_watcallcc i1 @callee_ds_cf(ptr addrspace(3) %p, i16 %flag) addrspace(
   ret i1 %ok
 }
 attributes #4 = { "no_caller_saved_registers" "watcom_aux" "watcom_parm_regs"="si,ds,ax" "watcom_value_cf"="bool" "ia16-loadds" "ia16-loadds-segment"="__resident_segment" }
+
+define x86_watcallcc ptr addrspace(3) @result_ds() addrspace(5) #5 {
+  %global = load volatile i16, ptr @resident
+  %ok = icmp eq i16 %global, 27227
+  %raw = select i1 %ok, i32 1342195047, i32 0
+  %p = inttoptr i32 %raw to ptr addrspace(3)
+  ret ptr addrspace(3) %p
+}
+attributes #5 = { "no_caller_saved_registers" "watcom_aux" "watcom_value_regs"="bx,ds" "watcom_modify_exact"="bx,ds" }
+
+define x86_watcallcc ptr addrspace(3) @result_ds_preserved(ptr addrspace(3) %p) addrspace(5) #6 {
+  %global = load volatile i16, ptr @resident
+  %ok = icmp eq i16 %global, 27227
+  %step = select i1 %ok, i16 1, i16 2
+  %next = getelementptr i8, ptr addrspace(3) %p, i16 %step
+  ret ptr addrspace(3) %next
+}
+attributes #6 = { "no_caller_saved_registers" "watcom_aux" "watcom_parm_regs"="si,ds" "watcom_value_regs"="bx,ds" "watcom_modify_exact"="bx" "ia16-loadds" "ia16-loadds-segment"="__resident_segment" }
+
+define x86_watcallcc ptr addrspace(3) @result_ds_resident() addrspace(5) #7 {
+  ret ptr addrspace(3) inttoptr (i32 536888679 to ptr addrspace(3))
+}
+attributes #7 = { "no_caller_saved_registers" "watcom_aux" "watcom_value_regs"="bx,ds" "watcom_modify_exact"="bx" }
