@@ -32,6 +32,30 @@ typedef struct {
   unsigned short ax, bx, cx, dx, si, di, bp, ds, es, flags;
 } __ia16_regs;
 
+/* Full-width counterpart for BIOS interfaces which consume or return 386+
+ * EAX, EBX, ECX, or EDX. SI/DI/BP and DS/ES remain their real-mode word
+ * values. The target's returned FLAGS are captured; the input flags field is
+ * ignored, as with __ia16_intcall. */
+typedef struct {
+  __ia16_u32 eax, ebx, ecx, edx;
+  unsigned short si, di, bp, ds, es, flags;
+} __ia16_regs32;
+typedef __ia16_regs32 ia16_regs32_t;
+
+_Static_assert(sizeof(__ia16_regs32) == 28,
+               "IA16 full-width INT frame must contain fourteen words");
+_Static_assert(__builtin_offsetof(__ia16_regs32, eax) == 0 &&
+                   __builtin_offsetof(__ia16_regs32, ebx) == 4 &&
+                   __builtin_offsetof(__ia16_regs32, ecx) == 8 &&
+                   __builtin_offsetof(__ia16_regs32, edx) == 12 &&
+                   __builtin_offsetof(__ia16_regs32, si) == 16 &&
+                   __builtin_offsetof(__ia16_regs32, di) == 18 &&
+                   __builtin_offsetof(__ia16_regs32, bp) == 20 &&
+                   __builtin_offsetof(__ia16_regs32, ds) == 22 &&
+                   __builtin_offsetof(__ia16_regs32, es) == 24 &&
+                   __builtin_offsetof(__ia16_regs32, flags) == 26,
+               "bad IA16 full-width INT frame layout");
+
 /* Real-mode interrupt frame and compiler-managed saved registers. These
  * pointers address SS, independently of the interrupted program's DS.
  * The register order is part of the IA16 interrupt ABI, not the intcall ABI.
@@ -242,6 +266,17 @@ _Static_assert(__builtin_offsetof(ia16_context_t, flags) == 26,
  * segment:offset, with the segment in the high 16 bits. */
 #define __ia16_intcall(__vector, __regs) \
   __builtin_ia16_intcall((__vector), (__regs))
+/* 386+ form of the register-frame interrupt call. This is an ordinary C
+ * operation, but its containing function must be targeted to 80386 or later.
+ * All four 32-bit GPRs and the 16-bit SI/DI/BP/DS/ES fields are inputs and
+ * outputs; flags captures the FLAGS value returned by the BIOS and its input
+ * value is ignored. Compiler-visible GPRs, DS, ES, and SS:SP are preserved;
+ * DF is cleared before returning to C. As for __ia16_intcall, the caller's IF
+ * state follows the BIOS's IRET flags. The BIOS must preserve SS:SP and return
+ * with IRET. Memory effects are unrestricted.
+ */
+#define __ia16_intcall32(__vector, __regs) \
+  __builtin_ia16_intcall32((__vector), (__regs))
 /* Compact foreground INT call for services whose only defined inputs are AX
  * and BX and whose returned register state is not needed. __vector must be an
  * integer constant in [0, 255]. Registers other than AX and BX have

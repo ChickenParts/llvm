@@ -959,6 +959,86 @@ static Value *EmitIA16IntCallAXBX(CodeGenFunction &CGF,
   return Builder.CreateCall(IA, {Ops[1], Ops[2]});
 }
 
+// Call a BIOS interrupt with a full-width EAX/EBX/ECX/EDX register frame.
+// The private image is SS-relative so the call remains valid when DS differs
+// from SS, including models where the caller's frame pointer is far.
+static Value *EmitIA16IntCall32(CodeGenFunction &CGF,
+                                ArrayRef<Value *> Ops) {
+  auto &Builder = CGF.Builder;
+  auto *Int16Ty = CGF.Int16Ty;
+
+  RawAddress Frame = CGF.CreateTempAllocaWithoutCast(
+      llvm::ArrayType::get(Int16Ty, 14), CharUnits::fromQuantity(2),
+      "ia16.intcall32.regs");
+  Value *Stack = Frame.getPointer();
+
+  // The public record consists of four dwords followed by SI, DI, BP, DS, ES,
+  // and FLAGS. Copying words keeps the transfer independent of the caller's
+  // pointer width and permits the public frame to reside in any data model.
+  for (unsigned I = 0; I != 14; ++I) {
+    Value *Src = Builder.CreateConstGEP1_32(Int16Ty, Ops[1], I);
+    Value *Dst = Builder.CreateConstGEP1_32(Int16Ty, Stack, I);
+    Builder.CreateAlignedStore(
+        Builder.CreateAlignedLoad(Int16Ty, Src, llvm::Align(2)), Dst,
+        llvm::Align(2));
+  }
+
+  const unsigned Vector = cast<llvm::ConstantInt>(Ops[0])->getZExtValue();
+  std::string Asm =
+      "pushl %eax\n\tpushl %ebx\n\tpushl %ecx\n\tpushl %edx\n\t"
+      "pushl %edi\n\tpushl %ebp\n\tpushl %esi\n\t"
+      "pushw %ds\n\tpushw %es\n\t"
+      "movl %ss:0(%si), %eax\n\t"
+      "movl %ss:4(%si), %ebx\n\t"
+      "movl %ss:8(%si), %ecx\n\t"
+      "movl %ss:12(%si), %edx\n\t"
+      "movw %ss:18(%si), %di\n\t"
+      "movw %ss:20(%si), %bp\n\t"
+      "movw %ss:22(%si), %ds\n\t"
+      "movw %ss:24(%si), %es\n\t"
+      "movw %ss:16(%si), %si\n\t"
+      "int $$" + std::to_string(Vector) + "\n\t"
+      // Capture returned FLAGS before any flag-changing instruction, then
+      // snapshot every exposed register through the stack segment.
+      "pushfw\n\tpushw %es\n\tpushw %ds\n\tpushw %bp\n\t"
+      "pushw %di\n\tpushw %si\n\t"
+      "pushl %edx\n\tpushl %ecx\n\tpushl %ebx\n\tpushl %eax\n\t"
+      "movw %sp, %bp\n\t"
+      // The initial saved ESI contains the private frame's SS offset.
+      "movw %ss:32(%bp), %si\n\t"
+      "movl %ss:0(%bp), %eax\n\tmovl %eax, %ss:0(%si)\n\t"
+      "movl %ss:4(%bp), %eax\n\tmovl %eax, %ss:4(%si)\n\t"
+      "movl %ss:8(%bp), %eax\n\tmovl %eax, %ss:8(%si)\n\t"
+      "movl %ss:12(%bp), %eax\n\tmovl %eax, %ss:12(%si)\n\t"
+      "movw %ss:16(%bp), %ax\n\tmovw %ax, %ss:16(%si)\n\t"
+      "movw %ss:18(%bp), %ax\n\tmovw %ax, %ss:18(%si)\n\t"
+      "movw %ss:20(%bp), %ax\n\tmovw %ax, %ss:20(%si)\n\t"
+      "movw %ss:22(%bp), %ax\n\tmovw %ax, %ss:22(%si)\n\t"
+      "movw %ss:24(%bp), %ax\n\tmovw %ax, %ss:24(%si)\n\t"
+      "movw %ss:26(%bp), %ax\n\tmovw %ax, %ss:26(%si)\n\t"
+      "leaw 28(%bp), %sp\n\t"
+      "popw %es\n\tpopw %ds\n\t"
+      "popl %esi\n\tpopl %ebp\n\tpopl %edi\n\t"
+      "popl %edx\n\tpopl %ecx\n\tpopl %ebx\n\tpopl %eax\n\t"
+      "cld";
+
+  auto *AsmTy = llvm::FunctionType::get(CGF.VoidTy, {Int16Ty}, false);
+  auto *IA = llvm::InlineAsm::get(
+      AsmTy, Asm, "{si},~{memory},~{dirflag},~{fpsr},~{flags}",
+      /*hasSideEffects=*/true);
+  Value *Call = Builder.CreateCall(
+      IA, {Builder.CreatePtrToInt(Stack, Int16Ty)});
+
+  for (unsigned I = 0; I != 14; ++I) {
+    Value *Src = Builder.CreateConstGEP1_32(Int16Ty, Stack, I);
+    Value *Dst = Builder.CreateConstGEP1_32(Int16Ty, Ops[1], I);
+    Builder.CreateAlignedStore(
+        Builder.CreateAlignedLoad(Int16Ty, Src, llvm::Align(2)), Dst,
+        llvm::Align(2));
+  }
+  return Call;
+}
+
 // Lower register-frame firmware calls in one opaque operation so register
 // allocation never sees the transient firmware DS, ES, BP or stack contents.
 static Value *EmitIA16RegisterCall(CodeGenFunction &CGF, bool FarCall,
@@ -3693,6 +3773,8 @@ Value *CodeGenFunction::EmitX86BuiltinExpr(unsigned BuiltinID,
     return EmitIA16RegisterCall32(*this, Ops);
   case X86::BI__builtin_ia16_intcall_axbx:
     return EmitIA16IntCallAXBX(*this, Ops);
+  case X86::BI__builtin_ia16_intcall32:
+    return EmitIA16IntCall32(*this, Ops);
   case X86::BI__builtin_ia16_intcall:
   case X86::BI__builtin_ia16_farcall:
   case X86::BI__builtin_ia16_intrchain:

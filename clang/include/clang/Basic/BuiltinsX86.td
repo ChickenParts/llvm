@@ -5099,3 +5099,10 @@ let Attributes = [NoThrow, NoReturn] in {
   def __builtin_ia16_context_transfer :
       X86NoPrefixBuiltin<"void(unsigned short, unsigned short, unsigned short, unsigned short, unsigned short, unsigned short, unsigned short, unsigned short, unsigned short, unsigned short, unsigned short, unsigned short, unsigned short, unsigned short)">;
 }
+
+// The builtin ID is added as a new X86 builtin and all Clang consumers of the
+// generated ID table are rebuilt together.
+let Attributes = [NoThrow] in {
+  def __builtin_ia16_intcall32 :
+      X86NoPrefixBuiltin<"void(_Constant int, void *)">;
+}

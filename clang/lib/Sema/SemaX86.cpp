@@ -742,6 +742,7 @@ bool SemaX86::CheckBuiltinFunctionCall(const TargetInfo &TI, unsigned BuiltinID,
                                        CallExpr *TheCall) {
   if ((BuiltinID == X86::BI__builtin_ia16_intcall ||
        BuiltinID == X86::BI__builtin_ia16_intcall_axbx ||
+       BuiltinID == X86::BI__builtin_ia16_intcall32 ||
        BuiltinID == X86::BI__builtin_ia16_farcall ||
        BuiltinID == X86::BI__builtin_ia16_intrchain ||
        BuiltinID == X86::BI__builtin_ia16_intrchain32 ||
@@ -757,6 +758,43 @@ bool SemaX86::CheckBuiltinFunctionCall(const TargetInfo &TI, unsigned BuiltinID,
     if (!FT || FT->getCallConv() != CC_IA16InterruptService32)
       return Diag(TheCall->getBeginLoc(),
                   diag::err_ia16_intrchain32_context);
+  }
+
+  if (BuiltinID == X86::BI__builtin_ia16_intcall32) {
+    // The inline sequence contains 32-bit pushes and moves even when the
+    // translation unit keeps its 8086 baseline. Require the enclosing
+    // function's effective feature set to include ISA-386 so a dispatcher
+    // can isolate the call in a runtime-checked target("arch=i386") helper.
+    const TargetInfo &TI = getASTContext().getTargetInfo();
+    std::string CPU = TI.getTargetOpts().CPU;
+    auto HasGPR32 = [&] {
+      return llvm::X86::parseArchX86(
+                 llvm::X86::canonicalizeIA16CPUName(CPU)) >=
+             llvm::X86::CK_i386;
+    };
+    bool GPR32 = HasGPR32();
+    auto ApplyFeature = [&](StringRef Feature) {
+      if (Feature == "+isa-386")
+        GPR32 = true;
+      else if (Feature == "-isa-386")
+        GPR32 = false;
+    };
+    for (const std::string &Feature : TI.getTargetOpts().Features)
+      ApplyFeature(Feature);
+
+    if (const FunctionDecl *FD = SemaRef.getCurFunctionDecl()) {
+      if (const auto *TA = FD->getAttr<TargetAttr>()) {
+        ParsedTargetAttr Parsed = TI.parseTargetAttr(TA->getFeaturesStr());
+        if (!Parsed.CPU.empty() && TI.isValidCPUName(Parsed.CPU)) {
+          CPU = Parsed.CPU;
+          GPR32 = HasGPR32();
+        }
+        for (StringRef Feature : Parsed.Features)
+          ApplyFeature(Feature);
+      }
+    }
+    if (!GPR32)
+      return Diag(TheCall->getBeginLoc(), diag::err_ia16_intcall32_cpu);
   }
 
   if (BuiltinID == X86::BI__builtin_ia16_iret_tailchain) {
@@ -828,6 +866,7 @@ bool SemaX86::CheckBuiltinFunctionCall(const TargetInfo &TI, unsigned BuiltinID,
     return false;
   case X86::BI__builtin_ia16_intcall:
   case X86::BI__builtin_ia16_intcall_axbx:
+  case X86::BI__builtin_ia16_intcall32:
     i = 0;
     l = 0;
     u = 255;
