@@ -22,6 +22,10 @@ void e820_call(ia16_regs32_t *regs) {
   __ia16_intcall32(0x15, regs);
 }
 
+// This independent 16-bit API stays available at the translation-unit's
+// 8086 baseline in every memory-model codegen lane below.
+void legacy_16bit_call(ia16_regs_t *regs) { __ia16_intcall(0x15, regs); }
+
 // IR-LABEL: define{{.*}} void @e820_call(
 // IR: alloca [14 x i16], align 2, addrspace(2)
 // IR: call{{.*}}void asm sideeffect
@@ -41,12 +45,26 @@ void e820_call(ia16_regs32_t *regs) {
 // ASM-NEXT: pushw %ds
 // ASM-NEXT: pushw %es
 // ASM: int $21
+// ASM: pushfw
+// ASM-NEXT: pushw %es
+// ASM-NEXT: pushw %ds
+// ASM-NEXT: pushw %bp
+// ASM-NEXT: pushw %di
+// ASM-NEXT: pushw %si
+// ASM-NEXT: pushl %edx
+// ASM-NEXT: pushl %ecx
+// ASM-NEXT: pushl %ebx
+// ASM-NEXT: pushl %eax
 // ASM: movl %ss:(%bp), %eax
 // ASM: movl %eax, %ss:(%si)
+// ASM: leaw 28(%bp), %sp
+// ASM-NEXT: popw %es
+// ASM-NEXT: popw %ds
 // ASM: popl %esi
-// ASM: popl %ebp
-// ASM: popl %edi
-// ASM: popl %edx
-// ASM: popl %ecx
-// ASM: popl %ebx
-// ASM: popl %eax
+// ASM-NEXT: popl %ebp
+// ASM-NEXT: popl %edi
+// ASM-NEXT: popl %edx
+// ASM-NEXT: popl %ecx
+// ASM-NEXT: popl %ebx
+// ASM-NEXT: popl %eax
+// ASM-NEXT: cld

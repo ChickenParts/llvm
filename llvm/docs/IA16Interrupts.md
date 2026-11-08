@@ -378,10 +378,21 @@ segments, and returned FLAGS are copied back to `state`; the helper's live
 registers and IF are preserved, and DF is clear on return. The target must
 preserve SS:SP and return with IRET.
 
-The full-width runtime fixture validates four distinct upper halves, all four
-full-width inputs and outputs, an SS different from DS, and saved-vector
-chaining through a 386+ real-mode path. The independent dispatch and legacy
-branches remain 8086-compatible.
+The foreground runtime fixture checks two synthetic vectors with distinct
+upper-half sentinels, EBX continuation, carry in both directions, and DF
+cleanup. It also calls the BIOS INT 15h E820 service with a 24-byte result
+buffer. The caller runs with DS different from SS and verifies DS, SS:SP, IF,
+and DF after each call. The CodeGen check verifies that the compiler saves and
+restores the full GPR set and both data segments around the interrupt. The
+linker script fixes the flat boot image at selector `0x1000` with logical
+section offsets starting at zero.
+
+Run `llvm/utils/ia16/intcall32-runtime/run.rb` with `IA16_BIN` pointing at a
+candidate tool directory. By default it tests O0 and O2 in all five memory
+models, plus full and thin LTO in all five models. `IA16_MODELS`, `IA16_OPTS`,
+`IA16_LTO_MODELS`, and `IA16_LTO_MODES` select lanes; set `IA16_SKIP_LTO=1` to
+run only native-code lanes. The independent dispatch and legacy branches remain
+8086-compatible.
 
 ## Validation boundaries
 
