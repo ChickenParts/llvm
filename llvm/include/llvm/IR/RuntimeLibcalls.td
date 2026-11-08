@@ -3515,7 +3515,7 @@ def X86_64SystemLibrary
 def isIA16 : RuntimeLibcallAvailability<(all_of IsIA16)>;
 def IA16SystemLibrary
     : SystemRuntimeLibrary<isIA16,
-      (add DefaultRuntimeLibcallImpls)>;
+      (add DefaultRuntimeLibcallImpls, __stack_chk_fail, __stack_chk_guard)>;
 
 //===----------------------------------------------------------------------===//
 // XCore Runtime Libcalls

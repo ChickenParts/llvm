@@ -2321,6 +2321,14 @@ static bool upgradeIntrinsicFunction1(Function *F, Function *&NewFn,
   } break;
 
   case 's':
+    if (Name == "stackprotector" && F->arg_size() == 2 &&
+        F->getFunctionType()->getParamType(1)->isPointerTy()) {
+      rename(F);
+      NewFn = Intrinsic::getOrInsertDeclaration(
+          F->getParent(), Intrinsic::stackprotector,
+          {F->getFunctionType()->getParamType(1)});
+      return true;
+    }
     if (Name == "stackprotectorcheck") {
       NewFn = nullptr;
       return true;

@@ -340,3 +340,12 @@ Local archives:
 
 This completes the staged runtime/standalone-consumer acceptance for LLVM #37;
 it does not close ChickenDOS's larger-module loader issue.
+
+## Stack protection providers
+
+IA16 stack-protected code references `__stack_chk_guard` as a global object
+containing a pointer-sized guard in the default data address space and calls
+`__stack_chk_fail` on a mismatch. The linked runtime or application must supply
+both symbols; the failure routine must not return. Guard initialization and
+entropy are the provider's responsibility. The saved guard is on the stack and
+uses the stack address space, including when DS and SS differ.
