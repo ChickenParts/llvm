@@ -24,21 +24,15 @@ jobs:
     if: ${{ github.repository == 'ChickenParts/llvm' && github.ref == 'refs/heads/feature/raster-dual-userland-targets' }}
     runs-on: [self-hosted, Linux, X64, foghorn]
     timeout-minutes: 240
-    env:
-      # Foghorn is a disposable Coop container without a shared host /mnt/build/llvm mount.
-      RASTER_CI_RUN_ROOT: ${{ runner.temp }}/llvm/raster-ci/${{ github.run_id }}-${{ github.run_attempt }}
     steps:
       - name: Preflight isolated build location and host tools
         id: preflight
         shell: bash
         run: |
           set -euo pipefail
-          run_root="$RASTER_CI_RUN_ROOT"
-          expected_root="$RUNNER_TEMP/llvm/raster-ci/${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
-          if [[ "$run_root" != "$expected_root" ]]; then
-            echo "::error::Refusing unexpected build root: $run_root (expected $expected_root)"
-            exit 1
-          fi
+          # The runner context is available here, after job allocation.
+          # Coop exposes disposable scratch, with no shared LLVM host mount.
+          run_root="$RUNNER_TEMP/llvm/raster-ci/${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
           if [[ -e "$run_root" ]]; then
             echo "::error::Unique run directory already exists: $run_root"
             exit 1
@@ -64,6 +58,7 @@ jobs:
             exit 1
           fi
           echo "checkout_path=$checkout_path" >> "$GITHUB_OUTPUT"
+          echo "RASTER_CI_RUN_ROOT=$run_root" >> "$GITHUB_ENV"
 
       - name: Checkout exact feature-branch commit
         uses: actions/checkout@v5
