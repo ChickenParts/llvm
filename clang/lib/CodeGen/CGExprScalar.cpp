@@ -2617,6 +2617,28 @@ static Value *EmitHLSLElementwiseCast(CodeGenFunction &CGF, LValue SrcVal,
 // VisitCastExpr - Emit code for an explicit or implicit cast.  Implicit casts
 // have to handle a more broad range of conversions than explicit casts, as they
 // handle things like function to ptr-to-function decay etc.
+// IA-16 explicit casts to CS data, or from CS data to another near segment,
+// reinterpret an offset. LLVM addrspacecast instead preserves the addressed
+// object, so it cannot represent a change of segment at the same offset.
+static Value *emitIA16CSOffsetCast(CodeGenFunction &CGF, Value *Src,
+                                   llvm::Type *DstTy) {
+  auto *SrcPtrTy = dyn_cast<llvm::PointerType>(Src->getType());
+  auto *DstPtrTy = dyn_cast<llvm::PointerType>(DstTy);
+  if (!SrcPtrTy || !DstPtrTy ||
+      CGF.CGM.getTarget().getTriple().getArch() != llvm::Triple::ia16)
+    return nullptr;
+  unsigned SrcAS = SrcPtrTy->getAddressSpace();
+  unsigned DstAS = DstPtrTy->getAddressSpace();
+  if (SrcAS == DstAS ||
+      (DstAS != 7 &&
+       !(SrcAS == 7 && CGF.CGM.getDataLayout().getPointerSizeInBits(DstAS) ==
+                           16)))
+    return nullptr;
+  llvm::Type *OffsetTy = CGF.Builder.getInt16Ty();
+  Value *Offset = CGF.Builder.CreatePtrToInt(Src, OffsetTy, "cs.offset");
+  return CGF.Builder.CreateIntToPtr(Offset, DstTy, "cs.reinterpret");
+}
+
 Value *ScalarExprEmitter::VisitCastExpr(CastExpr *CE) {
   llvm::scope_exit RestoreCurCast(
       [this, Prev = CGF.CurCast] { CGF.CurCast = Prev; });
@@ -2689,6 +2711,8 @@ Value *ScalarExprEmitter::VisitCastExpr(CastExpr *CE) {
     // exposing data layout details to Sema.
     if (SrcTy->isPtrOrPtrVectorTy() && DstTy->isPtrOrPtrVectorTy() &&
         SrcTy->getPointerAddressSpace() != DstTy->getPointerAddressSpace()) {
+      if (Value *Result = emitIA16CSOffsetCast(CGF, Src, DstTy))
+        return Result;
       return CGF.performAddrSpaceCast(Src, DstTy);
     }
 
@@ -2870,7 +2894,10 @@ Value *ScalarExprEmitter::VisitCastExpr(CastExpr *CE) {
     }
     // Since target may map different address spaces in AST to the same address
     // space, an address space conversion may end up as a bitcast.
-    return CGF.performAddrSpaceCast(Visit(E), DestLTy);
+    Value *Src = Visit(E);
+    if (Value *Result = emitIA16CSOffsetCast(CGF, Src, DestLTy))
+      return Result;
+    return CGF.performAddrSpaceCast(Src, DestLTy);
   }
   case CK_AtomicToNonAtomic:
   case CK_NonAtomicToAtomic:

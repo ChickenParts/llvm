@@ -3285,8 +3285,10 @@ bool X86DAGToDAGISel::selectAddr(SDNode *Parent, SDValue N, SDValue &Base,
       AM.Segment = CurDAG->getRegister(X86::GS, MVT::i16);
     if (AddrSpace == X86AS::FS)
       AM.Segment = CurDAG->getRegister(X86::FS, MVT::i16);
+    if (Subtarget->isIA16() && AddrSpace == 7)
+      AM.Segment = CurDAG->getRegister(X86::CS, MVT::i16);
     IsIA16Stack = Subtarget->isIA16() && AddrSpace == 2;
-    if (Subtarget->isIA16()) {
+    if (Subtarget->isIA16() && AddrSpace != 7) {
       const MachineMemOperand *MMO = cast<MemSDNode>(Parent)->getMemOperand();
       // Stack accesses can carry generic IR pointer types after Clang's
       // automatic-object casts, or a stack PSV for outgoing arguments.

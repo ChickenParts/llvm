@@ -51,6 +51,7 @@ enum IA16AddressSpace : unsigned {
   HugeDataAS = 4,
   NearCodeAS = 5,
   FarCodeAS = 6,
+  CSDataAS = 7,
 };
 
 // Validate before AtomicExpand can replace an unsupported access with a
@@ -85,7 +86,7 @@ public:
         if (!Ptr)
           continue;
         unsigned AS = Ptr->getType()->getPointerAddressSpace();
-        if (AS != HugeDataAS && AS != FarDataAS &&
+        if (AS != HugeDataAS && AS != FarDataAS && AS != CSDataAS &&
             !(AS == DefaultDataAS && DL.getPointerSizeInBits(AS) == 32))
           continue;
         F.getContext().diagnose(DiagnosticInfoUnsupported(
@@ -143,7 +144,7 @@ public:
 private:
   static bool isDataAddressSpace(unsigned AS) {
     return AS == DefaultDataAS || AS == NearDataAS || AS == FarDataAS ||
-           AS == HugeDataAS;
+           AS == HugeDataAS || AS == CSDataAS;
   }
 
   static bool isHugePointerType(Type *Ty) {
@@ -230,14 +231,15 @@ private:
   }
 
   static Value *linearizePackedAddress(IRBuilder<> &Builder, Value *Packed,
-                                       const Twine &Name) {
+                                       const Twine &Name,
+                                       unsigned Mask = 0xfffff) {
     Packed = Builder.CreateZExtOrTrunc(Packed, Builder.getInt32Ty(),
                                        Name + ".packed32");
     Value *Segment = Builder.CreateLShr(Packed, 16, Name + ".segment");
     Value *Offset = Builder.CreateAnd(Packed, 0xffff, Name + ".offset");
     Value *Linear = Builder.CreateAdd(Builder.CreateShl(Segment, 4), Offset,
                                       Name + ".linear.unmasked");
-    return Builder.CreateAnd(Linear, 0xfffff, Name + ".linear");
+    return Builder.CreateAnd(Linear, Mask, Name + ".linear");
   }
 
   static Value *linearizeHugePointer(IRBuilder<> &Builder, Value *Ptr,
@@ -504,7 +506,8 @@ private:
       unsigned SrcAS = MTI->getSourceAddressSpace();
       unsigned DstAS = MTI->getDestAddressSpace();
       return isDataAddressSpace(SrcAS) && isDataAddressSpace(DstAS) &&
-             (isSegmentedDataAddressSpace(DL, SrcAS) ||
+             (SrcAS == CSDataAS || DstAS == CSDataAS ||
+              isSegmentedDataAddressSpace(DL, SrcAS) ||
               isSegmentedDataAddressSpace(DL, DstAS));
     }
 
@@ -512,6 +515,7 @@ private:
     const unsigned StackAS = DL.getAllocaAddrSpace();
     return (StackAS != DefaultDataAS &&
             MSI.getDestAddressSpace() == StackAS) ||
+           MSI.getDestAddressSpace() == CSDataAS ||
            isSegmentedDataAddressSpace(DL, MSI.getDestAddressSpace());
   }
 
@@ -525,14 +529,20 @@ private:
 
   static Value *buildCopyBackward(IRBuilder<> &Builder, Value *Dst, Value *Src,
                                   Value *Len, const DataLayout &DL) {
+    bool HasCSData = Dst->getType()->getPointerAddressSpace() == CSDataAS ||
+                     Src->getType()->getPointerAddressSpace() == CSDataAS;
+    unsigned AddressMask = HasCSData ? 0x1fffff : 0xfffff;
     Value *DstLinear = linearizePackedAddress(
-        Builder, getPackedFarAddress(Builder, Dst, DL), "memmove.dst");
+        Builder, getPackedFarAddress(Builder, Dst, DL), "memmove.dst", AddressMask);
     Value *SrcLinear = linearizePackedAddress(
-        Builder, getPackedFarAddress(Builder, Src, DL), "memmove.src");
+        Builder, getPackedFarAddress(Builder, Src, DL), "memmove.src", AddressMask);
 
+    // CS data can reside in the HMA with A20 enabled. Preserve bit 20 when
+    // comparing its physical address; the existing huge-pointer convention
+    // retains its historical 20-bit wrap for other transfers.
     Value *Distance = Builder.CreateAnd(
         Builder.CreateSub(DstLinear, SrcLinear, "memmove.distance.unmasked"),
-        0xfffff, "memmove.distance");
+        AddressMask, "memmove.distance");
     Value *NonZeroDistance = Builder.CreateICmpNE(
         Distance, Builder.getInt32(0), "memmove.dst.differs");
 

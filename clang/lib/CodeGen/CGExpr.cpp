@@ -1944,6 +1944,25 @@ static Address emitPointerArithmetic(CodeGenFunction &CGF,
                  /*Offset=*/nullptr, IsKnownNonNull);
 }
 
+static llvm::Value *emitIA16CSOffsetCast(CodeGenFunction &CGF,
+                                        llvm::Value *Src, llvm::Type *DstTy) {
+  auto *SrcPtr = dyn_cast<llvm::PointerType>(Src->getType());
+  auto *DstPtr = dyn_cast<llvm::PointerType>(DstTy);
+  if (!SrcPtr || !DstPtr ||
+      CGF.CGM.getTarget().getTriple().getArch() != llvm::Triple::ia16)
+    return nullptr;
+  unsigned SrcAS = SrcPtr->getAddressSpace();
+  unsigned DstAS = DstPtr->getAddressSpace();
+  if (SrcAS == DstAS ||
+      (DstAS != 7 &&
+       !(SrcAS == 7 && CGF.CGM.getDataLayout().getPointerSizeInBits(DstAS) ==
+                           16)))
+    return nullptr;
+  llvm::Value *Offset = CGF.Builder.CreatePtrToInt(
+      Src, CGF.Builder.getInt16Ty(), "cs.offset");
+  return CGF.Builder.CreateIntToPtr(Offset, DstTy, "cs.reinterpret");
+}
+
 static Address EmitPointerWithAlignment(const Expr *E, LValueBaseInfo *BaseInfo,
                                         TBAAAccessInfo *TBAAInfo,
                                         KnownNonNull_t IsKnownNonNull,
@@ -2003,9 +2022,17 @@ static Address EmitPointerWithAlignment(const Expr *E, LValueBaseInfo *BaseInfo,
         llvm::Type *ElemTy =
             CGF.ConvertTypeForMem(E->getType()->getPointeeType());
         Addr = Addr.withElementType(ElemTy);
-        if (CE->getCastKind() == CK_AddressSpaceConversion)
-          Addr = CGF.Builder.CreateAddrSpaceCast(
-              Addr, CGF.ConvertType(E->getType()), ElemTy);
+        if (CE->getCastKind() == CK_AddressSpaceConversion) {
+          llvm::Type *DestPtrTy = CGF.ConvertType(E->getType());
+          llvm::Value *Result = nullptr;
+          if (CGF.CGM.getTarget().getTriple().getArch() == llvm::Triple::ia16)
+            Result = emitIA16CSOffsetCast(CGF, Addr.emitRawPointer(CGF),
+                                          DestPtrTy);
+          if (Result)
+            Addr = Address(Result, ElemTy, Addr.getAlignment());
+          else
+            Addr = CGF.Builder.CreateAddrSpaceCast(Addr, DestPtrTy, ElemTy);
+        }
 
         return CGF.authPointerToPointerCast(Addr, CE->getSubExpr()->getType(),
                                             CE->getType());
@@ -7077,8 +7104,11 @@ LValue CodeGenFunction::EmitCastLValue(const CastExpr *E) {
   case CK_AddressSpaceConversion: {
     LValue LV = EmitLValue(E->getSubExpr());
     QualType DestTy = getContext().getPointerType(E->getType());
-    llvm::Value *V =
-        performAddrSpaceCast(LV.getPointer(*this), ConvertType(DestTy));
+    llvm::Value *Ptr = LV.getPointer(*this);
+    llvm::Type *DstTy = ConvertType(DestTy);
+    llvm::Value *V = emitIA16CSOffsetCast(*this, Ptr, DstTy);
+    if (!V)
+      V = performAddrSpaceCast(Ptr, DstTy);
     return MakeAddrLValue(Address(V, ConvertTypeForMem(E->getType()),
                                   LV.getAddress().getAlignment()),
                           E->getType(), LV.getBaseInfo(), LV.getTBAAInfo());

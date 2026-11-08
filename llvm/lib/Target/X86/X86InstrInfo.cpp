@@ -482,6 +482,9 @@ bool X86InstrInfo::isFrameOperand(const MachineInstr &MI, unsigned int Op,
       MI.getOperand(Op + X86::AddrScaleAmt).isImm() &&
       MI.getOperand(Op + X86::AddrIndexReg).isReg() &&
       MI.getOperand(Op + X86::AddrDisp).isImm() &&
+      MI.getOperand(Op + X86::AddrSegmentReg).isReg() &&
+      (MI.getOperand(Op + X86::AddrSegmentReg).getReg() == X86::NoRegister ||
+       MI.getOperand(Op + X86::AddrSegmentReg).getReg() == X86::SS) &&
       MI.getOperand(Op + X86::AddrScaleAmt).getImm() == 1 &&
       MI.getOperand(Op + X86::AddrIndexReg).getReg() == 0 &&
       MI.getOperand(Op + X86::AddrDisp).getImm() == 0) {

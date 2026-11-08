@@ -19,9 +19,8 @@ typedef unsigned short __attribute__((address_space(5))) *near_code_data_ptr;
 // expected-error@+1 {{address space 6 is not supported for data}}
 typedef unsigned short __attribute__((address_space(6))) *far_code_data_ptr;
 
+typedef unsigned short __attribute__((address_space(7))) *cs_data_ptr;
 // Unknown IA-16 data spaces must be rejected before code generation.
-// expected-error@+1 {{address space 7 is not supported for data}}
-typedef unsigned short __attribute__((address_space(7))) *unknown_7_ptr;
 // expected-error@+1 {{address space 256 is not supported for data}}
 typedef unsigned short __attribute__((address_space(256))) *unknown_256_ptr;
 // expected-error@+1 {{address space 257 is not supported for data}}
