@@ -30,9 +30,21 @@ ruby llvm/utils/ia16/aux-ds-call-runtime/run-c.rb \
   /mnt/build/llvm/path/to/clang /mnt/build/llvm/aux-ds-c-check
 ```
 
+For cross-translation-unit full and ThinLTO, supply the matching isolated
+linker as well:
+
+```sh
+ruby llvm/utils/ia16/aux-ds-call-runtime/run-lto.rb \
+  /mnt/build/llvm/path/to/clang /mnt/build/llvm/path/to/ld.lld \
+  /mnt/build/llvm/aux-ds-lto-check
+```
+
 The C fixture also discards a `modify nomemory` result from an assembly
 routine that writes an I/O port; its output confirms the call was retained.
 Ninja builds 8086-targeted objects at O0, O1 and O2 with machine verification.
 QEMU uses its 486 CPU model. The negative cases check the passed segment and
 the caller's DS restoration, entry DS, entry AX, returned CF, and result
-registers. These fixtures do not test LTO.
+registers. Packed AX+CF results are checked in both C/assembly directions,
+including AX=0xffff with both carry states. The LTO runner uses O2 and
+verifies that calls between separate C translation units survive linking.
+All C fixture functions explicitly use near code addresses.

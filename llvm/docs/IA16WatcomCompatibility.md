@@ -52,8 +52,9 @@ memory effects remain conservative. The custom extension `value [cf]` returns
 CF as `_Bool`, and `value [ax cf]` returns an unsigned 32-bit integer with AX
 in bits 0–15, CF in bit 16 and zero in the remaining bits. These spellings are
 not Open Watcom features. Direct calls and definitions have native mixed-C and
-assembly coverage across all five memory models; full and ThinLTO linking
-remain to be qualified.
+assembly coverage across all five memory models. Cross-translation-unit
+full and ThinLTO mixed C/assembly tests also cover all five models at O2;
+those fixtures explicitly use near code functions.
 
 The acceptance slice uses small-model, near C functions with 16-bit integer
 arguments and results. It also measures bounded nonvariadic `__watcall`

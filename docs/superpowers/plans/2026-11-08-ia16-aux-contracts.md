@@ -18,6 +18,7 @@
 4. Carry result: use the custom, non-Watcom extension `value [cf]` on `_Bool` and `value [ax cf]` on a 32-bit unsigned integer: AX occupies bits 0–15, CF is bit 16, and the upper bits are zero. Validate types and redeclarations. Lower the caller's flag capture and callee's flag production as explicit flag dependencies, not ordinary integer copies, so scheduling and optimization cannot insert a flag-clobbering instruction between the call/return and CF use. Produce CF after epilogue stack adjustments; test both carry states and AX including 0xffff in both C/assembly directions, with the machine verifier and without 80186+ or SETcc instructions on 8086.
 5. Run diagnostics, repeated/conflicting/late pragmas, PCH, ordinary ABI negative controls, and native/full/thin LTO where applicable. Test all five memory models and both directions of mixed C/assembly calls, using an isolated feature compiler before shared-toolchain promotion.
 
-The backend stages cover scalar and two-word register locations, ES pairs,
-exact clobbers and CF results at the LLVM boundary. The source interface and
-DS policy remain under development and have not closed issue #221.
+The source and backend stages cover these contracts, including the explicit
+resident-DS policy. Isolated mixed C/assembly guests cover all five models at
+O0, O1 and O2, and cross-translation-unit full and ThinLTO at O2. Integration
+with the independently developed IA16 stack-protector work remains separate.
