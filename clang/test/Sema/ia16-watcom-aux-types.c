@@ -16,7 +16,7 @@ unsigned short ok_dx(void);
 #pragma aux ok_int parm [bx]
 int ok_int(int a);
 // One multi-register group is not two scalar argument groups.
-#pragma aux unsupported_wat parm [ax dx] // expected-error {{parm register set is not supported}}
+#pragma aux unsupported_wat parm [ax dx] // expected-error {{parm arity is not supported}}
 unsigned short unsupported_wat(unsigned short a, unsigned short b);
 
 // Backward pragma (after declaration): narrow parm rejected.

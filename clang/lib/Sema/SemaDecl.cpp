@@ -21914,6 +21914,96 @@ void Sema::ActOnPragmaWeakAlias(IdentifierInfo* Name,
   }
 }
 
+static bool checkIA16AuxExtendedTypes(Sema &S, FunctionDecl *FD, StringRef Kind,
+                                      StringRef Value, SourceLocation Loc) {
+  const auto *FPT = FD->getType()->getAs<FunctionProtoType>();
+  if (!FPT)
+    return true;
+  ASTContext &Ctx = S.getASTContext();
+  auto IsFarPointer = [&](QualType T) {
+    if (!T->isPointerType() || T->getPointeeType()->isFunctionType() ||
+        Ctx.getTypeSize(T) != 32)
+      return false;
+    unsigned AS = Ctx.getTargetAddressSpace(T->getPointeeType().getAddressSpace());
+    return AS == 0 || AS == 3;
+  };
+  if (Kind.starts_with("reg:")) {
+    SmallVector<StringRef, 6> Groups;
+    Kind.drop_front(4).split(Groups, ';');
+    if (Groups.size() != FPT->getNumParams()) {
+      S.Diag(Loc, diag::err_pragma_aux_unsupported)
+          << "parm arity" << "one register group is required per argument";
+      FD->setInvalidDecl();
+      return false;
+    }
+    for (unsigned I = 0; I != Groups.size(); ++I) {
+      QualType T = FPT->getParamType(I).getCanonicalType();
+      unsigned Words = Groups[I].contains('+') ? 2 : 1;
+      bool Valid = T->isIntegerType() && Ctx.getTypeSize(T) == Words * 16;
+      if (Words == 1 && T->isPointerType() && Ctx.getTypeSize(T) == 16)
+        Valid = true;
+      if (Words == 2 && IsFarPointer(T))
+        Valid = true;
+      if (Groups[I].contains("es") && !IsFarPointer(T))
+        Valid = false;
+      if (!Valid) {
+        S.Diag(Loc, diag::err_pragma_aux_unsupported)
+            << "parm type" << "register group does not match the argument type";
+        FD->setInvalidDecl();
+        return false;
+      }
+    }
+  }
+  if (Value == "bx" || Value == "cx" || Value == "si" || Value == "di") {
+    QualType T = FPT->getReturnType().getCanonicalType();
+    if (!(T->isIntegerType() || T->isPointerType()) || Ctx.getTypeSize(T) != 16) {
+      S.Diag(Loc, diag::err_pragma_aux_unsupported)
+          << "value register" << "result register requires a 16-bit scalar result";
+      FD->setInvalidDecl();
+      return false;
+    }
+  }
+  if (Value.contains(',')) {
+    QualType T = FPT->getReturnType().getCanonicalType();
+    bool Valid = T->isIntegerType() && Ctx.getTypeSize(T) == 32;
+    if (IsFarPointer(T))
+      Valid = true;
+    if (Value.contains("es") && !IsFarPointer(T))
+      Valid = false;
+    if (!Valid) {
+      S.Diag(Loc, diag::err_pragma_aux_unsupported)
+          << "value register set" << "result registers do not match the return type";
+      FD->setInvalidDecl();
+      return false;
+    }
+  }
+  if (Value == "cf" || Value == "axcf") {
+    QualType T = FPT->getReturnType().getCanonicalType();
+    bool Valid = Value == "cf" ? T->isBooleanType()
+                                 : T->isUnsignedIntegerType() &&
+                                       Ctx.getTypeSize(T) == 32;
+    if (!Valid || FPT->isVariadic()) {
+      S.Diag(Loc, diag::err_pragma_aux_unsupported)
+          << "carry result" << "value [cf] requires a nonvariadic _Bool result; "
+                                "value [ax cf] requires a nonvariadic unsigned 32-bit result";
+      FD->setInvalidDecl();
+      return false;
+    }
+  }
+  return true;
+}
+
+static std::string encodeIA16AuxContract(StringRef Kind, StringRef Value,
+                                         StringRef Modify) {
+  bool HasParameters = Kind.starts_with("reg:");
+  if (!HasParameters && (Value == "ax" || Value == "dx") &&
+      !Modify.contains("nomemory") &&
+      !Modify.starts_with("exact:"))
+    return {};
+  return (Twine("v1:") + (HasParameters ? Kind.drop_front(4) : StringRef()) +
+          "|" + Value + "|" + Modify).str();
+}
+
 void Sema::ActOnPragmaWatcomAux(void *AuxInfoPtr, SourceLocation PragmaLoc,
                                 Scope *S) {
   struct AuxInfo {
@@ -21932,6 +22022,7 @@ void Sema::ActOnPragmaWatcomAux(void *AuxInfoPtr, SourceLocation PragmaLoc,
   std::string Alias = Info->Alias ? *Info->Alias : "";
   std::string Value = Info->Value ? *Info->Value : "ax";
   std::string Modify = Info->Modify ? *Info->Modify : "";
+  std::string Contract = encodeIA16AuxContract(Kind, Value, Modify);
 
   // Require IA-16: applying register/stack conventions elsewhere would
   // silently rewrite the ABI for a target whose backend lowering differs.
@@ -21958,7 +22049,8 @@ void Sema::ActOnPragmaWatcomAux(void *AuxInfoPtr, SourceLocation PragmaLoc,
     CC = CC_C;
   else if (Kind == "routine-stack")
     CC = CC_X86StdCall;
-  else if (Kind == "reg-bx" || Kind == "reg-bx-cx" || Kind == "reg-watcall") {
+  else if (Kind == "reg-bx" || Kind == "reg-bx-cx" || Kind == "reg-watcall" ||
+           StringRef(Kind).starts_with("reg:")) {
     CC = CC_X86WatCall;
     IsReg = true;
   } else {
@@ -21969,13 +22061,15 @@ void Sema::ActOnPragmaWatcomAux(void *AuxInfoPtr, SourceLocation PragmaLoc,
   }
 
   auto CheckFormAgainstType = [&](FunctionDecl *FD) -> bool {
+    if (!checkIA16AuxExtendedTypes(*this, FD, Kind, Value, PragmaLoc))
+      return false;
     const auto *FPT =
         FD->getType()->getAs<FunctionProtoType>();
     if (!FPT) {
       // Explicit custom register forms need a prototype so arity and
       // 16-bit integer checks can be enforced. Without a prototype an
       // unprototyped call such as wrong(1L) would bypass the checks.
-      if (IsReg || Value == "dx") {
+      if (IsReg || Value != "ax") {
         Diag(PragmaLoc, diag::err_pragma_aux_unsupported)
             << ("prototype required for '" + Kind + "'")
             << ("'" + Kind + "' with custom register arguments or "
@@ -22083,7 +22177,8 @@ void Sema::ActOnPragmaWatcomAux(void *AuxInfoPtr, SourceLocation PragmaLoc,
                                    AttributeCommonInfo::Form::Pragma());
       FD->addAttr(WatcomValueDXAttr::CreateImplicit(Ctx, AttrInfo));
     }
-    if (Modify == "si" && !FD->hasAttr<WatcomModifySIAttr>()) {
+    if (StringRef(Modify).split(';').first == "si" &&
+        !FD->hasAttr<WatcomModifySIAttr>()) {
       AttributeCommonInfo AttrInfo(&Ctx.Idents.get("watcom"), SourceRange(PragmaLoc),
                                    AttributeCommonInfo::Form::Pragma());
       FD->addAttr(WatcomModifySIAttr::CreateImplicit(Ctx, AttrInfo));
@@ -22100,6 +22195,8 @@ void Sema::ActOnPragmaWatcomAux(void *AuxInfoPtr, SourceLocation PragmaLoc,
                                    AttributeCommonInfo::Form::Pragma());
       FD->addAttr(WatcomParmBXCXAttr::CreateImplicit(Ctx, AttrInfo));
     }
+    if (!Contract.empty() && !FD->hasAttr<WatcomParmRegsAttr>())
+      FD->addAttr(WatcomParmRegsAttr::CreateImplicit(Ctx, Contract, PragmaLoc));
   };
 
   // Effective ABI: calling convention plus decl-only custom register,
@@ -22108,13 +22205,18 @@ void Sema::ActOnPragmaWatcomAux(void *AuxInfoPtr, SourceLocation PragmaLoc,
   bool WantBX = (Kind == "reg-bx");
   bool WantBXCX = (Kind == "reg-bx-cx");
   bool WantDX = (Value == "dx");
-  bool WantSI = (Modify == "si");
+  bool WantSI = (StringRef(Modify).split(';').first == "si");
   auto EffectiveMatches = [&](FunctionDecl *RD) -> bool {
     if (!RD->hasAttr<WatcomAuxAttr>())
       return false;
     if (RD->hasAttr<WatcomParmBXAttr>() != WantBX)
       return false;
     if (RD->hasAttr<WatcomParmBXCXAttr>() != WantBXCX)
+      return false;
+    if (auto *Regs = RD->getAttr<WatcomParmRegsAttr>()) {
+      if (Regs->getRegisters() != Contract)
+        return false;
+    } else if (!Contract.empty())
       return false;
     if (RD->hasAttr<WatcomValueDXAttr>() != WantDX)
       return false;
@@ -22294,7 +22396,8 @@ void Sema::ProcessPragmaWatcomAux(Scope *S, FunctionDecl *FD) {
   else if (Pending.Kind == "routine-stack")
     CC = CC_X86StdCall;
   else if (Pending.Kind == "reg-bx" || Pending.Kind == "reg-bx-cx" ||
-           Pending.Kind == "reg-watcall") {
+           Pending.Kind == "reg-watcall" ||
+           StringRef(Pending.Kind).starts_with("reg:")) {
     CC = CC_X86WatCall;
     IsReg = true;
   } else {
@@ -22313,6 +22416,9 @@ void Sema::ProcessPragmaWatcomAux(Scope *S, FunctionDecl *FD) {
     FD->setInvalidDecl();
     return;
   }
+  if (!checkIA16AuxExtendedTypes(*this, FD, Pending.Kind, Pending.Value,
+                                 Pending.PragmaLoc))
+    return;
   if (const auto *FPT = FD->getType()->getAs<FunctionProtoType>()) {
     if (IsReg) {
       unsigned ExpectRegs = (Pending.Kind == "reg-bx")      ? 1
@@ -22362,7 +22468,7 @@ void Sema::ProcessPragmaWatcomAux(Scope *S, FunctionDecl *FD) {
   } else {
     // No prototype: explicit custom register/value forms cannot be
     // validated (e.g. wrong(1L) would bypass i16-only checks).
-    if (IsReg || Pending.Value == "dx") {
+    if (IsReg || Pending.Value != "ax") {
       Diag(Pending.PragmaLoc, diag::err_pragma_aux_unsupported)
           << ("prototype required for '" + Pending.Kind + "'")
           << ("'" + Pending.Kind + "' with custom register arguments or "
@@ -22404,7 +22510,8 @@ void Sema::ProcessPragmaWatcomAux(Scope *S, FunctionDecl *FD) {
       RD->addAttr(WatcomValueDXAttr::CreateImplicit(getASTContext(),
                                                     AttrInfo));
     }
-    if (Pending.Modify == "si" && !RD->hasAttr<WatcomModifySIAttr>()) {
+    if (StringRef(Pending.Modify).split(';').first == "si" &&
+        !RD->hasAttr<WatcomModifySIAttr>()) {
       AttributeCommonInfo AttrInfo(&Ctx.Idents.get("watcom"), SourceRange(Pending.PragmaLoc),
                                    AttributeCommonInfo::Form::Pragma());
       RD->addAttr(WatcomModifySIAttr::CreateImplicit(getASTContext(),
@@ -22422,6 +22529,11 @@ void Sema::ProcessPragmaWatcomAux(Scope *S, FunctionDecl *FD) {
       RD->addAttr(WatcomParmBXCXAttr::CreateImplicit(getASTContext(),
                                                      AttrInfo));
     }
+    std::string Contract =
+        encodeIA16AuxContract(Pending.Kind, Pending.Value, Pending.Modify);
+    if (!Contract.empty() && !RD->hasAttr<WatcomParmRegsAttr>())
+      RD->addAttr(WatcomParmRegsAttr::CreateImplicit(
+          getASTContext(), Contract, Pending.PragmaLoc));
   };
   AttachOne(FD);
   for (auto *RD : Canon->redecls())
