@@ -1206,8 +1206,9 @@ else ()
       # routines. Force-enable int128 while building this runtime even though
       # Clang keeps the __int128 language extension disabled for IA16 users.
       # RISCV32 and 32-bit SPARC also need this for long double routines.
-      if ("${arch}" STREQUAL "ia16" OR COMPILER_RT_ENABLE_SOFTWARE_INT128 OR
-          ("${arch}" MATCHES "riscv32|sparc$" AND NOT CMAKE_COMPILER_IS_GNUCC))
+      if (COMPILER_RT_ENABLE_SOFTWARE_INT128 OR
+          (("${arch}" STREQUAL "ia16" OR "${arch}" MATCHES "riscv32|sparc$")
+           AND NOT CMAKE_COMPILER_IS_GNUCC))
         list(APPEND BUILTIN_CFLAGS_${arch} -fforce-enable-int128)
       endif()
 
