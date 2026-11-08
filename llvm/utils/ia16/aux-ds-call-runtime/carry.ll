@@ -76,3 +76,9 @@ define x86_watcallcc ptr addrspace(3) @result_ds_resident() addrspace(5) #7 {
   ret ptr addrspace(3) inttoptr (i32 536888679 to ptr addrspace(3))
 }
 attributes #7 = { "no_caller_saved_registers" "watcom_aux" "watcom_value_regs"="bx,ds" "watcom_modify_exact"="bx" }
+
+define x86_watcallcc void @callee_change_ds() addrspace(5) #8 {
+  call void asm sideeffect "movw $0, %ds", "r,~{ds}"(i16 24576)
+  ret void
+}
+attributes #8 = { "no_caller_saved_registers" "watcom_aux" "watcom_modify_exact"="ds" }

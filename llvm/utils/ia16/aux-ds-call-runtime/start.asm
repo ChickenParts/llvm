@@ -3,7 +3,7 @@ bits 16
 cpu 8086
 section .start
 global _start
-extern probe, callee_ds, callee_ds_cf, result_ds, result_ds_preserved, result_ds_resident, resident, resident_far_segment, resident_far_offset
+extern probe, callee_ds, callee_ds_cf, callee_change_ds, result_ds, result_ds_preserved, result_ds_resident, resident, resident_far_segment, resident_far_offset
 _start:
   cli
   cld
@@ -68,6 +68,13 @@ _start:
   jne fail
   mov ax, 0x2000
   mov ds, ax
+  mov ax, 0x7654
+  call callee_change_ds
+  cmp ax, 0x7654
+  jne fail
+  mov ax, ds
+  cmp ax, 0x2000
+  jne fail
   mov ax, 0x7654
   call result_ds_resident
   cmp ax, 0x7654
