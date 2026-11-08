@@ -63,6 +63,14 @@ define x86_watcallcc void @exact_es_clobber() addrspace(5) #4 {
   ret void
 }
 
+define x86_watcallcc i1 @exact_cf(i16 %v) addrspace(5) #5 {
+  %slot = alloca i16, addrspace(2)
+  store volatile i16 %v, ptr addrspace(2) %slot
+  %loaded = load volatile i16, ptr addrspace(2) %slot
+  %result = icmp ne i16 %loaded, 0
+  ret i1 %result
+}
+
 define i16 @probe() addrspace(5) {
   %a = call x86_watcallcc addrspace(5) i1 @asm_cf_set() #0
   %b = call x86_watcallcc addrspace(5) i1 @asm_cf_clear() #0
@@ -89,3 +97,4 @@ attributes #1 = { "no_caller_saved_registers" "watcom_aux" "watcom_value_cf"="ax
 attributes #2 = { "no_caller_saved_registers" "watcom_aux" "watcom_parm_regs"="bx" "watcom_modify_exact"="ax" }
 attributes #3 = { "no_caller_saved_registers" "watcom_aux" "watcom_parm_regs"="di,es" "watcom_value_regs"="bx,es" "watcom_modify_exact"="bx" }
 attributes #4 = { "no_caller_saved_registers" "watcom_aux" "watcom_modify_exact"="bx" }
+attributes #5 = { "no_caller_saved_registers" "watcom_aux" "watcom_modify_exact"="ax" "watcom_value_cf"="bool" }
