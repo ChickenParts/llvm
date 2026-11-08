@@ -63,6 +63,7 @@ static void applyIA16AuxScalarParms(StringRef Contract, ArrayRef<ArgTy> Args,
                         .Case("ax", X86::AX).Case("bx", X86::BX)
                         .Case("cx", X86::CX).Case("dx", X86::DX)
                         .Case("si", X86::SI).Case("di", X86::DI)
+                        .Case("es", X86::ES)
                         .Default(0);
     if (!Reg || llvm::is_contained(Used, Reg) || Args[I].VT != MVT::i16)
       report_fatal_error("invalid IA16 aux scalar parameter contract");
@@ -84,6 +85,7 @@ static void applyIA16AuxResultRegs(StringRef Contract,
                         .Case("ax", X86::AX).Case("bx", X86::BX)
                         .Case("cx", X86::CX).Case("dx", X86::DX)
                         .Case("si", X86::SI).Case("di", X86::DI)
+                        .Case("es", X86::ES)
                         .Default(0);
     if (!Reg || llvm::is_contained(Used, Reg) || !Locs[I].isRegLoc() ||
         Locs[I].getValVT() != MVT::i16)
