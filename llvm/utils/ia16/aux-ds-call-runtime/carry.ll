@@ -1,0 +1,30 @@
+; SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+target datalayout = "e-m:e-P1-p:16:16-p1:16:16-p2:16:16-p3:32:16-p4:32:16-p5:16:16-p6:32:16-i16:16:16-i32:16:32-A2-n8:16-S16"
+@resident = global i16 0
+declare x86_watcallcc ptr addrspace(3) @asm_roundtrip(ptr addrspace(3)) addrspace(5) #0
+declare x86_watcallcc void @asm_change_ds() addrspace(5) #1
+declare x86_watcallcc i1 @asm_ds_cf(ptr addrspace(3)) addrspace(5) #2
+declare x86_watcallcc i1 @asm_ds_cf_clear(ptr addrspace(3)) addrspace(5) #2
+define i16 @probe() addrspace(5) {
+  %before = load volatile i16, ptr @resident
+  %p = inttoptr i32 1073746484 to ptr addrspace(3)
+  %r = call x86_watcallcc addrspace(5) ptr addrspace(3) @asm_roundtrip(ptr addrspace(3) %p) #0
+  %raw = ptrtoint ptr addrspace(3) %r to i32
+  call x86_watcallcc addrspace(5) void @asm_change_ds() #1
+  %carry = call x86_watcallcc addrspace(5) i1 @asm_ds_cf(ptr addrspace(3) %p) #2
+  %clear = call x86_watcallcc addrspace(5) i1 @asm_ds_cf_clear(ptr addrspace(3) %p) #2
+  %after = load volatile i16, ptr @resident
+  %a = icmp eq i16 %before, 27227
+  %b = icmp eq i16 %after, 27227
+  %c = icmp eq i32 %raw, 1342195047
+  %ab = and i1 %a, %b
+  %abc = and i1 %ab, %c
+  %notclear = xor i1 %clear, true
+  %flags = and i1 %carry, %notclear
+  %ok = and i1 %abc, %flags
+  %v = zext i1 %ok to i16
+  ret i16 %v
+}
+attributes #0 = { "no_caller_saved_registers" "watcom_aux" "watcom_parm_regs"="si,ds" "watcom_value_regs"="bx,ds" }
+attributes #1 = { "no_caller_saved_registers" "watcom_aux" "watcom_modify_exact"="ds" }
+attributes #2 = { "no_caller_saved_registers" "watcom_aux" "watcom_parm_regs"="si,ds" "watcom_value_cf"="bool" }

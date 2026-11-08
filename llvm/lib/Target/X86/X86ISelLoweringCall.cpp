@@ -64,9 +64,18 @@ static void applyIA16AuxScalarParms(StringRef Contract, ArrayRef<ArgTy> Args,
                         .Case("cx", X86::CX).Case("dx", X86::DX)
                         .Case("si", X86::SI).Case("di", X86::DI)
                         .Case("es", X86::ES)
+                        .Case("ds", X86::DS)
                         .Default(0);
     if (!Reg || llvm::is_contained(Used, Reg) || Args[I].VT != MVT::i16)
       report_fatal_error("invalid IA16 aux scalar parameter contract");
+    if (Reg == X86::DS &&
+        (I == 0 || Names[I - 1] == "es" || !Args[I].OrigTy ||
+         !Args[I].OrigTy->isPointerTy() ||
+         (Args[I].OrigTy->getPointerAddressSpace() != 0 &&
+          Args[I].OrigTy->getPointerAddressSpace() != 3) ||
+         Args[I].OrigArgIndex != Args[I - 1].OrigArgIndex ||
+         Args[I].PartOffset != 2))
+      report_fatal_error("invalid IA16 auxiliary DS parameter contract");
     Used.push_back(Reg);
     Locs.push_back(CCValAssign::getReg(I, MVT::i16, Reg, MVT::i16,
                                        CCValAssign::Full));
@@ -86,6 +95,7 @@ static void applyIA16AuxResultRegs(StringRef Contract,
                         .Case("cx", X86::CX).Case("dx", X86::DX)
                         .Case("si", X86::SI).Case("di", X86::DI)
                         .Case("es", X86::ES)
+                        .Case("ds", X86::DS)
                         .Default(0);
     if (!Reg || llvm::is_contained(Used, Reg) || !Locs[I].isRegLoc() ||
         Locs[I].getValVT() != MVT::i16)
@@ -107,6 +117,7 @@ static SmallVector<MCPhysReg, 6> parseIA16AuxExact(StringRef Contract) {
                         .Case("cx", X86::CX).Case("dx", X86::DX)
                         .Case("si", X86::SI).Case("di", X86::DI)
                         .Case("es", X86::ES)
+                        .Case("ds", X86::DS)
                         .Default(0);
     if (!Reg || llvm::is_contained(Result, Reg))
       report_fatal_error("invalid IA16 aux exact modify contract");
@@ -1088,6 +1099,9 @@ X86TargetLowering::LowerReturn(SDValue Chain, CallingConv::ID CallConv,
 
   bool HasExact = Subtarget.isIA16() &&
                   MF.getFunction().hasFnAttribute("watcom_modify_exact");
+  if (Subtarget.isIA16() && MF.getFunction().hasFnAttribute("watcom_value_regs") &&
+      MF.getFunction().getFnAttribute("watcom_value_regs").getValueAsString().contains("ds"))
+    report_fatal_error("IA16 auxiliary DS result definitions are not implemented");
   if (HasExact) {
     if (!MF.getFunction().hasFnAttribute("watcom_aux") ||
         MF.getFunction().hasFnAttribute("watcom_modify_si"))
@@ -1095,6 +1109,9 @@ X86TargetLowering::LowerReturn(SDValue Chain, CallingConv::ID CallConv,
     (void)parseIA16AuxExact(MF.getFunction()
                                 .getFnAttribute("watcom_modify_exact")
                                 .getValueAsString());
+    if (MF.getFunction().getFnAttribute("watcom_modify_exact")
+            .getValueAsString().contains("ds"))
+      report_fatal_error("IA16 auxiliary DS modify definitions are not implemented");
   }
 
   SmallVector<std::pair<Register, SDValue>, 4> RetVals;
@@ -1471,7 +1488,7 @@ SDValue X86TargetLowering::LowerCallResult(
     const SmallVectorImpl<ISD::InputArg> &Ins, const SDLoc &dl,
     SelectionDAG &DAG, SmallVectorImpl<SDValue> &InVals,
     uint32_t *RegMask, bool IsWatcomValueDX,
-    std::optional<StringRef> WatcomValueRegs) const {
+    std::optional<StringRef> WatcomValueRegs, SDValue RestoreIA16DS) const {
 
   const TargetRegisterInfo *TRI = Subtarget.getRegisterInfo();
   // Assign locations to each value returned by this call.
@@ -1613,6 +1630,10 @@ SDValue X86TargetLowering::LowerCallResult(
     ResultParts.push_back(Val);
   }
 
+  if (RestoreIA16DS) {
+    Chain = DAG.getCopyToReg(Chain, dl, X86::DS, RestoreIA16DS, InGlue);
+    InGlue = Chain.getValue(1);
+  }
   if (!Subtarget.isIA16()) {
     InVals.append(ResultParts.begin(), ResultParts.end());
     return Chain;
@@ -2190,6 +2211,9 @@ SDValue X86TargetLowering::LowerFormalArguments(
   if (Subtarget.isIA16() && F.hasFnAttribute("watcom_parm_regs") &&
       (CallConv != CallingConv::X86_WatCall || IsVarArg))
     report_fatal_error("invalid IA16 aux parameter calling convention");
+  if (Subtarget.isIA16() && F.hasFnAttribute("watcom_parm_regs") &&
+      F.getFnAttribute("watcom_parm_regs").getValueAsString().contains("ds"))
+    report_fatal_error("IA16 auxiliary DS parameter definitions are not implemented");
 
   // Allocate shadow area for Win64.
   if (IsWin64)
@@ -2622,6 +2646,26 @@ X86TargetLowering::LowerCall(TargetLowering::CallLoweringInfo &CLI,
   bool IsIndirectCall = (CB && isa<CallInst>(CB) && CB->isIndirectCall());
   bool IsCFICall = IsIndirectCall && CLI.CFIType;
   const Module *M = MF.getFunction().getParent();
+  bool UsesAuxDS = Subtarget.isIA16() && CB &&
+      ((CB->hasFnAttr("watcom_parm_regs") &&
+        CB->getFnAttr("watcom_parm_regs").getValueAsString().contains("ds")) ||
+       (CB->hasFnAttr("watcom_value_regs") &&
+        CB->getFnAttr("watcom_value_regs").getValueAsString().contains("ds")) ||
+       (CB->hasFnAttr("watcom_modify_exact") &&
+        CB->getFnAttr("watcom_modify_exact").getValueAsString().contains("ds")));
+  if (UsesAuxDS && (!CB->hasFnAttr("watcom_aux") ||
+                    !CB->hasFnAttr("no_caller_saved_registers")))
+    report_fatal_error("invalid IA16 auxiliary DS call contract");
+  if (UsesAuxDS && isa<InvokeInst>(CB))
+    report_fatal_error("IA16 auxiliary DS calls cannot unwind");
+  if (UsesAuxDS && CB->hasFnAttr("watcom_value_regs")) {
+    StringRef Value = CB->getFnAttr("watcom_value_regs").getValueAsString();
+    if (Value.contains("ds") &&
+        (!Value.ends_with(",ds") || !CB->getType()->isPointerTy() ||
+         (CB->getType()->getPointerAddressSpace() != 0 &&
+          CB->getType()->getPointerAddressSpace() != 3)))
+      report_fatal_error("invalid IA16 auxiliary DS result contract");
+  }
 
   // If the indirect call target has the nocf_check attribute, the call needs
   // the NOTRACK prefix. For simplicity just disable tail calls as there are
@@ -3117,11 +3161,23 @@ X86TargetLowering::LowerCall(TargetLowering::CallLoweringInfo &CLI,
 
   // Build a sequence of copy-to-reg nodes chained together with token chain
   // and glue operands which copy the outgoing args into registers.
+  SDValue SavedDS;
+  if (UsesAuxDS) {
+    SavedDS = DAG.getCopyFromReg(Chain, dl, X86::DS, MVT::i16);
+    Chain = SavedDS.getValue(1);
+  }
   SDValue InGlue;
-  for (const auto &[Reg, N] : RegsToPass) {
+  auto CopyArgument = [&](Register Reg, SDValue N) {
     Chain = DAG.getCopyToReg(Chain, dl, Reg, N, InGlue);
     InGlue = Chain.getValue(1);
-  }
+  };
+  for (const auto &[Reg, N] : RegsToPass)
+    if (!UsesAuxDS || Reg != X86::DS)
+      CopyArgument(Reg, N);
+  if (UsesAuxDS)
+    for (const auto &[Reg, N] : RegsToPass)
+      if (Reg == X86::DS)
+        CopyArgument(Reg, N);
 
   bool IsImpCall = false;
   bool IsCFGuardCall = false;
@@ -3410,6 +3466,8 @@ X86TargetLowering::LowerCall(TargetLowering::CallLoweringInfo &CLI,
     }
 
   if (CarryResult) {
+    if (SavedDS)
+      Chain = DAG.getCopyToReg(Chain, dl, X86::DS, SavedDS, InGlue);
     if (CarryKind == "bool") {
       InVals.push_back(DAG.getZExtOrTrunc(CarryResult, dl, Ins[0].VT));
       return Chain;
@@ -3433,7 +3491,7 @@ X86TargetLowering::LowerCall(TargetLowering::CallLoweringInfo &CLI,
                          CB && CB->hasFnAttr("watcom_value_dx"),
                          CB && CB->hasFnAttr("watcom_value_regs")
                              ? std::optional<StringRef>(CB->getFnAttr("watcom_value_regs").getValueAsString())
-                             : std::nullopt);
+                             : std::nullopt, SavedDS);
 }
 
 //===----------------------------------------------------------------------===//
