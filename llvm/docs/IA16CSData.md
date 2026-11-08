@@ -66,6 +66,11 @@ load-relative relocations differently. The runtime is responsible for loading
 code at the physical address implied by its chosen selector and for enabling
 A20 when accessing the HMA.
 
+If a referenced SEGELF companion is associated with primary input sections
+in different output sections, and any of those sections declares fixed layout
+metadata, the link is rejected. Place those primaries in the same output
+section or give them distinct companions so their layout is unambiguous.
+
 This fixed-selector metadata is separate from `ia16_loadds(segment)` and
 `ia16_private_stack(..., segment)`: their linker declaration names a linear
 segment origin processed by `R_386_SEG16`, so an origin of `0x10000` produces

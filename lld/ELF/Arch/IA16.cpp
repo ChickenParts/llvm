@@ -112,6 +112,28 @@ static const OutputSection *getCompanionPrimary(Ctx &ctx, const Symbol &aux) {
   return nullptr;
 }
 
+// A shared SEGELF companion cannot choose between different fixed layouts.
+// Without fixed metadata, retain the ordinary GNU companion arithmetic.
+static bool hasAmbiguousFixedCompanion(Ctx &ctx, const Symbol &aux) {
+  if (!isMZSectionCompanion(aux))
+    return false;
+  const auto *defined = cast<Defined>(&aux);
+  const OutputSection *first = nullptr;
+  bool ambiguous = false, hasFixed = false;
+  for (const InputSectionBase *primary :
+       getIA16SegelfPrimarySections(*defined->section)) {
+    const OutputSection *osec = primary->getOutputSection();
+    if (!osec)
+      continue;
+    if (first && first != osec)
+      ambiguous = true;
+    first = osec;
+    hasFixed |= ctx.symtab->find(("__ia16_selector_" + osec->name).str()) ||
+                ctx.symtab->find(("__ia16_offset_origin_" + osec->name).str());
+  }
+  return ambiguous && hasFixed;
+}
+
 // In an MZ image a section-backed `foo!` companion identifies foo's segment.
 // Its SEG16 value is the physical segment origin, while foo's VMA is already
 // the 16-bit near offset. Absolute companions retain ordinary GNU arithmetic.
@@ -426,6 +448,25 @@ void IA16::relocateAlloc(InputSection &sec, uint8_t *buf) const {
     const Relocation &rel = rels[i];
     if (rel.expr == R_RELAX_HINT)
       continue;
+
+    // SUB16 can be consumed with a preceding R_386_16 below, so validate
+    // that companion here as well as standalone segment relocations.
+    const Relocation *aux = &rel;
+    bool pairedSub = rel.type == R_386_16 && i + 1 < rels.size() &&
+                     rels[i + 1].type == R_386_SUB16 &&
+                     rels[i + 1].offset == rel.offset;
+    if (pairedSub)
+      aux = &rels[i + 1];
+    if ((aux->type == R_386_SUB16 || aux->type == R_386_SUB32 ||
+         aux->type == R_386_SEG16 || aux->type == R_386_SEGRELATIVE) &&
+        aux->sym && hasAmbiguousFixedCompanion(ctx, *aux->sym)) {
+      Err(ctx) << getErrorLoc(ctx, buf + aux->offset)
+               << "ambiguous IA-16 companion with fixed segment layout: "
+               << aux->sym;
+      if (pairedSub)
+        ++i;
+      continue;
+    }
 
     // The NE loader writes selectors; a flat ELF paragraph is never a
     // Windows selector. The NE writer validates and records these sites.
