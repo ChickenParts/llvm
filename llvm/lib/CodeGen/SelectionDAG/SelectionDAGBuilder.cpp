@@ -4495,9 +4495,14 @@ void SelectionDAGBuilder::visitGetElementPtr(const User &I) {
   // element which holds a pointer.
   unsigned AS = Op0->getType()->getScalarType()->getPointerAddressSpace();
   SDValue N = getValue(Op0);
+  SDValue Base = N;
   SDLoc dl = getCurSDLoc();
   auto &TLI = DAG.getTargetLoweringInfo();
   GEPNoWrapFlags NW = cast<GEPOperator>(I).getNoWrapFlags();
+  unsigned IndexBits = DAG.getDataLayout().getIndexSizeInBits(AS);
+  unsigned PointerBits = N.getValueType().getScalarSizeInBits();
+  bool PreserveHighBits =
+      IndexBits < DAG.getDataLayout().getPointerSizeInBits(AS);
 
   // For a vector GEP, keep the prefix scalar as long as possible, then
   // convert any scalars encountered after the first vector operand to vectors.
@@ -4519,10 +4524,11 @@ void SelectionDAGBuilder::visitGetElementPtr(const User &I) {
         // In an inbounds GEP with an offset that is nonnegative even when
         // interpreted as signed, assume there is no unsigned overflow.
         SDNodeFlags Flags;
-        if (NW.hasNoUnsignedWrap() ||
-            (int64_t(Offset) >= 0 && NW.hasNoUnsignedSignedWrap()))
+        if (!PreserveHighBits &&
+            (NW.hasNoUnsignedWrap() ||
+             (int64_t(Offset) >= 0 && NW.hasNoUnsignedSignedWrap())))
           Flags |= SDNodeFlags::NoUnsignedWrap;
-        Flags.setInBounds(NW.isInBounds());
+        Flags.setInBounds(!PreserveHighBits && NW.isInBounds());
 
         N = DAG.getMemBasePlusOffset(
             N, DAG.getConstant(Offset, dl, N.getValueType()), dl, Flags);
@@ -4563,10 +4569,11 @@ void SelectionDAGBuilder::visitGetElementPtr(const User &I) {
         // In an inbounds GEP with an offset that is nonnegative even when
         // interpreted as signed, assume there is no unsigned overflow.
         SDNodeFlags Flags;
-        if (NW.hasNoUnsignedWrap() ||
-            (Offs.isNonNegative() && NW.hasNoUnsignedSignedWrap()))
+        if (!PreserveHighBits &&
+            (NW.hasNoUnsignedWrap() ||
+             (Offs.isNonNegative() && NW.hasNoUnsignedSignedWrap())))
           Flags.setNoUnsignedWrap(true);
-        Flags.setInBounds(NW.isInBounds());
+        Flags.setInBounds(!PreserveHighBits && NW.isInBounds());
 
         OffsVal = DAG.getSExtOrTrunc(OffsVal, dl, N.getValueType());
 
@@ -4596,11 +4603,12 @@ void SelectionDAGBuilder::visitGetElementPtr(const User &I) {
       SDNodeFlags ScaleFlags;
       // The multiplication of an index by the type size does not wrap the
       // pointer index type in a signed sense (mul nsw).
-      ScaleFlags.setNoSignedWrap(NW.hasNoUnsignedSignedWrap());
+      ScaleFlags.setNoSignedWrap(!PreserveHighBits &&
+                                 NW.hasNoUnsignedSignedWrap());
 
       // The multiplication of an index by the type size does not wrap the
       // pointer index type in an unsigned sense (mul nuw).
-      ScaleFlags.setNoUnsignedWrap(NW.hasNoUnsignedWrap());
+      ScaleFlags.setNoUnsignedWrap(!PreserveHighBits && NW.hasNoUnsignedWrap());
 
       if (ElementScalable) {
         EVT VScaleTy = N.getValueType().getScalarType();
@@ -4635,8 +4643,8 @@ void SelectionDAGBuilder::visitGetElementPtr(const User &I) {
       // offset, also interpreted as an unsigned number, does not wrap the
       // pointer index type (add nuw).
       SDNodeFlags AddFlags;
-      AddFlags.setNoUnsignedWrap(NW.hasNoUnsignedWrap());
-      AddFlags.setInBounds(NW.isInBounds());
+      AddFlags.setNoUnsignedWrap(!PreserveHighBits && NW.hasNoUnsignedWrap());
+      AddFlags.setInBounds(!PreserveHighBits && NW.isInBounds());
 
       N = DAG.getMemBasePlusOffset(N, IdxN, dl, AddFlags);
     }
@@ -4645,6 +4653,21 @@ void SelectionDAGBuilder::visitGetElementPtr(const User &I) {
   if (IsVectorGEP && !N.getValueType().isVector()) {
     EVT VT = EVT::getVectorVT(*Context, N.getValueType(), VectorElementCount);
     N = DAG.getSplat(VT, dl, N);
+  }
+
+  // A GEP updates only the low index-width bits of a wider pointer.  Doing
+  // the additions at pointer width is convenient, but must not propagate a
+  // carry or borrow into the remaining bits of the original pointer.
+  if (PreserveHighBits) {
+    if (N.getValueType().isVector() && !Base.getValueType().isVector())
+      Base = DAG.getSplat(N.getValueType(), dl, Base);
+    APInt LowMask = APInt::getLowBitsSet(PointerBits, IndexBits);
+    SDValue Mask = DAG.getConstant(LowMask, dl, N.getValueType());
+    SDValue HighMask = DAG.getConstant(~LowMask, dl, N.getValueType());
+    N = DAG.getNode(
+        ISD::OR, dl, N.getValueType(),
+        DAG.getNode(ISD::AND, dl, N.getValueType(), N, Mask),
+        DAG.getNode(ISD::AND, dl, N.getValueType(), Base, HighMask));
   }
 
   MVT PtrTy = TLI.getPointerTy(DAG.getDataLayout(), AS);
