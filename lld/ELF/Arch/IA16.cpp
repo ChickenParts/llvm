@@ -83,6 +83,35 @@ static bool isMZSegmentCompanion(const Symbol &sym) {
   return sym.getName().ends_with("!") || isMZSectionCompanion(sym);
 }
 
+struct FixedSegmentLayout {
+  uint64_t selector;
+  uint64_t offsetOrigin;
+};
+
+// The script names metadata by the primary output section, not by the
+// companion section which may be placed elsewhere or shared by several inputs.
+static const OutputSection *getCompanionPrimary(Ctx &ctx, const Symbol &aux) {
+  if (isMZSectionCompanion(aux)) {
+    const auto *defined = cast<Defined>(&aux);
+    const OutputSection *result = nullptr;
+    for (const InputSectionBase *primary :
+         getIA16SegelfPrimarySections(*defined->section)) {
+      const OutputSection *candidate = primary->getOutputSection();
+      if (!candidate)
+        continue;
+      if (result && result != candidate)
+        return nullptr;
+      result = candidate;
+    }
+    if (result)
+      return result;
+  }
+  if (aux.getName().ends_with("!") && !aux.isLocal())
+    if (Symbol *primary = ctx.symtab->find(aux.getName().drop_back()))
+      return primary->getOutputSection();
+  return nullptr;
+}
+
 // In an MZ image a section-backed `foo!` companion identifies foo's segment.
 // Its SEG16 value is the physical segment origin, while foo's VMA is already
 // the 16-bit near offset. Absolute companions retain ordinary GNU arithmetic.
@@ -287,6 +316,31 @@ void IA16::relocateAlloc(InputSection &sec, uint8_t *buf) const {
   ArrayRef<Relocation> rels = sec.relocs();
   DenseMap<const Symbol *, uint64_t> syntheticAuxBases;
   DenseMap<const Symbol *, uint64_t> syntheticMZAuxOrigins;
+  DenseMap<const Symbol *, uint64_t> fixedSelectors;
+  DenseMap<const Symbol *, uint64_t> fixedOffsetOrigins;
+
+  bool invalidFixedLayout = false;
+  auto fixedLayout = [&](const OutputSection *osec) -> std::optional<FixedSegmentLayout> {
+    invalidFixedLayout = false;
+    if (!osec)
+      return std::nullopt;
+    Symbol *selector = ctx.symtab->find(("__ia16_selector_" + osec->name).str());
+    Symbol *origin = ctx.symtab->find(("__ia16_offset_origin_" + osec->name).str());
+    if (!selector && !origin)
+      return std::nullopt;
+    auto absolute = [](Symbol *sym) {
+      return sym && sym->isDefined() && !cast<Defined>(sym)->section;
+    };
+    if (!(osec->flags & SHF_ALLOC) || !absolute(selector) ||
+        !absolute(origin) || selector->getVA(ctx) > 0xffff ||
+        origin->getVA(ctx) > 0xffff || ctx.arg.oFormatMZ || ctx.arg.oFormatNE) {
+      Err(ctx) << "invalid or unsupported fixed IA-16 segment layout for "
+               << osec->name;
+      invalidFixedLayout = true;
+      return std::nullopt;
+    }
+    return FixedSegmentLayout{selector->getVA(ctx), origin->getVA(ctx)};
+  };
 
   auto validateSegmentBase = [&](uint8_t *loc, const Symbol &sym,
                                  uint64_t base) {
@@ -376,8 +430,11 @@ void IA16::relocateAlloc(InputSection &sec, uint8_t *buf) const {
     // The NE loader writes selectors; a flat ELF paragraph is never a
     // Windows selector. The NE writer validates and records these sites.
     if (ctx.arg.oFormatNE &&
-        (rel.type == R_386_SEG16 || rel.type == R_386_SEGRELATIVE))
+        (rel.type == R_386_SEG16 || rel.type == R_386_SEGRELATIVE)) {
+      if (rel.sym && isMZSegmentCompanion(*rel.sym))
+        (void)fixedLayout(getCompanionPrimary(ctx, *rel.sym));
       continue;
+    }
 
     if (ctx.arg.oFormatNE && rel.type == R_386_16 && rel.sym &&
         rel.sym->isDefined() && i + 2 < rels.size() &&
@@ -408,6 +465,28 @@ void IA16::relocateAlloc(InputSection &sec, uint8_t *buf) const {
     if (rel.type == R_386_16 && i + 1 < rels.size()) {
       const Relocation &sub = rels[i + 1];
       if (sub.offset == rel.offset && sub.type == R_386_SUB16) {
+        if (rel.sym && sub.sym && isMZSegmentCompanion(*sub.sym)) {
+          std::optional<FixedSegmentLayout> layout =
+              fixedLayout(rel.sym->getOutputSection());
+          if (invalidFixedLayout) {
+            ++i;
+            continue;
+          }
+          if (layout) {
+            uint64_t target = sec.getRelocTargetVA(ctx, rel, p);
+            if (target < layout->offsetOrigin ||
+                target - layout->offsetOrigin > 0xffff || sub.addend != 0) {
+              Err(ctx) << getErrorLoc(ctx, loc)
+                       << "IA-16 offset outside selected segment";
+              ++i;
+              continue;
+            }
+            relocate(loc, rel, target - layout->offsetOrigin);
+            fixedSelectors[sub.sym] = layout->selector;
+            ++i;
+            continue;
+          }
+        }
         // NE selectors have independent offset spaces. Normalize a GNU
         // symbol/symbol! pair to its code or automatic-data segment.
         if (ctx.arg.oFormatNE && rel.sym && rel.sym->isDefined() && sub.sym &&
@@ -475,8 +554,50 @@ void IA16::relocateAlloc(InputSection &sec, uint8_t *buf) const {
     // retain the target section's paragraph base even for local symbols.
     if (rel.type == R_386_32 && i + 1 < rels.size()) {
       const Relocation &sub = rels[i + 1];
-      if (sub.offset == rel.offset && sub.type == R_386_SUB32)
+      if (sub.offset == rel.offset && sub.type == R_386_SUB32) {
+        if (rel.sym && sub.sym && isMZSegmentCompanion(*sub.sym)) {
+          std::optional<FixedSegmentLayout> layout =
+              fixedLayout(rel.sym->getOutputSection());
+          if (invalidFixedLayout) {
+            ++i;
+            continue;
+          }
+          if (layout) {
+            uint64_t target = sec.getRelocTargetVA(ctx, rel, p);
+            if (target < layout->offsetOrigin ||
+                target - layout->offsetOrigin > 0xffff || sub.addend != 0) {
+              Err(ctx) << getErrorLoc(ctx, loc)
+                       << "IA-16 offset outside selected segment";
+              ++i;
+              continue;
+            }
+            fixedOffsetOrigins[sub.sym] = layout->offsetOrigin;
+            fixedSelectors[sub.sym] = layout->selector;
+          }
+        }
         (void)cacheSyntheticAux(rel, sub);
+      }
+    }
+
+    if (rel.type == R_386_SUB32 && rel.sym) {
+      if (auto it = fixedOffsetOrigins.find(rel.sym);
+          it != fixedOffsetOrigins.end()) {
+        relocate(loc, rel, it->second);
+        fixedOffsetOrigins.erase(it);
+        continue;
+      }
+    }
+
+    if ((rel.type == R_386_SUB16 || rel.type == R_386_SUB32) && rel.sym &&
+        isMZSegmentCompanion(*rel.sym)) {
+      std::optional<FixedSegmentLayout> layout =
+          fixedLayout(getCompanionPrimary(ctx, *rel.sym));
+      if (invalidFixedLayout)
+        continue;
+      if (layout) {
+        relocate(loc, rel, layout->offsetOrigin + rel.addend);
+        continue;
+      }
     }
 
     if (rel.sym && (rel.type == R_386_SUB16 || rel.type == R_386_SUB32) &&
@@ -498,6 +619,26 @@ void IA16::relocateAlloc(InputSection &sec, uint8_t *buf) const {
     }
 
     if (rel.type == R_386_SEG16 && rel.sym) {
+      std::optional<uint64_t> fixedSelector;
+      if (auto it = fixedSelectors.find(rel.sym); it != fixedSelectors.end()) {
+        fixedSelector = it->second;
+        fixedSelectors.erase(it);
+      } else if (isMZSegmentCompanion(*rel.sym)) {
+        if (std::optional<FixedSegmentLayout> layout =
+                fixedLayout(getCompanionPrimary(ctx, *rel.sym)))
+          fixedSelector = layout->selector;
+        if (invalidFixedLayout)
+          continue;
+      }
+      if (fixedSelector) {
+        if (rel.addend != 0) {
+          Err(ctx) << getErrorLoc(ctx, loc)
+                   << "addend on fixed IA-16 segment selector";
+          continue;
+        }
+        relocate(loc, rel, *fixedSelector << 4);
+        continue;
+      }
       if (std::optional<uint64_t> origin = resolveMZAuxOrigin(rel)) {
         if (!validateSegmentBase(loc, *rel.sym, *origin))
           continue;
@@ -525,6 +666,48 @@ void IA16::relocateAlloc(InputSection &sec, uint8_t *buf) const {
         continue;
       relocate(loc, rel, *base + rel.addend);
       continue;
+    }
+
+    if (rel.type == R_386_16 && rel.sym && rel.sym->isDefined()) {
+      std::optional<FixedSegmentLayout> layout =
+          fixedLayout(rel.sym->getOutputSection());
+      if (invalidFixedLayout)
+        continue;
+      if (layout) {
+        uint64_t target = sec.getRelocTargetVA(ctx, rel, p);
+        if (target < layout->offsetOrigin ||
+            target - layout->offsetOrigin > 0xffff) {
+          Err(ctx) << getErrorLoc(ctx, loc)
+                   << "IA-16 offset outside selected segment";
+          continue;
+        }
+        relocate(loc, rel, target - layout->offsetOrigin);
+        continue;
+      }
+    }
+
+    if ((rel.type == R_386_PC16 || rel.type == R_386_PC8) && rel.sym &&
+        rel.sym->isDefined() && sec.getOutputSection() &&
+        (sec.getOutputSection()->flags & SHF_EXECINSTR) &&
+        rel.sym->getOutputSection() &&
+        (rel.sym->getOutputSection()->flags & SHF_EXECINSTR)) {
+      std::optional<FixedSegmentLayout> target =
+          fixedLayout(rel.sym->getOutputSection());
+      if (invalidFixedLayout)
+        continue;
+      std::optional<FixedSegmentLayout> source = fixedLayout(sec.getOutputSection());
+      if (invalidFixedLayout)
+        continue;
+      if (target || source) {
+        if (!target || !source || target->selector != source->selector) {
+          Err(ctx) << getErrorLoc(ctx, loc)
+                   << "near IA-16 relocation crosses code selectors";
+          continue;
+        }
+        uint64_t value = sec.getRelocTargetVA(ctx, rel, p);
+        relocate(loc, rel, value + source->offsetOrigin - target->offsetOrigin);
+        continue;
+      }
     }
 
     uint64_t val = SignExtend64(sec.getRelocTargetVA(ctx, rel, p), 32);
