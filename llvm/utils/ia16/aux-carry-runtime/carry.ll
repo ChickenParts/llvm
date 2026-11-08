@@ -1,0 +1,60 @@
+; SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+; LLVM-level acceptance while the C spelling is under development.
+target datalayout = "e-m:e-P1-p:16:16-p1:16:16-p2:16:16-p3:32:16-p4:32:16-p5:16:16-p6:32:16-i16:16:16-i32:16:32-A2-n8:16-S16"
+declare i16 @helper(i16) addrspace(5)
+declare x86_watcallcc i1 @asm_cf_set() addrspace(5) #0
+declare x86_watcallcc i1 @asm_cf_clear() addrspace(5) #0
+declare x86_watcallcc i32 @asm_ax_cf_set() addrspace(5) #1
+declare x86_watcallcc i32 @asm_ax_cf_clear() addrspace(5) #1
+
+define x86_watcallcc i1 @cf_nonleaf(i16 %v) addrspace(5) #0 {
+  %slot = alloca i16, addrspace(2)
+  %h = call addrspace(5) i16 @helper(i16 %v)
+  store volatile i16 %h, ptr addrspace(2) %slot
+  %r = load volatile i16, ptr addrspace(2) %slot
+  %c = icmp ne i16 %r, 0
+  ret i1 %c
+}
+
+define x86_watcallcc i32 @ax_cf_nonleaf(i16 %v, i16 %c) addrspace(5) #1 {
+  %slot = alloca i16, addrspace(2)
+  %h = call addrspace(5) i16 @helper(i16 %c)
+  store volatile i16 %h, ptr addrspace(2) %slot
+  %r = load volatile i16, ptr addrspace(2) %slot
+  %b = and i16 %r, 1
+  %hi = zext i16 %b to i32
+  %shift = shl i32 %hi, 16
+  %lo = zext i16 %v to i32
+  %packed = or i32 %lo, %shift
+  ret i32 %packed
+}
+
+define x86_watcallcc i1 @cf_far(i16 %v) addrspace(6) #0 {
+  %h = call addrspace(5) i16 @helper(i16 %v)
+  %c = icmp ne i16 %h, 0
+  ret i1 %c
+}
+
+define x86_watcallcc i16 @probe_far(i32 %raw) addrspace(5) {
+  %fn = inttoptr i32 %raw to ptr addrspace(6)
+  %c = call x86_watcallcc addrspace(6) i1 %fn() #0
+  %r = zext i1 %c to i16
+  ret i16 %r
+}
+
+define i16 @probe() addrspace(5) {
+  %a = call x86_watcallcc addrspace(5) i1 @asm_cf_set() #0
+  %b = call x86_watcallcc addrspace(5) i1 @asm_cf_clear() #0
+  %c = call x86_watcallcc addrspace(5) i32 @asm_ax_cf_set() #1
+  %d = call x86_watcallcc addrspace(5) i32 @asm_ax_cf_clear() #1
+  %x = xor i1 %b, true
+  %eqc = icmp eq i32 %c, 131071
+  %eqd = icmp eq i32 %d, 65535
+  %ab = and i1 %a, %x
+  %cd = and i1 %eqc, %eqd
+  %ok = and i1 %ab, %cd
+  %ret = zext i1 %ok to i16
+  ret i16 %ret
+}
+attributes #0 = { "no_caller_saved_registers" "watcom_aux" "watcom_value_cf"="bool" }
+attributes #1 = { "no_caller_saved_registers" "watcom_aux" "watcom_value_cf"="axcf" }

@@ -1,0 +1,23 @@
+# IA-16 auxiliary carry ABI runtime
+
+This fixture exercises the internal LLVM carry-result attributes before their
+C pragma interface is enabled. NASM callers invoke nonleaf LLVM definitions
+that return CF alone or AX plus CF, with both carry states and AX=0xffff.
+LLVM callers invoke distinct assembly routines and check the returned values.
+The test includes direct far entry and an indirect far assembly call, as well as
+near calls in each of the five memory models. Three deliberately corrupted
+assembly cases verify that the fixture detects a bad LLVM callee observation,
+a bad assembly carry result, and a bad assembly AX result.
+
+Run an isolated candidate and save the artifacts under `/mnt/build/llvm/`:
+
+```sh
+ruby llvm/utils/ia16/aux-carry-runtime/run.rb \
+  /mnt/build/llvm/path/to/llc /mnt/build/llvm/aux-carry-check
+```
+
+Ninja builds 8086-targeted objects with machine verification at O0, O1, and O2.
+QEMU runs them with a 486 CPU model, as QEMU does not provide an 8086 model.
+The payload runs from one shared code/data/stack segment, so it does not prove
+that separately placed data or stacks work. Native, full LTO and ThinLTO C
+coverage depends on the C interface and remains separate from this fixture.
