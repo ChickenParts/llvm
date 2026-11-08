@@ -3,7 +3,7 @@ bits 16
 cpu 8086
 section .start
 global _start
-extern cf_nonleaf, ax_cf_nonleaf, cf_far, probe, probe_far, exact_impl, exact_far_next, exact_es_clobber, exact_cf
+extern cf_nonleaf, ax_cf_nonleaf, cf_far, probe, probe_far, exact_impl, exact_far_next, exact_es_clobber, exact_cf, exact_identity
 _start:
   cli
   cld
@@ -51,6 +51,14 @@ _start:
   cmp bx, 0x1235
 %else
   cmp bx, 0x1234
+%endif
+  jne fail
+  mov ax, 0x6543
+  call exact_identity
+%ifdef CONTROL_IDENTITY
+  cmp ax, 0x6542
+%else
+  cmp ax, 0x6543
 %endif
   jne fail
   mov ax, 0x2000

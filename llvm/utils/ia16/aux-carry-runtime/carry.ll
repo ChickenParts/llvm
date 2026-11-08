@@ -49,6 +49,10 @@ define x86_watcallcc i16 @exact_impl(i16 %v) addrspace(5) #2 {
   ret i16 %r
 }
 
+define x86_watcallcc i16 @exact_identity(i16 %v) addrspace(5) #6 {
+  ret i16 %v
+}
+
 define x86_watcallcc ptr addrspace(3) @exact_far_next(ptr addrspace(3) %p) addrspace(5) #3 {
   %slot = alloca i16, addrspace(2)
   store volatile i16 1, ptr addrspace(2) %slot
@@ -98,3 +102,4 @@ attributes #2 = { "no_caller_saved_registers" "watcom_aux" "watcom_parm_regs"="b
 attributes #3 = { "no_caller_saved_registers" "watcom_aux" "watcom_parm_regs"="di,es" "watcom_value_regs"="bx,es" "watcom_modify_exact"="bx" }
 attributes #4 = { "no_caller_saved_registers" "watcom_aux" "watcom_modify_exact"="bx" }
 attributes #5 = { "no_caller_saved_registers" "watcom_aux" "watcom_modify_exact"="ax" "watcom_value_cf"="bool" }
+attributes #6 = { "no_caller_saved_registers" "watcom_aux" "watcom_parm_regs"="ax" "watcom_modify_exact"="" }
