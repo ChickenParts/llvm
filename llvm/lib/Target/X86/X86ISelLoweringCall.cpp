@@ -1118,9 +1118,6 @@ X86TargetLowering::LowerReturn(SDValue Chain, CallingConv::ID CallConv,
     (void)parseIA16AuxExact(MF.getFunction()
                                 .getFnAttribute("watcom_modify_exact")
                                 .getValueAsString());
-    if (!HasDSResult && MF.getFunction().getFnAttribute("watcom_modify_exact")
-                            .getValueAsString().contains("ds"))
-      report_fatal_error("IA16 auxiliary DS modify definitions are not implemented");
   }
 
   SmallVector<std::pair<Register, SDValue>, 4> RetVals;
@@ -2232,6 +2229,10 @@ SDValue X86TargetLowering::LowerFormalArguments(
       F.getFnAttribute("watcom_value_regs").getValueAsString().contains("ds") &&
       F.hasFnAttribute("watcom_modify_exact") &&
       !F.getFnAttribute("watcom_modify_exact").getValueAsString().contains("ds");
+  bool HasAuxDSModify = Subtarget.isIA16() && F.hasFnAttribute("watcom_modify_exact") &&
+      F.getFnAttribute("watcom_modify_exact").getValueAsString().contains("ds") &&
+      !(F.hasFnAttribute("watcom_value_regs") &&
+        F.getFnAttribute("watcom_value_regs").getValueAsString().contains("ds"));
   if (HasAuxDSParam) {
     if (!F.hasFnAttribute("watcom_aux") ||
         !F.hasFnAttribute("no_caller_saved_registers") ||
@@ -2241,7 +2242,7 @@ SDValue X86TargetLowering::LowerFormalArguments(
     if (Segment.isValid() && Segment.getValueAsString().empty())
       report_fatal_error("IA16 selected data segment requires a linker symbol");
   }
-  if (HasAuxDSParam || PreserveAuxDSResult)
+  if (HasAuxDSParam || PreserveAuxDSResult || HasAuxDSModify)
     FuncInfo->setIA16AuxDSFrameIndex(MFI.CreateStackObject(2, Align(2), false));
 
   // Allocate shadow area for Win64.
