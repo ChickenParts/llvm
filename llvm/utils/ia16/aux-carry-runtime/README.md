@@ -6,8 +6,11 @@ that return CF alone or AX plus CF, with both carry states and AX=0xffff.
 LLVM callers invoke distinct assembly routines and check the returned values.
 The test includes direct far entry and an indirect far assembly call, as well as
 near calls in each of the five memory models. It checks an exact AX clobber with
-BX preserved in both call directions. Deliberately corrupted assembly cases
-test the carry, AX and exact-preservation observations.
+BX preserved in both call directions. It also calls a far-data-pointer
+definition with a distinct ES, checks the advanced offset and preserved ES,
+and exercises an ES clobber and a volatile stack local in that definition.
+Deliberately corrupted assembly cases test the carry, AX and
+exact-preservation observations.
 
 Run an isolated candidate and save the artifacts under `/mnt/build/llvm/`:
 
