@@ -30,3 +30,34 @@ define i16 @caller() {
 }
 
 attributes #0 = { "watcom_parm_regs"="di,cx,dx" }
+
+declare x86_watcallcc void @six(i16, i16, i16, i16, i16, i16) #1
+
+define void @six_caller() {
+; CHECK-LABEL: six_caller:
+; CHECK-DAG: movw $1, %ax
+; CHECK-DAG: movw $2, %bx
+; CHECK-DAG: movw $3, %cx
+; CHECK-DAG: movw $4, %dx
+; CHECK-DAG: movw $5, %si
+; CHECK-DAG: movw $6, %di
+; CHECK: {{l?callw.*six}}
+  call x86_watcallcc void @six(i16 1, i16 2, i16 3, i16 4, i16 5, i16 6) #1
+  ret void
+}
+attributes #1 = { "watcom_parm_regs"="ax,bx,cx,dx,si,di" }
+
+define x86_watcallcc i16 @six_callee(i16 %a, i16 %b, i16 %c, i16 %d, i16 %e, i16 %f) #1 {
+; CHECK-LABEL: six_callee:
+; CHECK: addw %bx, %ax
+; CHECK: addw %dx, %cx
+; CHECK: addw %cx, %ax
+; CHECK: addw %di, %si
+; CHECK: addw %si, %ax
+  %ab = add i16 %a, %b
+  %abc = add i16 %ab, %c
+  %abcd = add i16 %abc, %d
+  %abcde = add i16 %abcd, %e
+  %result = add i16 %abcde, %f
+  ret i16 %result
+}
