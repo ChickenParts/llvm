@@ -22,7 +22,17 @@ ruby llvm/utils/ia16/aux-ds-call-runtime/run.rb \
   /mnt/build/llvm/path/to/llc /mnt/build/llvm/aux-ds-call-check
 ```
 
+To exercise the C pragma interface in both directions, use the matching
+isolated Clang instead:
+
+```sh
+ruby llvm/utils/ia16/aux-ds-call-runtime/run-c.rb \
+  /mnt/build/llvm/path/to/clang /mnt/build/llvm/aux-ds-c-check
+```
+
+The C fixture also discards a `modify nomemory` result from an assembly
+routine that writes an I/O port; its output confirms the call was retained.
 Ninja builds 8086-targeted objects at O0, O1 and O2 with machine verification.
 QEMU uses its 486 CPU model. The negative cases check the passed segment and
 the caller's DS restoration, entry DS, entry AX, returned CF, and result
-registers. This fixture does not test the C pragma interface or LTO.
+registers. These fixtures do not test LTO.

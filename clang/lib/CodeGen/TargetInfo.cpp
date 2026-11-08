@@ -406,6 +406,16 @@ public:
                         getIA16RawEntryOperandName(CGM, Segment));
       }
     }
+    if (const auto *Contract = FD->getAttr<WatcomParmRegsAttr>()) {
+      if (Contract->getRegisters().split('|').first.contains("+ds")) {
+        if (const auto *LoadDS = FD->getAttr<IA16LoadDSAttr>()) {
+          Fn->addFnAttr("ia16-loadds");
+          if (const Expr *Segment = LoadDS->getSegment())
+            Fn->addFnAttr("ia16-loadds-segment",
+                          getIA16RawEntryOperandName(CGM, Segment));
+        }
+      }
+    }
   }
 };
 } // namespace

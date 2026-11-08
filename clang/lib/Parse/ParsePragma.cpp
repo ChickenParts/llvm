@@ -2513,7 +2513,7 @@ void PragmaGCCScalarStorageOrderHandler::HandlePragma(Preprocessor &PP,
 //   #pragma aux <name> ["<asm-symbol>"] parm routine []
 //       -> routine-stack ABI: all args on stack, routine pops
 //   Register parm and value groups use supported IA-16 word registers,
-//   far-data ES pairs and the CF result extensions validated by Sema.
+//   far-data DS/ES pairs and the CF result extensions validated by Sema.
 //   modify [si], modify exact [...] and modify nomemory are supported.
 //   __parm/__bx/__value/__dx/__modify are accepted as underscored spellings.
 // Recognized-but-unlowered clauses (frame, reverse, loadds, bare nomemory,
@@ -2607,7 +2607,7 @@ void PragmaWatcomAuxHandler::HandlePragma(Preprocessor &PP,
     return B == "ax" || B == "bx" || B == "cx" || B == "dx" || B == "si" ||
            B == "di" || B == "bp" || B == "sp" || B == "al" || B == "ah" ||
            B == "bl" || B == "bh" || B == "cl" || B == "ch" || B == "dl" ||
-           B == "dh" || B == "es" || B == "cf";
+           B == "dh" || B == "es" || B == "ds" || B == "cf";
   };
   auto IsClauseKeyword = [&StripUnderscores](StringRef W) -> bool {
     StringRef B = StripUnderscores(W);
@@ -2837,7 +2837,7 @@ void PragmaWatcomAuxHandler::HandlePragma(Preprocessor &PP,
             return R == "ax" || R == "bx" || R == "cx" || R == "dx" ||
                    R == "si" || R == "di";
           };
-          Valid |= (General(VRegs[0]) || VRegs[0] == "es") &&
+          Valid |= (General(VRegs[0]) || VRegs[0] == "es" || VRegs[0] == "ds") &&
                    General(VRegs[1]) && VRegs[0] != VRegs[1];
         }
         if (!Valid) {
@@ -2997,13 +2997,15 @@ void PragmaWatcomAuxHandler::HandlePragma(Preprocessor &PP,
     for (size_t I = 0; I < ParmGroups.size(); ++I) {
       StringRef Reg = ParmGroups[I];
       GroupOk &= Reg == "ax" || Reg == "bx" || Reg == "cx" ||
-                 Reg == "dx" || Reg == "si" || Reg == "di" || Reg == "es";
+                 Reg == "dx" || Reg == "si" || Reg == "di" || Reg == "es" ||
+                 Reg == "ds";
       for (size_t J = 0; J < I; ++J)
         GroupOk &= ParmGroups[I] != ParmGroups[J];
     }
     for (const auto &Group : ParmSets)
       for (size_t I = 0; I != Group.size(); ++I)
-        if (Group[I] == "es" && !(Group.size() == 2 && I == 0))
+        if ((Group[I] == "es" || Group[I] == "ds") &&
+            !(Group.size() == 2 && I == 0))
           GroupOk = false;
     if (!GroupOk) {
       PP.Diag(AuxLoc, diag::err_pragma_aux_unsupported)
@@ -3068,12 +3070,12 @@ void PragmaWatcomAuxHandler::HandlePragma(Preprocessor &PP,
     for (size_t I = 0; I != ModifyRegs.size(); ++I) {
       StringRef R = ModifyRegs[I];
       bool Valid = R == "ax" || R == "bx" || R == "cx" || R == "dx" ||
-                   R == "si" || R == "di" || R == "es";
+                   R == "si" || R == "di" || R == "es" || R == "ds";
       for (size_t J = 0; J != I; ++J)
         Valid &= ModifyRegs[I] != ModifyRegs[J];
       if (!Valid) {
         PP.Diag(AuxLoc, diag::err_pragma_aux_unsupported)
-            << "exact modify set" << "distinct ax/bx/cx/dx/si/di/es registers are supported";
+            << "exact modify set" << "distinct ax/bx/cx/dx/si/di/ds/es registers are supported";
         return;
       }
     }
