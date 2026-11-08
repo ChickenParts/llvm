@@ -13,10 +13,12 @@
 // MCXE-C: "-cc1"
 // MCXE-C-SAME: "-triple" "x86_64-unknown-raster-mcxe"
 // MCXE-C: "-internal-externc-isystem" "/raster/sdk/include"
+// MCXE-C-NOT: "/raster/sdk/usr/include"
 //
 // POSIX-C: "-cc1"
 // POSIX-C-SAME: "-triple" "x86_64-unknown-raster-mlibc"
 // POSIX-C: "-internal-externc-isystem" "/raster/sdk/include"
+// POSIX-C: "-internal-externc-isystem" "/raster/sdk/usr/include"
 //
 // MCXE-LINK: "ld.lld"
 // MCXE-LINK: "-m" "elf_x86_64"
