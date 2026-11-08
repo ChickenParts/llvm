@@ -34771,29 +34771,86 @@ static SDValue LowerADDRSPACECAST(SDValue Op, SelectionDAG &DAG) {
 
   unsigned DstAS = N->getDestAddressSpace();
 
+  auto SegmentForNearAS = [](unsigned AS) {
+    if (AS == 2)
+      return X86::SS;
+    if (AS == 1 || AS == 5 || AS == 7)
+      return X86::CS;
+    return X86::DS;
+  };
+  auto ConvertNearOffset = [&](SDValue Offset, SDValue SourceSegment,
+                               unsigned DestinationSegment, SDValue IsNull) {
+    SDValue DestSegment = DAG.getCopyFromReg(DAG.getEntryNode(), dl,
+                                             DestinationSegment, MVT::i16);
+    SDValue Delta = DAG.getNode(ISD::SUB, dl, MVT::i16, SourceSegment,
+                                DestSegment);
+    Delta = DAG.getNode(ISD::SHL, dl, MVT::i16, Delta,
+                        DAG.getConstant(4, dl, MVT::i8));
+    SDValue Adjusted = DAG.getNode(ISD::ADD, dl, MVT::i16, Offset, Delta);
+    return DAG.getSelect(dl, MVT::i16, IsNull,
+                         DAG.getConstant(0, dl, MVT::i16), Adjusted);
+  };
+
   // IA-16: near (i16) → far/huge (i32) conversion.
   // Synthesize the source segment from DS (default data), SS (near stack), or
   // CS (code), and keep the offset.
   // AS3 = far data, AS4 = huge data, AS6 = far code.
   if (Src.getValueType() == MVT::i16 && DstVT == MVT::i32 &&
-      (DstAS == 3 || DstAS == 4 || DstAS == 6)) {
+      (DstAS == 3 || DstAS == 4 || DstAS == 6 ||
+       (DAG.getSubtarget<X86Subtarget>().isIA16() && SrcAS == 7 &&
+        (DstAS == 0 || DstAS == 1)))) {
     // Near-code sources use CS; far-code destinations retain their historical
     // CS selection. Near-stack sources use SS, and other data uses DS.
     unsigned SegReg = X86::DS;
-    if (SrcAS == 1 || SrcAS == 5 || DstAS == 6)
+    if (SrcAS == 1 || SrcAS == 5 ||
+        (DAG.getSubtarget<X86Subtarget>().isIA16() && SrcAS == 7) ||
+        DstAS == 6)
       SegReg = X86::CS;
     else if (SrcAS == 2)
       SegReg = X86::SS;
     SDValue Seg = DAG.getCopyFromReg(DAG.getEntryNode(), dl, SegReg, MVT::i16);
+    if (DAG.getSubtarget<X86Subtarget>().isIA16() && SrcAS == 7) {
+      // Address-space casts preserve null even when CS is nonzero.
+      SDValue IsNull = DAG.getSetCC(dl, MVT::i8, Src,
+                                    DAG.getConstant(0, dl, MVT::i16),
+                                    ISD::SETEQ);
+      Seg = DAG.getSelect(dl, MVT::i16, IsNull,
+                          DAG.getConstant(0, dl, MVT::i16), Seg);
+    }
     // Build i32 as a pair of i16: lo=offset, hi=segment
     Op = DAG.getNode(ISD::BUILD_PAIR, dl, MVT::i32, Src, Seg);
   }
   // IA-16: far/huge (i32) → near (i16) conversion.
   // Drop segment, keep offset (extract low 16 bits).
   else if (Src.getValueType() == MVT::i32 && DstVT == MVT::i16 &&
-           (SrcAS == 3 || SrcAS == 4 || SrcAS == 6)) {
-    Op = DAG.getNode(ISD::EXTRACT_ELEMENT, dl, MVT::i16, Src,
-                     DAG.getIntPtrConstant(0, dl));
+           (SrcAS == 3 || SrcAS == 4 || SrcAS == 6 ||
+            (DAG.getSubtarget<X86Subtarget>().isIA16() &&
+             (SrcAS == 0 || SrcAS == 1) &&
+             DstAS == 7))) {
+    SDValue Offset = DAG.getNode(ISD::EXTRACT_ELEMENT, dl, MVT::i16, Src,
+                                 DAG.getIntPtrConstant(0, dl));
+    if (DAG.getSubtarget<X86Subtarget>().isIA16() && DstAS == 7) {
+      SDValue Segment = DAG.getNode(ISD::EXTRACT_ELEMENT, dl, MVT::i16, Src,
+                                    DAG.getIntPtrConstant(1, dl));
+      SDValue IsNull = DAG.getSetCC(dl, MVT::i8, Src,
+                                    DAG.getConstant(0, dl, MVT::i32),
+                                    ISD::SETEQ);
+      Op = ConvertNearOffset(Offset, Segment, X86::CS, IsNull);
+    } else {
+      Op = Offset;
+    }
+  }
+  // A representable LLVM addrspacecast preserves the physical object. The
+  // frontend uses integer conversions instead for an explicit CS-offset
+  // reinterpretation, which intentionally changes the addressed segment.
+  else if (DAG.getSubtarget<X86Subtarget>().isIA16() &&
+           (SrcAS == 7 || DstAS == 7) && Src.getValueType() == MVT::i16 &&
+           DstVT == MVT::i16) {
+    SDValue Segment = DAG.getCopyFromReg(DAG.getEntryNode(), dl,
+                                         SegmentForNearAS(SrcAS), MVT::i16);
+    SDValue IsNull = DAG.getSetCC(dl, MVT::i8, Src,
+                                  DAG.getConstant(0, dl, MVT::i16), ISD::SETEQ);
+    Op = ConvertNearOffset(Src, Segment, SegmentForNearAS(DstAS), IsNull);
   }
   // Existing x86 address space casts (ptr32↔ptr64).
   else if (SrcAS == X86AS::PTR32_UPTR && DstVT == MVT::i64) {

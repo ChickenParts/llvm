@@ -1350,6 +1350,21 @@ public:
       if (!C)
         return nullptr;
       llvm::Type *destTy = ConvertType(E->getType());
+      auto *srcPtr = dyn_cast<llvm::PointerType>(C->getType());
+      auto *dstPtr = dyn_cast<llvm::PointerType>(destTy);
+      if (srcPtr && dstPtr &&
+          CGM.getTarget().getTriple().getArch() == llvm::Triple::ia16) {
+        unsigned srcAS = srcPtr->getAddressSpace();
+        unsigned dstAS = dstPtr->getAddressSpace();
+        if (srcAS != dstAS &&
+            (dstAS == 7 ||
+             (srcAS == 7 &&
+              CGM.getDataLayout().getPointerSizeInBits(dstAS) == 16))) {
+          llvm::Constant *offset = llvm::ConstantExpr::getPtrToInt(
+              C, llvm::Type::getInt16Ty(CGM.getLLVMContext()));
+          return llvm::ConstantExpr::getIntToPtr(offset, destTy);
+        }
+      }
       return CGM.performAddrSpaceCast(C, destTy);
     }
 

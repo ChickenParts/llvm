@@ -96,6 +96,7 @@ public:
       return hasFarCodePointers() ? 32 : 16;
     case 2: // Explicit near data.
     case 5: // Explicit near code.
+    case 7: // CS-relative data offset, independent of the data model.
       return 16;
     case 3: // Explicit far data.
     case 4: // Huge data.
@@ -114,6 +115,7 @@ public:
     case 4:
     case 5:
     case 6:
+    case 7:
       return 16;
     default:
       return IA16TargetInfo::getPointerAlignV(AS);
@@ -147,13 +149,14 @@ public:
       return false;
 
     // AS0 is the model's default data space. AS2, AS3, and AS4 are the
-    // explicit near-stack, far, and huge data representations. The other
+    // explicit near-stack, far, huge, and CS-relative data representations. Other
     // documented IA-16 spaces describe code pointers, not object data.
     switch (toTargetAddressSpace(AS)) {
     case 0:
     case 2:
     case 3:
     case 4:
+    case 7:
       return true;
     default:
       return false;

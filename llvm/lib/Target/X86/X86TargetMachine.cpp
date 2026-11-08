@@ -325,6 +325,9 @@ bool X86TargetMachine::parseMachineFunctionInfo(
 bool X86TargetMachine::isNoopAddrSpaceCast(unsigned SrcAS,
                                            unsigned DestAS) const {
   assert(SrcAS != DestAS && "Expected different address spaces!");
+  if (getTargetTriple().getArch() == Triple::ia16 &&
+      (SrcAS == 7 || DestAS == 7))
+    return false;
   if (getPointerSize(SrcAS) != getPointerSize(DestAS))
     return false;
   return SrcAS < 256 && DestAS < 256;
