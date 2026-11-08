@@ -1,5 +1,20 @@
 # IA16 context-transfer execution regression
 
+For the constant-transfer fast path and dynamic fallback, a Ruby guest-exit
+runner requires Clang, LLD, Ninja, NASM and QEMU:
+
+```sh
+ruby llvm/utils/ia16/context-transfer-runtime/constant.rb \
+  /path/to/build/bin/clang /path/to/build/bin/ld.lld /fresh/constant-report
+```
+
+It uses the resource headers from this source tree and checks destination
+registers, segments, FLAGS normalization, normal and wrapped stack frames, and
+a canary above the final SP. Three positive lanes cover tiny/small at O0/Oz;
+a fourth deliberately changes the canary so the same oracle must reject it.
+The emitted code targets 8086; guest execution uses QEMU's 486 CPU. Guests run
+headless without a deadline, and their ownership and reaping are recorded.
+
 Run against a completed assertions-enabled tool build:
 
 ```sh
