@@ -63,6 +63,19 @@ bool SemaX86::checkIA16FunctionAttributes(FunctionDecl *FD,
       (Previous && (Previous->hasAttr<IA16SaveRegsAttr>() || PreviousCallback));
   const bool HasLoadDS = FD->hasAttr<IA16LoadDSAttr>() ||
                          (Previous && Previous->hasAttr<IA16LoadDSAttr>());
+  auto HasAuxDSParam = [](const FunctionDecl *D) {
+    if (!D)
+      return false;
+    if (const auto *Contract = D->getAttr<WatcomParmRegsAttr>())
+      return Contract->getRegisters().split('|').first.contains("+ds");
+    return false;
+  };
+  bool IsAuxDS = HasAuxDSParam(FD) || HasAuxDSParam(Previous);
+  if (!IsAuxDS && FD->getIdentifier()) {
+    auto It = SemaRef.PendingWatcomAux.find(FD->getIdentifier());
+    IsAuxDS = It != SemaRef.PendingWatcomAux.end() &&
+              StringRef(It->second.Kind).contains("+ds");
+  }
   if (!FD->hasAttr<IA16InterruptService32Attr>() && Previous) {
     if (const auto *Old = Previous->getAttr<IA16InterruptService32Attr>()) {
       auto *Inherited = Old->clone(getASTContext());
@@ -161,7 +174,7 @@ bool SemaX86::checkIA16FunctionAttributes(FunctionDecl *FD,
     Diag(FD->getLocation(), diag::err_ia16_saveregs_requires_far);
     Invalid = true;
   }
-  if (HasLoadDS && !IsInterrupt && !IsCallback) {
+  if (HasLoadDS && !IsInterrupt && !IsCallback && !IsAuxDS) {
     Diag(FD->getLocation(), diag::err_ia16_loadds_requires_handler);
     Invalid = true;
   }

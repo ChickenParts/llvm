@@ -156,6 +156,16 @@ asm_roundtrip:
   mov bx, 0x4567
   ret
 
+global asm_io
+asm_io:
+  push ax
+  mov al, 'I'
+%ifndef CONTROL_NO_IO
+  out 0xe9, al
+%endif
+  pop ax
+  ret
+
 global asm_change_ds
 asm_change_ds:
   push ax

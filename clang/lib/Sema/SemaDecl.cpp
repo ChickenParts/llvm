@@ -17329,6 +17329,18 @@ Decl *Sema::ActOnFinishFunctionBody(Decl *dcl, Stmt *Body, bool IsInstantiation,
   FunctionScopeInfo *FSI = getCurFunction();
   FunctionDecl *FD = dcl ? dcl->getAsFunction() : nullptr;
 
+  if (FD && Body && !FD->isInvalidDecl()) {
+    if (const auto *Contract = FD->getAttr<WatcomParmRegsAttr>()) {
+      if (Contract->getRegisters().split('|').first.contains("+ds") &&
+          !FD->hasAttr<IA16LoadDSAttr>()) {
+        Diag(FD->getLocation(), diag::err_pragma_aux_unsupported)
+            << "DS parameter definition"
+            << "an explicit ia16_loadds resident-data policy is required";
+        FD->setInvalidDecl();
+      }
+    }
+  }
+
   if (FSI->UsesFPIntrin && FD && !FD->hasAttr<StrictFPAttr>())
     FD->addAttr(StrictFPAttr::CreateImplicit(Context));
 
@@ -21944,7 +21956,8 @@ static bool checkIA16AuxExtendedTypes(Sema &S, FunctionDecl *FD, StringRef Kind,
         Valid = true;
       if (Words == 2 && IsFarPointer(T))
         Valid = true;
-      if (Groups[I].contains("es") && !IsFarPointer(T))
+      if ((Groups[I].contains("es") || Groups[I].contains("ds")) &&
+          !IsFarPointer(T))
         Valid = false;
       if (!Valid) {
         S.Diag(Loc, diag::err_pragma_aux_unsupported)
@@ -21968,7 +21981,7 @@ static bool checkIA16AuxExtendedTypes(Sema &S, FunctionDecl *FD, StringRef Kind,
     bool Valid = T->isIntegerType() && Ctx.getTypeSize(T) == 32;
     if (IsFarPointer(T))
       Valid = true;
-    if (Value.contains("es") && !IsFarPointer(T))
+    if ((Value.contains("es") || Value.contains("ds")) && !IsFarPointer(T))
       Valid = false;
     if (!Valid) {
       S.Diag(Loc, diag::err_pragma_aux_unsupported)

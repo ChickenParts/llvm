@@ -7,11 +7,9 @@ https://github.com/ChickenParts/llvm/issues/46.
 
 ## Parking checkpoint
 
-The compatibility work is parked at the bounded small-model slice documented
-below. Keep its regression tests running and fix defects in that slice; full
-Open Watcom replacement remains deferred in #46. Restart expansion when a real
-consumer requires an additional pragma, ABI signature, memory model or runtime
-profile, or when the broader parity work is explicitly prioritized again.
+The historical small-model acceptance slice is documented below. The auxiliary
+register-contract extension adds the forms described in the next section;
+full Open Watcom replacement remains deferred in #46.
 
 The 2026-09-23 closeout corrected ordinary WatCall callee preservation. An
 independent WCC-generated caller keeps a live scalar in DX across a call taking
@@ -27,6 +25,35 @@ WCC `-od` spills the live value and cannot detect this particular violation.
 Positive checks still cover both Watcom optimization settings and LLVM O0/O1/O2.
 
 ## Supported and validated scope
+
+The register-contract extension accepts distinct AX, BX, CX, DX, SI and DI
+parameter words, two-word integer groups such as `[cx dx]`, and far-data
+pairs such as `[es di]`, `[ds si]`, `[es bx]` and `[ds bx]`. Within a pair the
+left register holds the high word. The same general-purpose registers and
+supported two-word pairs may be specified for results. Far-data pairs accept
+`__far` data pointers and default far-data pointers in compact and large
+models; huge pointers and function pointers are rejected.
+
+An assembly callee may receive or return DS. A C definition receiving a DS
+parameter must explicitly select its resident data segment with
+`[[clang::ia16_loadds(segment_symbol)]]`; the bare attribute explicitly selects
+CS as resident DS. The compiler captures the incoming DS before installing the
+resident selector and restores or returns DS at exit. This definition policy
+is an extension to the documented Watcom restrictions. Place the pragma before
+the declaration bearing `ia16_loadds`, or apply the pragma to a prior ordinary
+declaration before the attributed definition. A DS-changing call that can
+unwind is currently rejected.
+
+`modify exact [...]` names the registers that may change; an omitted result
+register is valid only when the returned word satisfies the preservation
+promise. `modify nomemory` is retained as a caller-memory promise without
+asserting that I/O or other hidden side effects are absent; the current LLVM
+memory effects remain conservative. The custom extension `value [cf]` returns
+CF as `_Bool`, and `value [ax cf]` returns an unsigned 32-bit integer with AX
+in bits 0–15, CF in bit 16 and zero in the remaining bits. These spellings are
+not Open Watcom features. Direct calls and definitions have native mixed-C and
+assembly coverage across all five memory models; full and ThinLTO linking
+remain to be qualified.
 
 The acceptance slice uses small-model, near C functions with 16-bit integer
 arguments and results. It also measures bounded nonvariadic `__watcall`
@@ -94,9 +121,9 @@ Watcom compiler-identity macros.
 
 ## Rejected forms and semantic safeguards
 
-Custom BX/BX-CX parameters and DX results require prototypes and exactly
-16-bit integer types. Narrower/wider integers, pointers, floating and aggregate
-values in those explicit pragma registers are rejected. The measured
+Explicit register contracts require prototypes and supported word-sized
+integer or pointer shapes. Floating and aggregate values in those explicit
+pragma registers are rejected. The measured
 `__watcall` extension covers nonvariadic 32-bit integer arguments and the
 bounded 64-bit argument signatures listed above. Other 64-bit
 argument-placement combinations are not certified. Pointers and aggregates
@@ -104,10 +131,9 @@ are not generally included in this claim. The sole pointer exception is the
 small-model nonvariadic `__watcall` far-data-pointer placement described above;
 pointer spill/suffix layouts, huge or far-code pointers, other memory models,
 and aggregates remain uncertified.
-Multi-register pragma argument groups such as `[ax dx]` and `[ax dx bx cx]` are
-rejected; they cannot be interpreted as independent scalar argument slots.
-Empty and `exact` modify sets, other modify registers and pragma assembly
-bodies are outside this slice and diagnosed.
+Two-register pragma groups describe one two-word value; groups with more than
+two registers are rejected. Non-exact modify sets beyond the existing `[si]`
+form and pragma assembly bodies remain outside this slice and are diagnosed.
 
 A custom-register, custom-result or custom-clobber function cannot escape
 through a function pointer: these declaration attributes are not represented
