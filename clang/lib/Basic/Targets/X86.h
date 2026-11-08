@@ -1125,6 +1125,8 @@ class LLVM_LIBRARY_VISIBILITY IA16TargetInfo : public X86TargetInfo {
   std::string IA16MemModel;
 
 public:
+  bool hasBitIntType() const override { return true; }
+
   IA16TargetInfo(const llvm::Triple &Triple, const TargetOptions &Opts)
       : X86TargetInfo(Triple, Opts) {
     IntWidth = IntAlign = 16;
