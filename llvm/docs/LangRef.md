@@ -26634,7 +26634,7 @@ Equivalent to `@llvm.trap` for targets that do not support this behavior.
 ##### Syntax:
 
 ```
-declare void @llvm.stackprotector(ptr <guard>, ptr <slot>)
+declare void @llvm.stackprotector.pN(ptr <guard>, ptr addrspace(N) <slot>)
 ```
 
 ##### Overview:
@@ -26648,7 +26648,10 @@ is placed on the stack before local variables.
 The `llvm.stackprotector` intrinsic requires two pointer arguments.
 The first argument is the value loaded from the stack guard
 `@__stack_chk_guard`. The second variable is an `alloca` that has
-enough space to hold the value of the guard.
+enough space to hold the value of the guard. The intrinsic is overloaded on
+the stack slot pointer address space; for the default address space its name is
+`llvm.stackprotector.p0`. Legacy IR and bitcode using the non-overloaded
+`llvm.stackprotector` name are upgraded when read.
 
 ##### Semantics:
 
