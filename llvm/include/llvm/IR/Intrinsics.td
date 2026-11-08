@@ -1095,7 +1095,7 @@ def int_experimental_noalias_scope_decl
 
 // Stack Protector Intrinsic - The stackprotector intrinsic writes the stack
 // guard to the correct place on the stack frame.
-def int_stackprotector : DefaultAttrsIntrinsic<[], [llvm_ptr_ty, llvm_ptr_ty]>;
+def int_stackprotector : DefaultAttrsIntrinsic<[], [llvm_ptr_ty, llvm_anyptr_ty]>;
 def int_stackguard     : DefaultAttrsIntrinsic<[llvm_ptr_ty], []>;
 
 // A cover for instrumentation based profiling.

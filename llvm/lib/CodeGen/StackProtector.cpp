@@ -596,7 +596,8 @@ static bool CreatePrologue(Function *F, Module *M, Instruction *CheckLoc,
 
   Value *GuardSlot =
       getStackGuard(*TLI, Libcalls, M, B, &SupportsSelectionDAGSP);
-  B.CreateIntrinsic(Intrinsic::stackprotector, {GuardSlot, AI});
+  B.CreateIntrinsic(Intrinsic::stackprotector, {AI->getType()},
+                    {GuardSlot, AI});
   return SupportsSelectionDAGSP;
 }
 
