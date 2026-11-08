@@ -1288,17 +1288,11 @@ X86TargetLowering::LowerReturn(SDValue Chain, CallingConv::ID CallConv,
   }
 
   if (HasCarryResult) {
-    // NEG sets CF exactly when the normalized bit is nonzero. Glue it to
-    // the return and make EFLAGS live so later passes retain the result.
-    // IA16FrameLowering uses a flag-preserving frame-pointer epilogue here.
+    // Keep the bit as a return operand until frame lowering. Machine stack
+    // protector expansion can split this block and clobber flags after DAG
+    // selection, so CF cannot be produced here.
     SDValue Bit = DAG.getZExtOrTrunc(CarryResult, dl, MVT::i16);
-    SmallVector<SDValue, 2> Ops{Bit};
-    if (Glue)
-      Ops.push_back(Glue);
-    SDNode *Neg = DAG.getMachineNode(X86::NEG16r, dl,
-                                     DAG.getVTList(MVT::i16, MVT::Glue), Ops);
-    Glue = SDValue(Neg, 1);
-    RetOps.push_back(DAG.getRegister(X86::EFLAGS, MVT::i16));
+    RetOps.insert(RetOps.begin() + 2, Bit);
   }
 
   RetOps[0] = Chain;  // Update chain.

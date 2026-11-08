@@ -11,6 +11,8 @@ definition with a distinct ES, checks the advanced offset and preserved ES,
 and exercises an ES clobber and a volatile stack local in that definition.
 An exact contract with a CF result tests both carry states across ES restore.
 An exact empty clobber set also tests an AX identity result.
+No-argument exact-empty CF functions test both carry states while checking
+distinct nonzero sentinels in every general-purpose register.
 Deliberately corrupted assembly cases test the carry, AX and
 exact-preservation observations.
 
