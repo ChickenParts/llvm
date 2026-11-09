@@ -79,7 +79,7 @@ for test_file in "${source_tests[@]}"; do
     exit 1
   fi
 done
-tool_targets=(clang lld clang-headers FileCheck not count llvm-nm llvm-ar)
+tool_targets=(clang lld clang-headers FileCheck not count llvm-config llvm-nm llvm-ar)
 for test_file in "${source_tests[@]}"; do
   if grep -Fq '%split-file' "$test_file"; then
     tool_targets+=(split-file)
@@ -88,7 +88,7 @@ for test_file in "${source_tests[@]}"; do
 done
 run_logged clang-lld-and-test-tools-build cmake --build "$BUILD_DIR" \
   --target "${tool_targets[@]}" --parallel 2
-for tool in clang ld.lld FileCheck not count llvm-lit llvm-nm llvm-ar; do
+for tool in clang ld.lld FileCheck not count llvm-config llvm-lit llvm-nm llvm-ar; do
   if [[ ! -x "$BUILD_DIR/bin/$tool" ]]; then
     echo "Required newly built tool missing: $BUILD_DIR/bin/$tool" >&2
     exit 1
