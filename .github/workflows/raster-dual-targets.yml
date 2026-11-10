@@ -24,7 +24,7 @@ jobs:
   build-and-test:
     if: ${{ github.repository == 'ChickenParts/llvm' && github.ref == 'refs/heads/feature/raster-dual-userland-targets' }}
     runs-on: [self-hosted, Linux, X64, foghorn]
-    timeout-minutes: 240
+    timeout-minutes: 360
     steps:
       - name: Preflight isolated build location and host tools
         id: preflight
@@ -38,7 +38,7 @@ jobs:
             echo "::error::Unique run directory already exists: $run_root"
             exit 1
           fi
-          if ! mkdir -p "$run_root/source" "$run_root/build" "$run_root/logs" "$run_root/evidence"; then
+          if ! mkdir -p "$run_root/build" "$run_root/logs" "$run_root/evidence"; then
             echo "::error::Cannot create disposable Foghorn run directory $run_root as $(id -un). No packages or permissions were changed."
             exit 1
           fi
@@ -61,43 +61,60 @@ jobs:
           echo "checkout_path=$checkout_path" >> "$GITHUB_OUTPUT"
           echo "RASTER_CI_RUN_ROOT=$run_root" >> "$GITHUB_ENV"
 
-      - name: Checkout exact feature-branch commit
+      - name: Checkout only Raster target build source at exact commit
         uses: actions/checkout@v5
         with:
           ref: ${{ github.sha }}
           fetch-depth: 1
           persist-credentials: false
           path: ${{ steps.preflight.outputs.checkout_path }}
+          # Avoid fetching/materializing unrelated monorepo projects. The
+          # selected Clang/LLD/target-parser/compiler-rt tests need only these
+          # top-level source components. No shared host checkout is used.
+          sparse-checkout: |
+            llvm
+            clang
+            lld
+            compiler-rt
+            runtimes
+            cmake
+            third-party
+          sparse-checkout-cone-mode: true
 
-      - name: Archive source into the isolated run directory
+      - name: Bind verified sparse source to isolated build run
         shell: bash
         run: |
           set -euo pipefail
           checkout_path="raster-transport-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
           checkout_dir="$GITHUB_WORKSPACE/$checkout_path"
           source_dir="$RASTER_CI_RUN_ROOT/source"
-          archive_log="$RASTER_CI_RUN_ROOT/logs/source-archive.log"
           actual_sha="$(git -C "$checkout_dir" rev-parse HEAD)"
           if [[ "$actual_sha" != "$GITHUB_SHA" ]]; then
             echo "::error::Checkout SHA $actual_sha does not match event SHA $GITHUB_SHA"
             exit 1
           fi
+          test "$(git -C "$checkout_dir" rev-parse --show-toplevel)" = "$checkout_dir"
+          git -C "$checkout_dir" diff --exit-code --quiet HEAD --
+          # Do not spend hours archiving the entire LLVM monorepo into
+          # RUNNER_TEMP. The checkout itself is already a disposable, private
+          # exact-SHA source tree in THIS job. Link it read-only by convention
+          # to the independently isolated build root, never to metachicken.
+          for component in llvm clang lld compiler-rt runtimes cmake third-party; do
+            test -d "$checkout_dir/$component" || {
+              echo "::error::Sparse checkout missing $component"
+              exit 2
+            }
+          done
+          if [[ -e "$source_dir" || -L "$source_dir" ]]; then
+            echo "::error::Unexpected isolated source destination: $source_dir"
+            exit 2
+          fi
+          ln -s "$checkout_dir" "$source_dir"
+          test -f "$source_dir/llvm/CMakeLists.txt"
+          test -f "$source_dir/clang/cmake/caches/RasterBuiltins.cmake"
           printf '%s\n' "$actual_sha" > "$RASTER_CI_RUN_ROOT/evidence/source-sha.txt"
-          printf '%s\n' 'runner_storage=disposable container-local RUNNER_TEMP; no shared /mnt/build/llvm host mount is available' > "$RASTER_CI_RUN_ROOT/evidence/storage-scope.txt"
-          if git -C "$checkout_dir" archive --format=tar "$GITHUB_SHA" 2>"$archive_log" | tar -xf - -C "$source_dir" >>"$archive_log" 2>&1; then
-            printf 'Archived exact commit %s into %s\n' "$actual_sha" "$source_dir"
-          else
-            status=$?
-            echo "::error::Could not archive exact source commit (exit $status)"
-            sed -n '1,100p' "$archive_log" || true
-            tail -n 80 "$archive_log" || true
-            exit "$status"
-          fi
-          if [[ ! -f "$source_dir/llvm/CMakeLists.txt" || ! -f "$source_dir/clang/CMakeLists.txt" ]]; then
-            echo "::error::Archived source tree is incomplete"
-            exit 1
-          fi
-          echo 'The checkout under GITHUB_WORKSPACE is a temporary transport copy; builds use only the archived source under RASTER_CI_RUN_ROOT.'
+          printf '%s\n' 'source_mode=exact_sha_disposable_sparse_checkout; build/logs/evidence isolated in RUNNER_TEMP' > "$RASTER_CI_RUN_ROOT/evidence/storage-scope.txt"
+          printf 'Exact sparse source %s bound to independent build directory %s\n' "$actual_sha" "$RASTER_CI_RUN_ROOT/build"
 
       - name: Build and test both Raster targets and compiler runtimes
         shell: bash
