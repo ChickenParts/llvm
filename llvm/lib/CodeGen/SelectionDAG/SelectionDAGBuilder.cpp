@@ -10075,7 +10075,7 @@ static void patchMatchingInput(const SDISelAsmOperandInfo &OpInfo,
 /// \return The (possibly updated) chain.
 static SDValue getAddressForMemoryInput(SDValue Chain, const SDLoc &Location,
                                         SDISelAsmOperandInfo &OpInfo,
-                                        SelectionDAG &DAG) {
+                                        SelectionDAG &DAG, bool &IsConstantPool) {
   const TargetLowering &TLI = DAG.getTargetLoweringInfo();
 
   // If we don't have an indirect input, put it in the constpool if we can,
@@ -10090,8 +10090,12 @@ static SDValue getAddressForMemoryInput(SDValue Chain, const SDLoc &Location,
   const Value *OpVal = OpInfo.CallOperandVal;
   if (isa<ConstantFP>(OpVal) || isa<ConstantInt>(OpVal) ||
       isa<ConstantVector>(OpVal) || isa<ConstantDataVector>(OpVal)) {
-    OpInfo.CallOperand = DAG.getConstantPool(
-        cast<Constant>(OpVal), TLI.getPointerTy(DAG.getDataLayout()));
+    IsConstantPool = true;
+    // IA16 constant pools are near DS-relative objects even in far-data models.
+    EVT PtrTy = TLI.getTargetMachine().getTargetTriple().getArch() == Triple::ia16
+                    ? EVT(MVT::i16)
+                    : TLI.getPointerTy(DAG.getDataLayout());
+    OpInfo.CallOperand = DAG.getConstantPool(cast<Constant>(OpVal), PtrTy);
     return Chain;
   }
 
@@ -10312,6 +10316,7 @@ namespace {
 
 struct ConstraintDecisionInfo {
   SmallVector<SDISelAsmOperandInfo, 16> ConstraintOperands;
+  SmallVector<bool, 16> ConstantPoolOperands;
   std::vector<SDValue> AsmNodeOperands;
   SDValue Glue, Chain;
   bool HasSideEffect = false;
@@ -10372,6 +10377,7 @@ computeConstraintToUse(ConstraintDecisionInfo &Info, const CallBase &Call,
   SmallVector<StringRef, 4> AsmStrs;
   IA->collectAsmStrs(AsmStrs);
 
+  Info.ConstantPoolOperands.resize(Info.ConstraintOperands.size(), false);
   int OpNo = -1;
   for (SDISelAsmOperandInfo &OpInfo : Info.ConstraintOperands) {
     if (OpInfo.hasArg() || OpInfo.Type == InlineAsm::isOutput)
@@ -10430,8 +10436,11 @@ computeConstraintToUse(ConstraintDecisionInfo &Info, const CallBase &Call,
              "Can only indirectify direct input operands!");
 
       // Memory operands really want the address of the value.
+      bool IsConstantPool = false;
       Info.Chain = getAddressForMemoryInput(Info.Chain, Builder.getCurSDLoc(),
-                                            OpInfo, DAG);
+                                            OpInfo, DAG, IsConstantPool);
+      Info.ConstantPoolOperands[&OpInfo - Info.ConstraintOperands.data()] =
+          IsConstantPool;
 
       // There is no longer a Value* corresponding to this operand.
       OpInfo.CallOperandVal = nullptr;
@@ -10456,7 +10465,8 @@ static bool prepareDAGLevelOperands(ConstraintDecisionInfo &Info,
                                   SDValue Address) {
     if (TLI.getTargetMachine().getTargetTriple().getArch() != Triple::ia16)
       return Address;
-    unsigned AS = DAG.getDataLayout().getAllocaAddrSpace();
+    unsigned AS = Info.ConstantPoolOperands[&OpInfo - Info.ConstraintOperands.data()]
+                      ? 0 : DAG.getDataLayout().getAllocaAddrSpace();
     if (OpInfo.CallOperandVal &&
         OpInfo.CallOperandVal->getType()->isPointerTy()) {
       AS = OpInfo.CallOperandVal->getType()->getPointerAddressSpace();

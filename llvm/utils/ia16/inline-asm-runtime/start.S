@@ -2,6 +2,26 @@
 .text
 .globl _start
 _start:
+  # The boot loader loads code only. Seed the pool and a distinct SS control.
+  movw $42, __pool_start
+  movw $99, %ss:__pool_start
+#ifdef FAR_CODE
+  lcallw $0x1000, $direct_pool
+#else
+  callw direct_pool
+#endif
+  cmpw $42, %ax
+  jne fail
+  movw $77, %ax
+  pushw %ax
+#ifdef FAR_CODE
+  lcallw $0x1000, $direct_spill
+#else
+  callw direct_spill
+#endif
+  addw $2, %sp
+  cmpw $77, %ax
+  jne fail
 #ifdef FAR_CODE
   lcallw $0x1000, $verify
 #else

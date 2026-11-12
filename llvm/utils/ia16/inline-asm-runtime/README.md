@@ -8,6 +8,8 @@ DS `0x4000`. The assembly entry checks the actual far object and an untouched
 DS-relative sentinel. A local C operand exercises the stack segment as well.
 One assembly statement uses two offsets of the same far object, and a separate
 input reads code-segment data through address space 7.
+Direct LLVM IR memory inputs also check a DS-relative constant pool and an
+SS-relative scalar spill, with different values at the same DS and SS offsets.
 With A20 enabled, an AS2 stack pointer at `ffff:0030` is converted to an AS4
 huge pointer; the guest checks that inline assembly writes wrapped physical
 address `0x20` and leaves physical address `0x100020` untouched.

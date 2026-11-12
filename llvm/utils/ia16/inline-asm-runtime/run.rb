@@ -15,7 +15,7 @@ ltos = ENV.fetch('LTO_MODES', 'none full thin').split
 FileUtils.mkdir_p(out)
 
 source = File.expand_path(__dir__)
-inputs = %w[boot.asm fixture.c start.S runtime.ld].map { |f| File.join(source, f) }
+inputs = %w[boot.asm fixture.c start.S runtime.ld direct.ll].map { |f| File.join(source, f) }
 manifest = ["clang #{clang} sha256=#{Digest::SHA256.file(clang).hexdigest}",
             "linker #{linker} sha256=#{Digest::SHA256.file(linker).hexdigest}",
             "objcopy #{objcopy} sha256=#{Digest::SHA256.file(objcopy).hexdigest}"]
@@ -39,6 +39,9 @@ boot = File.join(out, 'boot.bin')
 rules << edge(boot, [inputs[0]], ['nasm', '-f', 'bin', inputs[0], '-o', boot])
 targets << boot
 models.each do |model|
+  model_ir = File.join(out, "#{model}-direct.ll")
+  ir = File.read(inputs[4]).gsub("__IA16_MODEL__", model)
+  File.write(model_ir, ir) unless File.exist?(model_ir) && File.read(model_ir) == ir
   optimizations.each do |opt|
    ltos.each do |lto|
     prefix = File.join(out, "#{model}-#{opt}-#{lto}")
@@ -52,7 +55,9 @@ models.each do |model|
     start_flags = %w[medium large].include?(model) ? ['-DFAR_CODE'] : []
     rules << edge("#{prefix}-start.o", [inputs[2], clang],
                   [*flags, *start_flags, '-c', inputs[2], '-o', "#{prefix}-start.o"])
-    objects = ["#{prefix}-start.o", "#{prefix}-fixture.o"]
+    rules << edge("#{prefix}-direct.o", [model_ir, clang],
+                  [*flags, *lto_flag, "-c", model_ir, "-o", "#{prefix}-direct.o"])
+    objects = ["#{prefix}-start.o", "#{prefix}-fixture.o", "#{prefix}-direct.o"]
     rules << edge("#{prefix}.elf", [*objects, inputs[3], linker],
                   [linker, '-m', 'elf_ia16', '-T', inputs[3], *objects, '-o', "#{prefix}.elf"])
     rules << edge("#{prefix}.text", ["#{prefix}.elf", objcopy],

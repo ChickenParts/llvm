@@ -9,7 +9,7 @@ __ia16_offset_origin_.bss = 0;
 SECTIONS {
  .text 0 : { *(.text .text.*) }
  .farobject 0x3000 : { *(.farobject) }
- .data 0x4000 : { *(.data .data.*) }
+ .data 0x4000 : { __pool_start = .; *(.data .data.*) }
  .bss 0x5000 : { *(.bss .bss.* COMMON) }
  /DISCARD/ : { *(.eh_frame .eh_frame.*) }
 }
