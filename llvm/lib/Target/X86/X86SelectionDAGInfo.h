@@ -58,6 +58,9 @@ enum NodeType : unsigned {
   AESENCWIDE256KL,
   AESDECWIDE256KL,
   LAST_MEMORY_OPCODE = AESDECWIDE256KL,
+
+  /// Legal-width inline-asm address, with an explicit segment register.
+  IA16_ASM_ADDRESS,
 };
 
 } // namespace X86ISD

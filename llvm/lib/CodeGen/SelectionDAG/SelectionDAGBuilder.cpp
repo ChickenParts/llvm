@@ -10450,6 +10450,86 @@ static bool prepareDAGLevelOperands(ConstraintDecisionInfo &Info,
                                     const TargetLowering &TLI,
                                     SelectionDAG &DAG) {
   SDLoc DL = Builder.getCurSDLoc();
+  SDValue MemoryState;
+  SmallVector<Register, 2> MemorySegmentRegs;
+  auto PrepareMemoryAddress = [&](SDISelAsmOperandInfo &OpInfo,
+                                  SDValue Address) {
+    if (TLI.getTargetMachine().getTargetTriple().getArch() != Triple::ia16)
+      return Address;
+    unsigned AS = DAG.getDataLayout().getAllocaAddrSpace();
+    if (OpInfo.CallOperandVal &&
+        OpInfo.CallOperandVal->getType()->isPointerTy()) {
+      AS = OpInfo.CallOperandVal->getType()->getPointerAddressSpace();
+      // Near stack pointers can be cast to the default IR address space.
+      // As with ordinary IA16 loads/stores, their offset still addresses SS.
+      if (AS == 0 && Address.getValueType() == MVT::i16) {
+        const Value *Base = OpInfo.CallOperandVal;
+        while (const auto *GEP = dyn_cast<GEPOperator>(Base))
+          Base = GEP->getPointerOperand();
+        if (const auto *Cast = dyn_cast<AddrSpaceCastOperator>(Base))
+          if (Cast->getSrcAddressSpace() == 2 &&
+              Cast->getDestAddressSpace() == 0) {
+            const Value *StackBase = Cast->getPointerOperand();
+            while (const auto *GEP = dyn_cast<GEPOperator>(StackBase))
+              StackBase = GEP->getPointerOperand();
+            if (const auto *AI = dyn_cast<AllocaInst>(StackBase))
+              if (AI->getAddressSpace() == 2)
+                AS = 2;
+          }
+      }
+    }
+    // IA16 needs the address space while preparing a memory operand, before
+    // the DAG type legalizer sees a potentially 32-bit segmented pointer.
+    // Use the existing target operand-lowering hook with a private constraint
+    // spelling; these are not source-level constraint letters.
+    std::vector<SDValue> Parts;
+    std::string InternalConstraint = "~ia16-memory:" + std::to_string(AS);
+    TLI.LowerAsmOperandForConstraint(Address, InternalConstraint, Parts, DAG);
+    if (Parts.empty() || Parts.size() > 3) {
+      Info.ErrorMsg << "invalid IA16 inline asm memory address";
+      return SDValue();
+    }
+    // A GEP with a 16-bit index into a 32-bit segmented pointer preserves the
+    // high 16 bits. Canonicalize its segment to the base pointer so multiple
+    // memory operands such as p[0] and p[3] can share ES.
+    if (Parts.size() == 3 && OpInfo.CallOperandVal &&
+        DAG.getDataLayout().getPointerSizeInBits(AS) == 32 &&
+        DAG.getDataLayout().getIndexSizeInBits(AS) == 16) {
+      const Value *Base = OpInfo.CallOperandVal;
+      while (const auto *GEP = dyn_cast<GEPOperator>(Base))
+        Base = GEP->getPointerOperand();
+      if (Base != OpInfo.CallOperandVal) {
+        std::vector<SDValue> BaseParts;
+        TLI.LowerAsmOperandForConstraint(Builder.getValue(Base),
+                                         InternalConstraint, BaseParts, DAG);
+        if (BaseParts.size() == 3)
+          Parts[1] = BaseParts[1];
+      }
+    }
+    if (Parts.size() >= 2) {
+      SDValue Reg = Parts.back();
+      if (!isa<RegisterSDNode>(Reg)) {
+        Info.ErrorMsg << "invalid IA16 inline asm segment register";
+        return SDValue();
+      }
+      MemorySegmentRegs.push_back(cast<RegisterSDNode>(Reg)->getReg());
+    }
+    if (Parts.size() == 3) {
+      SDValue Segment = Parts[1];
+      if (MemoryState && MemoryState != Segment) {
+        Info.ErrorMsg << "cannot guarantee a shared segment for far inline "
+                         "asm memory operands";
+        return SDValue();
+      }
+      if (!MemoryState) {
+        MemoryState = Segment;
+        auto Reg = cast<RegisterSDNode>(Parts[2])->getReg();
+        Info.Chain = DAG.getCopyToReg(Info.Chain, DL, Reg, Segment, Info.Glue);
+        Info.Glue = Info.Chain.getValue(1);
+      }
+    }
+    return Parts[0];
+  };
   for (SDISelAsmOperandInfo &OpInfo : Info.ConstraintOperands) {
     // Assign Registers.
     SDISelAsmOperandInfo &RefOpInfo =
@@ -10499,7 +10579,10 @@ static bool prepareDAGLevelOperands(ConstraintDecisionInfo &Info,
         OpFlags.setMemConstraint(ConstraintID);
         Info.AsmNodeOperands.push_back(
             DAG.getTargetConstant(OpFlags, DL, MVT::i32));
-        Info.AsmNodeOperands.push_back(OpInfo.CallOperand);
+        SDValue Address = PrepareMemoryAddress(OpInfo, OpInfo.CallOperand);
+        if (!Address)
+          return true;
+        Info.AsmNodeOperands.push_back(Address);
       } else {
         // Otherwise, this outputs to a register (directly for C_Register /
         // C_RegisterClass, and a target-defined fashion for
@@ -10614,10 +10697,8 @@ static bool prepareDAGLevelOperands(ConstraintDecisionInfo &Info,
         assert((OpInfo.isIndirect ||
                 OpInfo.ConstraintType != TargetLowering::C_Memory) &&
                "Operand must be indirect to be a mem!");
-        assert(InOperandVal.getValueType() ==
-                   TLI.getPointerTy(DAG.getDataLayout()) &&
-               "Memory operands expect pointer values");
-
+        // An indirect operand may use a non-default pointer address space,
+        // whose width need not match the target's default pointer width.
         const InlineAsm::ConstraintCode ConstraintID =
             TLI.getInlineAsmMemConstraint(OpInfo.ConstraintCode);
         assert(ConstraintID != InlineAsm::ConstraintCode::Unknown &&
@@ -10628,11 +10709,21 @@ static bool prepareDAGLevelOperands(ConstraintDecisionInfo &Info,
         ResOpType.setMemConstraint(ConstraintID);
         Info.AsmNodeOperands.push_back(
             DAG.getTargetConstant(ResOpType, DL, MVT::i32));
-        Info.AsmNodeOperands.push_back(InOperandVal);
+        SDValue Address = PrepareMemoryAddress(OpInfo, InOperandVal);
+        if (!Address)
+          return true;
+        Info.AsmNodeOperands.push_back(Address);
         break;
       }
 
       if (OpInfo.ConstraintType == TargetLowering::C_Address) {
+        if (TLI.getTargetMachine().getTargetTriple().getArch() ==
+                Triple::ia16 &&
+            InOperandVal.getValueType() == MVT::i32) {
+          Info.ErrorMsg << "far pointer cannot be represented by the inline "
+                           "asm address constraint 'p'";
+          return true;
+        }
         const InlineAsm::ConstraintCode ConstraintID =
             TLI.getInlineAsmMemConstraint(OpInfo.ConstraintCode);
         assert(ConstraintID != InlineAsm::ConstraintCode::Unknown &&
@@ -10697,6 +10788,18 @@ static bool prepareDAGLevelOperands(ConstraintDecisionInfo &Info,
             InlineAsm::Kind::Clobber, false, 0, DL, DAG, Info.AsmNodeOperands);
       break;
     }
+  }
+
+  if (!MemorySegmentRegs.empty()) {
+    const auto &TRI = *DAG.getMachineFunction().getSubtarget().getRegisterInfo();
+    for (const auto &OpInfo : Info.ConstraintOperands)
+      for (Register Reg : OpInfo.AssignedRegs.Regs)
+        for (Register SegmentReg : MemorySegmentRegs)
+          if (Reg.isPhysical() && TRI.regsOverlap(Reg, SegmentReg)) {
+            Info.ErrorMsg << "inline asm register constraint conflicts with "
+                             "a memory segment register";
+            return true;
+          }
   }
 
   return false;

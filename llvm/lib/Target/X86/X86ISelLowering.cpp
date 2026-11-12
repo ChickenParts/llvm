@@ -65733,6 +65733,49 @@ void X86TargetLowering::LowerAsmOperandForConstraint(SDValue Op,
                                                      StringRef Constraint,
                                                      std::vector<SDValue> &Ops,
                                                      SelectionDAG &DAG) const {
+  // This private token is emitted only by SelectionDAGBuilder, never parsed
+  // from a source constraint. Return the legal-width address, and for a far
+  // address also the value and physical register needed for segment setup.
+  StringRef ASString = Constraint;
+  if (ASString.consume_front("~ia16-memory:")) {
+    unsigned AS = 0;
+    if (!Subtarget.isIA16() || ASString.getAsInteger(10, AS))
+      return;
+    SDLoc DL(Op);
+    SDValue Offset = Op, SegmentValue;
+    unsigned SegmentReg = 0;
+    auto *ASCast = dyn_cast<AddrSpaceCastSDNode>(Op.getNode());
+    if (ASCast && Op.getValueType() == MVT::i32 &&
+        ASCast->getSrcAddressSpace() == 2 &&
+        ASCast->getDestAddressSpace() == 3 &&
+        ASCast->getOperand(0).getValueType() == MVT::i16) {
+      // The stack-to-far conversion pairs this offset with SS. Keep that
+      // segment directly, leaving ES available to another far operand.
+      Offset = ASCast->getOperand(0);
+      SegmentReg = X86::SS;
+    } else if (Op.getValueType() == MVT::i32) {
+      Offset = DAG.getNode(ISD::EXTRACT_ELEMENT, DL, MVT::i16, Op,
+                           DAG.getIntPtrConstant(0, DL));
+      SegmentValue = DAG.getNode(ISD::EXTRACT_ELEMENT, DL, MVT::i16, Op,
+                                 DAG.getIntPtrConstant(1, DL));
+      SegmentReg = X86::ES;
+    } else if (AS == 2) {
+      SegmentReg = X86::SS;
+    } else if (AS == 1 || AS == 5 || AS == 7) {
+      SegmentReg = X86::CS;
+    }
+    SDValue Segment =
+        SegmentReg ? DAG.getRegister(SegmentReg, MVT::i16) : SDValue();
+    Ops.push_back(Segment ? DAG.getNode(X86ISD::IA16_ASM_ADDRESS, DL, MVT::i16,
+                                        Offset, Segment)
+                          : Offset);
+    if (SegmentValue) {
+      Ops.push_back(SegmentValue);
+      Ops.push_back(Segment);
+    } else if (Segment)
+      Ops.push_back(Segment);
+    return;
+  }
   SDValue Result;
   char ConstraintLetter = Constraint[0];
   switch (ConstraintLetter) {

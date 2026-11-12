@@ -7294,6 +7294,22 @@ bool X86DAGToDAGISel::SelectInlineAsmMemoryOperand(
     const SDValue &Op, InlineAsm::ConstraintCode ConstraintID,
     std::vector<SDValue> &OutOps) {
   SDValue Op0, Op1, Op2, Op3, Op4;
+  SDValue Address = Op;
+  SDValue Segment;
+  if (Subtarget->isIA16() && Op.getOpcode() == X86ISD::IA16_ASM_ADDRESS) {
+    Address = Op.getOperand(0);
+    Segment = Op.getOperand(1);
+    // The inline-asm printer cannot directly print IA16 segment-relative
+    // symbol fixups. Materialize far offsets in an encodable address register.
+    if (cast<RegisterSDNode>(Segment)->getReg() == X86::ES) {
+      SDLoc DL(Op);
+      SDValue RC =
+          CurDAG->getTargetConstant(X86::GR16_ADDRRegClassID, DL, MVT::i32);
+      Address = SDValue(CurDAG->getMachineNode(TargetOpcode::COPY_TO_REGCLASS,
+                                               DL, MVT::i16, Address, RC),
+                        0);
+    }
+  }
   switch (ConstraintID) {
   default:
     llvm_unreachable("Unexpected asm memory constraint");
@@ -7302,8 +7318,10 @@ bool X86DAGToDAGISel::SelectInlineAsmMemoryOperand(
   case InlineAsm::ConstraintCode::m: // memory
   case InlineAsm::ConstraintCode::X:
   case InlineAsm::ConstraintCode::p: // address
-    if (!selectAddr(nullptr, Op, Op0, Op1, Op2, Op3, Op4))
+    if (!selectAddr(nullptr, Address, Op0, Op1, Op2, Op3, Op4))
       return true;
+    if (Segment)
+      Op4 = Segment;
     break;
   }
 
