@@ -800,6 +800,10 @@ def NearData     : Predicate<"TM.getCodeModel() == CodeModel::Small ||"
                              "TM.getCodeModel() == CodeModel::Kernel">;
 def IsPIC        : Predicate<"TM.isPositionIndependent()">;
 def IsNotPIC     : Predicate<"!TM.isPositionIndependent()">;
+def HardFloat040 : Predicate<"Subtarget->usesHardFloatABI() && "
+                             "Subtarget->atLeastM68040()">;
+def NotHardFloat040 : Predicate<"!Subtarget->usesHardFloatABI() || "
+                                "!Subtarget->atLeastM68040()">;
 
 // ISA versions
 def IsM68000 : Predicate<"Subtarget->isM68000()">,
