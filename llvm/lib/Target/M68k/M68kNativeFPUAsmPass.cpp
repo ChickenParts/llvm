@@ -47,6 +47,8 @@ public:
 private:
   bool fixInlineAsm(MachineInstr &MI, MachineFunction &MF,
                     const M68kSubtarget &STI);
+  bool materializeArithmetic(MachineInstr &MI, MachineFunction &MF,
+                             const M68kSubtarget &STI);
 };
 } // namespace
 
@@ -180,11 +182,57 @@ bool M68kNativeFPUAsm::runOnMachineFunction(MachineFunction &MF) {
         // pre-incremented iterator that may have been erased.
         I = std::next(MI.getIterator());
       } else {
+        Changed |= materializeArithmetic(MI, MF, STI);
         ++I;
       }
     }
   }
   return Changed;
+}
+
+bool M68kNativeFPUAsm::materializeArithmetic(MachineInstr &MI,
+                                            MachineFunction &MF,
+                                            const M68kSubtarget &STI) {
+  // Rounded register operations narrow the significand but retain the wider
+  // exponent range. Materialize every result at its declared memory width
+  // before it can feed another operation or escape through the ABI.
+  bool IsDouble;
+  switch (MI.getOpcode()) {
+  case M68k::FSADD32fp_fp:
+  case M68k::FSSUB32fp_fp:
+    IsDouble = false;
+    break;
+  case M68k::FDADD64fp_fp:
+  case M68k::FDSUB64fp_fp:
+    IsDouble = true;
+    break;
+  default:
+    return false;
+  }
+  MachineRegisterInfo &MRI = MF.getRegInfo();
+  MachineOperand &Def = MI.getOperand(0);
+  Register Result = Def.getReg();
+  Register Raw = MRI.createVirtualRegister(MRI.getRegClass(Result));
+  Def.setReg(Raw);
+  const TargetInstrInfo &TII = *STI.getInstrInfo();
+  MachineBasicBlock &MBB = *MI.getParent();
+  auto Insert = std::next(MI.getIterator());
+  const DebugLoc DL = MI.getDebugLoc();
+  int FI =
+      MF.getFrameInfo().CreateStackObject(IsDouble ? 8 : 4, Align(4), false);
+  auto Store = BuildMI(MBB, Insert, DL,
+                       TII.get(IsDouble ? M68k::FMOVE64fp_p : M68k::FMOVE32fp_p));
+  M68k::addFrameReference(Store, FI).addReg(Raw);
+  Register SavedFPSR = MRI.createVirtualRegister(&M68k::DR32RegClass);
+  BuildMI(MBB, Insert, DL, TII.get(M68k::FMOVE32d_fpcs), SavedFPSR)
+      .addReg(M68k::FPS);
+  auto Load = BuildMI(MBB, Insert, DL,
+                      TII.get(IsDouble ? M68k::FMOVE64pfp : M68k::FMOVE32pfp),
+                      Result);
+  M68k::addFrameReference(Load, FI);
+  BuildMI(MBB, Insert, DL, TII.get(M68k::FMOVE32fpcs_d), M68k::FPS)
+      .addReg(SavedFPSR);
+  return true;
 }
 
 bool M68kNativeFPUAsm::fixInlineAsm(MachineInstr &MI, MachineFunction &MF,

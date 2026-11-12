@@ -19,15 +19,22 @@ with the default soft-float result convention, which uses integer registers.
 Libraries, including compiler-rt builtins and libm, must be built and selected
 for the same convention as their callers. The standalone `+native-fpu` feature
 continues to use the existing integer-return convention, including on NeXT.
-The Linux hard-float runtime and general arithmetic support are still being
-qualified; selecting the ABI does not by itself supply matching runtime libraries.
+On 68040 and later, Linux hard-float code uses native single- and double-
+precision addition and subtraction. Other binary arithmetic, comparisons, and
+integer conversions retain runtime helper calls. Selecting the ABI does not
+by itself supply matching runtime libraries.
+
+On a physical 68040, denormalized operands to even implemented FPU operations
+raise an unsupported-data-type exception. General IEEE arithmetic therefore
+requires an operating system handler such as Motorola FPSP. QEMU execution
+does not establish that this handler is installed on physical hardware.
 
 With the feature enabled, Clang accepts the `f` inline-assembly constraint for
 scalar `float` and `double` values. The backend allocates FPU registers and
 uses typed single- and double-precision `FMOVE` instructions to transfer values
-between those registers and memory. Binary arithmetic, comparisons, and
-conversions in ordinary C or LLVM IR retain the existing soft-float helper ABI.
-`+native-fpu` does not enable general native arithmetic; existing target
+between those registers and memory. When only `+native-fpu` is selected,
+binary arithmetic, comparisons, and conversions retain the soft-float helper
+ABI. `+native-fpu` alone does not enable general native arithmetic; existing target
 lowering can still use the FPU for supported unary operations such as absolute
 value, negation, and square root.
 
@@ -74,8 +81,7 @@ clang -target m68k-next-nextstep -mcpu=M68040 \
 This feature records the runtime contract and permits those instructions in
 assembly; it does not provide the emulator or verify a particular operating
 system's FPSP exception path. QEMU's M68k CPU model emulates the instructions
-directly. Ordinary binary operations, comparisons, and conversions remain on
-the soft-float helper path in either profile.
+directly.
 
 The feature preserves the NeXTSTEP scalar ABI. Floating-point arguments remain
 on the stack, `float` results use D0, and `double` results use D0:D1. FP0 and

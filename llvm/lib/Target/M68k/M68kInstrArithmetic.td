@@ -1884,7 +1884,7 @@ let Defs = [FPS] in
 class MxFArithBase_FF<dag outs, dag ins, string asm, string rounding,
                       list<dag> patterns>
     : MxInst<outs, ins, asm, patterns> {
-  let Uses = !if(!eq(rounding, ""), [FPC], []);
+  let Uses = [FPC];
 
   let Predicates = !if(!eq(rounding, ""), [AtLeastM68881], [AtLeastM68040]);
 }
@@ -2123,6 +2123,11 @@ defm FADD : MxFBinaryOp<"add", 0b1100010, 0b1100110, 0b0100010>;
 defm FSUB : MxFBinaryOp<"sub", 0b1101000, 0b1101100, 0b0101000>;
 defm FMUL : MxFBinaryOp<"mul", 0b1100011, 0b1100111, 0b0100011>;
 defm FDIV : MxFBinaryOp<"div", 0b1100000, 0b1100100, 0b0100000>;
+
+def : Pat<(fadd f32:$a, f32:$b), (FSADD32fp_fp $a, $b)>;
+def : Pat<(fadd f64:$a, f64:$b), (FDADD64fp_fp $a, $b)>;
+def : Pat<(fsub f32:$a, f32:$b), (FSSUB32fp_fp $a, $b)>;
+def : Pat<(fsub f64:$a, f64:$b), (FDSUB64fp_fp $a, $b)>;
 
 // Scalar source-format arithmetic from an EA is kept MC-only. The normal
 // register-register arithmetic records above describe result rounding, while
