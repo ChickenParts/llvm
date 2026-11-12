@@ -814,6 +814,11 @@ void M68kDAGToDAGISel::Select(SDNode *Node) {
   }
 
   case ISD::GLOBAL_OFFSET_TABLE: {
+    if (MF->getTarget().getCodeModel() == CodeModel::Large &&
+        Subtarget->isTargetELF() && !Subtarget->atLeastM68020()) {
+      ReplaceNode(Node, CurDAG->getMachineNode(M68k::GETGOT32, DL, MVT::i32));
+      return;
+    }
     SDValue GOT = CurDAG->getTargetExternalSymbol(
         "_GLOBAL_OFFSET_TABLE_", MVT::i32, M68kII::MO_GOTPCREL);
     MachineSDNode *Res =

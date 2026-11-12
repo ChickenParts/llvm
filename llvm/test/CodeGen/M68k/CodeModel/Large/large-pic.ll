@@ -17,7 +17,8 @@ define void @test0() nounwind {
 ; CHECK: | %bb.0:                                | %entry
 ; CHECK-NEXT: suba.l	#4, %sp
 ; CHECK-NEXT: movem.l	%a2, (0,%sp)                    | 8-byte Folded Spill
-; CHECK-NEXT: lea	(_GLOBAL_OFFSET_TABLE_@GOTPCREL,%pc), %a0
+; CHECK-NEXT: lea (0,%pc), %a0
+; CHECK-NEXT: adda.l #_GLOBAL_OFFSET_TABLE_@GOTPCREL+4, %a0
 ; CHECK-NEXT: move.l	#dst@GOTOFF, %d0
 ; CHECK-NEXT: move.l	(0,%a0,%d0), %a1
 ; CHECK-NEXT: move.l	#ptr@GOTOFF, %d0
@@ -45,7 +46,8 @@ define void @test1() nounwind {
 ; CHECK: | %bb.0:                                | %entry
 ; CHECK-NEXT: suba.l	#4, %sp
 ; CHECK-NEXT: movem.l	%a2, (0,%sp)                    | 8-byte Folded Spill
-; CHECK-NEXT: lea	(_GLOBAL_OFFSET_TABLE_@GOTPCREL,%pc), %a0
+; CHECK-NEXT: lea (0,%pc), %a0
+; CHECK-NEXT: adda.l #_GLOBAL_OFFSET_TABLE_@GOTPCREL+4, %a0
 ; CHECK-NEXT: move.l	#dst2@GOTOFF, %d0
 ; CHECK-NEXT: move.l	(0,%a0,%d0), %a1
 ; CHECK-NEXT: move.l	#ptr2@GOTOFF, %d0
@@ -87,7 +89,8 @@ define void @test3() nounwind {
 ; CHECK: | %bb.0:                                | %entry
 ; CHECK-NEXT: suba.l	#4, %sp
 ; CHECK-NEXT: movem.l	%a2, (0,%sp)                    | 8-byte Folded Spill
-; CHECK-NEXT: lea	(_GLOBAL_OFFSET_TABLE_@GOTPCREL,%pc), %a0
+; CHECK-NEXT: lea (0,%pc), %a0
+; CHECK-NEXT: adda.l #_GLOBAL_OFFSET_TABLE_@GOTPCREL+4, %a0
 ; CHECK-NEXT: move.l	#pfoo@GOTOFF, %d0
 ; CHECK-NEXT: move.l	(0,%a0,%d0), %a2
 ; CHECK-NEXT: jsr	(afoo@PLT,%pc)
@@ -127,7 +130,8 @@ define void @test5() nounwind {
 ; CHECK: | %bb.0:                                | %entry
 ; CHECK-NEXT: suba.l	#4, %sp
 ; CHECK-NEXT: movem.l	%a2, (0,%sp)                    | 8-byte Folded Spill
-; CHECK-NEXT: lea	(_GLOBAL_OFFSET_TABLE_@GOTPCREL,%pc), %a0
+; CHECK-NEXT: lea (0,%pc), %a0
+; CHECK-NEXT: adda.l #_GLOBAL_OFFSET_TABLE_@GOTPCREL+4, %a0
 ; CHECK-NEXT: move.l	#dst6@GOTOFF, %d0
 ; CHECK-NEXT: move.l	(0,%a0,%d0), %a1
 ; CHECK-NEXT: move.l	#ptr6@GOTOFF, %d0
@@ -154,7 +158,8 @@ define void @test7(i32 %n.u) nounwind {
 ; CHECK-NEXT: cmpi.l	#12, %d0
 ; CHECK-NEXT: bhi	.LBB6_12
 ; CHECK-NEXT: | %bb.1:                                | %entry
-; CHECK-NEXT: lea	(_GLOBAL_OFFSET_TABLE_@GOTPCREL,%pc), %a0
+; CHECK-NEXT: lea (0,%pc), %a0
+; CHECK-NEXT: adda.l #_GLOBAL_OFFSET_TABLE_@GOTPCREL+4, %a0
 ; CHECK-NEXT: lsl.l	#2, %d0
 ; CHECK-NEXT: move.l	#.LJTI6_0@GOTOFF, %d1
 ; CHECK-NEXT: move.l	(0,%a0,%d1), %d1
