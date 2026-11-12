@@ -360,10 +360,14 @@ define i64 @atomic_load_i64_unordered(ptr %a) nounwind {
 ; NO-ATOMIC-PIC-LABEL: atomic_load_i64_unordered:
 ; NO-ATOMIC-PIC:       | %bb.0:
 ; NO-ATOMIC-PIC-NEXT:    suba.l #12, %sp
+; NO-ATOMIC-PIC-NEXT: lea	(0,%pc), %a0
+; NO-ATOMIC-PIC-NEXT: adda.l	#_GLOBAL_OFFSET_TABLE_@GOTPCREL+4, %a0
 ; NO-ATOMIC-PIC-NEXT:    move.l (16,%sp), %d0
 ; NO-ATOMIC-PIC-NEXT:    move.l %d0, (%sp)
 ; NO-ATOMIC-PIC-NEXT:    clr.l (4,%sp)
-; NO-ATOMIC-PIC-NEXT:    jsr (__atomic_load_8@PLT,%pc)
+; NO-ATOMIC-PIC-NEXT: move.l	#__atomic_load_8@GOTOFF, %d0
+; NO-ATOMIC-PIC-NEXT: move.l	(0,%a0,%d0), %a0
+; NO-ATOMIC-PIC-NEXT: jsr	(%a0)
 ; NO-ATOMIC-PIC-NEXT:    adda.l #12, %sp
 ; NO-ATOMIC-PIC-NEXT:    rts
 ;
@@ -404,10 +408,14 @@ define i64 @atomic_load_i64_monotonic(ptr %a) nounwind {
 ; NO-ATOMIC-PIC-LABEL: atomic_load_i64_monotonic:
 ; NO-ATOMIC-PIC:       | %bb.0:
 ; NO-ATOMIC-PIC-NEXT:    suba.l #12, %sp
+; NO-ATOMIC-PIC-NEXT: lea	(0,%pc), %a0
+; NO-ATOMIC-PIC-NEXT: adda.l	#_GLOBAL_OFFSET_TABLE_@GOTPCREL+4, %a0
 ; NO-ATOMIC-PIC-NEXT:    move.l (16,%sp), %d0
 ; NO-ATOMIC-PIC-NEXT:    move.l %d0, (%sp)
 ; NO-ATOMIC-PIC-NEXT:    clr.l (4,%sp)
-; NO-ATOMIC-PIC-NEXT:    jsr (__atomic_load_8@PLT,%pc)
+; NO-ATOMIC-PIC-NEXT: move.l	#__atomic_load_8@GOTOFF, %d0
+; NO-ATOMIC-PIC-NEXT: move.l	(0,%a0,%d0), %a0
+; NO-ATOMIC-PIC-NEXT: jsr	(%a0)
 ; NO-ATOMIC-PIC-NEXT:    adda.l #12, %sp
 ; NO-ATOMIC-PIC-NEXT:    rts
 ;
@@ -448,10 +456,14 @@ define i64 @atomic_load_i64_acquire(ptr %a) nounwind {
 ; NO-ATOMIC-PIC-LABEL: atomic_load_i64_acquire:
 ; NO-ATOMIC-PIC:       | %bb.0:
 ; NO-ATOMIC-PIC-NEXT:    suba.l #12, %sp
+; NO-ATOMIC-PIC-NEXT: lea	(0,%pc), %a0
+; NO-ATOMIC-PIC-NEXT: adda.l	#_GLOBAL_OFFSET_TABLE_@GOTPCREL+4, %a0
 ; NO-ATOMIC-PIC-NEXT:    move.l (16,%sp), %d0
 ; NO-ATOMIC-PIC-NEXT:    move.l %d0, (%sp)
 ; NO-ATOMIC-PIC-NEXT:    move.l #2, (4,%sp)
-; NO-ATOMIC-PIC-NEXT:    jsr (__atomic_load_8@PLT,%pc)
+; NO-ATOMIC-PIC-NEXT: move.l	#__atomic_load_8@GOTOFF, %d0
+; NO-ATOMIC-PIC-NEXT: move.l	(0,%a0,%d0), %a0
+; NO-ATOMIC-PIC-NEXT: jsr	(%a0)
 ; NO-ATOMIC-PIC-NEXT:    adda.l #12, %sp
 ; NO-ATOMIC-PIC-NEXT:    rts
 ;
@@ -492,10 +504,14 @@ define i64 @atomic_load_i64_seq_cst(ptr %a) nounwind {
 ; NO-ATOMIC-PIC-LABEL: atomic_load_i64_seq_cst:
 ; NO-ATOMIC-PIC:       | %bb.0:
 ; NO-ATOMIC-PIC-NEXT:    suba.l #12, %sp
+; NO-ATOMIC-PIC-NEXT: lea	(0,%pc), %a0
+; NO-ATOMIC-PIC-NEXT: adda.l	#_GLOBAL_OFFSET_TABLE_@GOTPCREL+4, %a0
 ; NO-ATOMIC-PIC-NEXT:    move.l (16,%sp), %d0
 ; NO-ATOMIC-PIC-NEXT:    move.l %d0, (%sp)
 ; NO-ATOMIC-PIC-NEXT:    move.l #5, (4,%sp)
-; NO-ATOMIC-PIC-NEXT:    jsr (__atomic_load_8@PLT,%pc)
+; NO-ATOMIC-PIC-NEXT: move.l	#__atomic_load_8@GOTOFF, %d0
+; NO-ATOMIC-PIC-NEXT: move.l	(0,%a0,%d0), %a0
+; NO-ATOMIC-PIC-NEXT: jsr	(%a0)
 ; NO-ATOMIC-PIC-NEXT:    adda.l #12, %sp
 ; NO-ATOMIC-PIC-NEXT:    rts
 ;
@@ -924,6 +940,8 @@ define void @atomic_store_i64_unordered(ptr %a, i64 %val) nounwind {
 ; NO-ATOMIC-PIC-LABEL: atomic_store_i64_unordered:
 ; NO-ATOMIC-PIC:       | %bb.0:
 ; NO-ATOMIC-PIC-NEXT:    suba.l #20, %sp
+; NO-ATOMIC-PIC-NEXT: lea	(0,%pc), %a0
+; NO-ATOMIC-PIC-NEXT: adda.l	#_GLOBAL_OFFSET_TABLE_@GOTPCREL+4, %a0
 ; NO-ATOMIC-PIC-NEXT:    move.l (32,%sp), %d0
 ; NO-ATOMIC-PIC-NEXT:    move.l %d0, (8,%sp)
 ; NO-ATOMIC-PIC-NEXT:    move.l (28,%sp), %d0
@@ -931,7 +949,9 @@ define void @atomic_store_i64_unordered(ptr %a, i64 %val) nounwind {
 ; NO-ATOMIC-PIC-NEXT:    move.l (24,%sp), %d0
 ; NO-ATOMIC-PIC-NEXT:    move.l %d0, (%sp)
 ; NO-ATOMIC-PIC-NEXT:    clr.l (12,%sp)
-; NO-ATOMIC-PIC-NEXT:    jsr (__atomic_store_8@PLT,%pc)
+; NO-ATOMIC-PIC-NEXT: move.l	#__atomic_store_8@GOTOFF, %d0
+; NO-ATOMIC-PIC-NEXT: move.l	(0,%a0,%d0), %a0
+; NO-ATOMIC-PIC-NEXT: jsr	(%a0)
 ; NO-ATOMIC-PIC-NEXT:    adda.l #20, %sp
 ; NO-ATOMIC-PIC-NEXT:    rts
 ;
@@ -984,6 +1004,8 @@ define void @atomic_store_i64_monotonic(ptr %a, i64 %val) nounwind {
 ; NO-ATOMIC-PIC-LABEL: atomic_store_i64_monotonic:
 ; NO-ATOMIC-PIC:       | %bb.0:
 ; NO-ATOMIC-PIC-NEXT:    suba.l #20, %sp
+; NO-ATOMIC-PIC-NEXT: lea	(0,%pc), %a0
+; NO-ATOMIC-PIC-NEXT: adda.l	#_GLOBAL_OFFSET_TABLE_@GOTPCREL+4, %a0
 ; NO-ATOMIC-PIC-NEXT:    move.l (32,%sp), %d0
 ; NO-ATOMIC-PIC-NEXT:    move.l %d0, (8,%sp)
 ; NO-ATOMIC-PIC-NEXT:    move.l (28,%sp), %d0
@@ -991,7 +1013,9 @@ define void @atomic_store_i64_monotonic(ptr %a, i64 %val) nounwind {
 ; NO-ATOMIC-PIC-NEXT:    move.l (24,%sp), %d0
 ; NO-ATOMIC-PIC-NEXT:    move.l %d0, (%sp)
 ; NO-ATOMIC-PIC-NEXT:    clr.l (12,%sp)
-; NO-ATOMIC-PIC-NEXT:    jsr (__atomic_store_8@PLT,%pc)
+; NO-ATOMIC-PIC-NEXT: move.l	#__atomic_store_8@GOTOFF, %d0
+; NO-ATOMIC-PIC-NEXT: move.l	(0,%a0,%d0), %a0
+; NO-ATOMIC-PIC-NEXT: jsr	(%a0)
 ; NO-ATOMIC-PIC-NEXT:    adda.l #20, %sp
 ; NO-ATOMIC-PIC-NEXT:    rts
 ;
@@ -1044,6 +1068,8 @@ define void @atomic_store_i64_release(ptr %a, i64 %val) nounwind {
 ; NO-ATOMIC-PIC-LABEL: atomic_store_i64_release:
 ; NO-ATOMIC-PIC:       | %bb.0:
 ; NO-ATOMIC-PIC-NEXT:    suba.l #20, %sp
+; NO-ATOMIC-PIC-NEXT: lea	(0,%pc), %a0
+; NO-ATOMIC-PIC-NEXT: adda.l	#_GLOBAL_OFFSET_TABLE_@GOTPCREL+4, %a0
 ; NO-ATOMIC-PIC-NEXT:    move.l (32,%sp), %d0
 ; NO-ATOMIC-PIC-NEXT:    move.l %d0, (8,%sp)
 ; NO-ATOMIC-PIC-NEXT:    move.l (28,%sp), %d0
@@ -1051,7 +1077,9 @@ define void @atomic_store_i64_release(ptr %a, i64 %val) nounwind {
 ; NO-ATOMIC-PIC-NEXT:    move.l (24,%sp), %d0
 ; NO-ATOMIC-PIC-NEXT:    move.l %d0, (%sp)
 ; NO-ATOMIC-PIC-NEXT:    move.l #3, (12,%sp)
-; NO-ATOMIC-PIC-NEXT:    jsr (__atomic_store_8@PLT,%pc)
+; NO-ATOMIC-PIC-NEXT: move.l	#__atomic_store_8@GOTOFF, %d0
+; NO-ATOMIC-PIC-NEXT: move.l	(0,%a0,%d0), %a0
+; NO-ATOMIC-PIC-NEXT: jsr	(%a0)
 ; NO-ATOMIC-PIC-NEXT:    adda.l #20, %sp
 ; NO-ATOMIC-PIC-NEXT:    rts
 ;
@@ -1104,6 +1132,8 @@ define void @atomic_store_i64_seq_cst(ptr %a, i64 %val) nounwind {
 ; NO-ATOMIC-PIC-LABEL: atomic_store_i64_seq_cst:
 ; NO-ATOMIC-PIC:       | %bb.0:
 ; NO-ATOMIC-PIC-NEXT:    suba.l #20, %sp
+; NO-ATOMIC-PIC-NEXT: lea	(0,%pc), %a0
+; NO-ATOMIC-PIC-NEXT: adda.l	#_GLOBAL_OFFSET_TABLE_@GOTPCREL+4, %a0
 ; NO-ATOMIC-PIC-NEXT:    move.l (32,%sp), %d0
 ; NO-ATOMIC-PIC-NEXT:    move.l %d0, (8,%sp)
 ; NO-ATOMIC-PIC-NEXT:    move.l (28,%sp), %d0
@@ -1111,7 +1141,9 @@ define void @atomic_store_i64_seq_cst(ptr %a, i64 %val) nounwind {
 ; NO-ATOMIC-PIC-NEXT:    move.l (24,%sp), %d0
 ; NO-ATOMIC-PIC-NEXT:    move.l %d0, (%sp)
 ; NO-ATOMIC-PIC-NEXT:    move.l #5, (12,%sp)
-; NO-ATOMIC-PIC-NEXT:    jsr (__atomic_store_8@PLT,%pc)
+; NO-ATOMIC-PIC-NEXT: move.l	#__atomic_store_8@GOTOFF, %d0
+; NO-ATOMIC-PIC-NEXT: move.l	(0,%a0,%d0), %a0
+; NO-ATOMIC-PIC-NEXT: jsr	(%a0)
 ; NO-ATOMIC-PIC-NEXT:    adda.l #20, %sp
 ; NO-ATOMIC-PIC-NEXT:    rts
 ;
