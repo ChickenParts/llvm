@@ -26,6 +26,8 @@ class CCIfSubtarget<string F, CCAction A>
 /// M68k C return convention.
 def RetCC_M68k_C : CallingConv<[
   CCIfPtr<CCAssignToReg<[A0]>>,
+  CCIfSubtarget<"usesHardFloatABI()",
+                CCIfType<[f32, f64], CCAssignToReg<[FP0]>>>,
   CCIfSubtarget<"usesNativeFPU()",
                 CCIfType<[f32], CCBitConvertToType<i32>>>,
   CCIfSubtarget<"usesNativeFPU()",

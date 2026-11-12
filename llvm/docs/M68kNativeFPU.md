@@ -12,6 +12,16 @@ clang -target m68k-next-nextstep -mcpu=M68040 \
 The feature requires a CPU with a 68881/68882-compatible FPU. It conflicts with
 `-msoft-float`, and the driver does not enable it implicitly.
 
+On Linux, explicitly selecting `-mhard-float` enables native FPU registers and
+the hard-float calling convention: scalar floating arguments are stack-passed,
+while scalar float and double results use FP0. This convention is incompatible
+with the default soft-float result convention, which uses integer registers.
+Libraries, including compiler-rt builtins and libm, must be built and selected
+for the same convention as their callers. The standalone `+native-fpu` feature
+continues to use the existing integer-return convention, including on NeXT.
+The Linux hard-float runtime and general arithmetic support are still being
+qualified; selecting the ABI does not by itself supply matching runtime libraries.
+
 With the feature enabled, Clang accepts the `f` inline-assembly constraint for
 scalar `float` and `double` values. The backend allocates FPU registers and
 uses typed single- and double-precision `FMOVE` instructions to transfer values

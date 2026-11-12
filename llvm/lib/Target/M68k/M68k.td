@@ -62,6 +62,11 @@ def FeatureNativeFPU
   : SubtargetFeature<"native-fpu", "NativeFPU", "true",
                      "Enable native FPU registers for inline assembly">;
 
+def FeatureHardFloatABI
+  : SubtargetFeature<"hard-float-abi", "HardFloatABI", "true",
+                     "Return scalar floating-point values in FP0",
+                     [FeatureNativeFPU]>;
+
 // M68040 and M68060 implement only a subset of the 68881/68882 instruction
 // set. This feature states that a runtime handler will emulate instructions
 // which those CPUs report as unimplemented; it does not claim hardware support.
