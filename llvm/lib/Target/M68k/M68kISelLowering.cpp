@@ -69,12 +69,14 @@ M68kTargetLowering::M68kTargetLowering(const M68kTargetMachine &TM,
     addRegisterClass(MVT::f32, &M68k::FPDR32RegClass);
     addRegisterClass(MVT::f64, &M68k::FPDR64RegClass);
 
-    // Native FPU arithmetic lowering is a separate slice. Keep scalar
-    // arithmetic on its established soft-float helper path for now.
+    // Operations not yet lowered natively use their runtime helpers.
     for (MVT VT : {MVT::f32, MVT::f64})
       setOperationAction({ISD::FADD, ISD::FSUB, ISD::FMUL, ISD::FDIV,
                           ISD::FREM, ISD::FMA},
                          VT, LibCall);
+    if (Subtarget.usesHardFloatABI() && Subtarget.atLeastM68040())
+      for (MVT VT : {MVT::f32, MVT::f64})
+        setOperationAction({ISD::FADD, ISD::FSUB}, VT, Legal);
     // Native register allocation is needed by legacy inline assembly, while
     // ordinary C conversions remain on the established soft-float ABI path.
     // SelectionDAG keys FP_TO_* actions by their integer result type and
