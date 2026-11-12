@@ -59,6 +59,12 @@ def MxSDT_CmpTest : SDTypeProfile<1, 2, [
    /* CCR */ SDTCisVT<0, i8>,
    /* Ops */ SDTCisSameAs<1, 2>
 ]>;
+def MxSDT_FCmp : SDTypeProfile<1, 2, [
+  SDTCisVT<0, i32>, SDTCisFP<1>, SDTCisSameAs<1, 2>
+]>;
+def MxSDT_FSetCC : SDTypeProfile<1, 2, [
+  SDTCisVT<0, i8>, SDTCisVT<1, i8>, SDTCisVT<2, i32>
+]>;
 
 def MxSDT_Cmov : SDTypeProfile<1, 4, [
   /*  ARG */ SDTCisSameAs<0, 1>,
@@ -140,6 +146,8 @@ def MxUMul : SDNode<"M68kISD::UMUL", MxSDT_BiArithCCROut, [SDNPCommutative]>;
 // operand from the destination data register and sets the condition
 // codes according to the result. Immediate always goes first.
 def MxCmp     : SDNode<"M68kISD::CMP", MxSDT_CmpTest>;
+def MxFCmp    : SDNode<"M68kISD::FCMP", MxSDT_FCmp>;
+def MxFSetCC  : SDNode<"M68kISD::FSETCC", MxSDT_FSetCC>;
 
 // M68k bit-test instructions.
 def MxBtst    : SDNode<"M68kISD::BTST", MxSDT_CmpTest>;

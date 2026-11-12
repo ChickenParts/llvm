@@ -2352,6 +2352,31 @@ SDValue M68kTargetLowering::LowerSETCC(SDValue Op, SelectionDAG &DAG) const {
   ISD::CondCode CC = cast<CondCodeSDNode>(Op.getOperand(2))->get();
 
   if (Op0.getValueType().isFloatingPoint()) {
+    if (Subtarget.usesHardFloatABI() && Subtarget.atLeastM68040()) {
+      unsigned FPCC;
+      switch (CC) {
+      case ISD::SETOEQ: case ISD::SETEQ: FPCC = 1; break;
+      case ISD::SETOGT: case ISD::SETGT: FPCC = 2; break;
+      case ISD::SETOGE: case ISD::SETGE: FPCC = 3; break;
+      case ISD::SETOLT: case ISD::SETLT: FPCC = 4; break;
+      case ISD::SETOLE: case ISD::SETLE: FPCC = 5; break;
+      case ISD::SETONE: case ISD::SETNE: FPCC = 6; break;
+      case ISD::SETO: FPCC = 7; break;
+      case ISD::SETUO: FPCC = 8; break;
+      case ISD::SETUEQ: FPCC = 9; break;
+      case ISD::SETUGT: FPCC = 10; break;
+      case ISD::SETUGE: FPCC = 11; break;
+      case ISD::SETULT: FPCC = 12; break;
+      case ISD::SETULE: FPCC = 13; break;
+      case ISD::SETUNE: FPCC = 14; break;
+      default: llvm_unreachable("unexpected floating-point comparison");
+      }
+      // FCMP subtracts the source from the destination for its condition
+      // codes, so place the IR left operand in the destination position.
+      SDValue FPSR = DAG.getNode(M68kISD::FCMP, DL, MVT::i32, Op1, Op0);
+      return DAG.getNode(M68kISD::FSETCC, DL, MVT::i8,
+                         DAG.getConstant(FPCC, DL, MVT::i8), FPSR);
+    }
     // Floating comparisons remain helper calls in the opt-in register mode.
     // In particular, an FPU compare sets FPSR bits, not the integer CCR used
     // by M68kISD::SETCC and the Bcc instructions.
