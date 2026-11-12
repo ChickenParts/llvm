@@ -21,10 +21,18 @@ for the same convention as their callers. The standalone `+native-fpu` feature
 continues to use the existing integer-return convention, including on NeXT.
 On 68040 and later, Linux hard-float code uses native single- and double-
 precision addition, subtraction, square root (when math errno is not required),
-signed 32-bit integer to float/double conversion, and float/double width
-conversion. Other binary arithmetic, comparisons, and integer conversions retain
-runtime helper calls. Selecting the ABI does not by itself supply matching
-runtime libraries.
+ordered and unordered comparisons and branches, 32-bit integer conversions,
+and float/double width conversion. The float-to-integer lowering applies to
+ordinary non-strict conversions; it does not implement strict exception
+semantics. Multiplication and division retain runtime helper calls. Selecting
+the ABI does not by itself supply matching runtime libraries.
+
+An unconditional forced-precision multiply followed by a typed store is not
+enough to implement IEEE multiplication: a subnormal result can be rounded
+twice. For example, multiplying the double bit patterns `1ff29bfd8fd21a01`
+and `2005128dab31988e` under round-to-nearest-even gives the correctly rounded
+subnormal `000c412887e67381`; rounding first to 53 significant bits with an
+extended exponent and then to double gives `000c412887e67382`.
 
 On a physical 68040, denormalized operands to even implemented FPU operations
 raise an unsupported-data-type exception. General IEEE arithmetic therefore
