@@ -42,8 +42,10 @@ The `convert` executable checks signed and unsigned i32 conversions and
 float/double width conversion, including directed rounding, a subnormal input,
 and overflow. The `compare` executable checks ordered and unordered
 comparisons and direct branches. Run `OUTDIR/abi-addsub`, `OUTDIR/sqrt`,
-`OUTDIR/convert`, and `OUTDIR/compare` in a suitable guest; exit status zero
-is success. The fixture
+`OUTDIR/convert`, `OUTDIR/compare`, and `OUTDIR/strict` in a suitable guest;
+exit status zero is success. The strict fixture uses constrained LLVM IR to
+check that unused operations still raise and accrue exception flags. It does
+not qualify enabled traps. The fixture
 calls into libc startup only with integer/pointer ABI
 values, so it
 cannot establish a complete hard-float libc or compiler-rt build.

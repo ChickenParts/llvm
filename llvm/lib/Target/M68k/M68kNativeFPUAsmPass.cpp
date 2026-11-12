@@ -221,12 +221,18 @@ bool M68kNativeFPUAsm::materializeArithmetic(MachineInstr &MI,
   case M68k::FSADD32fp_fp:
   case M68k::FSSUB32fp_fp:
   case M68k::FSSQRT32fp_fp:
+  case M68k::STRICT_FSADD32:
+  case M68k::STRICT_FSSUB32:
+  case M68k::STRICT_FSSQRT32:
   case M68k::FMOVE_SI32_TO_F32:
     IsDouble = false;
     break;
   case M68k::FDADD64fp_fp:
   case M68k::FDSUB64fp_fp:
   case M68k::FDSQRT64fp_fp:
+  case M68k::STRICT_FDADD64:
+  case M68k::STRICT_FDSUB64:
+  case M68k::STRICT_FDSQRT64:
   case M68k::FMOVE_SI32_TO_F64:
     IsDouble = true;
     break;
