@@ -21,9 +21,10 @@ for the same convention as their callers. The standalone `+native-fpu` feature
 continues to use the existing integer-return convention, including on NeXT.
 On 68040 and later, Linux hard-float code uses native single- and double-
 precision addition, subtraction, square root (when math errno is not required),
-and signed 32-bit integer to float/double conversion. Other binary arithmetic,
-comparisons, and integer conversions retain runtime helper calls. Selecting the
-ABI does not by itself supply matching runtime libraries.
+signed 32-bit integer to float/double conversion, and float/double width
+conversion. Other binary arithmetic, comparisons, and integer conversions retain
+runtime helper calls. Selecting the ABI does not by itself supply matching
+runtime libraries.
 
 On a physical 68040, denormalized operands to even implemented FPU operations
 raise an unsupported-data-type exception. General IEEE arithmetic therefore
@@ -37,7 +38,8 @@ between those registers and memory. When only `+native-fpu` is selected,
 binary arithmetic, comparisons, and conversions retain the soft-float helper
 ABI. `+native-fpu` alone does not enable general native arithmetic; existing target
 lowering can still use the FPU for supported unary operations such as absolute
-value, negation, and square root.
+value, negation, and square root. Double-to-float narrowing in this mode uses
+a typed memory conversion; float-to-double widening retains its helper call.
 
 An inline-assembly output constrained to `f` is materialized at its declared
 `float` or `double` width through typed memory. This enforces both the IEEE

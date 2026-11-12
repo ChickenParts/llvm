@@ -90,6 +90,10 @@ M68kTargetLowering::M68kTargetLowering(const M68kTargetMachine &TM,
     for (MVT VT : {MVT::i32, MVT::f32, MVT::i64, MVT::f64})
       setOperationAction(ISD::BITCAST, VT, Expand);
     setOperationAction(ISD::FP_EXTEND, MVT::f64, LibCall);
+    setOperationAction(ISD::FP_ROUND, MVT::f32, Legal);
+    setTruncStoreAction(MVT::f64, MVT::f32, Expand);
+    if (Subtarget.usesHardFloatABI() && Subtarget.atLeastM68040())
+      setOperationAction(ISD::FP_EXTEND, MVT::f64, Legal);
     setLoadExtAction(ISD::EXTLOAD, MVT::f64, MVT::f32, Expand);
 
     // The integer CCR does not reflect the FPU's condition codes. Keep
