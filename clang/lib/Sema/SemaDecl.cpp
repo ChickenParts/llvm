@@ -22275,6 +22275,27 @@ void Sema::ActOnPragmaWatcomAux(void *AuxInfoPtr, SourceLocation PragmaLoc,
     return RD->hasAttr<WatcomAuxAttr>();
   };
 
+  auto FindCodeDistanceConflict =
+      [&](FunctionDecl *Canon) -> std::pair<bool, FunctionDecl *> {
+    FunctionDecl *Near = nullptr;
+    FunctionDecl *Far = nullptr;
+    FunctionDecl *FirstExplicitDistance = nullptr;
+    for (FunctionDecl *RD : Canon->redecls()) {
+      QualType Type = Ctx.getCanonicalType(RD->getType());
+      unsigned AS = Ctx.getTargetAddressSpace(Type.getAddressSpace());
+      if (AS == 5 && !Near) {
+        Near = RD;
+        if (!FirstExplicitDistance)
+          FirstExplicitDistance = RD;
+      } else if (AS == 6 && !Far) {
+        Far = RD;
+        if (!FirstExplicitDistance)
+          FirstExplicitDistance = RD;
+      }
+    }
+    return {Near && Far, FirstExplicitDistance};
+  };
+
   // Apply the convention to every declaration of the function (canonical
   // + redeclarations) so types and call sites stay consistent. Reject a
   // too-late change after a use or an emitted definition instead of
@@ -22282,6 +22303,19 @@ void Sema::ActOnPragmaWatcomAux(void *AuxInfoPtr, SourceLocation PragmaLoc,
   auto ApplyToAllDecls = [&](FunctionDecl *Canon) {
     if (!CheckFormAgainstType(Canon))
       return;
+    // MergeFunctionDecl can reject an explicit near/far mismatch when an aux
+    // pragma was already attached to either declaration. A pragma applied
+    // after the declarations needs the same check here, before it gives all
+    // redeclarations one effective auxiliary ABI.
+    auto [HasCodeDistanceConflict, FirstExplicitDistance] =
+        FindCodeDistanceConflict(Canon);
+    if (HasCodeDistanceConflict) {
+      Diag(PragmaLoc, diag::err_conflicting_types) << Canon;
+      Diag(FirstExplicitDistance->getLocation(),
+           diag::note_previous_declaration);
+      Canon->setInvalidDecl();
+      return;
+    }
     // Identical repeat: already applied, accept silently (even after use).
     bool AllMatch = true;
     for (auto *RD : Canon->redecls()) {
