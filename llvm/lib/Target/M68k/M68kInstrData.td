@@ -1299,6 +1299,18 @@ def FSUB_L_i_FP
 // immediate source forms for other formats, which remain unimplemented here.
 def FMOVE32d_fp_l : MxFMove_EA_FP_MC<"l", 0b000, MxOp32AddrMode_d,
                                       MxEncAddrMode_d<"src">>;
+let isCodeGenOnly = 1 in {
+def FMOVE_SI32_TO_F32 : MxFMove_EA_FP_MC<"l", 0b000, MxOp32AddrMode_d,
+                                         MxEncAddrMode_d<"src">,
+                                         MxOp32AddrMode_fpr>;
+def FMOVE_SI32_TO_F64 : MxFMove_EA_FP_MC<"l", 0b000, MxOp32AddrMode_d,
+                                         MxEncAddrMode_d<"src">,
+                                         MxOp64AddrMode_fpr>;
+}
+let Predicates = [HardFloat040] in {
+  def : Pat<(f32 (sint_to_fp i32:$src)), (FMOVE_SI32_TO_F32 $src)>;
+  def : Pat<(f64 (sint_to_fp i32:$src)), (FMOVE_SI32_TO_F64 $src)>;
+}
 def FMOVE32d_fp_s : MxFMove_EA_FP_MC<"s", 0b001, MxOp32AddrMode_d,
                                       MxEncAddrMode_d<"src">>;
 def FMOVE32fp_d_l : MxFMove_FP_EA_MC<"l", 0b000, MxOp32AddrMode_d,

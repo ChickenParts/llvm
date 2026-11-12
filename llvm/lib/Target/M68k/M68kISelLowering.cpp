@@ -85,6 +85,8 @@ M68kTargetLowering::M68kTargetLowering(const M68kTargetMachine &TM,
       setOperationAction({ISD::FP_TO_SINT, ISD::FP_TO_UINT}, VT, LibCall);
     for (MVT VT : {MVT::i8, MVT::i16, MVT::i32, MVT::i64})
       setOperationAction({ISD::SINT_TO_FP, ISD::UINT_TO_FP}, VT, LibCall);
+    if (Subtarget.usesHardFloatABI() && Subtarget.atLeastM68040())
+      setOperationAction(ISD::SINT_TO_FP, MVT::i32, Legal);
     for (MVT VT : {MVT::i32, MVT::f32, MVT::i64, MVT::f64})
       setOperationAction(ISD::BITCAST, VT, Expand);
     setOperationAction(ISD::FP_EXTEND, MVT::f64, LibCall);
