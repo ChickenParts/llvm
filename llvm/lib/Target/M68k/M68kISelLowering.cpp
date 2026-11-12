@@ -862,7 +862,26 @@ SDValue M68kTargetLowering::LowerCall(TargetLowering::CallLoweringInfo &CLI,
     InGlue = Chain.getValue(1);
   }
 
-  if (Callee->getOpcode() == ISD::GlobalAddress) {
+  // A 68000/68010 cannot reach an arbitrary PIC callee with a PC-relative
+  // call. Materialize its address through a full-width GOT slot instead.
+  const bool FarOldPIC =
+      Subtarget.isTargetELF() && Subtarget.isPositionIndependent() &&
+      !Subtarget.atLeastM68020() &&
+      MF.getTarget().getCodeModel() == CodeModel::Large;
+  if (FarOldPIC && Callee->getOpcode() == ISD::GlobalAddress) {
+    auto *G = cast<GlobalAddressSDNode>(Callee);
+    Callee = LowerGlobalAddress(G->getGlobal(), DL, G->getOffset(), DAG);
+  } else if (FarOldPIC && Callee->getOpcode() == ISD::ExternalSymbol) {
+    auto *S = cast<ExternalSymbolSDNode>(Callee);
+    auto PtrVT = getPointerTy(DAG.getDataLayout());
+    SDValue Offset = DAG.getTargetExternalSymbol(S->getSymbol(), PtrVT,
+                                                 M68kII::MO_GOTOFF);
+    Offset = DAG.getNode(M68kISD::Wrapper, DL, PtrVT, Offset);
+    SDValue Base = DAG.getNode(M68kISD::GLOBAL_BASE_REG, DL, PtrVT);
+    SDValue Addr = DAG.getNode(ISD::ADD, DL, PtrVT, Base, Offset);
+    Callee = DAG.getLoad(PtrVT, DL, DAG.getEntryNode(), Addr,
+                         MachinePointerInfo::getGOT(MF));
+  } else if (Callee->getOpcode() == ISD::GlobalAddress) {
     // If the callee is a GlobalAddress node (quite common, every direct call
     // is) turn it into a TargetGlobalAddress node so that legalize doesn't hack
     // it.
@@ -1678,6 +1697,9 @@ SDValue M68kTargetLowering::getTLSGetAddr(GlobalAddressSDNode *GA,
   SDValue GOT = DAG.getGLOBAL_OFFSET_TABLE(MVT::i32);
   SDValue TGA = DAG.getTargetGlobalAddress(
       GA->getGlobal(), GA, GA->getValueType(0), GA->getOffset(), TargetFlags);
+  if (!Subtarget.atLeastM68020() &&
+      DAG.getTarget().getCodeModel() == CodeModel::Large)
+    TGA = DAG.getNode(M68kISD::Wrapper, SDLoc(GA), MVT::i32, TGA);
   SDValue Arg = DAG.getNode(ISD::ADD, SDLoc(GA), MVT::i32, GOT, TGA);
 
   PointerType *PtrTy = PointerType::get(*DAG.getContext(), 0);
@@ -1703,6 +1725,9 @@ SDValue M68kTargetLowering::LowerTLSLocalDynamic(GlobalAddressSDNode *GA,
   SDValue TGA =
       DAG.getTargetGlobalAddress(GA->getGlobal(), GA, GA->getValueType(0),
                                  GA->getOffset(), M68kII::MO_TLSLD);
+  if (!Subtarget.atLeastM68020() &&
+      DAG.getTarget().getCodeModel() == CodeModel::Large)
+    TGA = DAG.getNode(M68kISD::Wrapper, SDLoc(GA), MVT::i32, TGA);
   return DAG.getNode(ISD::ADD, SDLoc(GA), MVT::i32, TGA, Addr);
 }
 
@@ -1713,6 +1738,9 @@ SDValue M68kTargetLowering::LowerTLSInitialExec(GlobalAddressSDNode *GA,
   SDValue TGA =
       DAG.getTargetGlobalAddress(GA->getGlobal(), GA, GA->getValueType(0),
                                  GA->getOffset(), M68kII::MO_TLSIE);
+  if (!Subtarget.atLeastM68020() &&
+      DAG.getTarget().getCodeModel() == CodeModel::Large)
+    TGA = DAG.getNode(M68kISD::Wrapper, SDLoc(GA), MVT::i32, TGA);
   SDValue Addr = DAG.getNode(ISD::ADD, SDLoc(GA), MVT::i32, TGA, GOT);
   SDValue Offset =
       DAG.getLoad(MVT::i32, SDLoc(GA), DAG.getEntryNode(), Addr,
@@ -1727,6 +1755,9 @@ SDValue M68kTargetLowering::LowerTLSLocalExec(GlobalAddressSDNode *GA,
   SDValue TGA =
       DAG.getTargetGlobalAddress(GA->getGlobal(), GA, GA->getValueType(0),
                                  GA->getOffset(), M68kII::MO_TLSLE);
+  if (!Subtarget.atLeastM68020() &&
+      DAG.getTarget().getCodeModel() == CodeModel::Large)
+    TGA = DAG.getNode(M68kISD::Wrapper, SDLoc(GA), MVT::i32, TGA);
   return DAG.getNode(ISD::ADD, SDLoc(GA), MVT::i32, TGA, Tp);
 }
 
