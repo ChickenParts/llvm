@@ -11,6 +11,12 @@ FN(dlt, double, <) FN(dle, double, <=) FN(dgt, double, >)
 FN(dge, double, >=) FN(deq, double, ==) FN(dne, double, !=)
 __attribute__((noinline)) int fun(float a, float b) { return __builtin_isunordered(a, b); }
 __attribute__((noinline)) int dun(double a, double b) { return __builtin_isunordered(a, b); }
+static volatile int branch_result;
+__attribute__((noinline)) static void branch_yes(void) { branch_result = 1; }
+__attribute__((noinline)) static void branch_no(void) { branch_result = 2; }
+__attribute__((noinline)) static void branch_lt(double a, double b) {
+  if (a < b) branch_yes(); else branch_no();
+}
 int main(void) {
   if (flt(fone.f, ftwo.f) != 1 || fle(fone.f, ftwo.f) != 1 ||
       fgt(fone.f, ftwo.f) || fge(fone.f, ftwo.f) || feq(fone.f, ftwo.f) ||
@@ -28,5 +34,8 @@ int main(void) {
   if (dlt(dnan.f, done.f) || dle(dnan.f, done.f) || dgt(dnan.f, done.f) ||
       dge(dnan.f, done.f) || deq(dnan.f, done.f) || dne(dnan.f, done.f) != 1 ||
       dun(dnan.f, done.f) != 1 || dun(done.f, dtwo.f)) return 6;
+  branch_lt(done.f, dtwo.f); if (branch_result != 1) return 7;
+  branch_lt(dtwo.f, done.f); if (branch_result != 2) return 8;
+  branch_lt(dnan.f, done.f); if (branch_result != 2) return 9;
   return 0;
 }

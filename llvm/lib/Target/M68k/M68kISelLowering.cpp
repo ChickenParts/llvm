@@ -2705,6 +2705,10 @@ SDValue M68kTargetLowering::LowerBRCOND(SDValue Op, SelectionDAG &DAG) const {
     }
   }
 
+  if (Cond.getOpcode() == M68kISD::FSETCC)
+    return DAG.getNode(M68kISD::FBRCOND, DL, MVT::Other, Chain, Dest,
+                       Cond.getOperand(0), Cond.getOperand(1));
+
   // Look pass (and (setcc_carry (cmp ...)), 1).
   if (Cond.getOpcode() == ISD::AND &&
       Cond.getOperand(0).getOpcode() == M68kISD::SETCC_CARRY &&

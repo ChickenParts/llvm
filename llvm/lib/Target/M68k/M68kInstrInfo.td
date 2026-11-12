@@ -78,6 +78,9 @@ def MxSDT_BrCond : SDTypeProfile<0, 3, [
   /* Cond */ SDTCisVT<1, i8>,
   /*  CCR */ SDTCisVT<2, i8>
 ]>;
+def MxSDT_FBrCond : SDTypeProfile<0, 3, [
+  SDTCisVT<0, OtherVT>, SDTCisVT<1, i8>, SDTCisVT<2, i32>
+]>;
 
 def MxSDT_SetCC : SDTypeProfile<1, 2, [
   /* BOOL */ SDTCisVT<0, i8>,
@@ -163,6 +166,7 @@ def MxCmov    : SDNode<"M68kISD::CMOV",        MxSDT_Cmov>;
 // condition code, and operand 3 is the flag operand produced by a CMP
 // or TEST instruction.
 def MxBrCond  : SDNode<"M68kISD::BRCOND",      MxSDT_BrCond, [SDNPHasChain]>;
+def MxFBrCond : SDNode<"M68kISD::FBRCOND", MxSDT_FBrCond, [SDNPHasChain]>;
 
 // M68k SetCC. Operand 0 is condition code, and operand 1 is the CCR
 // operand, usually produced by a CMP instruction.
