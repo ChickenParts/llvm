@@ -20,7 +20,8 @@ Libraries, including compiler-rt builtins and libm, must be built and selected
 for the same convention as their callers. The standalone `+native-fpu` feature
 continues to use the existing integer-return convention, including on NeXT.
 On 68040 and later, Linux hard-float code uses native single- and double-
-precision addition and subtraction. Other binary arithmetic, comparisons, and
+precision addition, subtraction, and square root (when math errno is not
+required). Other binary arithmetic, comparisons, and
 integer conversions retain runtime helper calls. Selecting the ABI does not
 by itself supply matching runtime libraries.
 

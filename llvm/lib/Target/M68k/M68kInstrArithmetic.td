@@ -1940,15 +1940,21 @@ defm FNEG : MxFUnaryOp<"neg", 0b1011010, 0b1011110, 0b0011010>;
 defm FSQRT : MxFUnaryOp<"sqrt", 0b1000001, 0b1000101, 0b0000100>;
 
 // These operations have direct native 68040 FPU instructions. Values in the
-// scalar FP register classes use the extended-register opmode so FNEG remains
-// an exact sign operation and FABS/FSQRT do not introduce an extra rounding
-// step.
+// scalar FP register classes use the extended-register opmode for the exact
+// sign operations. Linux hard-float square roots select the 040's explicit
+// precision and are materialized through typed memory by the FPU pass.
 def : Pat<(fneg f32:$src), (FNEG32fp_fp $src)>;
 def : Pat<(fneg f64:$src), (FNEG64fp_fp $src)>;
 def : Pat<(fabs f32:$src), (FABS32fp_fp $src)>;
 def : Pat<(fabs f64:$src), (FABS64fp_fp $src)>;
-def : Pat<(fsqrt f32:$src), (FSQRT32fp_fp $src)>;
-def : Pat<(fsqrt f64:$src), (FSQRT64fp_fp $src)>;
+let Predicates = [NotHardFloat040] in {
+  def : Pat<(fsqrt f32:$src), (FSQRT32fp_fp $src)>;
+  def : Pat<(fsqrt f64:$src), (FSQRT64fp_fp $src)>;
+}
+let Predicates = [HardFloat040] in {
+  def : Pat<(fsqrt f32:$src), (FSSQRT32fp_fp $src)>;
+  def : Pat<(fsqrt f64:$src), (FDSQRT64fp_fp $src)>;
+}
 
 // Native FPSP uses FABS.X with an indirect memory source. Add the missing
 // decoder form while leaving the existing register code-generation records

@@ -200,10 +200,12 @@ bool M68kNativeFPUAsm::materializeArithmetic(MachineInstr &MI,
   switch (MI.getOpcode()) {
   case M68k::FSADD32fp_fp:
   case M68k::FSSUB32fp_fp:
+  case M68k::FSSQRT32fp_fp:
     IsDouble = false;
     break;
   case M68k::FDADD64fp_fp:
   case M68k::FDSUB64fp_fp:
+  case M68k::FDSQRT64fp_fp:
     IsDouble = true;
     break;
   default:

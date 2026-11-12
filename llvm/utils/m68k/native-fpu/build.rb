@@ -17,12 +17,16 @@ File.write(File.join(out, 'build.ninja'), <<~NINJA)
   flags = --target=m68k-linux-gnu --sysroot=$sysroot -mcpu=M68040 -mhard-float -malign-int -mcmodel=large -O2 -fno-stack-protector
   rule cc
     command = $cc $flags -fPIC -c $in -o $out
+  rule cc_sqrt
+    command = $cc $flags -fno-math-errno -fPIC -c $in -o $out
   rule link
     command = $cc $flags --ld-path=$ld -Wl,-m,m68kchickenos -nostdlib -no-pie -Wl,--dynamic-linker,/lib/ld.so -Wl,-rpath,/usr/lib #{crt1} $in -L$libcdir -Wl,-rpath-link,$libcdir -lc -o $out
   build ops.o: cc #{src}/ops.c
   build main.o: cc #{src}/main.c
   build oracle.o: cc #{src}/oracle.S
+  build sqrt.o: cc_sqrt #{src}/sqrt.c
   build abi-addsub: link ops.o main.o oracle.o
-  default abi-addsub
+  build sqrt: link sqrt.o
+  default abi-addsub sqrt
 NINJA
 abort 'Ninja build failed' unless system('ninja', '-C', out)
