@@ -26,9 +26,11 @@ File.write(File.join(out, 'build.ninja'), <<~NINJA)
   build oracle.o: cc #{src}/oracle.S
   build sqrt.o: cc_sqrt #{src}/sqrt.c
   build convert.o: cc #{src}/convert.c
+  build compare.o: cc #{src}/compare.c
   build abi-addsub: link ops.o main.o oracle.o
   build sqrt: link sqrt.o
   build convert: link convert.o
-  default abi-addsub sqrt convert
+  build compare: link compare.o
+  default abi-addsub sqrt convert compare
 NINJA
 abort 'Ninja build failed' unless system('ninja', '-C', out)

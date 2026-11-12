@@ -1851,26 +1851,63 @@ def FRESTORE_q : MxFStateOp<MxOp32AddrMode_q, MxEncAddrMode_q<"ea">,
 def FRESTORE_k : MxFStateOp<MxOp32AddrMode_k, MxEncAddrMode_k<"ea">,
                             0b101, true>;
 
-class MxFCmp_FF
+class MxFCmp_FF<MxOpBundle FPOp = MxOp80AddrMode_fpr>
     : MxFPUCoprocessorOp<(outs),
-                         (ins MxOp80AddrMode_fpr.Op:$src,
-                              MxOp80AddrMode_fpr.Op:$dst),
+                         (ins FPOp.Op:$src, FPOp.Op:$dst),
                          "fcmp.x\t$src, $dst"> {
+  let Defs = [FPS];
+  let Uses = [FPC];
   let Inst = (ascend
     (descend 0b1111, 0b001, 0b000, 0b000000),
     (descend 0b0, 0b0, 0b0,
                (operand "$src", 3), (operand "$dst", 3), 0b0111000)
   );
 }
-def FCMP80fp_fp : MxFCmp_FF;
+def FCMP80fp_fp : MxFCmp_FF<>;
+let isCodeGenOnly = 1 in {
+  def FCMP32fp_fp : MxFCmp_FF<MxOp32AddrMode_fpr> {
+    let Pattern = [(set FPS, (MxFCmp f32:$src, f32:$dst))];
+  }
+  def FCMP64fp_fp : MxFCmp_FF<MxOp64AddrMode_fpr> {
+    let Pattern = [(set FPS, (MxFCmp f64:$src, f64:$dst))];
+  }
+}
 
-class MxFSNE_R
-    : MxFPUCoprocessorOp<(outs), (ins MxOp8AddrMode_d.Op:$dst),
-                         "fsne\t$dst"> {
-  let mayStore = 1;
+class MxFScc_R<string CC, bits<5> Condition>
+    : MxFPUCoprocessorOp<(outs MxDRD8:$dst), (ins), "fs"#CC#"\t$dst"> {
+  let Uses = [FPS];
+  let Pattern = [(set i8:$dst, (MxFSetCC !cast<PatLeaf>("MxFCOND"#CC), FPS))];
   let Inst = (ascend
     (descend 0b1111, 0b001, 0b001, MxEncAddrMode_d<"dst">.EA),
-    (descend 0b0000000000, 0b001110)
+    (descend 0b0000000000, 0b0, Condition)
   );
 }
-def FSNE8d : MxFSNE_R;
+def MxFCONDeq  : PatLeaf<(i8 1)>;
+def MxFCONDogt : PatLeaf<(i8 2)>;
+def MxFCONDoge : PatLeaf<(i8 3)>;
+def MxFCONDolt : PatLeaf<(i8 4)>;
+def MxFCONDole : PatLeaf<(i8 5)>;
+def MxFCONDogl : PatLeaf<(i8 6)>;
+def MxFCONDor  : PatLeaf<(i8 7)>;
+def MxFCONDun  : PatLeaf<(i8 8)>;
+def MxFCONDueq : PatLeaf<(i8 9)>;
+def MxFCONDugt : PatLeaf<(i8 10)>;
+def MxFCONDuge : PatLeaf<(i8 11)>;
+def MxFCONDult : PatLeaf<(i8 12)>;
+def MxFCONDule : PatLeaf<(i8 13)>;
+def MxFCONDne  : PatLeaf<(i8 14)>;
+
+def FSEQ8d  : MxFScc_R<"eq",  0b00001>;
+def FSOGT8d : MxFScc_R<"ogt", 0b00010>;
+def FSOGE8d : MxFScc_R<"oge", 0b00011>;
+def FSOLT8d : MxFScc_R<"olt", 0b00100>;
+def FSOLE8d : MxFScc_R<"ole", 0b00101>;
+def FSOGL8d : MxFScc_R<"ogl", 0b00110>;
+def FSOR8d  : MxFScc_R<"or",  0b00111>;
+def FSUN8d  : MxFScc_R<"un",  0b01000>;
+def FSUEQ8d : MxFScc_R<"ueq", 0b01001>;
+def FSUGT8d : MxFScc_R<"ugt", 0b01010>;
+def FSUGE8d : MxFScc_R<"uge", 0b01011>;
+def FSULT8d : MxFScc_R<"ult", 0b01100>;
+def FSULE8d : MxFScc_R<"ule", 0b01101>;
+def FSNE8d  : MxFScc_R<"ne",  0b01110>;
