@@ -89,6 +89,14 @@ static void addFloatABIFeatures(const llvm::Triple &Triple,
     // definitions later, in case we want to disable 68881/2 in newer CPUs
     // (with -msoft-float, for instance).
     Features.push_back("+isa-68882");
+
+  if (A && A->getOption().matches(options::OPT_mhard_float) &&
+      Triple.isOSLinux()) {
+    if (CPU.empty())
+      Features.push_back("+isa-68881");
+    Features.push_back("+native-fpu");
+    Features.push_back("+hard-float-abi");
+  }
 }
 
 void m68k::getM68kTargetFeatures(const Driver &D, const llvm::Triple &Triple,

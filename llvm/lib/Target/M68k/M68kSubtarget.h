@@ -51,6 +51,7 @@ protected:
   enum FPKindEnum { M881, M882 };
   std::optional<FPKindEnum> FPUKind;
   bool NativeFPU = false;
+  bool HardFloatABI = false;
   bool FPUEmulation = false;
 
   std::bitset<M68k::NUM_TARGET_REGS> UserReservedRegister;
@@ -97,6 +98,7 @@ public:
   bool atLeastM68881() const { return hasFPU() && *FPUKind >= M881; }
   bool atLeastM68882() const { return hasFPU() && *FPUKind >= M882; }
   bool usesNativeFPU() const { return NativeFPU; }
+  bool usesHardFloatABI() const { return HardFloatABI; }
   bool usesFPUEmulation() const { return FPUEmulation; }
   bool supportsExtendedFPUInstructions() const {
     return atLeastM68881() &&
