@@ -88,6 +88,8 @@ M68kTargetLowering::M68kTargetLowering(const M68kTargetMachine &TM,
     if (Subtarget.usesHardFloatABI() && Subtarget.atLeastM68040()) {
       setOperationAction(ISD::SINT_TO_FP, MVT::i32, Legal);
       setOperationAction(ISD::UINT_TO_FP, MVT::i32, Custom);
+      setOperationAction({ISD::FP_TO_SINT, ISD::FP_TO_UINT}, MVT::i32,
+                         Custom);
     }
     for (MVT VT : {MVT::i32, MVT::f32, MVT::i64, MVT::f64})
       setOperationAction(ISD::BITCAST, VT, Expand);
@@ -1617,6 +1619,48 @@ SDValue M68kTargetLowering::LowerOperation(SDValue Op,
   switch (Op.getOpcode()) {
   default:
     llvm_unreachable("Should not custom lower this!");
+  case ISD::FP_TO_SINT:
+  case ISD::FP_TO_UINT: {
+    // Ordinary FP_TO_* is undefined for an out-of-range result. For the
+    // defined range, reconstruct the integer from the double exponent and
+    // significand; discarding fractional bits implements truncation without
+    // changing FPCR. Strict conversions need separate exception handling.
+    SDLoc DL(Op);
+    SDValue X = Op.getOperand(0);
+    if (X.getValueType() == MVT::f32)
+      X = DAG.getNode(ISD::FP_EXTEND, DL, MVT::f64, X);
+    // Extract the IEEE double representation as two legal 32-bit words.
+    // Operation legalization has already run type legalization, so it must
+    // not introduce an i64 bitcast at this point.
+    SDValue Slot = DAG.CreateStackTemporary(MVT::f64);
+    int FI = cast<FrameIndexSDNode>(Slot)->getIndex();
+    MachinePointerInfo Ptr = MachinePointerInfo::getFixedStack(
+        DAG.getMachineFunction(), FI);
+    SDValue Store = DAG.getStore(DAG.getEntryNode(), DL, X, Slot, Ptr);
+    SDValue Hi = DAG.getLoad(MVT::i32, DL, Store, Slot, Ptr);
+    SDValue LowPtr = DAG.getNode(ISD::ADD, DL, Slot.getValueType(), Slot,
+                                 DAG.getConstant(4, DL, Slot.getValueType()));
+    SDValue Lo = DAG.getLoad(MVT::i32, DL, Store, LowPtr, Ptr.getWithOffset(4));
+    auto C = [&](unsigned V) { return DAG.getConstant(V, DL, MVT::i32); };
+    auto N = [&](unsigned Opcode, SDValue A, SDValue B) {
+      return DAG.getNode(Opcode, DL, MVT::i32, A, B);
+    };
+    SDValue Exp = N(ISD::AND, N(ISD::SRL, Hi, C(20)), C(0x7ff));
+    SDValue Mant = N(ISD::OR, N(ISD::AND, Hi, C(0xfffff)), C(0x100000));
+    SDValue E = N(ISD::SUB, Exp, C(1023));
+    SDValue Small = N(ISD::SRL, Mant, N(ISD::SUB, C(20), E));
+    SDValue Large = N(ISD::OR, N(ISD::SHL, Mant, N(ISD::SUB, E, C(20))),
+                      N(ISD::SRL, Lo, N(ISD::SUB, C(52), E)));
+    SDValue IsSmall = DAG.getSetCC(DL, MVT::i8, E, C(20), ISD::SETULE);
+    SDValue Magnitude = DAG.getNode(ISD::SELECT, DL, MVT::i32, IsSmall,
+                                    Small, Large);
+    SDValue BelowOne = DAG.getSetCC(DL, MVT::i8, Exp, C(1023), ISD::SETULT);
+    Magnitude = DAG.getNode(ISD::SELECT, DL, MVT::i32, BelowOne, C(0),
+                            Magnitude);
+    SDValue Sign = DAG.getSetCC(DL, MVT::i8, Hi, C(0), ISD::SETLT);
+    return DAG.getNode(ISD::SELECT, DL, MVT::i32, Sign,
+                       N(ISD::SUB, C(0), Magnitude), Magnitude);
+  }
   case ISD::SADDO:
   case ISD::UADDO:
   case ISD::SSUBO:
