@@ -16,8 +16,8 @@ startup object, libc directory, linker, and output directory:
 ruby llvm/utils/m68k/native-fpu/build.rb CLANG SYSROOT CRT1 LIBCDIR LLD OUTDIR
 ```
 
-The `convert` executable checks signed i32 to float/double conversion, including
-an upward-rounding case. Run `OUTDIR/abi-addsub`, `OUTDIR/sqrt`, and
+The `convert` executable checks signed i32 and float/double width conversion,
+including upward rounding, a subnormal input, and overflow. Run `OUTDIR/abi-addsub`, `OUTDIR/sqrt`, and
 `OUTDIR/convert` in a suitable guest; exit status zero is success. The fixture
 calls into libc startup only with integer/pointer ABI
 values, so it

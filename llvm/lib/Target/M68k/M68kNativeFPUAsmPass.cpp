@@ -182,6 +182,26 @@ bool M68kNativeFPUAsm::runOnMachineFunction(MachineFunction &MF) {
         // pre-incremented iterator that may have been erased.
         I = std::next(MI.getIterator());
       } else {
+        if (MI.getOpcode() == M68k::FPROUND64to32) {
+          MachineRegisterInfo &MRI = MF.getRegInfo();
+          const TargetInstrInfo &TII = *STI.getInstrInfo();
+          const DebugLoc DL = MI.getDebugLoc();
+          const Register Result = MI.getOperand(0).getReg();
+          const Register Input = MI.getOperand(1).getReg();
+          int FI = MF.getFrameInfo().CreateStackObject(4, Align(4), false);
+          auto Store = BuildMI(MBB, I, DL, TII.get(M68k::FMOVE_F64_TO_S32));
+          M68k::addFrameReference(Store, FI).addReg(Input);
+          Register SavedFPSR = MRI.createVirtualRegister(&M68k::DR32RegClass);
+          BuildMI(MBB, I, DL, TII.get(M68k::FMOVE32d_fpcs), SavedFPSR)
+              .addReg(M68k::FPS);
+          auto Load = BuildMI(MBB, I, DL, TII.get(M68k::FMOVE32pfp), Result);
+          M68k::addFrameReference(Load, FI);
+          BuildMI(MBB, I, DL, TII.get(M68k::FMOVE32fpcs_d), M68k::FPS)
+              .addReg(SavedFPSR);
+          I = MI.eraseFromParent();
+          Changed = true;
+          continue;
+        }
         Changed |= materializeArithmetic(MI, MF, STI);
         ++I;
       }

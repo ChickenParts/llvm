@@ -1248,6 +1248,19 @@ class MxFMove_FP_EA_MC<string size, bits<3> format,
   );
 }
 
+// A double-to-float conversion needs a true single-precision memory store;
+// rounding only the FP register leaves its exponent range extended.
+let isCodeGenOnly = 1, mayStore = 1 in
+def FMOVE_F64_TO_S32 : MxFMove_FP_EA_MC<"s", 0b001, MxOp32AddrMode_p,
+                                         MxEncAddrMode_p<"dst">,
+                                         MxOp64AddrMode_fpr>;
+def FPROUND64to32 : MxPseudo<(outs FPDR32:$dst), (ins FPDR64:$src)>;
+let Predicates = [NativeFPU] in
+  def : Pat<(f32 (fpround FPDR64:$src)), (FPROUND64to32 $src)>;
+let Predicates = [HardFloat040] in
+  def : Pat<(f64 (fpextend FPDR32:$src)),
+            (COPY_TO_REGCLASS FPDR32:$src, FPDR64)>;
+
 // The ROM uses source-format FADD/FSUB forms without result-rounding suffixes.
 // Keep these MC-only until their floating-point code-generation semantics are
 // modeled.  This narrow batch covers Dn single sources and immediate byte,
