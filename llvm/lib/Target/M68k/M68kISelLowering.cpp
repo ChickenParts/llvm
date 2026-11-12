@@ -85,8 +85,10 @@ M68kTargetLowering::M68kTargetLowering(const M68kTargetMachine &TM,
       setOperationAction({ISD::FP_TO_SINT, ISD::FP_TO_UINT}, VT, LibCall);
     for (MVT VT : {MVT::i8, MVT::i16, MVT::i32, MVT::i64})
       setOperationAction({ISD::SINT_TO_FP, ISD::UINT_TO_FP}, VT, LibCall);
-    if (Subtarget.usesHardFloatABI() && Subtarget.atLeastM68040())
+    if (Subtarget.usesHardFloatABI() && Subtarget.atLeastM68040()) {
       setOperationAction(ISD::SINT_TO_FP, MVT::i32, Legal);
+      setOperationAction(ISD::UINT_TO_FP, MVT::i32, Custom);
+    }
     for (MVT VT : {MVT::i32, MVT::f32, MVT::i64, MVT::f64})
       setOperationAction(ISD::BITCAST, VT, Expand);
     setOperationAction(ISD::FP_EXTEND, MVT::f64, LibCall);
@@ -1622,6 +1624,24 @@ SDValue M68kTargetLowering::LowerOperation(SDValue Op,
   case ISD::SMULO:
   case ISD::UMULO:
     return LowerXALUO(Op, DAG);
+  case ISD::UINT_TO_FP: {
+    SDLoc DL(Op);
+    SDValue Input = Op.getOperand(0);
+    SDValue Hi = DAG.getNode(ISD::SRL, DL, MVT::i32, Input,
+                             DAG.getConstant(1, DL, MVT::i32));
+    SDValue Lo = DAG.getNode(ISD::AND, DL, MVT::i32, Input,
+                             DAG.getConstant(1, DL, MVT::i32));
+    Hi = DAG.getNode(ISD::SINT_TO_FP, DL, MVT::f64, Hi);
+    Lo = DAG.getNode(ISD::SINT_TO_FP, DL, MVT::f64, Lo);
+    // Both additions are exact in double precision, including zero under
+    // every rounding mode. Round only once for a float destination.
+    SDValue Twice = DAG.getNode(ISD::FADD, DL, MVT::f64, Hi, Hi);
+    SDValue Result = DAG.getNode(ISD::FADD, DL, MVT::f64, Twice, Lo);
+    if (Op.getValueType() == MVT::f32)
+      return DAG.getNode(ISD::FP_ROUND, DL, MVT::f32, Result,
+                         DAG.getTargetConstant(0, DL, MVT::i32));
+    return Result;
+  }
   case ISD::SETCC:
     return LowerSETCC(Op, DAG);
   case ISD::SETCCCARRY:
