@@ -3380,7 +3380,7 @@ static StringRef getLegacyMnemonic(StringRef Name, SmallString<16> &Storage) {
   if (Name.equals_insensitive("movl"))
     return "move.l";
   if (Name.equals_insensitive("movq") || Name.equals_insensitive("movql") ||
-      Name.equals_insensitive("moveql"))
+      Name.equals_insensitive("moveql") || Name.equals_insensitive("moveq.l"))
     return "moveq";
   if (Name.equals_insensitive("moval"))
     return "movea.l";
@@ -3667,7 +3667,10 @@ bool M68kAsmParser::parseInstruction(ParseInstructionInfo &Info, StringRef Name,
       Name.equals_insensitive("jra") || Name.equals_insensitive("jbsr");
   const char LegacyAddSize = getLegacySizeSuffix(Name, "add");
   const char LegacySubSize = getLegacySizeSuffix(Name, "sub");
-  const char LegacyCmpSize = getLegacySizeSuffix(Name, "cmp");
+  const char LegacyCmpSize = Name.equals_insensitive("cmp.l") ? 'l'
+                           : Name.equals_insensitive("cmp.w") ? 'w'
+                           : Name.equals_insensitive("cmp.b") ? 'b'
+                           : getLegacySizeSuffix(Name, "cmp");
   const bool IsImmediateSource = getLexer().is(AsmToken::Hash);
   bool IsSunIndirectOperand = false;
   AsmToken Lookahead[2];
