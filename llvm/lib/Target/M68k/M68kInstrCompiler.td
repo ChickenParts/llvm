@@ -16,6 +16,12 @@
 // ConstantPool, GlobalAddress, ExternalSymbol, and JumpTable
 //===----------------------------------------------------------------------===//
 
+// On 68000/68010 the GOT can lie outside a PC-relative word displacement.
+// Expanded together by the assembly printer so the relocation addend remains
+// tied to the PC captured by the first instruction.
+let Size = 10, hasSideEffects = 0 in
+def GETGOT32 : MxPseudo<(outs MxARD32:$dst), (ins), []>;
+
 def : Pat<(i32 (MxWrapper tconstpool    :$src)), (MOV32ri tconstpool    :$src)>;
 def : Pat<(i32 (MxWrapper tglobaladdr   :$src)), (MOV32ri tglobaladdr   :$src)>;
 def : Pat<(i32 (MxWrapper texternalsym  :$src)), (MOV32ri texternalsym  :$src)>;
