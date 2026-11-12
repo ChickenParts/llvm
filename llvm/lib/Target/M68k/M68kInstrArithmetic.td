@@ -1904,6 +1904,7 @@ class MxFUnary_FF<MxOpBundle Opnd, string rounding,
                   string mnemonic, bits<7> opmode>
     : MxFArithBase_FF<(outs Opnd.Op:$dst), (ins Opnd.Op:$src),
                     "f"#rounding#mnemonic#".x\t$src, $dst", rounding, [(null_frag)]> {
+  let mayRaiseFPException = !eq(mnemonic, "sqrt");
   let Inst = (ascend
   (descend 0b1111,
     /*COPROCESSOR ID*/0b001,
@@ -1954,6 +1955,14 @@ let Predicates = [NotHardFloat040] in {
 let Predicates = [HardFloat040] in {
   def : Pat<(fsqrt f32:$src), (FSSQRT32fp_fp $src)>;
   def : Pat<(fsqrt f64:$src), (FDSQRT64fp_fp $src)>;
+}
+let isCodeGenOnly = 1, hasSideEffects = 1, Predicates = [HardFloat040] in {
+  def STRICT_FSSQRT32 : MxFUnary_FF<MxOp32AddrMode_fpr, "s", "sqrt", 0b1000001>;
+  def STRICT_FDSQRT64 : MxFUnary_FF<MxOp64AddrMode_fpr, "d", "sqrt", 0b1000101>;
+}
+let Predicates = [HardFloat040] in {
+  def : Pat<(strict_fsqrt f32:$src), (STRICT_FSSQRT32 $src)>;
+  def : Pat<(strict_fsqrt f64:$src), (STRICT_FDSQRT64 $src)>;
 }
 
 // Native FPSP uses FABS.X with an indirect memory source. Add the missing
@@ -2094,6 +2103,7 @@ class MxFBinary_FF<MxOpBundle Opnd, string rounding,
                    string mnemonic, bits<7> opmode>
     : MxFArithBase_FF<(outs Opnd.Op:$dst), (ins Opnd.Op:$src, Opnd.Op:$opd),
                       "f"#rounding#mnemonic#".x\t$opd, $dst", rounding, [(null_frag)]> {
+  let mayRaiseFPException = 1;
   let Inst = (ascend
   (descend 0b1111,
     /*COPROCESSOR ID*/0b001,
@@ -2134,6 +2144,18 @@ def : Pat<(fadd f32:$a, f32:$b), (FSADD32fp_fp $a, $b)>;
 def : Pat<(fadd f64:$a, f64:$b), (FDADD64fp_fp $a, $b)>;
 def : Pat<(fsub f32:$a, f32:$b), (FSSUB32fp_fp $a, $b)>;
 def : Pat<(fsub f64:$a, f64:$b), (FDSUB64fp_fp $a, $b)>;
+let isCodeGenOnly = 1, hasSideEffects = 1, Predicates = [HardFloat040] in {
+  def STRICT_FSADD32 : MxFBinary_FF<MxOp32AddrMode_fpr, "s", "add", 0b1100010>;
+  def STRICT_FDADD64 : MxFBinary_FF<MxOp64AddrMode_fpr, "d", "add", 0b1100110>;
+  def STRICT_FSSUB32 : MxFBinary_FF<MxOp32AddrMode_fpr, "s", "sub", 0b1101000>;
+  def STRICT_FDSUB64 : MxFBinary_FF<MxOp64AddrMode_fpr, "d", "sub", 0b1101100>;
+}
+let Predicates = [HardFloat040] in {
+  def : Pat<(strict_fadd f32:$a, f32:$b), (STRICT_FSADD32 $a, $b)>;
+  def : Pat<(strict_fadd f64:$a, f64:$b), (STRICT_FDADD64 $a, $b)>;
+  def : Pat<(strict_fsub f32:$a, f32:$b), (STRICT_FSSUB32 $a, $b)>;
+  def : Pat<(strict_fsub f64:$a, f64:$b), (STRICT_FDSUB64 $a, $b)>;
+}
 
 // Scalar source-format arithmetic from an EA is kept MC-only. The normal
 // register-register arithmetic records above describe result rounding, while
