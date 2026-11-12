@@ -430,7 +430,21 @@ defm FBOGE : MxFBcc<"fboge", 0b00011>;
 defm FBOGT : MxFBcc<"fbogt", 0b00010>;
 defm FBOLE : MxFBcc<"fbole", 0b00101>;
 defm FBOLT : MxFBcc<"fbolt", 0b00100>;
+defm FBOGL : MxFBcc<"fbogl", 0b00110>;
+defm FBOR  : MxFBcc<"fbor",  0b00111>;
+defm FBUN  : MxFBcc<"fbun",  0b01000>;
+defm FBUEQ : MxFBcc<"fbueq", 0b01001>;
+defm FBUGT : MxFBcc<"fbugt", 0b01010>;
+defm FBUGE : MxFBcc<"fbuge", 0b01011>;
+defm FBULT : MxFBcc<"fbult", 0b01100>;
+defm FBULE : MxFBcc<"fbule", 0b01101>;
 } // isBranch, isTerminator, Uses
+
+foreach cc = ["eq", "ogt", "oge", "olt", "ole", "ogl", "or", "un",
+              "ueq", "ugt", "uge", "ult", "ule", "ne"] in {
+  def : Pat<(MxFBrCond bb:$target, !cast<PatLeaf>("MxFCOND"#cc), FPS),
+            (!cast<Instruction>("FB"#!toupper(cc)#"L") MxBrTarget32:$target)>;
+}
 
 foreach mnemonic = ["fbeq", "fbge", "fbgt", "fble", "fblt", "fbne",
                     "fboge", "fbogt", "fbole", "fbolt"] in {
