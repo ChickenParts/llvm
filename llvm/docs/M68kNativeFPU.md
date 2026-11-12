@@ -20,10 +20,10 @@ Libraries, including compiler-rt builtins and libm, must be built and selected
 for the same convention as their callers. The standalone `+native-fpu` feature
 continues to use the existing integer-return convention, including on NeXT.
 On 68040 and later, Linux hard-float code uses native single- and double-
-precision addition, subtraction, and square root (when math errno is not
-required). Other binary arithmetic, comparisons, and
-integer conversions retain runtime helper calls. Selecting the ABI does not
-by itself supply matching runtime libraries.
+precision addition, subtraction, square root (when math errno is not required),
+and signed 32-bit integer to float/double conversion. Other binary arithmetic,
+comparisons, and integer conversions retain runtime helper calls. Selecting the
+ABI does not by itself supply matching runtime libraries.
 
 On a physical 68040, denormalized operands to even implemented FPU operations
 raise an unsupported-data-type exception. General IEEE arithmetic therefore
