@@ -19,9 +19,12 @@
 #include "M68k.h"
 #include "M68kMachineFunction.h"
 #include "MCTargetDesc/M68kInstPrinter.h"
+#include "MCTargetDesc/M68kMCAsmInfo.h"
 #include "TargetInfo/M68kTargetInfo.h"
 
 #include "llvm/MC/TargetRegistry.h"
+#include "llvm/MC/MCContext.h"
+#include "llvm/MC/MCExpr.h"
 
 using namespace llvm;
 
@@ -178,6 +181,27 @@ void M68kAsmPrinter::emitInstruction(const MachineInstr *MI) {
                                        getSubtargetInfo().getFeatureBits());
 
   switch (MI->getOpcode()) {
+  case M68k::GETGOT32: {
+    unsigned Reg = MI->getOperand(0).getReg();
+    MCInst Lea;
+    Lea.setOpcode(M68k::LEA32q);
+    Lea.addOperand(MCOperand::createReg(Reg));
+    Lea.addOperand(MCOperand::createImm(0));
+    OutStreamer->emitInstruction(Lea, getSubtargetInfo());
+
+    const MCExpr *GOT = MCSymbolRefExpr::create(
+        OutContext.getOrCreateSymbol("_GLOBAL_OFFSET_TABLE_"),
+        M68k::S_GOTPCREL, OutContext);
+    GOT = MCBinaryExpr::createAdd(GOT, MCConstantExpr::create(4, OutContext),
+                                  OutContext);
+    MCInst Add;
+    Add.setOpcode(M68k::ADD32ai);
+    Add.addOperand(MCOperand::createReg(Reg));
+    Add.addOperand(MCOperand::createReg(Reg));
+    Add.addOperand(MCOperand::createExpr(GOT));
+    OutStreamer->emitInstruction(Add, getSubtargetInfo());
+    return;
+  }
   default: {
     if (MI->isPseudo()) {
       LLVM_DEBUG(dbgs() << "Pseudo opcode(" << MI->getOpcode()

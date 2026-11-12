@@ -1051,8 +1051,13 @@ struct M68kGlobalBaseReg : public MachineFunctionPass {
     const M68kInstrInfo *TII = STI.getInstrInfo();
 
     // Generate lea (__GLOBAL_OFFSET_TABLE_,%PC), %A5
-    BuildMI(FirstMBB, MBBI, DL, TII->get(M68k::LEA32q), GlobalBaseReg)
-        .addExternalSymbol("_GLOBAL_OFFSET_TABLE_", M68kII::MO_GOTPCREL);
+    if (MF.getTarget().getCodeModel() == CodeModel::Large &&
+        MF.getSubtarget<M68kSubtarget>().isTargetELF() &&
+        !MF.getSubtarget<M68kSubtarget>().atLeastM68020())
+      BuildMI(FirstMBB, MBBI, DL, TII->get(M68k::GETGOT32), GlobalBaseReg);
+    else
+      BuildMI(FirstMBB, MBBI, DL, TII->get(M68k::LEA32q), GlobalBaseReg)
+          .addExternalSymbol("_GLOBAL_OFFSET_TABLE_", M68kII::MO_GOTPCREL);
 
     return true;
   }

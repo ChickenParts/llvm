@@ -10,7 +10,8 @@ define i32 @my_access_global_a() #0 {
 ; CHECK-LABEL: my_access_global_a:
 ; CHECK: .cfi_startproc
 ; CHECK-NEXT: | %bb.0:                                | %entry
-; CHECK-NEXT: lea	(_GLOBAL_OFFSET_TABLE_@GOTPCREL,%pc), %a0
+; CHECK-NEXT: lea (0,%pc), %a0
+; CHECK-NEXT: adda.l #_GLOBAL_OFFSET_TABLE_@GOTPCREL+4, %a0
 ; CHECK-NEXT: move.l	#a@GOTOFF, %d0
 ; CHECK-NEXT: move.l	(0,%a0,%d0), %a0
 ; CHECK-NEXT: move.l	(%a0), %d0
@@ -27,7 +28,8 @@ define i32 @my_access_global_b() #0 {
 ; CHECK-LABEL: my_access_global_b:
 ; CHECK: .cfi_startproc
 ; CHECK-NEXT: | %bb.0:                                | %entry
-; CHECK-NEXT: lea	(_GLOBAL_OFFSET_TABLE_@GOTPCREL,%pc), %a0
+; CHECK-NEXT: lea (0,%pc), %a0
+; CHECK-NEXT: adda.l #_GLOBAL_OFFSET_TABLE_@GOTPCREL+4, %a0
 ; CHECK-NEXT: move.l	#b@GOTOFF, %d0
 ; CHECK-NEXT: move.l	(0,%a0,%d0), %a0
 ; CHECK-NEXT: move.l	(%a0), %d0
@@ -44,7 +46,8 @@ define i32 @my_access_global_c() #0 {
 ; CHECK-LABEL: my_access_global_c:
 ; CHECK: .cfi_startproc
 ; CHECK-NEXT: | %bb.0:                                | %entry
-; CHECK-NEXT: lea	(_GLOBAL_OFFSET_TABLE_@GOTPCREL,%pc), %a0
+; CHECK-NEXT: lea (0,%pc), %a0
+; CHECK-NEXT: adda.l #_GLOBAL_OFFSET_TABLE_@GOTPCREL+4, %a0
 ; CHECK-NEXT: move.l	#c@GOTOFF, %d0
 ; CHECK-NEXT: move.l	(0,%a0,%d0), %a0
 ; CHECK-NEXT: move.l	(%a0), %d0
@@ -61,7 +64,8 @@ define i32 @my_access_global_load_d() #0 {
 ; CHECK-LABEL: my_access_global_load_d:
 ; CHECK: .cfi_startproc
 ; CHECK-NEXT: | %bb.0:                                | %entry
-; CHECK-NEXT: lea	(_GLOBAL_OFFSET_TABLE_@GOTPCREL,%pc), %a0
+; CHECK-NEXT: lea (0,%pc), %a0
+; CHECK-NEXT: adda.l #_GLOBAL_OFFSET_TABLE_@GOTPCREL+4, %a0
 ; CHECK-NEXT: move.l	#d@GOTOFF, %d0
 ; CHECK-NEXT: move.l	(0,%a0,%d0), %a0
 ; CHECK-NEXT: move.l	(%a0), %d0
@@ -76,7 +80,8 @@ define i32 @my_access_global_store_d() #0 {
 ; CHECK-LABEL: my_access_global_store_d:
 ; CHECK: .cfi_startproc
 ; CHECK-NEXT: | %bb.0:                                | %entry
-; CHECK-NEXT: lea	(_GLOBAL_OFFSET_TABLE_@GOTPCREL,%pc), %a0
+; CHECK-NEXT: lea (0,%pc), %a0
+; CHECK-NEXT: adda.l #_GLOBAL_OFFSET_TABLE_@GOTPCREL+4, %a0
 ; CHECK-NEXT: move.l	#d@GOTOFF, %d0
 ; CHECK-NEXT: move.l	(0,%a0,%d0), %a0
 ; CHECK-NEXT: move.l	#2, (%a0)
@@ -97,7 +102,8 @@ define i32 @my_access_fp_foo() #0 {
 ; CHECK-NEXT: | %bb.0:                                | %entry
 ; CHECK-NEXT: suba.l	#4, %sp
 ; CHECK-NEXT: .cfi_def_cfa_offset -8
-; CHECK-NEXT: lea	(_GLOBAL_OFFSET_TABLE_@GOTPCREL,%pc), %a0
+; CHECK-NEXT: lea (0,%pc), %a0
+; CHECK-NEXT: adda.l #_GLOBAL_OFFSET_TABLE_@GOTPCREL+4, %a0
 ; CHECK-NEXT: move.l	#foo@GOTOFF, %d0
 ; CHECK-NEXT: move.l	(0,%a0,%d0), %d0
 ; CHECK-NEXT: move.l	%d0, (%sp)
@@ -129,7 +135,8 @@ define i32 @my_access_fp_bar() #0 {
 ; CHECK-NEXT: | %bb.0:                                | %entry
 ; CHECK-NEXT: suba.l	#4, %sp
 ; CHECK-NEXT: .cfi_def_cfa_offset -8
-; CHECK-NEXT: lea	(_GLOBAL_OFFSET_TABLE_@GOTPCREL,%pc), %a0
+; CHECK-NEXT: lea (0,%pc), %a0
+; CHECK-NEXT: adda.l #_GLOBAL_OFFSET_TABLE_@GOTPCREL+4, %a0
 ; CHECK-NEXT: move.l	#bar@GOTOFF, %d0
 ; CHECK-NEXT: move.l	(0,%a0,%d0), %d0
 ; CHECK-NEXT: move.l	%d0, (%sp)
