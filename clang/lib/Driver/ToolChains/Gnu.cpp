@@ -10,6 +10,7 @@
 #include "Arch/ARM.h"
 #include "Arch/CSKY.h"
 #include "Arch/LoongArch.h"
+#include "Arch/M68k.h"
 #include "Arch/Mips.h"
 #include "Arch/PPC.h"
 #include "Arch/RISCV.h"
@@ -282,6 +283,14 @@ void tools::gnutools::Linker::ConstructJob(Compilation &C, const JobAction &JA,
   const Driver &D = ToolChain.getDriver();
 
   const llvm::Triple &Triple = getToolChain().getEffectiveTriple();
+
+  // Validate even when no compiler-rt archive is requested (for example,
+  // with libgcc or -nostdlib). A preceding compile may already have
+  // diagnosed the same invalid ABI.
+  if (Triple.getArch() == llvm::Triple::m68k && Triple.isOSLinux() &&
+      (D.getDiags().hasErrorOccurred() ||
+       !m68k::validateM68kHardFloatABI(D, Triple, Args)))
+    return;
 
   const llvm::Triple::ArchType Arch = ToolChain.getArch();
   const bool isOHOSFamily = ToolChain.getTriple().isOHOSFamily();
