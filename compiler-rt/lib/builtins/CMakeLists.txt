@@ -1076,6 +1076,7 @@ if(COMPILER_RT_M68K_HARD_FLOAT_BUILTINS)
   list(APPEND m68k_SOURCES m68k/hard-float-muldiv.S m68k/hard-float-compare.S
        m68k/hard-float-int-convert.S m68k/hard-float-strict-convert.c
        m68k/hard-float-strict-narrow.c
+       m68k/hard-float-strict-add.c
        m68k/hard-float-static-int.c m68k/hard-float-raise.S
        m68k/hard-float-width.S)
   set_special_properties(m68k/hard-float-muldiv.S
