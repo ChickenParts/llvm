@@ -41,36 +41,36 @@ Files: `llvm/lib/Target/M68k/M68kNativeFPUAsmEffectsPass.cpp`,
 `llvm/test/CodeGen/M68k/hard-float-strict-fptoi.ll`, and
 `llvm/utils/m68k/native-fpu/strict-fptoi.{c,ll}` plus its Ruby oracle.
 
-- [ ] Add a codegen regression for a single-use f64 argument and a single-use,
+- [x] Add a codegen regression for a single-use f64 argument and a single-use,
   nonvolatile, nonatomic f64 load consumed by constrained signed/unsigned
   fptoi. Require integer loads and a hard-runtime call; forbid FPU input
   transfers. Keep a separate test proving unrelated NeXT and soft lowering is
   unchanged. Run the test against the current candidate and record its failure.
-- [ ] At the M68k IR preparation hook, gate on Linux hard ABI and strict
+- [x] At the M68k IR preparation hook, gate on Linux hard ABI and strict
   exception behavior. Rewrite only those exact inputs: bitcast f64 to i64,
   split high and low words, and call `__m68k_strict_fixdfsi_bits` or
   `__m68k_strict_fixunsdfsi_bits` with the two i32 words. Give the call normal
   side effects; retain it even if the result is unused. Do not rewrite volatile
   or atomic loads, multi-use inputs, other widths or non-strict conversions.
-- [ ] Implement helpers using integer sign, exponent and significand. Truncate
+- [x] Implement helpers using integer sign, exponent and significand. Truncate
   toward zero; classify NaNs, infinities and signed/unsigned bounds before
   arithmetic. Sub-unit nonzero inputs yield zero and inexact. Out-of-range
   inputs raise invalid, without a preceding inexact. Use unsigned integer
   arithmetic for shifts and bounds, avoiding C signed overflow.
-- [ ] Implement separate native raisers for sNaN, other invalid and inexact.
+- [x] Implement separate native raisers for sNaN, other invalid and inexact.
   Each must preserve FPCR and accrued status and execute only one matching
   exception-producing operation. sNaN uses a single transfer of the original
   raw value; other invalid uses an integer FMOVE of a quiet NaN; inexact uses
   an integer FMOVE of an exactly represented fractional value. Record the
   hardware vector/status distinction and the exact assumptions about a signal
   handler inspecting synthetic operands; do not claim physical trap delivery.
-- [ ] Compare f64 signed and unsigned conversion against an integer oracle at
+- [x] Compare f64 signed and unsigned conversion against an integer oracle at
   zero, subnormal, both signs, fractional values, signed limits, unsigned
   limits, infinities, qNaNs and sNaNs under all four caller rounding modes.
   Assert result when defined, accrued invalid/inexact, pre-existing flags,
   unchanged FPCR, and survival of unused strict operations. Test raw sNaN
   movement and direct hardware raisers independently in the guest.
-- [ ] Run the M68k CodeGen suite and the full hard guest. Repeat the same guest
+- [x] Run the M68k CodeGen suite and the full hard guest. Repeat the same guest
   with staged profile builtins. Commit only after all promised cases pass.
 
 ## Slice 2: complete raw dataflow and ABI boundaries

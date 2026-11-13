@@ -29,7 +29,11 @@ semantics. Multiplication and division call the matching hard-float compiler-rt
 builtins, which use the FPU and round their final result to the declared type.
 Constrained comparisons use matching hard-float helpers to distinguish quiet
 and signaling NaN comparisons. Strict floating-to-integer conversions remain
-unqualified: the current generic helper does not raise invalid for a quiet NaN.
+unqualified in general: the generic fallback does not raise invalid for a
+quiet NaN. A raw-bit hard-runtime path covers strict double-to-i32/u32 when
+the input is a single-use stack argument or ordinary non-atomic load. It
+classifies the input with integer operations and raises invalid or inexact
+without changing FPCR; its enabled-trap delivery remains unqualified.
 The current SelectionDAG path also discards explicit constrained rounding
 metadata. Strict integer-to-floating helpers follow the current FPCR, so they
 are qualified only for dynamic rounding, not an independently specified
@@ -37,6 +41,9 @@ rounding mode. This limitation also affects other strict arithmetic.
 Typed floating-point transfers can signal and quiet a signaling NaN before a
 constrained operation consumes it. Accrued-flag checks therefore do not prove
 precise enabled-trap order, even for strict operations with guest tests.
+The raw-bit conversion path avoids those transfers for its supported inputs.
+Its invalid and inexact raisers use synthetic operands; their operands and
+instruction addresses as observed by a trap handler are not qualified.
 Selecting the ABI does not by itself install matching runtime libraries.
 
 An unconditional forced-precision multiply followed by a typed store is not
