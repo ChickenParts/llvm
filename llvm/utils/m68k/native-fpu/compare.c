@@ -11,6 +11,8 @@ FN(dlt, double, <) FN(dle, double, <=) FN(dgt, double, >)
 FN(dge, double, >=) FN(deq, double, ==) FN(dne, double, !=)
 __attribute__((noinline)) int fun(float a, float b) { return __builtin_isunordered(a, b); }
 __attribute__((noinline)) int dun(double a, double b) { return __builtin_isunordered(a, b); }
+__attribute__((noinline)) float fsign(float a, float b) { return __builtin_copysignf(a, b); }
+__attribute__((noinline)) double dsign(double a, double b) { return __builtin_copysign(a, b); }
 static volatile int branch_result;
 __attribute__((noinline)) static void branch_yes(void) { branch_result = 1; }
 __attribute__((noinline)) static void branch_no(void) { branch_result = 2; }
@@ -37,5 +39,10 @@ int main(void) {
   branch_lt(done.f, dtwo.f); if (branch_result != 1) return 7;
   branch_lt(dtwo.f, done.f); if (branch_result != 2) return 8;
   branch_lt(dnan.f, done.f); if (branch_result != 2) return 9;
+  F f; D d;
+  f.f = fsign(fone.f, fzero.f); if (f.u != 0xbf800000U) return 10;
+  d.f = dsign(done.f, dzero.f); if (d.u != 0xbff0000000000000ULL) return 11;
+  f.f = fsign(fzero.f, fone.f); if (f.u != 0) return 12;
+  d.f = dsign(dzero.f, done.f); if (d.u != 0) return 13;
   return 0;
 }

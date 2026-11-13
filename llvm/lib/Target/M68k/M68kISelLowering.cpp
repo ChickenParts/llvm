@@ -107,6 +107,7 @@ M68kTargetLowering::M68kTargetLowering(const M68kTargetMachine &TM,
     // ordinary C comparisons on the established soft-float compare helper
     // path instead of treating FP predicates as integer condition codes.
     for (MVT VT : {MVT::f32, MVT::f64}) {
+      setOperationAction(ISD::FCOPYSIGN, VT, Expand);
       setOperationAction(ISD::BR_CC, VT, Expand);
       // SELECT_CC expands to SELECT after lowering its comparison. Keep
       // SELECT target-lowered so its f32/f64 result does not expand back to
