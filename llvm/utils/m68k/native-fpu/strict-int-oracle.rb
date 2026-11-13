@@ -25,13 +25,21 @@ def rounded_float(magnitude, negative, mode)
   bits |= 0x80000000 if negative
   [bits, !r.zero?]
 end
+
+def exact_double(magnitude, negative)
+  return 0 if magnitude.zero?
+  n = magnitude.bit_length
+  significand = magnitude << (53 - n)
+  bits = ((n - 1 + 1023) << 52) | (significand & ((1 << 52) - 1))
+  negative ? bits | (1 << 63) : bits
+end
 File.open(ARGV.fetch(0), 'w') do |f|
-  f.puts 'static const struct { unsigned input, mode, signed_bits, unsigned_bits, signed_inexact, unsigned_inexact; } vectors[] = {'
+  f.puts 'static const struct { unsigned input, mode, signed_bits, unsigned_bits, signed_inexact, unsigned_inexact; unsigned long long signed_double, unsigned_double; } vectors[] = {'
   values.product([0, 0x10, 0x20, 0x30]).each do |v, mode|
     s = v >= 0x80000000 ? v - (1 << 32) : v
     sb, si = rounded_float(s.abs, s.negative?, mode)
     ub, ui = rounded_float(v, false, mode)
-    f.puts "  {0x%08xU, 0x%02xU, 0x%08xU, 0x%08xU, %d, %d}," % [v, mode, sb, ub, si ? 1 : 0, ui ? 1 : 0]
+    f.puts "  {0x%08xU, 0x%02xU, 0x%08xU, 0x%08xU, %d, %d, 0x%016xULL, 0x%016xULL}," % [v, mode, sb, ub, si ? 1 : 0, ui ? 1 : 0, exact_double(s.abs, s.negative?), exact_double(v, false)]
   end
   f.puts '};'
 end
