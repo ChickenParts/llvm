@@ -327,6 +327,18 @@ FPSP behavior remain unqualified; the checklist remains open.
 
 ### Integer-backed strict operation results
 
+Strict i32/u32-to-binary32 results with a direct supported strict consumer can
+join these graphs. Lower each conversion to an integer-result helper at the original operation,
+using its explicit or dynamic rounding mode and updating FPSR condition codes
+as well as exception status. Reuse existing raw-result materialization only at
+qualified ABI returns. Components with other FP uses must retain the standalone
+conversion path or fail the constrained-operation guard; do not transfer an
+intermediate value through FP registers. Guest checks cover signed and unsigned
+ties and boundaries in every dynamic FPCR mode and precision, status observers,
+an upward static mode and direct return. Integer-to-binary64 producers and
+integer-to-binary32 producers connected only through select or PHI remain
+outside this slice and their unsupported constrained consumers are diagnosed.
+
 Arithmetic, square-root and width-conversion producers can feed supported strict
 consumers across branches and loop-carried PHIs without a floating transfer.
 O0 guest checks cover an intervening FPSR observer, conflicting static
