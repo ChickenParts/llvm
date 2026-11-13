@@ -18,4 +18,16 @@
 WRAP call_fptosi, strict_fptosi
 WRAP call_fptoui, strict_fptoui
 WRAP call_fptosi_unused, strict_fptosi_unused
+.macro WRAP_FLOAT name, target
+.globl \name
+.type \name,@function
+\name:
+  move.l 4(%sp), -(%sp)
+  jsr \target
+  addq.l #4, %sp
+  rts
+.size \name, .-\name
+.endm
+WRAP_FLOAT call_fptosi_float, strict_fptosi_float
+WRAP_FLOAT call_fptoui_float, strict_fptoui_float
 .section .note.GNU-stack,"",@progbits

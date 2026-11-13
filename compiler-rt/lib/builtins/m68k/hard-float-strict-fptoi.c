@@ -59,3 +59,33 @@ uint32_t __m68k_strict_fixdfsi_bits(uint32_t high, uint32_t low) {
 uint32_t __m68k_strict_fixunsdfsi_bits(uint32_t high, uint32_t low) {
   return convert(high, low, 1);
 }
+
+// Widen the bit pattern exactly without executing an FP instruction. In
+// particular, keep the signaling/quiet bit and payload of a NaN intact.
+static uint32_t convert_float(uint32_t bits, int is_unsigned) {
+  uint32_t sign = bits & 0x80000000U;
+  int exponent = (bits >> 23) & 0xff;
+  uint32_t fraction = bits & 0x7fffffU;
+  if (exponent == 0xff)
+    return convert(sign | 0x7ff00000U | (fraction >> 3), fraction << 29,
+                   is_unsigned);
+  if (exponent == 0) {
+    if (!fraction)
+      return convert(sign, 0, is_unsigned);
+    exponent = 1;
+    while (!(fraction & 0x800000U)) {
+      fraction <<= 1;
+      --exponent;
+    }
+    fraction &= 0x7fffffU;
+  }
+  return convert(sign | ((uint32_t)(exponent + 896) << 20) | (fraction >> 3),
+                 fraction << 29, is_unsigned);
+}
+
+uint32_t __m68k_strict_fixsfsi_bits(uint32_t bits) {
+  return convert_float(bits, 0);
+}
+uint32_t __m68k_strict_fixunssfsi_bits(uint32_t bits) {
+  return convert_float(bits, 1);
+}

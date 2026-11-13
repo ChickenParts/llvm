@@ -291,8 +291,8 @@ static bool prepareStrictFPToInt(Function &F, const M68kSubtarget &STI) {
            FP->getIntrinsicID() !=
                Intrinsic::experimental_constrained_fptoui) ||
           FP->getType() != Type::getInt32Ty(F.getContext()) ||
-          FP->getArgOperand(0)->getType() !=
-              Type::getDoubleTy(F.getContext()) ||
+          (!FP->getArgOperand(0)->getType()->isDoubleTy() &&
+           !FP->getArgOperand(0)->getType()->isFloatTy()) ||
           FP->getExceptionBehavior() != fp::ExceptionBehavior::ebStrict)
         continue;
       Value *Input = FP->getArgOperand(0);
@@ -307,16 +307,26 @@ static bool prepareStrictFPToInt(Function &F, const M68kSubtarget &STI) {
   for (ConstrainedFPIntrinsic *FP : Work) {
     IRBuilder<> B(FP);
     Type *I32 = B.getInt32Ty();
-    Value *Bits = B.CreateBitCast(FP->getArgOperand(0), B.getInt64Ty());
-    Value *High = B.CreateTrunc(B.CreateLShr(Bits, 32), I32);
-    Value *Low = B.CreateTrunc(Bits, I32);
-    const char *Name =
-        FP->getIntrinsicID() == Intrinsic::experimental_constrained_fptosi
-            ? "__m68k_strict_fixdfsi_bits"
-            : "__m68k_strict_fixunsdfsi_bits";
-    FunctionCallee Callee =
-        F.getParent()->getOrInsertFunction(Name, I32, I32, I32);
-    CallInst *Call = B.CreateCall(Callee, {High, Low});
+    bool IsSigned =
+        FP->getIntrinsicID() == Intrinsic::experimental_constrained_fptosi;
+    CallInst *Call;
+    if (FP->getArgOperand(0)->getType()->isFloatTy()) {
+      Value *Bits = B.CreateBitCast(FP->getArgOperand(0), I32);
+      const char *Name = IsSigned ? "__m68k_strict_fixsfsi_bits"
+                                  : "__m68k_strict_fixunssfsi_bits";
+      FunctionCallee Callee =
+          F.getParent()->getOrInsertFunction(Name, I32, I32);
+      Call = B.CreateCall(Callee, {Bits});
+    } else {
+      Value *Bits = B.CreateBitCast(FP->getArgOperand(0), B.getInt64Ty());
+      Value *High = B.CreateTrunc(B.CreateLShr(Bits, 32), I32);
+      Value *Low = B.CreateTrunc(Bits, I32);
+      const char *Name = IsSigned ? "__m68k_strict_fixdfsi_bits"
+                                  : "__m68k_strict_fixunsdfsi_bits";
+      FunctionCallee Callee =
+          F.getParent()->getOrInsertFunction(Name, I32, I32, I32);
+      Call = B.CreateCall(Callee, {High, Low});
+    }
     FP->replaceAllUsesWith(Call);
     FP->eraseFromParent();
   }
