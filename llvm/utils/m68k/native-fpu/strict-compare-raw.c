@@ -72,23 +72,24 @@ static cmp64 f64_fcmp[] = {0,raw_f64_fcmp_1,raw_f64_fcmp_2,raw_f64_fcmp_3,raw_f6
 static cmp64 f64_fcmps[] = {0,raw_f64_fcmps_1,raw_f64_fcmps_2,raw_f64_fcmps_3,raw_f64_fcmps_4,raw_f64_fcmps_5,raw_f64_fcmps_6,raw_f64_fcmps_7,raw_f64_fcmps_8,raw_f64_fcmps_9,raw_f64_fcmps_10,raw_f64_fcmps_11,raw_f64_fcmps_12,raw_f64_fcmps_13,raw_f64_fcmps_14,0};
 int main(void) {
   const unsigned masks[16] = {0,2,4,6,1,3,5,7,8,10,12,14,9,11,13,15};
-  const unsigned af[] = {0x3f800000,0x00000000,0x40000000,0x7f800001};
-  const unsigned bf[] = {0x40000000,0x80000000,0x3f800000,0x7fc00001};
-  const unsigned ah[] = {0x3ff00000,0x00000000,0x40000000,0x7ff00000};
-  const unsigned al[] = {0,0,0,1};
-  const unsigned bh[] = {0x40000000,0x80000000,0x3ff00000,0x7ff80000};
-  const unsigned bl[] = {0,0,0,1};
-  const unsigned classes[] = {1,2,4,8};
-  for (unsigned s=0;s<2;++s) for (unsigned pred=1;pred<15;++pred) for (unsigned c=0;c<4;++c) {
+  const unsigned af[] = {0x3f800000,0x00000000,0x40000000,0x7f800001,0x7fc00001};
+  const unsigned bf[] = {0x40000000,0x80000000,0x3f800000,0x7fc00001,0x3f800000};
+  const unsigned ah[] = {0x3ff00000,0x00000000,0x40000000,0x7ff00000,0x7ff80000};
+  const unsigned al[] = {0,0,0,1,1};
+  const unsigned bh[] = {0x40000000,0x80000000,0x3ff00000,0x7ff80000,0x3ff00000};
+  const unsigned bl[] = {0,0,0,1,0};
+  const unsigned classes[] = {1,2,4,8,8};
+  for (unsigned s=0;s<2;++s) for (unsigned pred=1;pred<15;++pred) for (unsigned c=0;c<5;++c) {
     unsigned initial=0, status, got, expected=(masks[pred]&classes[c])!=0;
+    unsigned exception = c==3 ? 0x4080 : (c==4 && s) ? 0x2080 : 0;
     __asm__ volatile("fmove.l %0, %%fpsr" :: "d"(initial) : "memory");
     got=(s ? f32_fcmps : f32_fcmp)[pred](af[c],bf[c]);
     __asm__ volatile("fmove.l %%fpsr, %0" : "=d"(status) :: "memory");
-    if (got!=expected || ((status & 0x4080) != (c==3 ? 0x4080 : 0))) return 1;
+    if (got!=expected || ((status & 0xff80) != exception)) return 1;
     __asm__ volatile("fmove.l %0, %%fpsr" :: "d"(initial) : "memory");
     got=(s ? f64_fcmps : f64_fcmp)[pred](ah[c],al[c],bh[c],bl[c]);
     __asm__ volatile("fmove.l %%fpsr, %0" : "=d"(status) :: "memory");
-    if (got!=expected || ((status & 0x4080) != (c==3 ? 0x4080 : 0))) return 2;
+    if (got!=expected || ((status & 0xff80) != exception)) return 2;
   }
   unsigned initial=0,before=0,after;
   __asm__ volatile("fmove.l %0, %%fpsr" :: "d"(initial) : "memory");
