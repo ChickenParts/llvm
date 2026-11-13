@@ -106,3 +106,19 @@ define double @chain_escape_double(double %a, double %b, ptr %out) noinline optn
   store i32 %r, ptr %out
   ret double %x
 }
+define float @chain_return_phi(i32 %pick, float %a, float %b, ptr %out) noinline optnone strictfp {
+entry:
+  %which = icmp ne i32 %pick, 0
+  br i1 %which, label %left, label %right
+left:
+  %x = call float @llvm.experimental.constrained.fadd.f32(float %a, float 1.000000e+00, metadata !"round.dynamic", metadata !"fpexcept.strict")
+  br label %join
+right:
+  %y = call float @llvm.experimental.constrained.sqrt.f32(float %b, metadata !"round.dynamic", metadata !"fpexcept.strict")
+  br label %join
+join:
+  %z = phi float [ %x, %left ], [ %y, %right ]
+  %r = call i32 @llvm.experimental.constrained.fptosi.i32.f32(float %z, metadata !"fpexcept.strict")
+  store i32 %r, ptr %out
+  ret float %z
+}

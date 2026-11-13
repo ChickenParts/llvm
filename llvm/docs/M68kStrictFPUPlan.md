@@ -325,9 +325,10 @@ FPSP behavior remain unqualified; the checklist remains open.
 Arithmetic, square-root and width-conversion producers can feed supported strict
 consumers across branches and loop-carried PHIs without a floating transfer.
 O0 guest checks cover an intervening FPSR observer, conflicting static
-rounding, branch selection and a loop. Direct operation-result ABI returns are
-materialized from integer bits with status preserved; selected or PHI ABI
-returns still require qualification.
+rounding, branch selection and a loop. Direct operation results and select/PHI
+trees containing only strict-operation results can be returned from integer bits
+with status preserved. Returns that may include an unprocessed input remain
+diagnosed.
 
 - [ ] Support a strict FP operation feeding another strict operation without
   transporting its result through FP registers between the operations. The

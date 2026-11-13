@@ -405,11 +405,29 @@ static bool isRawBitCopy(Value *V, User *U) {
   return false;
 }
 
+static bool isQuietRawResult(Value *V, SmallPtrSetImpl<Value *> &Seen) {
+  if (!Seen.insert(V).second)
+    return true;
+  if (auto *FP = dyn_cast<ConstrainedFPIntrinsic>(V))
+    return isStrictRawOperation(FP) &&
+           (FP->getType()->isFloatTy() || FP->getType()->isDoubleTy());
+  if (auto *Select = dyn_cast<SelectInst>(V))
+    return isQuietRawResult(Select->getTrueValue(), Seen) &&
+           isQuietRawResult(Select->getFalseValue(), Seen);
+  if (auto *Phi = dyn_cast<PHINode>(V))
+    return llvm::all_of(Phi->incoming_values(), [&](Value *Incoming) {
+      return isQuietRawResult(Incoming, Seen);
+    });
+  return false;
+}
+
 static bool isRawResultReturn(Value *V, User *U) {
   auto *Ret = dyn_cast<ReturnInst>(U);
-  return Ret && Ret->getReturnValue() == V &&
-         isa<ConstrainedFPIntrinsic>(V) &&
-         (V->getType()->isFloatTy() || V->getType()->isDoubleTy());
+  if (!Ret || Ret->getReturnValue() != V ||
+      !(V->getType()->isFloatTy() || V->getType()->isDoubleTy()))
+    return false;
+  SmallPtrSet<Value *, 8> Seen;
+  return isQuietRawResult(V, Seen);
 }
 
 // Loading an sNaN into an FPU register can signal and quiet it before the
