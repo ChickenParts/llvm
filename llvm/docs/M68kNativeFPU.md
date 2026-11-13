@@ -55,10 +55,13 @@ FP0 from an exact extended representation so caller FPCR precision cannot
 round the result again. Unsupported graphs retain the existing fallback.
 Eligible unary input graphs likewise support strict square root in both
 widths, with explicit or dynamic rounding and integer-based result calculation.
+Strict multiplication and division on eligible binary graphs use integer
+product/quotient rounding and synthesize the appropriate exception condition;
+they do not use the ordinary round-to-odd helper's intermediate FP operations.
 SelectionDAG discards explicit constrained rounding metadata. The M68k IR
 preparation path preserves it for strict i32/u32-to-float and double-to-float
-conversions, eligible addition/subtraction and square root, whose hard-runtime
-helpers implement the specified mode without changing FPCR.
+conversions, eligible arithmetic and square root, whose hard-runtime helpers
+implement the specified mode without changing FPCR.
 Dynamic conversions use the current FPCR; i32/u32-to-double is exact. Static
 rounding remains unqualified for other strict arithmetic and conversions.
 Typed floating-point transfers can signal and quiet a signaling NaN before a
