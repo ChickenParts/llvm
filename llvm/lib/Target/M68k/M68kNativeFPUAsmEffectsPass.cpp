@@ -383,8 +383,7 @@ static bool collectRawFPGraph(Value *V, SmallPtrSetImpl<Value *> &Seen) {
   }
   if (auto *Cast = dyn_cast<BitCastInst>(V)) {
     Value *Input = Cast->getOperand(0);
-    return Input->getType()->isIntegerTy() &&
-           isa<Argument, ConstantInt, LoadInst>(Input);
+    return Input->getType()->isIntegerTy();
   }
   if (auto *Load = dyn_cast<LoadInst>(V))
     return !Load->isAtomic() &&

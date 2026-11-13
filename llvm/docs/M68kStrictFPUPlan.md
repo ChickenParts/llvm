@@ -150,8 +150,9 @@ and FPSR before and after conversion in both optimized and unoptimized code.
 
 - [x] AtomicExpand represents an atomic f32 load as the original ordered i32 load
 followed by an i32-to-f32 bitcast. Accept that bitcast as a raw graph leaf when
-its integer input is an argument, integer constant or integer load; reuse the
-existing integer value without rewriting or duplicating the atomic operation.
+its integer input is an integer value; reuse that value without rewriting or
+duplicating its computation or any atomic operation. Computed and call-produced
+integer bit patterns can feed strict operations without an FPU transfer.
 Accept an atomic store only when AtomicExpand already exposes it through an
 ordinary integer bitcast user. Check original ordering and exact access count
 in MIR and test sNaN data without an early FPU transfer. Do not claim new

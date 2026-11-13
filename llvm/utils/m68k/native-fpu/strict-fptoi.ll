@@ -5,6 +5,12 @@ declare i32 @llvm.experimental.constrained.fptoui.i32.f32(float, metadata)
 declare void @clear_fpsr()
 declare void @phi_left()
 declare void @phi_right()
+define i32 @strict_fptosi_computed(i32 %x) strictfp {
+  %bits = xor i32 %x, 1
+  %value = bitcast i32 %bits to float
+  %r = call i32 @llvm.experimental.constrained.fptosi.i32.f32(float %value, metadata !"fpexcept.strict")
+  ret i32 %r
+}
 define i32 @strict_fptosi(double %x) strictfp {
   %r = call i32 @llvm.experimental.constrained.fptosi.i32.f64(double %x, metadata !"fpexcept.strict")
   ret i32 %r
