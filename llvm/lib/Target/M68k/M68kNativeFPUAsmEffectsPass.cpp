@@ -362,6 +362,15 @@ static bool collectRawFPGraph(Value *V, SmallPtrSetImpl<Value *> &Seen) {
     return true;
   if (isa<Argument, ConstantFP, UndefValue, PoisonValue>(V))
     return true;
+  if (auto *FP = dyn_cast<ConstrainedFPIntrinsic>(V)) {
+    Intrinsic::ID ID = FP->getIntrinsicID();
+    if (!isStrictRawOperation(FP) || !FP->getType()->isFloatTy() ||
+        (ID != Intrinsic::experimental_constrained_fadd &&
+         ID != Intrinsic::experimental_constrained_fsub))
+      return false;
+    return collectRawFPGraph(FP->getArgOperand(0), Seen) &&
+           collectRawFPGraph(FP->getArgOperand(1), Seen);
+  }
   if (auto *Cast = dyn_cast<BitCastInst>(V)) {
     Value *Input = Cast->getOperand(0);
     return Input->getType()->isIntegerTy() &&
@@ -422,6 +431,12 @@ static bool prepareStrictRawOperations(Function &F, const M68kSubtarget &STI) {
         if (!collectRawFPGraph(Right, Graph))
           continue;
       }
+      if (llvm::any_of(Graph, [&](Value *V) {
+            auto *Producer = dyn_cast<ConstrainedFPIntrinsic>(V);
+            return Producer && (Producer->getParent() != FP->getParent() ||
+                                !Producer->comesBefore(FP));
+          }))
+        continue;
       Candidate C{FP};
       C.Graph.append(Graph.begin(), Graph.end());
       Candidates.push_back(std::move(C));
@@ -446,6 +461,13 @@ static bool prepareStrictRawOperations(Function &F, const M68kSubtarget &STI) {
       for (Value *V : C.Graph) {
         if (isa<Constant>(V))
           continue;
+        if (auto *Producer = dyn_cast<ConstrainedFPIntrinsic>(V)) {
+          if (!Operations.contains(Producer)) {
+            C.Active = false;
+            Pruned = true;
+            break;
+          }
+        }
         bool Unsafe = llvm::any_of(V->users(), [&](User *U) {
           return !Nodes.contains(U) && !isRawBitCopy(V, U) &&
                  !Operations.contains(dyn_cast<Instruction>(U));
@@ -526,6 +548,24 @@ static bool prepareStrictRawOperations(Function &F, const M68kSubtarget &STI) {
   for (ConstrainedFPIntrinsic *FP : Work) {
     IRBuilder<> B(FP);
     Type *I32 = B.getInt32Ty();
+    if (OriginalNodes.contains(FP)) {
+      assert(FP->getType()->isFloatTy() &&
+             (FP->getIntrinsicID() == Intrinsic::experimental_constrained_fadd ||
+              FP->getIntrinsicID() == Intrinsic::experimental_constrained_fsub));
+      Value *Left = RawBits(FP->getArgOperand(0));
+      Value *Right = RawBits(FP->getArgOperand(1));
+      RoundingMode Mode = *FP->getRoundingMode();
+      unsigned ModeValue = Mode == RoundingMode::Dynamic
+                               ? 5
+                               : static_cast<unsigned>(Mode);
+      FunctionCallee Callee = F.getParent()->getOrInsertFunction(
+          "__m68k_strict_addsf_raw", I32, I32, I32, I32, I32);
+      RawValues[FP] = B.CreateCall(
+          Callee, {Left, Right, B.getInt32(ModeValue),
+                   B.getInt32(FP->getIntrinsicID() ==
+                              Intrinsic::experimental_constrained_fsub)});
+      continue;
+    }
     bool IsSigned =
         FP->getIntrinsicID() == Intrinsic::experimental_constrained_fptosi;
     Value *Replacement;

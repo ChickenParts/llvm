@@ -320,6 +320,29 @@ FPSP behavior remain unqualified; the checklist remains open.
   shared input graphs and direct native controls. Run the full CodeGen and
   hard-runtime guest suites; physical 040/FPSP acceptance stays a release gate.
 
+### Integer-backed strict operation results
+
+The initial same-block binary32 add/sub producer path feeds supported strict
+consumers without a floating transfer; O0 guest checks cover an intervening FPSR
+observer and conflicting static rounding. Other producers and cross-block
+operation-result graphs are not yet covered.
+
+- [ ] Support a strict FP operation feeding another strict operation without
+  transporting its result through FP registers between the operations. The
+  producer must execute exactly once at its original location and return raw
+  result bits; preserve its current/accrued status and update condition codes
+  before any intervening observer. The consumer then reuses those bits and its
+  own rounding metadata. Cache shadows across selects, PHIs and cycles.
+- [ ] Initially accept only connected components whose producer results are
+  consumed by supported strict operations or bit-preserving copies; reject an
+  entire component when a result escapes to an unsupported FP use or ABI return.
+  Later qualify raw-result materialization at ABI boundaries independently.
+  Do not duplicate calls or replace an observable volatile/atomic access.
+- [ ] Test f32 and f64 arithmetic-to-conversion, arithmetic-to-comparison,
+  nested operations, signaling NaNs, an FPSR observer between source operations,
+  mixed rounding metadata, unused results and unsupported escape controls in
+  both optimization modes. Keep enabled-trap and physical FPSP acceptance open.
+
 ## Release gates
 
 Enable Clang FENV_ACCESS only after every reachable constrained operation has
