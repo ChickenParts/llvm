@@ -1,0 +1,44 @@
+typedef union { double f; unsigned long long u; } D;
+typedef union { float f; unsigned u; } F;
+static volatile D one = { .u = 0x3ff0000000000000ULL };
+static volatile D two = { .u = 0x4000000000000000ULL };
+static volatile D qnan = { .u = 0x7ff8000000000001ULL };
+static volatile D snan = { .u = 0x7ff0000000000001ULL };
+static volatile D infinity = { .u = 0x7ff0000000000000ULL };
+static volatile F fone = { .u = 0x3f800000U }, fqnan = { .u = 0x7fc00001U };
+int quiet_less(double a, double b);
+int signaling_less(double a, double b);
+int quiet_equal(double a, double b);
+int quiet_unordered(float a, float b);
+int signaling_unordered(float a, float b);
+int main(void) {
+  unsigned status = 0;
+  __asm__ volatile("fmove.l %0, %%fpsr" :: "d"(status) : "memory");
+  if (quiet_less(one.f, two.f) != 1 || quiet_less(two.f, one.f) != 0) return 1;
+  if (quiet_less(qnan.f, one.f) != 0) return 2;
+  __asm__ volatile("fmove.l %%fpsr, %0" : "=d"(status) :: "memory");
+  if (status & 128) return 3;
+  status = 0;
+  __asm__ volatile("fmove.l %0, %%fpsr" :: "d"(status) : "memory");
+  if (signaling_less(qnan.f, one.f) != 0) return 4;
+  __asm__ volatile("fmove.l %%fpsr, %0" : "=d"(status) :: "memory");
+  if (!(status & 128)) return 5;
+  status = 0;
+  __asm__ volatile("fmove.l %0, %%fpsr" :: "d"(status) : "memory");
+  if (quiet_less(snan.f, one.f) != 0) return 6;
+  __asm__ volatile("fmove.l %%fpsr, %0" : "=d"(status) :: "memory");
+  if (!(status & 128)) return 7;
+  status = 0;
+  __asm__ volatile("fmove.l %0, %%fpsr" :: "d"(status) : "memory");
+  if (quiet_equal(infinity.f, infinity.f) != 1) return 8;
+  if (quiet_unordered(fqnan.f, fone.f) != 1 ||
+      quiet_unordered(fone.f, fone.f) != 0) return 9;
+  __asm__ volatile("fmove.l %%fpsr, %0" : "=d"(status) :: "memory");
+  if (status & 128) return 10;
+  status = 0;
+  __asm__ volatile("fmove.l %0, %%fpsr" :: "d"(status) : "memory");
+  if (signaling_unordered(fqnan.f, fone.f) != 1) return 11;
+  __asm__ volatile("fmove.l %%fpsr, %0" : "=d"(status) :: "memory");
+  if (!(status & 128)) return 12;
+  return 0;
+}
