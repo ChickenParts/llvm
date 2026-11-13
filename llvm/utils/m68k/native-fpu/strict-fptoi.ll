@@ -210,3 +210,25 @@ define i32 @strict_fptoi_freeze_double(double %x, ptr %status) noinline optnone 
   %sum = add i32 %a, %b
   ret i32 %sum
 }
+define i32 @strict_fptoi_volatile_copy(ptr %p, ptr %out, ptr %status) noinline optnone strictfp {
+  %x = load volatile float, ptr %p, align 4
+  store volatile float %x, ptr %out, align 4
+  call void asm sideeffect "fmovel fps,$0", "=*imr,~{memory}"(ptr elementtype(i32) %status)
+  %r = call i32 @llvm.experimental.constrained.fptosi.i32.f32(float %x, metadata !"fpexcept.strict")
+  ret i32 %r
+}
+define i32 @strict_fptoi_volatile_loop(ptr %p, i32 %choose) noinline optnone strictfp {
+  %a = load volatile float, ptr %p, align 4
+  %test = icmp ne i32 %choose, 0
+  br label %loop
+loop:
+  %i = phi i32 [ 0, %0 ], [ %nexti, %loop ]
+  %x = phi float [ %a, %0 ], [ %next, %loop ]
+  %next = select i1 %test, float %a, float %x
+  %nexti = add i32 %i, 1
+  %again = icmp ult i32 %nexti, 2
+  br i1 %again, label %loop, label %exit
+exit:
+  %r = call i32 @llvm.experimental.constrained.fptosi.i32.f32(float %x, metadata !"fpexcept.strict")
+  ret i32 %r
+}

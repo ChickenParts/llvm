@@ -32,8 +32,9 @@ and signaling NaN comparisons. Strict floating-to-integer conversions remain
 unqualified in general: the generic fallback does not raise invalid for a
 quiet NaN. A raw-bit hard-runtime path covers strict float/double-to-i32/u32 when
 the input is a bit-preserving graph of stack arguments, constants, ordinary
-non-atomic loads, selects, PHIs and freezes. Additional same-width integer
-bitcasts and ordinary non-atomic stores are preserved as integer copies; graphs with other
+non-atomic loads, selects, PHIs and freezes. Four-byte-aligned volatile float
+loads are also supported. Additional same-width integer bitcasts and ordinary
+non-atomic stores, including aligned volatile float stores, use integer copies; graphs with other
 mixed uses retain the generic fallback. The raw path
 classifies the input with integer operations and raises invalid or inexact
 without changing FPCR; its enabled-trap delivery remains unqualified.
