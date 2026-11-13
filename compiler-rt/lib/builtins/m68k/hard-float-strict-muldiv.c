@@ -135,3 +135,93 @@ uint64_t __m68k_strict_muldiv_finite_bits(uint64_t a, uint64_t b,
       e < emin ? (q >= (1ULL << fb) ? 1 : 0) : (unsigned)(e + (int)bias);
   return (sign ? signbit : 0) | ((uint64_t)out_exp << fb) | (q & mask);
 }
+
+extern void __m68k_strict_raise_snan(uint32_t, uint32_t);
+extern void __m68k_strict_extsfdf_words(uint32_t, uint32_t[2]);
+extern void __m68k_strict_raise_invalid(void);
+extern void __m68k_strict_raise_divzero(void);
+extern void __m68k_strict_raise_inexact(void);
+extern void __m68k_strict_raise_tiny_exact(void);
+extern void __m68k_strict_raise_tiny_inexact(void);
+extern void __m68k_strict_raise_overflow(void);
+extern void __m68k_strict_clear_current(void);
+extern void __m68k_fp64_to_extended(uint32_t, uint32_t, uint32_t[3]);
+
+static uint64_t muldiv_full(uint64_t a, uint64_t b, unsigned width,
+                            unsigned mode, unsigned divide) {
+  unsigned fb = width == 32 ? 23 : 52;
+  unsigned eb = width == 32 ? 8 : 11;
+  uint64_t signbit = 1ULL << (width - 1);
+  uint64_t fracmask = (1ULL << fb) - 1;
+  uint64_t expmask = ((1ULL << eb) - 1) << fb;
+  uint64_t quietbit = 1ULL << (fb - 1);
+  uint64_t sign = (a ^ b) & signbit;
+  int an = (a & expmask) == expmask && (a & fracmask);
+  int bn = (b & expmask) == expmask && (b & fracmask);
+  int as = an && !(a & quietbit), bs = bn && !(b & quietbit);
+  if (an || bn) {
+    uint64_t chosen = as ? a : bs ? b : an ? a : b;
+    if (as || bs) {
+      if (width == 32) {
+        uint32_t words[2];
+        __m68k_strict_extsfdf_words((uint32_t)chosen, words);
+      } else {
+        __m68k_strict_raise_snan((uint32_t)(chosen >> 32), (uint32_t)chosen);
+      }
+    } else {
+      __m68k_strict_clear_current();
+    }
+    return chosen | quietbit;
+  }
+  int ai = (a & expmask) == expmask, bi = (b & expmask) == expmask;
+  int az = !(a & ~signbit), bz = !(b & ~signbit);
+  if ((divide && ((az && bz) || (ai && bi))) ||
+      (!divide && ((az && bi) || (ai && bz)))) {
+    __m68k_strict_raise_invalid();
+    return expmask | quietbit;
+  }
+  if (divide && bz && !ai) {
+    __m68k_strict_raise_divzero();
+    return sign | expmask;
+  }
+  if (ai || (!divide && bi)) {
+    __m68k_strict_clear_current();
+    return sign | expmask;
+  }
+  if (az || (divide && bi) || (!divide && bz)) {
+    __m68k_strict_clear_current();
+    return sign;
+  }
+  if (mode == 5) {
+    uint32_t fpcr;
+    __asm__ volatile("fmove.l %%fpcr, %0" : "=d"(fpcr) : : "memory");
+    static const unsigned modes[] = {1, 0, 3, 2};
+    mode = modes[(fpcr >> 4) & 3];
+  }
+  unsigned flags;
+  uint64_t result =
+      __m68k_strict_muldiv_finite_bits(a, b, width, mode, divide, &flags);
+  if (flags & 4)
+    __m68k_strict_raise_overflow();
+  else if (flags & 2) {
+    if (flags & 1)
+      __m68k_strict_raise_tiny_inexact();
+    else
+      __m68k_strict_raise_tiny_exact();
+  } else if (flags & 1)
+    __m68k_strict_raise_inexact();
+  else
+    __m68k_strict_clear_current();
+  return result;
+}
+uint32_t __m68k_strict_muldivsf_word(uint32_t a, uint32_t b, uint32_t mode,
+                                     uint32_t divide) {
+  return (uint32_t)muldiv_full(a, b, 32, mode, divide);
+}
+void __m68k_strict_muldivdf_extended(uint32_t ah, uint32_t al, uint32_t bh,
+                                     uint32_t bl, uint32_t mode,
+                                     uint32_t divide, uint32_t out[3]) {
+  uint64_t result = muldiv_full(((uint64_t)ah << 32) | al,
+                                ((uint64_t)bh << 32) | bl, 64, mode, divide);
+  __m68k_fp64_to_extended((uint32_t)(result >> 32), (uint32_t)result, out);
+}
