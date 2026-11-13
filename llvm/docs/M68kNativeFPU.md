@@ -24,23 +24,13 @@ On 68040 and later, Linux hard-float code uses native single- and double-
 precision addition, subtraction, square root (when math errno is not required),
 ordered and unordered comparisons and branches, 32-bit integer conversions,
 and float/double width conversion. The float-to-integer lowering applies to
-ordinary non-strict conversions; it does not implement strict exception
-semantics. Hard-float functions containing constrained floating-point
-operations, including dynamic rounding, are rejected until their semantics are
-implemented and qualified. Multiplication and division call the matching
-hard-float compiler-rt builtins, which use the FPU and round their final result
-to the declared type.
-The private strict comparison helpers distinguish quiet and signaling NaNs.
-Private strict floating-to-integer helpers use raw input bits where supported.
-Static rounding metadata remains unqualified in this checkpoint; the
-strict integer-to-floating helpers follow the current FPCR.
-Typed floating-point transfers can signal and quiet a signaling NaN before a
-constrained operation consumes it. Accrued-flag checks therefore do not prove
-precise enabled-trap order, even for strict operations with guest tests.
-The raw-bit conversion path avoids those transfers for its supported inputs.
-Its exception raisers use synthetic operands; their operands and instruction
-addresses as observed by a trap handler are not qualified.
-Selecting the ABI does not by itself install matching runtime libraries.
+ordinary non-strict conversions. The private strict implementation supports
+raw-bit graphs for selected operations and rejects unsupported constrained
+operations and graphs. Its compiler and runtime require integrated validation;
+see `M68kStrictFPUPlan.md`. Frontend `FENV_ACCESS` remains disabled. Enabled
+traps, handler-visible exception details, and physical hardware remain
+unqualified. Selecting the ABI does not by itself install matching runtime
+libraries.
 
 An unconditional forced-precision multiply followed by a typed store is not
 enough to implement IEEE multiplication: a subnormal result can be rounded
