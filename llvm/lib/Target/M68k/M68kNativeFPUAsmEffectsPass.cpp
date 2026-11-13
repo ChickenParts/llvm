@@ -308,13 +308,23 @@ static bool collectRawFPGraph(Value *V, SmallPtrSetImpl<Value *> &Seen) {
   return false;
 }
 
+static bool isRawBitCopy(Value *V, User *U) {
+  if (auto *Cast = dyn_cast<BitCastInst>(U))
+    return Cast->getOperand(0) == V &&
+           Cast->getType()->isIntegerTy(V->getType()->getPrimitiveSizeInBits());
+  if (auto *Store = dyn_cast<StoreInst>(U))
+    return Store->getValueOperand() == V && !Store->isVolatile() &&
+           !Store->isAtomic();
+  return false;
+}
+
 static bool isExclusiveRawFPGraph(Value *Root,
                                   const SmallPtrSetImpl<Value *> &Graph) {
   for (Value *V : Graph) {
     if (isa<Constant>(V))
       continue;
     for (User *U : V->users())
-      if (!Graph.contains(U) &&
+      if (!Graph.contains(U) && !isRawBitCopy(V, U) &&
           !(V == Root && isStrictFPToInt(dyn_cast<ConstrainedFPIntrinsic>(U))))
         return false;
   }
@@ -328,6 +338,7 @@ static bool prepareStrictFPToInt(Function &F, const M68kSubtarget &STI) {
     return false;
   SmallVector<ConstrainedFPIntrinsic *, 4> Work;
   SmallPtrSet<Instruction *, 16> OriginalNodes;
+  SmallPtrSet<Instruction *, 16> Copies;
   for (BasicBlock &BB : F)
     for (Instruction &I : BB) {
       auto *FP = dyn_cast<ConstrainedFPIntrinsic>(&I);
@@ -338,9 +349,17 @@ static bool prepareStrictFPToInt(Function &F, const M68kSubtarget &STI) {
       if (!collectRawFPGraph(Input, Graph) ||
           !isExclusiveRawFPGraph(Input, Graph))
         continue;
-      for (Value *V : Graph)
+      for (Value *V : Graph) {
         if (auto *I = dyn_cast<Instruction>(V))
           OriginalNodes.insert(I);
+        // Constants are module-uniqued and can have unrelated users in other
+        // functions; the graph only owns their use as an incoming value.
+        if (isa<Constant>(V))
+          continue;
+        for (User *U : V->users())
+          if (isRawBitCopy(V, U))
+            Copies.insert(cast<Instruction>(U));
+      }
       Work.push_back(FP);
     }
 
@@ -409,6 +428,24 @@ static bool prepareStrictFPToInt(Function &F, const M68kSubtarget &STI) {
     }
     FP->replaceAllUsesWith(Call);
     FP->eraseFromParent();
+  }
+  for (Instruction *I : Copies) {
+    if (auto *Cast = dyn_cast<BitCastInst>(I)) {
+      Cast->replaceAllUsesWith(RawBits(Cast->getOperand(0)));
+      Cast->eraseFromParent();
+      continue;
+    }
+    auto *Store = cast<StoreInst>(I);
+    Value *Bits = RawBits(Store->getValueOperand());
+    IRBuilder<> B(Store);
+    StoreInst *RawStore = B.CreateAlignedStore(Bits, Store->getPointerOperand(),
+                                               Store->getAlign());
+    RawStore->setDebugLoc(Store->getDebugLoc());
+    RawStore->copyMetadata(
+        *Store, {LLVMContext::MD_tbaa, LLVMContext::MD_alias_scope,
+                 LLVMContext::MD_noalias, LLVMContext::MD_nontemporal,
+                 LLVMContext::MD_access_group});
+    Store->eraseFromParent();
   }
   SmallVector<WeakTrackingVH, 16> Old;
   for (Instruction *I : OriginalNodes)
