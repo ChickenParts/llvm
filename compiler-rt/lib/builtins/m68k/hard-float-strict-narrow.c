@@ -90,3 +90,11 @@ uint32_t __m68k_strict_truncdfsf_word(uint32_t high, uint32_t low,
     __m68k_strict_clear_current();
   return result;
 }
+
+extern void __m68k_strict_ccsf(uint32_t);
+uint32_t __m68k_strict_truncdfsf_raw(uint32_t high, uint32_t low,
+                                     uint32_t mode) {
+  uint32_t result = __m68k_strict_truncdfsf_word(high, low, mode);
+  __m68k_strict_ccsf(result);
+  return result;
+}

@@ -161,3 +161,38 @@ uint32_t __m68k_strict_cmpsf_bits(uint32_t a, uint32_t b,
   widen_float(b, bw);
   return __m68k_strict_cmpdf_bits(aw[0], aw[1], bw[0], bw[1], signaling);
 }
+
+/* A raw-result helper must leave the same result condition codes as the FP0
+ * return path, while preserving the exception and quotient fields. */
+void __m68k_strict_ccsf(uint32_t bits) {
+  uint32_t cc = (bits & 0x80000000U) ? 0x08000000U : 0;
+  uint32_t magnitude = bits & 0x7fffffffU;
+  if (!magnitude)
+    cc |= 0x04000000U;
+  else if ((magnitude & 0x7f800000U) == 0x7f800000U)
+    cc |= (magnitude & 0x007fffffU) ? 0x01000000U : 0x02000000U;
+  uint32_t fpsr;
+  __asm__ volatile("fmove.l %%fpsr, %0" : "=d"(fpsr) : : "memory");
+  fpsr = (fpsr & 0xf0ffffffU) | cc;
+  __asm__ volatile("fmove.l %0, %%fpsr" : : "d"(fpsr) : "memory");
+}
+void __m68k_strict_ccdf(uint64_t bits) {
+  uint32_t high = (uint32_t)(bits >> 32), low = (uint32_t)bits;
+  uint32_t cc = (high & 0x80000000U) ? 0x08000000U : 0;
+  uint32_t magnitude = high & 0x7fffffffU;
+  if (!magnitude && !low)
+    cc |= 0x04000000U;
+  else if ((magnitude & 0x7ff00000U) == 0x7ff00000U)
+    cc |= ((magnitude & 0xfffffU) || low) ? 0x01000000U : 0x02000000U;
+  uint32_t fpsr;
+  __asm__ volatile("fmove.l %%fpsr, %0" : "=d"(fpsr) : : "memory");
+  fpsr = (fpsr & 0xf0ffffffU) | cc;
+  __asm__ volatile("fmove.l %0, %%fpsr" : : "d"(fpsr) : "memory");
+}
+uint64_t __m68k_strict_extsfdf_raw(uint32_t bits) {
+  uint32_t out[2];
+  __m68k_strict_extsfdf_words(bits, out);
+  uint64_t result = ((uint64_t)out[0] << 32) | out[1];
+  __m68k_strict_ccdf(result);
+  return result;
+}

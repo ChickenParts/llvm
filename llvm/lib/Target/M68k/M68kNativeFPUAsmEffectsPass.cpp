@@ -363,13 +363,14 @@ static bool collectRawFPGraph(Value *V, SmallPtrSetImpl<Value *> &Seen) {
   if (isa<Argument, ConstantFP, UndefValue, PoisonValue>(V))
     return true;
   if (auto *FP = dyn_cast<ConstrainedFPIntrinsic>(V)) {
-    Intrinsic::ID ID = FP->getIntrinsicID();
-    if (!isStrictRawOperation(FP) || !FP->getType()->isFloatTy() ||
-        (ID != Intrinsic::experimental_constrained_fadd &&
-         ID != Intrinsic::experimental_constrained_fsub))
+    if (!isStrictRawOperation(FP) ||
+        !(FP->getType()->isFloatTy() || FP->getType()->isDoubleTy()))
       return false;
-    return collectRawFPGraph(FP->getArgOperand(0), Seen) &&
-           collectRawFPGraph(FP->getArgOperand(1), Seen);
+    if (!collectRawFPGraph(FP->getArgOperand(0), Seen))
+      return false;
+    return FP->getNonMetadataArgCount() == 1 ||
+           (FP->getNonMetadataArgCount() == 2 &&
+            collectRawFPGraph(FP->getArgOperand(1), Seen));
   }
   if (auto *Cast = dyn_cast<BitCastInst>(V)) {
     Value *Input = Cast->getOperand(0);
@@ -549,21 +550,53 @@ static bool prepareStrictRawOperations(Function &F, const M68kSubtarget &STI) {
     IRBuilder<> B(FP);
     Type *I32 = B.getInt32Ty();
     if (OriginalNodes.contains(FP)) {
-      assert(FP->getType()->isFloatTy() &&
-             (FP->getIntrinsicID() == Intrinsic::experimental_constrained_fadd ||
-              FP->getIntrinsicID() == Intrinsic::experimental_constrained_fsub));
       Value *Left = RawBits(FP->getArgOperand(0));
-      Value *Right = RawBits(FP->getArgOperand(1));
+      Intrinsic::ID ID = FP->getIntrinsicID();
+      if (ID == Intrinsic::experimental_constrained_fpext) {
+        FunctionCallee Callee = F.getParent()->getOrInsertFunction(
+            "__m68k_strict_extsfdf_raw", B.getInt64Ty(), I32);
+        RawValues[FP] = B.CreateCall(Callee, {Left});
+        continue;
+      }
       RoundingMode Mode = *FP->getRoundingMode();
-      unsigned ModeValue = Mode == RoundingMode::Dynamic
-                               ? 5
-                               : static_cast<unsigned>(Mode);
-      FunctionCallee Callee = F.getParent()->getOrInsertFunction(
-          "__m68k_strict_addsf_raw", I32, I32, I32, I32, I32);
-      RawValues[FP] = B.CreateCall(
-          Callee, {Left, Right, B.getInt32(ModeValue),
-                   B.getInt32(FP->getIntrinsicID() ==
-                              Intrinsic::experimental_constrained_fsub)});
+      Value *ModeValue = B.getInt32(Mode == RoundingMode::Dynamic
+                                        ? 5
+                                        : static_cast<unsigned>(Mode));
+      bool IsDoubleInput = FP->getArgOperand(0)->getType()->isDoubleTy();
+      SmallVector<Value *, 6> Args;
+      auto AppendBits = [&](Value *Bits) {
+        if (IsDoubleInput) {
+          Args.push_back(B.CreateTrunc(B.CreateLShr(Bits, 32), I32));
+          Args.push_back(B.CreateTrunc(Bits, I32));
+        } else {
+          Args.push_back(Bits);
+        }
+      };
+      AppendBits(Left);
+      bool Binary = FP->getNonMetadataArgCount() == 2;
+      if (Binary)
+        AppendBits(RawBits(FP->getArgOperand(1)));
+      Args.push_back(ModeValue);
+      bool MulDiv = ID == Intrinsic::experimental_constrained_fmul ||
+                    ID == Intrinsic::experimental_constrained_fdiv;
+      if (Binary)
+        Args.push_back(B.getInt32(ID == Intrinsic::experimental_constrained_fsub ||
+                                  ID == Intrinsic::experimental_constrained_fdiv));
+      const char *Name =
+          ID == Intrinsic::experimental_constrained_fptrunc
+              ? "__m68k_strict_truncdfsf_raw"
+          : ID == Intrinsic::experimental_constrained_sqrt
+              ? (IsDoubleInput ? "__m68k_strict_sqrtdf_raw"
+                               : "__m68k_strict_sqrtsf_raw")
+          : MulDiv ? (IsDoubleInput ? "__m68k_strict_muldivdf_raw"
+                                    : "__m68k_strict_muldivsf_raw")
+                   : (IsDoubleInput ? "__m68k_strict_adddf_raw"
+                                    : "__m68k_strict_addsf_raw");
+      SmallVector<Type *, 6> ParamTypes(Args.size(), I32);
+      Type *ResultType = FP->getType()->isFloatTy() ? I32 : B.getInt64Ty();
+      FunctionType *FT = FunctionType::get(ResultType, ParamTypes, false);
+      FunctionCallee Callee = F.getParent()->getOrInsertFunction(Name, FT);
+      RawValues[FP] = B.CreateCall(Callee, Args);
       continue;
     }
     bool IsSigned =
