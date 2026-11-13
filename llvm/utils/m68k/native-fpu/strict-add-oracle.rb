@@ -101,6 +101,19 @@ if $PROGRAM_NAME == __FILE__
           next if (a & nonfinite) == nonfinite || (b & nonfinite) == nonfinite
           pairs << [a, b]
         end
+        # Nearby exponents exercise cancellation and the guard/sticky boundary,
+        # which uniform random encodings rarely reach.
+        512.times do
+          exponent = random.rand((1 << eb) - 1)
+          sign = random.rand(2) << (width - 1)
+          fraction = random.rand(1 << fb)
+          a = sign | (exponent << fb) | fraction
+          delta = [-4, -1, 0, 1, 4].sample(random: random)
+          exponent_b = [[exponent + delta, 0].max, (1 << eb) - 2].min
+          b = (random.rand(2) << (width - 1)) | (exponent_b << fb) |
+              (random.rand(2).zero? ? fraction : random.rand(1 << fb))
+          pairs << [a, b]
+        end
         out.puts "static const struct { unsigned long long a,b,result[10]; } add#{width}_vectors[] = {"
         pairs.each do |a, b|
           results = [false, true].flat_map { |sub| modes.map { |mode| add_bits(a,b,width,mode,sub) } }
