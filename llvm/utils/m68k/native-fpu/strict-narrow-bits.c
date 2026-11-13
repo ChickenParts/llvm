@@ -1,0 +1,36 @@
+#include "strict-narrow-vectors.h"
+#include <stdio.h>
+unsigned __m68k_strict_truncdfsf_round(unsigned, unsigned, unsigned,
+                                       unsigned *);
+int main(void) {
+  const unsigned modes[] = {1, 0, 3, 2, 4};
+  static const struct {
+    unsigned hi, lo, mode, result, flags;
+  } cases[] = {
+      {0x36a00000, 0, 1, 0x00000001, 2},          /* Exact tiny. */
+      {0x36900000, 0, 1, 0x00000000, 3},          /* Tiny and inexact. */
+      {0x380fffff, 0xe0000000, 1, 0x00800000, 3}, /* Tiny before rounding. */
+      {0x47f00000, 0, 0, 0x7f7fffff, 5},          /* Overflow toward zero. */
+      {0x7ff00000, 1, 1, 0x7fc00000, 8},          /* Signaling NaN. */
+      {0x7ff80000, 1, 1, 0x7fc00000, 0}           /* Quiet NaN. */
+  };
+  for (unsigned i = 0; i < sizeof(cases) / sizeof(cases[0]); ++i) {
+    unsigned flags, out = __m68k_strict_truncdfsf_round(
+                        cases[i].hi, cases[i].lo, cases[i].mode, &flags);
+    if (out != cases[i].result || flags != cases[i].flags)
+      return 2;
+  }
+  for (unsigned i = 0; i < sizeof(narrow_vectors) / sizeof(narrow_vectors[0]);
+       ++i)
+    for (unsigned m = 0; m < 5; ++m) {
+      unsigned flags,
+          out = __m68k_strict_truncdfsf_round(
+              narrow_vectors[i].high, narrow_vectors[i].low, modes[m], &flags);
+      if (out != narrow_vectors[i].result[m]) {
+        printf("case=%u mode=%u got=%08x expected=%08x\n", i, m, out,
+               narrow_vectors[i].result[m]);
+        return 1;
+      }
+    }
+  return 0;
+}
