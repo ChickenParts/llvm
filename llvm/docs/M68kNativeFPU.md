@@ -12,7 +12,8 @@ clang -target m68k-next-nextstep -mcpu=M68040 \
 The feature requires a CPU with a 68881/68882-compatible FPU. It conflicts with
 `-msoft-float`, and the driver does not enable it implicitly.
 
-On Linux, explicitly selecting `-mhard-float` enables native FPU registers and
+On Linux, explicitly selecting `-mhard-float` with `-mcpu=68040` or
+`-mcpu=68060` enables native FPU registers and
 the hard-float calling convention: scalar floating arguments are stack-passed,
 while scalar float and double results use FP0. This convention is incompatible
 with the default soft-float result convention, which uses integer registers.
@@ -29,6 +30,8 @@ operations, including dynamic rounding, are rejected until their semantics are
 implemented and qualified. Multiplication and division call the matching
 hard-float compiler-rt builtins, which use the FPU and round their final result
 to the declared type.
+The private strict comparison helpers distinguish quiet and signaling NaNs.
+Strict floating-to-integer conversion remains unqualified in this checkpoint.
 Selecting the ABI does not by itself install matching runtime libraries.
 
 An unconditional forced-precision multiply followed by a typed store is not
@@ -40,7 +43,7 @@ extended exponent and then to double gives `000c412887e67382`.
 
 Build compiler-rt separately for the hard ABI with
 `COMPILER_RT_M68K_HARD_FLOAT_BUILTINS=ON` and a Linux M68k target. This option
-compiles the builtins with `-mhard-float` and installs the archive in a
+compiles the builtins for `-mcpu=M68040 -mhard-float` and installs the archive in a
 `hard-float` subdirectory of the normal runtime library directory. The Clang
 Linux driver selects this directory for `-mhard-float` and does not silently
 fall back to the soft-float compiler-rt archive if it is missing. The default
@@ -56,9 +59,12 @@ silently replaced with another tier. The availability of compiler-rt builtins
 alone does not supply the old-CPU atomic runtime needed by every consumer.
 
 The multiplication and division helpers temporarily change FPCR and FPSR for
-their extended-precision round-to-odd intermediate, then restore the caller's
-control mode and accrued flags before the final typed conversion. Their
-special-value path keeps the original control mode. The acceptance fixture
+their extended-precision round-to-odd intermediate. For finite nonzero
+operands they save both registers, mask exceptions for the intermediate,
+capture its inexact status, and restore both registers before the final typed
+conversion. They preserve that conversion's FPSR across the return-value
+reload. Their special-value path keeps the original control mode and preserves
+the operation's FPSR across the typed store and reload. The acceptance fixture
 checks rounding modes, special values and accrued flags in QEMU. Enabled trap
 delivery and observation from asynchronous signal handlers are not yet
 qualified; physical 68040 behavior and its OS handler require separate tests.
