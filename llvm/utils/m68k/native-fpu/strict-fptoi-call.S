@@ -61,6 +61,25 @@ call_fptoi_observe:
   addq.l #8, %sp
   rts
 .size call_fptoi_observe, .-call_fptoi_observe
+.globl call_fptoi_freeze_float
+.type call_fptoi_freeze_float,@function
+call_fptoi_freeze_float:
+  move.l 8(%sp), -(%sp)
+  move.l 8(%sp), -(%sp)
+  jsr strict_fptoi_freeze_float
+  addq.l #8, %sp
+  rts
+.size call_fptoi_freeze_float, .-call_fptoi_freeze_float
+.globl call_fptoi_freeze_double
+.type call_fptoi_freeze_double,@function
+call_fptoi_freeze_double:
+  move.l 12(%sp), -(%sp)
+  move.l 12(%sp), -(%sp)
+  move.l 12(%sp), -(%sp)
+  jsr strict_fptoi_freeze_double
+  adda.l #12, %sp
+  rts
+.size call_fptoi_freeze_double, .-call_fptoi_freeze_double
 .globl call_fptoi_float_phi
 .type call_fptoi_float_phi,@function
 call_fptoi_float_phi:

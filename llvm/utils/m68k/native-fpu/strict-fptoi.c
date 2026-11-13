@@ -23,6 +23,8 @@ extern unsigned call_fptoi_graph_loop(unsigned, unsigned, unsigned);
 extern unsigned call_fptoi_observe(unsigned, void *);
 extern unsigned strict_fptoi_mixed_copy(void *, void *, void *, void *);
 extern unsigned strict_fptoi_mixed_copy_double(void *, void *, void *, void *);
+extern unsigned call_fptoi_freeze_float(unsigned, void *);
+extern unsigned call_fptoi_freeze_double(unsigned, unsigned, void *);
 int main(void) {
   static const unsigned modes[] = {0, 0x10, 0x20, 0x30};
   for (unsigned m = 0; m < 4; ++m) {
@@ -198,6 +200,16 @@ int main(void) {
     strict_fptoi_mixed_copy_double(&db, &copy64, &raw64, &before_conversion);
     __asm__ volatile("fmove.l %%fpsr, %0" : "=d"(status) :: "memory");
     if (copy64.words[0] != db.words[0] || copy64.words[1] != db.words[1] || raw64.words[0] != db.words[0] || raw64.words[1] != db.words[1] || (before_conversion & 0xff80) || (status & 0xff80) != 0x4080) return 31;
+    before_conversion = ~0U; status = 0;
+    __asm__ volatile("fmove.l %0, %%fpsr" :: "d"(status) : "memory");
+    call_fptoi_freeze_float(0x7f800001U, &before_conversion);
+    __asm__ volatile("fmove.l %%fpsr, %0" : "=d"(status) :: "memory");
+    if ((before_conversion & 0xff80) || (status & 0xff80) != 0x4080) return 32;
+    before_conversion = ~0U; status = 0;
+    __asm__ volatile("fmove.l %0, %%fpsr" :: "d"(status) : "memory");
+    call_fptoi_freeze_double(0x7ff00000U, 1, &before_conversion);
+    __asm__ volatile("fmove.l %%fpsr, %0" : "=d"(status) :: "memory");
+    if ((before_conversion & 0xff80) || (status & 0xff80) != 0x4080) return 33;
   }
   unsigned mode = 0;
   __asm__ volatile("fmove.l %0, %%fpcr" :: "d"(mode) : "memory");

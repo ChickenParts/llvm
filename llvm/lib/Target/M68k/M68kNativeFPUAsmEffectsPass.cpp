@@ -346,6 +346,8 @@ static bool collectRawFPGraph(Value *V, SmallPtrSetImpl<Value *> &Seen) {
   if (auto *Select = dyn_cast<SelectInst>(V))
     return collectRawFPGraph(Select->getTrueValue(), Seen) &&
            collectRawFPGraph(Select->getFalseValue(), Seen);
+  if (auto *Freeze = dyn_cast<FreezeInst>(V))
+    return collectRawFPGraph(Freeze->getOperand(0), Seen);
   if (auto *Phi = dyn_cast<PHINode>(V))
     return llvm::all_of(Phi->incoming_values(), [&](Value *Incoming) {
       return collectRawFPGraph(Incoming, Seen);
@@ -437,6 +439,10 @@ static bool prepareStrictFPToInt(Function &F, const M68kSubtarget &STI) {
                   LLVMContext::MD_noalias, LLVMContext::MD_invariant_load,
                   LLVMContext::MD_nontemporal, LLVMContext::MD_access_group});
       Raw = RawLoad;
+    } else if (auto *Freeze = dyn_cast<FreezeInst>(V)) {
+      Value *Input = RawBits(Freeze->getOperand(0));
+      IRBuilder<> B(Freeze);
+      Raw = B.CreateFreeze(Input);
     } else {
       auto *Select = cast<SelectInst>(V);
       Value *True = RawBits(Select->getTrueValue());

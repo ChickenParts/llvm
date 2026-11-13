@@ -99,7 +99,7 @@ need integer-backed FP values; preserve non-strict ABI and existing #83 asm.
 
 - [x] For each candidate conversion, collect its transitive input graph consisting
 only of arguments, FP constants, ordinary non-atomic/nonvolatile loads,
-selects, and PHIs. Reject the graph if a nonconstant node has a user outside
+selects, PHIs and freezes. Reject the graph if a nonconstant node has a user outside
 that graph or the supported strict conversions. Cache one integer shadow per
 original node so multiple conversions and loops retain the same raw value.
 Create argument bitcasts in the entry block, integer loads at the original
@@ -107,7 +107,7 @@ load positions with the same alignment and applicable alias metadata, integer
 selects at the original select, and integer PHI placeholders before recursing
 through incoming values. This handles loop cycles without reloading a value
 after an intervening store. Remove only now-dead original nonvolatile loads
-and FP selection nodes. Continue to reject calls, arithmetic, freeze, mixed
+and FP selection nodes. Continue to reject calls, arithmetic, unsupported mixed
 uses, volatile and atomic inputs until each has its own semantics and tests.
 
 - [x] Test a multi-block PHI fed by ordinary loads on both branches, a nested
@@ -127,6 +127,14 @@ and viewed as integer before a strict conversion: the copy must retain the
 signaling bits and an FPSR read between copy and conversion must see no invalid.
 Check optimization-disabled and normal compilation, and run the complete M68k
 and staged-runtime guest suites before committing.
+
+### Freeze nodes
+
+- [x] Mirror an FP `freeze` with an integer freeze of the same bits: for an ordinary
+value this preserves its representation, and for poison or undef both forms
+choose one arbitrary bit pattern. Cache that integer freeze so all uses observe
+the same choice. Test f32/f64 sNaNs, multiple uses and an FPSR read before
+conversion; keep unsupported producers and mixed uses outside the graph.
 
 ## Slice 3: static rounding and remaining operations
 

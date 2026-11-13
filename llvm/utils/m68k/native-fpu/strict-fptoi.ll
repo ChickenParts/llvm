@@ -192,3 +192,21 @@ define i32 @strict_fptoi_mixed_copy_double(ptr %p, ptr %out, ptr %raw, ptr %stat
   %r = call i32 @llvm.experimental.constrained.fptosi.i32.f64(double %x, metadata !"fpexcept.strict")
   ret i32 %r
 }
+define i32 @strict_fptoi_freeze_float(float %x, ptr %status) noinline optnone strictfp {
+  %frozen = freeze float %x
+  call void asm sideeffect "fmovel fps,$0", "=*imr,~{memory}"(ptr elementtype(i32) %status)
+  %a = call i32 @llvm.experimental.constrained.fptosi.i32.f32(float %frozen, metadata !"fpexcept.strict")
+  call void @clear_fpsr()
+  %b = call i32 @llvm.experimental.constrained.fptoui.i32.f32(float %frozen, metadata !"fpexcept.strict")
+  %sum = add i32 %a, %b
+  ret i32 %sum
+}
+define i32 @strict_fptoi_freeze_double(double %x, ptr %status) noinline optnone strictfp {
+  %frozen = freeze double %x
+  call void asm sideeffect "fmovel fps,$0", "=*imr,~{memory}"(ptr elementtype(i32) %status)
+  %a = call i32 @llvm.experimental.constrained.fptosi.i32.f64(double %frozen, metadata !"fpexcept.strict")
+  call void @clear_fpsr()
+  %b = call i32 @llvm.experimental.constrained.fptoui.i32.f64(double %frozen, metadata !"fpexcept.strict")
+  %sum = add i32 %a, %b
+  ret i32 %sum
+}
