@@ -45,8 +45,16 @@ bool M68kFrameLowering::hasFPImpl(const MachineFunction &MF) const {
   const MachineFrameInfo &MFI = MF.getFrameInfo();
   const TargetRegisterInfo *TRI = STI.getRegisterInfo();
 
-  return MF.disableFramePointerElim() || MFI.hasVarSizedObjects() ||
-         MFI.isFrameAddressTaken() || TRI->hasStackRealignment(MF);
+  // Old-CPU large-PIC branches may need a stack-using relaxation veneer.
+  // Keep unwindable functions' CFA independent of the transient SP changes.
+  bool FarBranchFrame = STI.isTargetELF() && !STI.atLeastM68020() &&
+                        STI.isPositionIndependent() &&
+                        MF.getTarget().getCodeModel() == CodeModel::Large &&
+                        MF.needsFrameMoves() &&
+                        !MF.getFunction().hasFnAttribute(Attribute::Naked);
+  return FarBranchFrame || MF.disableFramePointerElim() ||
+         MFI.hasVarSizedObjects() || MFI.isFrameAddressTaken() ||
+         TRI->hasStackRealignment(MF);
 }
 
 // FIXME Make sure no other factors prevent us from reserving call frame

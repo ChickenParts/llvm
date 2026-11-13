@@ -104,6 +104,70 @@ static unsigned inverseBranchOpcode(unsigned Cond) {
   }
 }
 
+// The veneer temporarily moves SP by eight bytes. Check the actual emitted
+// CFA rule at this instruction, including epilogue remember/restore rows;
+// merely having a frame pointer does not establish that rule everywhere.
+static bool hasStableVeneerCFA(const MachineFunction &MF,
+                               const MachineInstr &Branch) {
+  if (!MF.needsFrameMoves())
+    return true;
+  // Each basic-block section can have a separate FDE with its own initial
+  // state, so linear function-wide CFI is insufficient to prove this case.
+  if (MF.hasBBSections())
+    return false;
+  // The target's CIE starts with an SP-based register-plus-offset CFA.
+  int CFAReg =
+      MF.getSubtarget().getRegisterInfo()->getDwarfRegNum(M68k::SP, true);
+  const int FrameReg =
+      MF.getSubtarget().getRegisterInfo()->getDwarfRegNum(M68k::A6, true);
+  SmallVector<int, 4> Saved;
+  for (const MachineBasicBlock &MBB : MF) {
+    bool EpilogueRemember = false;
+    for (const MachineInstr &MI : MBB) {
+      if (&MI == &Branch)
+        return CFAReg == FrameReg;
+      if (MI.isCFIInstruction()) {
+        const auto &CFI =
+            MF.getFrameInstructions()[MI.getOperand(0).getCFIIndex()];
+        switch (CFI.getOperation()) {
+        case MCCFIInstruction::OpDefCfa:
+          CFAReg = CFI.getRegister();
+          break;
+        case MCCFIInstruction::OpDefCfaRegister:
+          // A register-only update does not turn an unknown CFA expression
+          // into a proven register-plus-offset rule.
+          if (CFAReg >= 0)
+            CFAReg = CFI.getRegister();
+          break;
+        case MCCFIInstruction::OpRememberState:
+          Saved.push_back(CFAReg);
+          EpilogueRemember |= MI.getFlag(MachineInstr::FrameDestroy);
+          break;
+        case MCCFIInstruction::OpRestoreState:
+          CFAReg = Saved.empty() ? -1 : Saved.pop_back_val();
+          break;
+        case MCCFIInstruction::OpEscape:
+        case MCCFIInstruction::OpLLVMDefAspaceCfa:
+          CFAReg = -1;
+          break;
+        default:
+          break;
+        }
+      } else if (MI.isInlineAsm() ||
+                 (MI.getFlag(MachineInstr::FrameDestroy) &&
+                  MI.modifiesRegister(M68k::A6,
+                                      MF.getSubtarget().getRegisterInfo()))) {
+        CFAReg = -1;
+      }
+      if (MI.isReturn() && EpilogueRemember) {
+        CFAReg = Saved.empty() ? -1 : Saved.pop_back_val();
+        EpilogueRemember = false;
+      }
+    }
+  }
+  return false;
+}
+
 bool M68kAsmPrinter::runOnMachineFunction(MachineFunction &MF) {
   MMFI = MF.getInfo<M68kMachineFunctionInfo>();
   MCInstLowering = std::make_unique<M68kMCInstLower>(MF, *this);
@@ -298,7 +362,8 @@ void M68kAsmPrinter::emitInstruction(const MachineInstr *MI) {
   if (Cond >= 0 && MI->getOperand(0).isMBB() && ST.isTargetELF() &&
       !ST.atLeastM68020() && TM.getCodeModel() == CodeModel::Large &&
       ST.isPositionIndependent() &&
-      !MF->getFunction().hasFnAttribute(Attribute::Naked)) {
+      !MF->getFunction().hasFnAttribute(Attribute::Naked) &&
+      hasStableVeneerCFA(*MF, *MI)) {
     if (!OutStreamer->hasRawTextSupport()) {
       // This extra operand is an internal marker. Only compiler-created
       // branches in ordinary functions may acquire the stack-using veneer.

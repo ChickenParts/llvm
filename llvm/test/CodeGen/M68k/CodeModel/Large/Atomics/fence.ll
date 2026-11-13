@@ -20,17 +20,26 @@ define void @atomic_fence() {
 ; CHECK-NEXT:    rts
 ;
 ; PIC-LABEL: atomic_fence:
-; PIC:         .cfi_startproc
-; PIC-NEXT:  | %bb.0: | %entry
-; PIC-NEXT:    |APP
-; PIC-NEXT:    |NO_APP
-; PIC-NEXT:    |APP
-; PIC-NEXT:    |NO_APP
-; PIC-NEXT:    |APP
-; PIC-NEXT:    |NO_APP
-; PIC-NEXT:    |APP
-; PIC-NEXT:    |NO_APP
-; PIC-NEXT:    rts
+; PIC-NEXT: .cfi_startproc
+; PIC-NEXT: | %bb.0:                                | %entry
+; PIC-NEXT: link.w	%a6, #0
+; PIC-NEXT: .cfi_def_cfa_offset 8
+; PIC-NEXT: .cfi_offset %a6, -8
+; PIC-NEXT: .cfi_def_cfa_register %a6
+; PIC-NEXT: |APP
+; PIC-NEXT: |NO_APP
+; PIC-NEXT: |APP
+; PIC-NEXT: |NO_APP
+; PIC-NEXT: |APP
+; PIC-NEXT: |NO_APP
+; PIC-NEXT: |APP
+; PIC-NEXT: |NO_APP
+; PIC-NEXT: .cfi_remember_state
+; PIC-NEXT: unlk	%a6
+; PIC-NEXT: .cfi_def_cfa %sp, 4
+; PIC-NEXT: .cfi_restore %a6
+; PIC-NEXT: rts
+; PIC-NEXT: .cfi_restore_state
 entry:
   fence acquire
   fence release

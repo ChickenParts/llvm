@@ -1,0 +1,19 @@
+# RUN: not llc -O0 -mtriple=m68k-linux-gnu -mcpu=M68000 -relocation-model=pic -code-model=large -start-after=prolog-epilog -filetype=obj %s -o /dev/null 2>&1 | FileCheck %s
+# CHECK: error: PC-relative displacement out of range
+# A hand-written machine function with unwind info but no established A6 CFA
+# must not silently acquire a stack-using far veneer.
+--- |
+  target triple = "m68k-linux-gnu"
+  define void @unsafe() uwtable { ret void }
+...
+---
+name: unsafe
+tracksRegLiveness: false
+body: |
+  bb.0:
+    Bne8 %bb.2, implicit $ccr
+  bb.1:
+    INLINEASM &".space 40000", sideeffect attdialect
+  bb.2:
+    RET 0
+...

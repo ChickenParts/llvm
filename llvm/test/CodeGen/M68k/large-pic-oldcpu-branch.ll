@@ -1,5 +1,7 @@
 ; RUN: llc -mtriple=m68k-linux-gnu -mcpu=M68000 -relocation-model=pic -code-model=large -filetype=obj < %s -o %t
 ; RUN: llvm-objdump -dr %t | FileCheck %s --check-prefix=OBJ
+; RUN: llvm-readobj --unwind %t 2>/dev/null | FileCheck %s --check-prefix=FRAME
+; RUN: llc -mtriple=m68k-linux-gnu -mcpu=M68000 -relocation-model=pic -code-model=large < %s | FileCheck %s --check-prefix=CFI
 ; RUN: llvm-objdump -dr %t | FileCheck %s --check-prefix=NEAR
 ; RUN: llc -mtriple=m68k-linux-gnu -mcpu=M68010 -relocation-model=pic -code-model=large -filetype=obj < %s -o %t
 ; RUN: llvm-objdump -dr %t | FileCheck %s --check-prefix=OBJ
@@ -18,9 +20,20 @@
 ; OBJ: rts
 ; OBJ-NOT: R_68K_32
 ; NEAR-LABEL: <near_branch>:
-; NEAR: 67 00 00 86
+; NEAR: 67 00 00 88
 ; NEAR-NOT: subq.l #4, %sp
 ; NEAR: rts
+; CFI-LABEL: far_branch:
+; CFI: link.w %a6
+; CFI: .cfi_def_cfa_register %a6
+; CFI: subq.l #4, %sp
+; The first FDE switches to A6 before the veneer and stays there until the
+; first epilogue, after the full 40000-byte branch span.
+; FRAME: DW_CFA_def_cfa: reg15 +4
+; FRAME: DW_CFA_offset: reg24 -4
+; FRAME: DW_CFA_def_cfa_register: reg14
+; FRAME-NEXT: DW_CFA_advance_loc2: 40040
+; FRAME-NEXT: DW_CFA_remember_state
 
 define i32 @far_branch(i32 %x) {
 entry:

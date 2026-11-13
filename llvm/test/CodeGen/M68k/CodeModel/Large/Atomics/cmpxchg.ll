@@ -28,12 +28,14 @@ define { i32, i1 } @std_thread_new() {
 ; NO-ATOMIC:    rts
 ;
 ; NO-ATOMIC-PIC-LABEL: std_thread_new:
-; NO-ATOMIC-PIC: .cfi_startproc
+; NO-ATOMIC-PIC-NEXT: .cfi_startproc
 ; NO-ATOMIC-PIC-NEXT: | %bb.0:                                | %start
-; NO-ATOMIC-PIC-NEXT: suba.l	#12, %sp
-; NO-ATOMIC-PIC-NEXT: .cfi_def_cfa_offset 16
-; NO-ATOMIC-PIC-NEXT: lea (0,%pc), %a0
-; NO-ATOMIC-PIC-NEXT: adda.l #_GLOBAL_OFFSET_TABLE_@GOTPCREL+4, %a0
+; NO-ATOMIC-PIC-NEXT: link.w	%a6, #-16
+; NO-ATOMIC-PIC-NEXT: .cfi_def_cfa_offset 8
+; NO-ATOMIC-PIC-NEXT: .cfi_offset %a6, -8
+; NO-ATOMIC-PIC-NEXT: .cfi_def_cfa_register %a6
+; NO-ATOMIC-PIC-NEXT: lea	(0,%pc), %a0
+; NO-ATOMIC-PIC-NEXT: adda.l	#_GLOBAL_OFFSET_TABLE_@GOTPCREL+4, %a0
 ; NO-ATOMIC-PIC-NEXT: move.l	#thread_id@GOTOFF, %d0
 ; NO-ATOMIC-PIC-NEXT: move.l	(0,%a0,%d0), %d0
 ; NO-ATOMIC-PIC-NEXT: move.l	%d0, (%sp)
@@ -44,8 +46,12 @@ define { i32, i1 } @std_thread_new() {
 ; NO-ATOMIC-PIC-NEXT: jsr	(%a0)
 ; NO-ATOMIC-PIC-NEXT: cmpi.l	#0, %d0
 ; NO-ATOMIC-PIC-NEXT: seq	%d1
-; NO-ATOMIC-PIC: adda.l	#12, %sp
-; NO-ATOMIC-PIC: rts
+; NO-ATOMIC-PIC-NEXT: .cfi_remember_state
+; NO-ATOMIC-PIC-NEXT: unlk	%a6
+; NO-ATOMIC-PIC-NEXT: .cfi_def_cfa %sp, 4
+; NO-ATOMIC-PIC-NEXT: .cfi_restore %a6
+; NO-ATOMIC-PIC-NEXT: rts
+; NO-ATOMIC-PIC-NEXT: .cfi_restore_state
 ;
 ; ATOMIC-LABEL: std_thread_new:
 ; ATOMIC:         .cfi_startproc
