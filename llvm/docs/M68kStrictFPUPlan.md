@@ -35,7 +35,7 @@ fails even for direct assembly; it cannot establish hardware trap delivery.
 ## Slice 1: strict f64 to i32 from raw stack arguments and ordinary loads
 
 Files: `llvm/lib/Target/M68k/M68kNativeFPUAsmEffectsPass.cpp`,
-`compiler-rt/lib/builtins/m68k/hard-float-strict-fptoi.c`,
+`compiler-rt/lib/builtins/m68k/hard-float-strict-convert.c`,
 `compiler-rt/lib/builtins/m68k/hard-float-raise.S`,
 `compiler-rt/lib/builtins/CMakeLists.txt`,
 `llvm/test/CodeGen/M68k/hard-float-strict-fptoi.ll`, and
@@ -171,6 +171,18 @@ existing helper. Test every supported static mode with a deliberately different
 current FPCR, signed and unsigned boundaries, ties, zero, prior accrued flags,
 unused results and the full guest. This slice does not imply that static
 rounding is supported for other operations.
+
+### Strict binary32-to-binary64 widening
+
+- [x] Reuse the raw input graph to pass binary32 bits to a hard-runtime helper.
+Widen finite numbers and NaN payloads using integer operations; an sNaN raises
+one SNAN exception and becomes quiet, while finite values and qNaNs are exact.
+Return the resulting bits in FP0 with the result condition codes and the
+operation's current/accrued FPSR preserved across the transfer. Keep unsupported
+mixed producer graphs on the existing fallback. Test raw arguments, loads,
+unselected sNaNs, unused results, payloads and both optimization modes against
+an integer oracle; inspect FPSR before and after the operation. Physical trap
+delivery and handler visibility remain separate platform qualifications.
 
 Preserve each constrained operation's explicit rounding metadata in the IR
 helper interface before SelectionDAG discards it. Test each static mode against
