@@ -1067,6 +1067,17 @@ set(ve_SOURCES
   ${GENERIC_SOURCES})
 
 set(m68k_SOURCES ${GENERIC_SOURCES})
+option(COMPILER_RT_M68K_HARD_FLOAT_BUILTINS
+  "Build the Linux M68k 68040 hard-float arithmetic builtins" OFF)
+if(COMPILER_RT_M68K_HARD_FLOAT_BUILTINS)
+  if(NOT COMPILER_RT_DEFAULT_TARGET_TRIPLE MATCHES "^m68k.*linux")
+    message(FATAL_ERROR "M68k hard-float builtins require a Linux M68k target")
+  endif()
+  list(APPEND m68k_SOURCES m68k/hard-float-muldiv.S)
+  set_special_properties(m68k/hard-float-muldiv.S
+    SUPERSEDES mulsf3.c muldf3.c divsf3.c divdf3.c
+    PROVIDES mulsf3 muldf3 divsf3 divdf3)
+endif()
 
 add_custom_target(builtins)
 set_target_properties(builtins PROPERTIES FOLDER "compiler-rt/Metatargets")
@@ -1184,6 +1195,11 @@ else ()
         list(APPEND BUILTIN_CFLAGS_${arch}
           -ffreestanding -fno-stack-protector -fno-pic -fno-pie)
       endif()
+      if("${arch}" STREQUAL "m68k" AND COMPILER_RT_M68K_HARD_FLOAT_BUILTINS)
+        # Compile every C helper with the same scalar-return ABI as the
+        # assembly routines, regardless of inherited soft-float flags.
+        list(APPEND BUILTIN_CFLAGS_${arch} -mhard-float)
+      endif()
       append_list_if(COMPILER_RT_HAS_${arch}_FLOAT16 -DCOMPILER_RT_HAS_FLOAT16 BUILTIN_CFLAGS_${arch})
       check_c_source_compiles("__bf16 foo(__bf16 x) { return x; }
                                int main(void) { return 0; }"
@@ -1212,6 +1228,9 @@ else ()
         list(APPEND BUILTIN_CFLAGS_${arch} -fforce-enable-int128)
       endif()
 
+      if("${arch}" STREQUAL "m68k" AND COMPILER_RT_M68K_HARD_FLOAT_BUILTINS)
+        set(COMPILER_RT_M68K_HARD_FLOAT_INSTALL TRUE)
+      endif()
       add_compiler_rt_runtime(clang_rt.builtins
                               STATIC
                               ARCHS ${arch}
@@ -1222,6 +1241,7 @@ else ()
                               C_STANDARD 11
                               CXX_STANDARD 17
                               PARENT_TARGET builtins)
+      unset(COMPILER_RT_M68K_HARD_FLOAT_INSTALL)
 
       # Write out the sources that were used to compile the builtins so that tests can be run in
       # an independent compiler-rt build (see: compiler-rt/test/builtins/CMakeLists.txt)

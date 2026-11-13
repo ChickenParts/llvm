@@ -2,10 +2,12 @@
 # Build the Linux hard-float ABI smoke test with a supplied compiler and sysroot.
 require 'fileutils'
 
-abort "usage: ruby #{$PROGRAM_NAME} CLANG SYSROOT CRT1 LIBCDIR LLD OUTDIR" unless ARGV.size == 6
-cc, sysroot, crt1, libcdir, ld, out = ARGV.map { |p| File.expand_path(p) }
+abort "usage: ruby #{$PROGRAM_NAME} CLANG SYSROOT CRT1 LIBCDIR LLD OUTDIR [HARD_BUILTINS [MLIBC_ANSI_HEADERS]]" unless (6..8).cover?(ARGV.size)
+cc, sysroot, crt1, libcdir, ld, out, builtins, mlibc_headers = ARGV.map { |p| File.expand_path(p) }
 [cc, sysroot, crt1, libcdir, ld].each { |p| abort "missing #{p}" unless File.exist?(p) }
-paths = [cc, sysroot, crt1, libcdir, ld, out, File.expand_path(__dir__)]
+abort "missing #{builtins}" if builtins && !File.file?(builtins)
+abort "missing #{mlibc_headers}" if mlibc_headers && !File.directory?(mlibc_headers)
+paths = [cc, sysroot, crt1, libcdir, ld, out, builtins, mlibc_headers, File.expand_path(__dir__)].compact
 abort 'paths containing spaces are not supported' if paths.any? { |p| p.match?(/\s/) }
 FileUtils.mkdir_p(out)
 src = File.expand_path(__dir__)
@@ -19,6 +21,12 @@ File.write(File.join(out, 'build.ninja'), <<~NINJA)
     command = $cc $flags -fPIC -c $in -o $out
   rule cc_sqrt
     command = $cc $flags -fno-math-errno -fPIC -c $in -o $out
+  rule gen_vectors
+    command = ruby $in $out
+  rule cc_vectors
+    command = $cc $flags -fPIC -I#{out} -c $in -o $out
+  rule cc_mlibc
+    command = $cc $flags -fPIC -fno-builtin #{mlibc_headers ? "-I#{mlibc_headers}" : ''} -c $in -o $out
   rule link
     command = $cc $flags --ld-path=$ld -Wl,-m,m68kchickenos -nostdlib -no-pie -Wl,--dynamic-linker,/lib/ld.so -Wl,-rpath,/usr/lib #{crt1} $in -L$libcdir -Wl,-rpath-link,$libcdir -lc -o $out
   build ops.o: cc #{src}/ops.c
@@ -34,6 +42,8 @@ File.write(File.join(out, 'build.ninja'), <<~NINJA)
   build convert: link convert.o
   build compare: link compare.o
   build strict: link strict.o strict-ops.o
-  default abi-addsub sqrt convert compare strict
+  #{builtins ? "build muldiv.o: cc #{src}/muldiv.c\nbuild muldiv: link muldiv.o #{builtins}\nbuild muldiv-vectors.h: gen_vectors #{src}/muldiv-oracle.rb\nbuild muldiv-vectors.o: cc_vectors #{src}/muldiv-vectors.c | muldiv-vectors.h\nbuild muldiv-vectors: link muldiv-vectors.o #{builtins}" : ''}
+  #{mlibc_headers ? "build mlibc.o: cc_mlibc #{src}/mlibc.c\nbuild mlibc: link mlibc.o #{builtins}" : ''}
+  default abi-addsub sqrt convert compare strict#{builtins ? ' muldiv muldiv-vectors' : ''}#{mlibc_headers ? ' mlibc' : ''}
 NINJA
 abort 'Ninja build failed' unless system('ninja', '-C', out)
