@@ -4,6 +4,9 @@ unsigned long long __m68k_strict_add_finite_bits(unsigned long long,
                                                  unsigned long long, unsigned,
                                                  unsigned, unsigned,
                                                  unsigned *);
+unsigned __m68k_strict_addsf_word(unsigned, unsigned, unsigned, unsigned);
+void __m68k_strict_adddf_words(unsigned, unsigned, unsigned, unsigned, unsigned,
+                               unsigned, unsigned *);
 int main(void) {
   const unsigned modes[] = {1, 0, 3, 2, 4};
   static const struct {
@@ -39,7 +42,57 @@ int main(void) {
             printf("w=%u i=%u sub=%u mode=%u\n", w, i, sub, m);
             return 1;
           }
+          unsigned fpcr = 0x40 | (((m + 1) % 4) << 4);
+          __asm__ volatile("fmove.l %0, %%fpcr" :: "d"(fpcr) : "memory");
+          if (w) {
+            unsigned out[2];
+            __m68k_strict_adddf_words(a >> 32, a, b >> 32, b, modes[m], sub,
+                                      out);
+            got = ((unsigned long long)out[0] << 32) | out[1];
+          } else {
+            got = __m68k_strict_addsf_word(a, b, modes[m], sub);
+          }
+          if (got != expected)
+            return 3;
+          if (m < 4) {
+            fpcr = 0x40 | (m << 4);
+            __asm__ volatile("fmove.l %0, %%fpcr" :: "d"(fpcr) : "memory");
+            if (w) {
+              unsigned out[2];
+              __m68k_strict_adddf_words(a >> 32, a, b >> 32, b, 5, sub, out);
+              got = ((unsigned long long)out[0] << 32) | out[1];
+            } else {
+              got = __m68k_strict_addsf_word(a, b, 5, sub);
+            }
+            if (got != expected)
+              return 11;
+          }
         }
+  }
+  static const struct {
+    unsigned a, b, sub, result, current, accrued;
+  } special[] = {
+      {0x7fc12345, 0x3f800000, 0, 0x7fc12345, 0, 0},
+      {0x7f812345, 0x3f800000, 0, 0x7fc12345, 0x4000, 0x80},
+      {0x7fc00001, 0xff812345, 0, 0xffc12345, 0x4000, 0x80},
+      {0x3f800000, 0xffc12345, 1, 0xffc12345, 0, 0},
+      {0x7f800000, 0xff800000, 0, 0x7fc00000, 0x2000, 0x80},
+      {0x7f800000, 0x7f800000, 1, 0x7fc00000, 0x2000, 0x80},
+      {0x3f800000, 0xff800000, 1, 0x7f800000, 0, 0},
+      {0x00800000, 0x007fffff, 1, 1, 0x0800, 0},
+      {0x3f800000, 0x33800000, 0, 0x3f800000, 0x0200, 0x08},
+      {0x7f7fffff, 0x7f7fffff, 0, 0x7f800000, 0x1200, 0x48},
+  };
+  for (unsigned i = 0; i < sizeof(special) / sizeof(special[0]); ++i) {
+    unsigned initial = 0x055a5510, observed;
+    __asm__ volatile("fmove.l %0, %%fpsr" :: "d"(initial) : "memory");
+    unsigned out = __m68k_strict_addsf_word(special[i].a, special[i].b, 1,
+                                            special[i].sub);
+    __asm__ volatile("fmove.l %%fpsr, %0" : "=d"(observed) :: "memory");
+    if (out != special[i].result ||
+        (observed & 0xfffffff8) !=
+            (0x055a0010 | special[i].current | special[i].accrued))
+      return 4 + i;
   }
   return 0;
 }

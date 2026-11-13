@@ -91,3 +91,85 @@ uint64_t __m68k_strict_add_finite_bits(uint64_t a, uint64_t b, unsigned width,
   unsigned stored_exp = ae == 1 && q < (1ULL << fb) ? 0 : ae;
   return (as ? signbit : 0) | ((uint64_t)stored_exp << fb) | (q & fracmask);
 }
+
+extern void __m68k_strict_raise_snan(uint32_t, uint32_t);
+extern void __m68k_strict_extsfdf_words(uint32_t, uint32_t[2]);
+extern void __m68k_strict_raise_invalid(void);
+extern void __m68k_strict_raise_inexact(void);
+extern void __m68k_strict_raise_tiny_exact(void);
+extern void __m68k_strict_raise_tiny_inexact(void);
+extern void __m68k_strict_raise_overflow(void);
+extern void __m68k_strict_clear_current(void);
+
+/* Mode 5 selects the current FPCR rounding mode. */
+static uint64_t add_full(uint64_t a, uint64_t b, unsigned width, unsigned mode,
+                         unsigned subtract) {
+  unsigned fb = width == 32 ? 23 : 52;
+  unsigned eb = width == 32 ? 8 : 11;
+  uint64_t signbit = 1ULL << (width - 1);
+  uint64_t fracmask = (1ULL << fb) - 1;
+  uint64_t expmask = ((1ULL << eb) - 1) << fb;
+  uint64_t quietbit = 1ULL << (fb - 1);
+  int an = (a & expmask) == expmask && (a & fracmask);
+  int bn = (b & expmask) == expmask && (b & fracmask);
+  int as = an && !(a & quietbit), bs = bn && !(b & quietbit);
+  if (an || bn) {
+    uint64_t chosen = as ? a : bs ? b : an ? a : b;
+    if (as || bs) {
+      if (width == 32) {
+        uint32_t words[2];
+        __m68k_strict_extsfdf_words((uint32_t)chosen, words);
+      } else {
+        __m68k_strict_raise_snan((uint32_t)(chosen >> 32), (uint32_t)chosen);
+      }
+    } else {
+      __m68k_strict_clear_current();
+    }
+    return chosen | quietbit;
+  }
+  int ai = (a & expmask) == expmask;
+  int bi = (b & expmask) == expmask;
+  uint64_t effective_b = subtract ? b ^ signbit : b;
+  if (ai || bi) {
+    if (ai && bi && ((a ^ effective_b) & signbit)) {
+      __m68k_strict_raise_invalid();
+      return expmask | quietbit;
+    }
+    __m68k_strict_clear_current();
+    return ai ? a : effective_b;
+  }
+  if (mode == 5) {
+    uint32_t fpcr;
+    __asm__ volatile("fmove.l %%fpcr, %0" : "=d"(fpcr) : : "memory");
+    static const unsigned modes[] = {1, 0, 3, 2};
+    mode = modes[(fpcr >> 4) & 3];
+  }
+  unsigned flags;
+  uint64_t result = __m68k_strict_add_finite_bits(a, b, width, mode, subtract,
+                                                  &flags);
+  if (flags & 4)
+    __m68k_strict_raise_overflow();
+  else if (flags & 2) {
+    if (flags & 1)
+      __m68k_strict_raise_tiny_inexact();
+    else
+      __m68k_strict_raise_tiny_exact();
+  } else if (flags & 1)
+    __m68k_strict_raise_inexact();
+  else
+    __m68k_strict_clear_current();
+  return result;
+}
+
+uint32_t __m68k_strict_addsf_word(uint32_t a, uint32_t b, uint32_t mode,
+                                  uint32_t subtract) {
+  return (uint32_t)add_full(a, b, 32, mode, subtract);
+}
+void __m68k_strict_adddf_words(uint32_t ah, uint32_t al, uint32_t bh,
+                                uint32_t bl, uint32_t mode, uint32_t subtract,
+                                uint32_t out[2]) {
+  uint64_t result = add_full(((uint64_t)ah << 32) | al,
+                             ((uint64_t)bh << 32) | bl, 64, mode, subtract);
+  out[0] = (uint32_t)(result >> 32);
+  out[1] = (uint32_t)result;
+}
