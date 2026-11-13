@@ -140,3 +140,21 @@ define i32 @int_to_raw_chain(i32 %x) strictfp {
   %i = call i32 @llvm.experimental.constrained.fptosi.i32.f32(float %f, metadata !"fpexcept.strict")
   ret i32 %i
 }
+
+define i32 @int_to_raw_phi(i1 %pick, i32 %a, i32 %b) strictfp {
+; CHECK-LABEL: int_to_raw_phi:
+; CHECK: jsr __m68k_strict_floatunsisf_raw
+; CHECK: jsr __m68k_strict_fixsfsi_bits
+entry:
+  br i1 %pick, label %left, label %right
+left:
+  %x = call float @llvm.experimental.constrained.uitofp.f32.i32(i32 %a, metadata !"round.upward", metadata !"fpexcept.strict")
+  br label %join
+right:
+  %y = call float @llvm.experimental.constrained.uitofp.f32.i32(i32 %b, metadata !"round.downward", metadata !"fpexcept.strict")
+  br label %join
+join:
+  %f = phi float [ %x, %left ], [ %y, %right ]
+  %i = call i32 @llvm.experimental.constrained.fptosi.i32.f32(float %f, metadata !"fpexcept.strict")
+  ret i32 %i
+}

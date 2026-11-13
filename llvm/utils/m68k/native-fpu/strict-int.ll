@@ -98,3 +98,21 @@ define float @strict_int_raw_return_up(i32 %x, ptr %converted, ptr %status) noin
   store i32 %i, ptr %converted
   ret float %f
 }
+define i32 @strict_int_raw_phi(i32 %pick, i32 %x, ptr %bits, ptr %status) noinline optnone strictfp {
+entry:
+  %c = icmp ne i32 %pick, 0
+  br i1 %c, label %up, label %down
+up:
+  %u = call float @llvm.experimental.constrained.uitofp.f32.i32(i32 %x, metadata !"round.upward", metadata !"fpexcept.strict")
+  br label %join
+down:
+  %d = call float @llvm.experimental.constrained.uitofp.f32.i32(i32 %x, metadata !"round.downward", metadata !"fpexcept.strict")
+  br label %join
+join:
+  %f = phi float [ %u, %up ], [ %d, %down ]
+  %raw = bitcast float %f to i32
+  store i32 %raw, ptr %bits
+  call void asm sideeffect "fmovel fps,$0", "=*imr,~{memory}"(ptr elementtype(i32) %status)
+  %i = call i32 @llvm.experimental.constrained.fptosi.i32.f32(float %f, metadata !"fpexcept.strict")
+  ret i32 %i
+}

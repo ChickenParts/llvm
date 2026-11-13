@@ -7,6 +7,7 @@ extern void strict_int_sequence(unsigned,unsigned,unsigned *,unsigned *);
 extern void strict_int_raw_signed(unsigned,unsigned *,unsigned *);
 extern void strict_int_raw_unsigned(unsigned,unsigned *,unsigned *);
 extern float strict_int_raw_return_up(unsigned,unsigned *,unsigned *);
+extern unsigned strict_int_raw_phi(unsigned,unsigned,unsigned *,unsigned *);
 int main(void) {
   const unsigned precisions[] = {0,0x40,0x80};
   for (unsigned p=0;p<3;++p) for (unsigned i=0;i<sizeof(vectors)/sizeof(vectors[0]);++i) {
@@ -52,6 +53,13 @@ int main(void) {
     __asm__ volatile("fmove.l %0, %%fpsr" :: "d"(zero) : "memory");
     returned.f=strict_int_raw_return_up(16777217,&converted,&mid);
     if (returned.u!=0x4b800001U || converted!=16777218U || (mid&0xfff8)!=0x0208) return 8;
+    for (unsigned pick=0;pick<2;++pick) {
+      unsigned bits=0, status=0;
+      __asm__ volatile("fmove.l %0, %%fpsr" :: "d"(zero) : "memory");
+      converted=strict_int_raw_phi(pick,16777217,&bits,&status);
+      if (bits!=(pick ? 0x4b800001U : 0x4b800000U) ||
+          converted!=(pick ? 16777218U : 16777216U) || (status&0xfff8)!=0x0208) return 9;
+    }
   }
   return 0;
 }
