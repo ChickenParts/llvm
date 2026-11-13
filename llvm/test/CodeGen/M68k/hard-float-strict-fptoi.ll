@@ -310,3 +310,25 @@ define i32 @mixed_copy_double(ptr %p, ptr %out, ptr %raw) strictfp {
   %r = call i32 @llvm.experimental.constrained.fptosi.i32.f64(double %x, metadata !"fpexcept.strict")
   ret i32 %r
 }
+
+define i32 @freeze_float(float %x) noinline optnone strictfp {
+; HARD-LABEL: freeze_float:
+; HARD-NOT: fmove
+; HARD: jsr __m68k_strict_fixsfsi_bits
+; HARD-NOT: fmove
+; HARD: jsr __m68k_strict_fixunssfsi_bits
+  %frozen = freeze float %x
+  %a = call i32 @llvm.experimental.constrained.fptosi.i32.f32(float %frozen, metadata !"fpexcept.strict")
+  %b = call i32 @llvm.experimental.constrained.fptoui.i32.f32(float %frozen, metadata !"fpexcept.strict")
+  %sum = add i32 %a, %b
+  ret i32 %sum
+}
+
+define i32 @freeze_double(double %x) strictfp {
+; HARD-LABEL: freeze_double:
+; HARD-NOT: fmove
+; HARD: jsr __m68k_strict_fixdfsi_bits
+  %frozen = freeze double %x
+  %r = call i32 @llvm.experimental.constrained.fptosi.i32.f64(double %frozen, metadata !"fpexcept.strict")
+  ret i32 %r
+}
