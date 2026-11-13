@@ -40,6 +40,8 @@ integer-backed atomic stores retain their existing ordering. Graphs with other
 mixed uses retain the generic fallback. The raw path
 classifies the input with integer operations and raises invalid or inexact
 without changing FPCR; its enabled-trap delivery remains unqualified.
+The same raw input graph supports strict float-to-double widening, including
+signaling-NaN invalid handling and payload preservation.
 SelectionDAG discards explicit constrained rounding metadata. The M68k IR
 preparation path preserves it for strict i32/u32-to-float conversions, whose
 hard-runtime helpers implement the specified mode without changing FPCR.

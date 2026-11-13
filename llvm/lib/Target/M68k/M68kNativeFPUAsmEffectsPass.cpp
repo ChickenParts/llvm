@@ -276,24 +276,27 @@ static bool processFunction(Function &F, const M68kSubtarget &STI) {
   return Changed;
 }
 
-static bool isStrictFPToInt(const ConstrainedFPIntrinsic *FP) {
-  return FP &&
-         (FP->getIntrinsicID() == Intrinsic::experimental_constrained_fptosi ||
-          FP->getIntrinsicID() == Intrinsic::experimental_constrained_fptoui) &&
+static bool isStrictRawOperation(const ConstrainedFPIntrinsic *FP) {
+  if (!FP || FP->getExceptionBehavior() != fp::ExceptionBehavior::ebStrict)
+    return false;
+  Intrinsic::ID ID = FP->getIntrinsicID();
+  Type *Input = FP->getArgOperand(0)->getType();
+  if (ID == Intrinsic::experimental_constrained_fpext)
+    return Input->isFloatTy() && FP->getType()->isDoubleTy();
+  return (ID == Intrinsic::experimental_constrained_fptosi ||
+          ID == Intrinsic::experimental_constrained_fptoui) &&
          FP->getType()->isIntegerTy(32) &&
-         (FP->getArgOperand(0)->getType()->isDoubleTy() ||
-          FP->getArgOperand(0)->getType()->isFloatTy()) &&
-         FP->getExceptionBehavior() == fp::ExceptionBehavior::ebStrict;
+         (Input->isFloatTy() || Input->isDoubleTy());
 }
 
 // SelectionDAG does not retain constrained rounding metadata. Capture an
 // explicit mode in the call interface before the intrinsic reaches the DAG.
 static bool prepareStaticIntToFP(Function &F, const M68kSubtarget &STI) {
   static_assert(static_cast<int>(RoundingMode::TowardZero) == 0 &&
-                static_cast<int>(RoundingMode::NearestTiesToEven) == 1 &&
-                static_cast<int>(RoundingMode::TowardPositive) == 2 &&
-                static_cast<int>(RoundingMode::TowardNegative) == 3 &&
-                static_cast<int>(RoundingMode::NearestTiesToAway) == 4,
+                    static_cast<int>(RoundingMode::NearestTiesToEven) == 1 &&
+                    static_cast<int>(RoundingMode::TowardPositive) == 2 &&
+                    static_cast<int>(RoundingMode::TowardNegative) == 3 &&
+                    static_cast<int>(RoundingMode::NearestTiesToAway) == 4,
                 "M68k static-rounding runtime mode values must match LLVM");
   if (!STI.usesHardFloatABI())
     return false;
@@ -378,7 +381,8 @@ static bool isExclusiveRawFPGraph(Value *Root,
       continue;
     for (User *U : V->users())
       if (!Graph.contains(U) && !isRawBitCopy(V, U) &&
-          !(V == Root && isStrictFPToInt(dyn_cast<ConstrainedFPIntrinsic>(U))))
+          !(V == Root &&
+            isStrictRawOperation(dyn_cast<ConstrainedFPIntrinsic>(U))))
         return false;
   }
   return true;
@@ -386,7 +390,7 @@ static bool isExclusiveRawFPGraph(Value *Root,
 
 // Loading an sNaN into an FPU register can signal and quiet it before the
 // conversion. Keep eligible values as integer bits from their original source.
-static bool prepareStrictFPToInt(Function &F, const M68kSubtarget &STI) {
+static bool prepareStrictRawOperations(Function &F, const M68kSubtarget &STI) {
   if (!STI.usesHardFloatABI())
     return false;
   SmallVector<ConstrainedFPIntrinsic *, 4> Work;
@@ -395,7 +399,7 @@ static bool prepareStrictFPToInt(Function &F, const M68kSubtarget &STI) {
   for (BasicBlock &BB : F)
     for (Instruction &I : BB) {
       auto *FP = dyn_cast<ConstrainedFPIntrinsic>(&I);
-      if (!isStrictFPToInt(FP))
+      if (!isStrictRawOperation(FP))
         continue;
       Value *Input = FP->getArgOperand(0);
       SmallPtrSet<Value *, 16> Graph;
@@ -469,7 +473,12 @@ static bool prepareStrictFPToInt(Function &F, const M68kSubtarget &STI) {
     bool IsSigned =
         FP->getIntrinsicID() == Intrinsic::experimental_constrained_fptosi;
     CallInst *Call;
-    if (FP->getArgOperand(0)->getType()->isFloatTy()) {
+    if (FP->getIntrinsicID() == Intrinsic::experimental_constrained_fpext) {
+      Value *Bits = RawBits(FP->getArgOperand(0));
+      FunctionCallee Callee = F.getParent()->getOrInsertFunction(
+          "__m68k_strict_extsfdf_bits", B.getDoubleTy(), I32);
+      Call = B.CreateCall(Callee, {Bits});
+    } else if (FP->getArgOperand(0)->getType()->isFloatTy()) {
       Value *Bits = RawBits(FP->getArgOperand(0));
       const char *Name = IsSigned ? "__m68k_strict_fixsfsi_bits"
                                   : "__m68k_strict_fixunssfsi_bits";
@@ -558,7 +567,7 @@ public:
     const M68kSubtarget &STI = *TM.getSubtargetImpl(F);
     bool Changed = processFunction(F, STI);
     Changed |= prepareStaticIntToFP(F, STI);
-    return prepareStrictFPToInt(F, STI) || Changed;
+    return prepareStrictRawOperations(F, STI) || Changed;
   }
 };
 
