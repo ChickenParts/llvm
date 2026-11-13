@@ -9,6 +9,9 @@ extern unsigned call_fptoui_float(unsigned);
 extern unsigned strict_fptosi_float_loaded(const void *);
 extern unsigned strict_fptoui_float_loaded(const void *);
 extern unsigned strict_fptosi_float_store(void *);
+extern unsigned call_fptoi_double_multi(unsigned, unsigned);
+extern unsigned call_fptoi_float_multi(unsigned);
+extern unsigned strict_fptoi_float_multi_load(void *);
 int main(void) {
   static const unsigned modes[] = {0, 0x10, 0x20, 0x30};
   for (unsigned m = 0; m < 4; ++m) {
@@ -71,6 +74,18 @@ int main(void) {
     unsigned old = strict_fptosi_float_store(&before_store);
     __asm__ volatile("fmove.l %%fpsr, %0" : "=d"(status) :: "memory");
     if (old != 1 || before_store != 0 || !(status & 8)) return 10;
+    status = 0;
+    __asm__ volatile("fmove.l %0, %%fpsr" :: "d"(status) : "memory");
+    call_fptoi_float_multi(0x7f800001U);
+    __asm__ volatile("fmove.l %%fpsr, %0" : "=d"(status) :: "memory");
+    if ((status & 0xff80) != 0x4080) return 11;
+    call_fptoi_double_multi(0x7ff00000U, 1);
+    __asm__ volatile("fmove.l %%fpsr, %0" : "=d"(status) :: "memory");
+    if ((status & 0xff80) != 0x4080) return 12;
+    before_store = 0x3fc00000U;
+    old = strict_fptoi_float_multi_load(&before_store);
+    __asm__ volatile("fmove.l %%fpsr, %0" : "=d"(status) :: "memory");
+    if (old != 2 || before_store != 0 || !(status & 8)) return 13;
   }
   unsigned mode = 0;
   __asm__ volatile("fmove.l %0, %%fpcr" :: "d"(mode) : "memory");
