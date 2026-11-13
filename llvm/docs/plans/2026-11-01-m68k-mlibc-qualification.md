@@ -69,3 +69,34 @@ frontend-option profile. Their warning output remains visible.
 The shared 52db compiler is held unchanged while the approved legacy Objective-C
 mode is built privately. A coordinated canonical Ninja update and final combined
 regressions are required before calling these fixes deployed to shared users.
+
+## 2026-11-12 older-CPU follow-up
+
+The earlier remaining-gates paragraph records the November 1 state. Subsequent
+ELF shared/PIE and TLS work is integrated, and the private issue282 branch adds
+full-width GOT-base, call and TLS references for M68000/M68010 large PIC. A
+synthetic M68000-code shared-library and PIE fixture exercised GD, LD and IE
+TLS reads and writes and calls on a 68040 ChickenOS guest, after an unchanged
+Toybox baseline. This validates those fixture paths through the guest loader;
+it is neither a real 68000 execution nor qualification of a rebuilt consumer.
+Receipts and inputs are under `/mnt/build/llvm/issue282-oldcpu-runtime/`.
+
+The branch also relaxes compiler-generated far branches in ordinary ELF large
+PIC functions on the old CPUs. The position-independent veneer temporarily
+uses eight bytes below SP, preserving SP, all general registers and CCR. MC
+relaxation occurs after CFI is emitted: an asynchronous unwind sampled inside
+the veneer can therefore observe the temporary SP without a matching CFI row
+when the CFA is SP-based. The ordinary ABI stack must be usable. Naked
+functions and hand-written assembly do not receive this stack-using veneer;
+they diagnose an out-of-range branch. Text assembly uses conservative veneers
+for eligible branches so that reassembly does not depend on an internal MC
+relaxation marker.
+
+A guest sentinel exercised taken, skipped, forward-unconditional and backward-
+conditional paths and checked every data/address register, SP and N/Z/V/C/X.
+An intentionally wrong X-flag expectation failed with the expected status 31.
+This ran M68000-targeted code on the 68040 guest, not on actual older hardware.
+The fixture sources are in `llvm/test/CodeGen/M68k/Inputs/`; commands, hashes and
+serial logs are under `/mnt/build/llvm/issue282-branch-runtime/`. Keep #282 open
+until independent review, combined-tree validation and the real consumer and
+older-CPU acceptance gates are complete.

@@ -33,6 +33,10 @@ namespace llvm {
 
 namespace M68k {
 
+// Extra MC operand attached only to compiler branches whose function permits
+// an old-CPU, stack-using far-branch veneer.
+inline constexpr int64_t FarBranchRelaxMarker = 127;
+
 /// Enums for memory operand decoding. Supports these forms:
 /// (d,An)
 /// (d,An,Xn)

@@ -1,0 +1,68 @@
+# RUN: llc -O0 -mtriple=m68k-linux-gnu -mcpu=M68000 -relocation-model=pic -code-model=large -start-after=prolog-epilog -filetype=obj %s -o %t
+# RUN: llvm-objdump -dr %t | FileCheck %s
+# RUN: llc -O0 -mtriple=m68k-linux-gnu -mcpu=M68010 -relocation-model=pic -code-model=large -start-after=prolog-epilog -filetype=obj %s -o %t
+# RUN: llvm-objdump -dr %t | FileCheck %s
+# RUN: llc -O0 -mtriple=m68k-linux-gnu -mcpu=M68000 -relocation-model=pic -code-model=large -start-after=prolog-epilog %s -o - | llvm-mc -triple=m68k-linux-gnu -mcpu=M68000 -filetype=obj -o %t
+# RUN: llvm-objdump -dr %t | FileCheck %s
+# CHECK-LABEL: <conditions>:
+# CHECK: bcs{{[[:space:]]+}}$1c
+# CHECK-COUNT-2: subq.l{{[[:space:]]+}}#4, %sp
+# CHECK: bhi{{[[:space:]]+}}$1c
+# CHECK: bge{{[[:space:]]+}}$1c
+# CHECK: bne{{[[:space:]]+}}$1c
+# CHECK: bpl{{[[:space:]]+}}$1c
+# CHECK: beq{{[[:space:]]+}}$1c
+# CHECK: blt{{[[:space:]]+}}$1c
+# CHECK: bcc{{[[:space:]]+}}$1c
+# CHECK: bmi{{[[:space:]]+}}$1c
+# CHECK: ble{{[[:space:]]+}}$1c
+# CHECK: bls{{[[:space:]]+}}$1c
+# CHECK: bvs{{[[:space:]]+}}$1c
+# CHECK: bgt{{[[:space:]]+}}$1c
+# CHECK: bvc{{[[:space:]]+}}$1c
+# CHECK: beq{{[[:space:]]+}}$1c
+# CHECK-NOT: R_68K_32
+
+--- |
+  target triple = "m68k-linux-gnu"
+  define void @conditions() { ret void }
+...
+---
+name: conditions
+tracksRegLiveness: false
+body: |
+  bb.0:
+    Bcc8 %bb.15, implicit $ccr
+    BRA8 %bb.15
+  bb.1:
+    Bls8 %bb.15, implicit $ccr
+  bb.2:
+    Blt8 %bb.15, implicit $ccr
+  bb.3:
+    Beq8 %bb.15, implicit $ccr
+  bb.4:
+    Bmi8 %bb.15, implicit $ccr
+  bb.5:
+    Bne8 %bb.15, implicit $ccr
+  bb.6:
+    Bge8 %bb.15, implicit $ccr
+  bb.7:
+    Bcs8 %bb.15, implicit $ccr
+  bb.8:
+    Bpl8 %bb.15, implicit $ccr
+  bb.9:
+    Bgt8 %bb.15, implicit $ccr
+  bb.10:
+    Bhi8 %bb.15, implicit $ccr
+  bb.11:
+    Bvc8 %bb.15, implicit $ccr
+  bb.12:
+    Ble8 %bb.15, implicit $ccr
+  bb.13:
+    Bvs8 %bb.15, implicit $ccr
+  bb.14:
+    INLINEASM &".space 40000", sideeffect attdialect
+    Bne8 %bb.0, implicit $ccr
+  bb.15:
+    RET 0
+...

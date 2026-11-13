@@ -22,6 +22,9 @@
 let Size = 10, hasSideEffects = 0 in
 def GETGOT32 : MxPseudo<(outs MxARD32:$dst), (ins), []>;
 
+// MC relaxation only: the encoder emits the complete old-CPU branch veneer.
+def FARBRANCH : MxPseudo<(outs), (ins MxBrTarget32:$dst, i8imm:$cond), []>;
+
 def : Pat<(i32 (MxWrapper tconstpool    :$src)), (MOV32ri tconstpool    :$src)>;
 def : Pat<(i32 (MxWrapper tglobaladdr   :$src)), (MOV32ri tglobaladdr   :$src)>;
 def : Pat<(i32 (MxWrapper tglobaltlsaddr:$src)), (MOV32ri tglobaltlsaddr:$src)>;
