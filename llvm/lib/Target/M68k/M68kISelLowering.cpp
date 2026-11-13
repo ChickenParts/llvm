@@ -102,6 +102,9 @@ M68kTargetLowering::M68kTargetLowering(const M68kTargetMachine &TM,
         setOperationAction({ISD::STRICT_FSETCC, ISD::STRICT_FSETCCS}, VT,
                            Custom);
       }
+    if (Subtarget.usesHardFloatABI() && Subtarget.atLeastM68040())
+      setOperationAction({ISD::STRICT_SINT_TO_FP, ISD::STRICT_UINT_TO_FP},
+                         MVT::i32, Custom);
     // Native register allocation is needed by legacy inline assembly, while
     // ordinary C conversions remain on the established soft-float ABI path.
     // SelectionDAG keys FP_TO_* actions by their integer result type and
@@ -1626,6 +1629,29 @@ SDValue M68kTargetLowering::LowerOperation(SDValue Op,
   switch (Op.getOpcode()) {
   default:
     llvm_unreachable("Should not custom lower this!");
+  case ISD::STRICT_SINT_TO_FP:
+  case ISD::STRICT_UINT_TO_FP: {
+    SDLoc DL(Op);
+    SDValue X = Op.getOperand(1);
+    bool IsSigned = Op.getOpcode() == ISD::STRICT_SINT_TO_FP;
+    bool IsDouble = Op.getValueType() == MVT::f64;
+    const char *Name = IsSigned
+                           ? (IsDouble ? "__m68k_strict_floatsidf"
+                                       : "__m68k_strict_floatsisf")
+                           : (IsDouble ? "__m68k_strict_floatunsidf"
+                                       : "__m68k_strict_floatunsisf");
+    Type *ArgTy = Type::getInt32Ty(*DAG.getContext());
+    Type *RetTy = Op.getValueType().getTypeForEVT(*DAG.getContext());
+    ArgListTy Args;
+    Args.emplace_back(nullptr, X, ArgTy);
+    CallLoweringInfo CLI(DAG);
+    CLI.setDebugLoc(DL).setChain(Op.getOperand(0)).setLibCallee(
+        CallingConv::C, RetTy,
+        DAG.getExternalSymbol(Name, getPointerTy(DAG.getDataLayout())),
+        std::move(Args));
+    auto Call = LowerCallTo(CLI);
+    return DAG.getMergeValues({Call.first, Call.second}, DL);
+  }
   case ISD::STRICT_FSETCC:
   case ISD::STRICT_FSETCCS: {
     SDLoc DL(Op);
