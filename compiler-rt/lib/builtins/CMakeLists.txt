@@ -1078,6 +1078,7 @@ if(COMPILER_RT_M68K_HARD_FLOAT_BUILTINS)
        m68k/hard-float-strict-narrow.c
        m68k/hard-float-strict-add.c
        m68k/hard-float-strict-sqrt.c
+       m68k/hard-float-strict-muldiv.c
        m68k/hard-float-extended.c
        m68k/hard-float-static-int.c m68k/hard-float-raise.S
        m68k/hard-float-width.S)
