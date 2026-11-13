@@ -289,6 +289,11 @@ static bool isStrictRawOperation(const ConstrainedFPIntrinsic *FP) {
     return (Input->isFloatTy() || Input->isDoubleTy()) && Mode &&
            *Mode != RoundingMode::Invalid;
   }
+  if (ID == Intrinsic::experimental_constrained_sqrt) {
+    auto Mode = FP->getRoundingMode();
+    return (Input->isFloatTy() || Input->isDoubleTy()) && Mode &&
+           *Mode != RoundingMode::Invalid;
+  }
   if (ID == Intrinsic::experimental_constrained_fpext)
     return Input->isFloatTy() && FP->getType()->isDoubleTy();
   if (ID == Intrinsic::experimental_constrained_fptrunc) {
@@ -569,6 +574,23 @@ static bool prepareStrictRawOperations(Function &F, const M68kSubtarget &STI) {
             I32, I32);
         Replacement = B.CreateCall(
             Callee, {LH, LL, RH, RL, B.getInt32(ModeValue), Sub});
+      }
+    } else if (FP->getIntrinsicID() == Intrinsic::experimental_constrained_sqrt) {
+      Value *Bits = RawBits(FP->getArgOperand(0));
+      RoundingMode Mode = *FP->getRoundingMode();
+      unsigned ModeValue = Mode == RoundingMode::Dynamic
+                               ? 5
+                               : static_cast<unsigned>(Mode);
+      if (FP->getType()->isFloatTy()) {
+        FunctionCallee Callee = F.getParent()->getOrInsertFunction(
+            "__m68k_strict_sqrtsf_bits", B.getFloatTy(), I32, I32);
+        Replacement = B.CreateCall(Callee, {Bits, B.getInt32(ModeValue)});
+      } else {
+        Value *High = B.CreateTrunc(B.CreateLShr(Bits, 32), I32);
+        Value *Low = B.CreateTrunc(Bits, I32);
+        FunctionCallee Callee = F.getParent()->getOrInsertFunction(
+            "__m68k_strict_sqrtdf_bits", B.getDoubleTy(), I32, I32, I32);
+        Replacement = B.CreateCall(Callee, {High, Low, B.getInt32(ModeValue)});
       }
     } else if (FP->getIntrinsicID() == Intrinsic::experimental_constrained_fpext) {
       Value *Bits = RawBits(FP->getArgOperand(0));

@@ -94,4 +94,44 @@ __m68k_strict_adddf_bits:
   adda.l #40, %sp
   rts
 .size __m68k_strict_adddf_bits, .-__m68k_strict_adddf_bits
+
+.globl __m68k_strict_sqrtsf_bits
+.type __m68k_strict_sqrtsf_bits,@function
+__m68k_strict_sqrtsf_bits:
+  suba.l #12, %sp
+  move.l 16(%sp), 0(%sp)
+  move.l 20(%sp), 4(%sp)
+  jsr (__m68k_strict_sqrtsf_word@PLT,%pc)
+  move.l %d0, 8(%sp)
+  fmove.l %fpsr, %d1
+  fmove.s 8(%sp), %fp0
+  fmove.l %fpsr, %d0
+  andi.l #0x0f000000, %d0
+  andi.l #0xf0ffffff, %d1
+  or.l %d0, %d1
+  fmove.l %d1, %fpsr
+  adda.l #12, %sp
+  rts
+.size __m68k_strict_sqrtsf_bits, .-__m68k_strict_sqrtsf_bits
+
+.globl __m68k_strict_sqrtdf_bits
+.type __m68k_strict_sqrtdf_bits,@function
+__m68k_strict_sqrtdf_bits:
+  suba.l #28, %sp
+  move.l 32(%sp), 0(%sp)
+  move.l 36(%sp), 4(%sp)
+  move.l 40(%sp), 8(%sp)
+  lea 16(%sp), %a0
+  move.l %a0, 12(%sp)
+  jsr (__m68k_strict_sqrtdf_extended@PLT,%pc)
+  fmove.l %fpsr, %d1
+  fmove.x 16(%sp), %fp0
+  fmove.l %fpsr, %d0
+  andi.l #0x0f000000, %d0
+  andi.l #0xf0ffffff, %d1
+  or.l %d0, %d1
+  fmove.l %d1, %fpsr
+  adda.l #28, %sp
+  rts
+.size __m68k_strict_sqrtdf_bits, .-__m68k_strict_sqrtdf_bits
 .section .note.GNU-stack,"",@progbits

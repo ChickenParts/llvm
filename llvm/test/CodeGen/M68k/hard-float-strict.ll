@@ -1,4 +1,5 @@
 ; RUN: llc -verify-machineinstrs -mtriple=m68k-linux-gnu -mcpu=M68040 -mattr=+hard-float-abi < %s | FileCheck %s
+; RUN: llc -O0 -verify-machineinstrs -mtriple=m68k-linux-gnu -mcpu=M68040 -mattr=+hard-float-abi < %s | FileCheck %s
 ; RUN: llc -verify-machineinstrs -mtriple=m68k-linux-gnu -mcpu=M68040 -mattr=+hard-float-abi -filetype=obj -o %t.o < %s
 
 declare double @llvm.experimental.constrained.fadd.f64(double, double, metadata, metadata)
@@ -23,7 +24,7 @@ define void @unused_sub(float %a, float %b) strictfp {
 
 define void @unused_sqrt(double %a) strictfp {
 ; CHECK-LABEL: unused_sqrt:
-; CHECK: fdsqrt.x
+; CHECK: jsr {{.*}}__m68k_strict_sqrtdf_bits
 ; CHECK: rts
   %v = call double @llvm.experimental.constrained.sqrt.f64(double %a, metadata !"round.dynamic", metadata !"fpexcept.strict")
   ret void
@@ -32,8 +33,7 @@ define void @unused_sqrt(double %a) strictfp {
 define void @ordered_exceptions(double %a, double %b) strictfp {
 ; CHECK-LABEL: ordered_exceptions:
 ; CHECK: jsr {{.*}}__m68k_strict_adddf_bits
-; CHECK: fmove.d
-; CHECK: fdsqrt.x
+; CHECK: jsr {{.*}}__m68k_strict_sqrtdf_bits
 ; CHECK: rts
   %sum = call double @llvm.experimental.constrained.fadd.f64(double %a, double %a, metadata !"round.dynamic", metadata !"fpexcept.strict")
   %root = call double @llvm.experimental.constrained.sqrt.f64(double %b, metadata !"round.dynamic", metadata !"fpexcept.strict")
