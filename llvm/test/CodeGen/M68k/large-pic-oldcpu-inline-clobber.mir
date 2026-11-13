@@ -1,0 +1,21 @@
+# RUN: not llc -O0 -mtriple=m68k-linux-gnu -mcpu=M68000 -relocation-model=pic -code-model=large -start-after=prolog-epilog -filetype=obj %s -o /dev/null 2>&1 | FileCheck %s
+# CHECK: error: PC-relative displacement out of range
+# A declared A6 clobber cannot use a physical-frame CFA override.
+--- |
+  target triple = "m68k-linux-gnu"
+  define void @unsafe() uwtable { ret void }
+...
+---
+name: unsafe
+tracksRegLiveness: false
+body: |
+  bb.0:
+    frame-setup LINK16 killed $wa6, 0, implicit-def $sp, implicit $sp
+    CFI_INSTRUCTION def_cfa $a6, 8
+    INLINEASM &"nop", sideeffect attdialect, implicit-def $a6
+    Bne8 %bb.2, implicit $ccr
+  bb.1:
+    INLINEASM &".space 40000", sideeffect attdialect
+  bb.2:
+    RET 0
+...
