@@ -14,25 +14,55 @@
  *===----------------------------------------------------------------------===*/
 
 .text
+
+/* The typed result is binary64, but FMOVE.D into FP0 can round its
+ * significand again according to caller FPCR precision. Construct exact
+ * extended bits in integer code and load those without changing FPCR. */
+.macro FP64_RETURN
+  move.l 24(%sp), 0(%sp)
+  move.l 28(%sp), 4(%sp)
+  lea 32(%sp), %a0
+  move.l %a0, 8(%sp)
+  jsr (__m68k_fp64_to_extended@PLT,%pc)
+  fmove.x 32(%sp), %fp0
+  move.l 20(%sp), %d0
+  fmove.l %d0, %fpsr
+.endm
+
+.macro FP64_LOAD_SPECIAL
+  move.l 68(%sp), 0(%sp)
+  move.l 72(%sp), 4(%sp)
+  lea 32(%sp), %a0
+  move.l %a0, 8(%sp)
+  jsr (__m68k_fp64_to_extended@PLT,%pc)
+  move.l 76(%sp), 0(%sp)
+  move.l 80(%sp), 4(%sp)
+  lea 44(%sp), %a0
+  move.l %a0, 8(%sp)
+  jsr (__m68k_fp64_to_extended@PLT,%pc)
+  fmove.x 32(%sp), %fp0
+  fmove.x 44(%sp), %fp1
+.endm
+
 .globl __muldf3
 .type __muldf3,@function
 __muldf3:
-  suba.l #32, %sp
-  move.l 36(%sp), %d0
+  suba.l #64, %sp
+  move.l 68(%sp), %d0
   andi.l #0x7ff00000, %d0
   cmpi.l #0x7ff00000, %d0
   beq .Lmul_special
-  move.l 44(%sp), %d0
+  move.l 76(%sp), %d0
   andi.l #0x7ff00000, %d0
   cmpi.l #0x7ff00000, %d0
   beq .Lmul_special
-  move.l 36(%sp), %d0
+  move.l 68(%sp), %d0
   andi.l #0x7fffffff, %d0
-  or.l 40(%sp), %d0
+  or.l 72(%sp), %d0
   beq .Lmul_special
-  move.l 44(%sp), %d0
+  move.l 76(%sp), %d0
   andi.l #0x7fffffff, %d0
-  or.l 48(%sp), %d0
+  or.l 80(%sp), %d0
   beq .Lmul_special
   fmove.l %fpcr, %d0
   move.l %d0, 0(%sp)
@@ -41,8 +71,8 @@ __muldf3:
   andi.l #0xffff000f, %d0
   ori.l #0x10, %d0
   fmove.l %d0, %fpcr
-  fmove.d 36(%sp), %fp0
-  fmove.d 44(%sp), %fp1
+  fmove.d 68(%sp), %fp0
+  fmove.d 76(%sp), %fp1
   moveq #0, %d0
   fmove.l %d0, %fpsr
   fmul.x %fp1, %fp0
@@ -59,20 +89,19 @@ __muldf3:
   fmove.l %d0, %fpsr
   fmove.d %fp0, 24(%sp)
   fmove.l %fpsr, %d0
-  fmove.d 24(%sp), %fp0
-  fmove.l %d0, %fpsr
-  adda.l #32, %sp
+  move.l %d0, 20(%sp)
+  FP64_RETURN
+  adda.l #64, %sp
   rts
 
 .Lmul_special:
-  fmove.d 36(%sp), %fp0
-  fmove.d 44(%sp), %fp1
+  FP64_LOAD_SPECIAL
   fmul.x %fp1, %fp0
   fmove.l %fpsr, %d0
+  move.l %d0, 20(%sp)
   fmove.d %fp0, 24(%sp)
-  fmove.d 24(%sp), %fp0
-  fmove.l %d0, %fpsr
-  adda.l #32, %sp
+  FP64_RETURN
+  adda.l #64, %sp
   rts
 .size __muldf3, .-__muldf3
 
@@ -80,22 +109,22 @@ __muldf3:
 .globl __divdf3
 .type __divdf3,@function
 __divdf3:
-  suba.l #32, %sp
-  move.l 36(%sp), %d0
+  suba.l #64, %sp
+  move.l 68(%sp), %d0
   andi.l #0x7ff00000, %d0
   cmpi.l #0x7ff00000, %d0
   beq .Ldiv_special
-  move.l 44(%sp), %d0
+  move.l 76(%sp), %d0
   andi.l #0x7ff00000, %d0
   cmpi.l #0x7ff00000, %d0
   beq .Ldiv_special
-  move.l 36(%sp), %d0
+  move.l 68(%sp), %d0
   andi.l #0x7fffffff, %d0
-  or.l 40(%sp), %d0
+  or.l 72(%sp), %d0
   beq .Ldiv_special
-  move.l 44(%sp), %d0
+  move.l 76(%sp), %d0
   andi.l #0x7fffffff, %d0
-  or.l 48(%sp), %d0
+  or.l 80(%sp), %d0
   beq .Ldiv_special
   fmove.l %fpcr, %d0
   move.l %d0, 0(%sp)
@@ -104,8 +133,8 @@ __divdf3:
   andi.l #0xffff000f, %d0
   ori.l #0x10, %d0
   fmove.l %d0, %fpcr
-  fmove.d 36(%sp), %fp0
-  fmove.d 44(%sp), %fp1
+  fmove.d 68(%sp), %fp0
+  fmove.d 76(%sp), %fp1
   moveq #0, %d0
   fmove.l %d0, %fpsr
   fdiv.x %fp1, %fp0
@@ -122,19 +151,18 @@ __divdf3:
   fmove.l %d0, %fpsr
   fmove.d %fp0, 24(%sp)
   fmove.l %fpsr, %d0
-  fmove.d 24(%sp), %fp0
-  fmove.l %d0, %fpsr
-  adda.l #32, %sp
+  move.l %d0, 20(%sp)
+  FP64_RETURN
+  adda.l #64, %sp
   rts
 .Ldiv_special:
-  fmove.d 36(%sp), %fp0
-  fmove.d 44(%sp), %fp1
+  FP64_LOAD_SPECIAL
   fdiv.x %fp1, %fp0
   fmove.l %fpsr, %d0
+  move.l %d0, 20(%sp)
   fmove.d %fp0, 24(%sp)
-  fmove.d 24(%sp), %fp0
-  fmove.l %d0, %fpsr
-  adda.l #32, %sp
+  FP64_RETURN
+  adda.l #64, %sp
   rts
 .size __divdf3, .-__divdf3
 
