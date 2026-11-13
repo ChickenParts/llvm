@@ -64,3 +64,33 @@ define i32 @chain_double_muldiv_test(double %a, double %b) noinline optnone stri
   %r = call i32 @llvm.experimental.constrained.fptosi.i32.f64(double %y, metadata !"fpexcept.strict")
   ret i32 %r
 }
+define i32 @chain_branch_test(i32 %pick, float %nan, float %normal, ptr %mid) noinline optnone strictfp {
+entry:
+  %which = icmp ne i32 %pick, 0
+  br i1 %which, label %left, label %right
+left:
+  %x = call float @llvm.experimental.constrained.fadd.f32(float %nan, float 1.000000e+00, metadata !"round.dynamic", metadata !"fpexcept.strict")
+  br label %join
+right:
+  %y = call float @llvm.experimental.constrained.fadd.f32(float %normal, float 1.000000e+00, metadata !"round.dynamic", metadata !"fpexcept.strict")
+  br label %join
+join:
+  %z = phi float [ %x, %left ], [ %y, %right ]
+  call void asm sideeffect "fmovel fps,$0", "=*imr,~{memory}"(ptr elementtype(i32) %mid)
+  %r = call i32 @llvm.experimental.constrained.fptosi.i32.f32(float %z, metadata !"fpexcept.strict")
+  ret i32 %r
+}
+define i32 @chain_loop_test(float %a, i32 %n) noinline optnone strictfp {
+entry:
+  br label %loop
+loop:
+  %x = phi float [ %a, %entry ], [ %next, %loop ]
+  %i = phi i32 [ 0, %entry ], [ %inc, %loop ]
+  %next = call float @llvm.experimental.constrained.fadd.f32(float %x, float 1.000000e+00, metadata !"round.dynamic", metadata !"fpexcept.strict")
+  %r = call i32 @llvm.experimental.constrained.fptosi.i32.f32(float %next, metadata !"fpexcept.strict")
+  %inc = add i32 %i, 1
+  %more = icmp slt i32 %inc, %n
+  br i1 %more, label %loop, label %exit
+exit:
+  ret i32 %r
+}

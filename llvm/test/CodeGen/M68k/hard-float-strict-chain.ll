@@ -66,3 +66,39 @@ define i32 @chain_muldiv(float %a, float %b) strictfp {
   %r = call i32 @llvm.experimental.constrained.fptosi.i32.f32(float %y, metadata !"fpexcept.strict")
   ret i32 %r
 }
+
+define i32 @branch_chain(i1 %pick, float %a, float %b) strictfp {
+; CHECK-LABEL: branch_chain:
+; CHECK: jsr {{.*}}__m68k_strict_addsf_raw
+; CHECK: jsr {{.*}}__m68k_strict_fixsfsi_bits
+entry:
+  br i1 %pick, label %left, label %right
+left:
+  %x = call float @llvm.experimental.constrained.fadd.f32(float %a, float %b, metadata !"round.upward", metadata !"fpexcept.strict")
+  br label %join
+right:
+  %y = call float @llvm.experimental.constrained.fadd.f32(float %a, float %b, metadata !"round.downward", metadata !"fpexcept.strict")
+  br label %join
+join:
+  %z = phi float [ %x, %left ], [ %y, %right ]
+  %r = call i32 @llvm.experimental.constrained.fptosi.i32.f32(float %z, metadata !"fpexcept.strict")
+  ret i32 %r
+}
+
+define i32 @loop_chain(float %a, i32 %n) strictfp {
+; CHECK-LABEL: loop_chain:
+; CHECK: jsr {{.*}}__m68k_strict_addsf_raw
+; CHECK: jsr {{.*}}__m68k_strict_fixsfsi_bits
+entry:
+  br label %loop
+loop:
+  %x = phi float [ %a, %entry ], [ %next, %loop ]
+  %i = phi i32 [ 0, %entry ], [ %inc, %loop ]
+  %next = call float @llvm.experimental.constrained.fadd.f32(float %x, float 1.000000e+00, metadata !"round.dynamic", metadata !"fpexcept.strict")
+  %r = call i32 @llvm.experimental.constrained.fptosi.i32.f32(float %next, metadata !"fpexcept.strict")
+  %inc = add i32 %i, 1
+  %more = icmp slt i32 %inc, %n
+  br i1 %more, label %loop, label %exit
+exit:
+  ret i32 %r
+}

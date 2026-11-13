@@ -58,10 +58,10 @@ widths, with explicit or dynamic rounding and integer-based result calculation.
 Strict multiplication and division on eligible binary graphs use integer
 product/quotient rounding and synthesize the appropriate exception condition;
 they do not use the ordinary round-to-odd helper's intermediate FP operations.
-An initial same-block path keeps supported strict arithmetic, square-root and
-width-conversion results as integer bits when they feed supported strict
-operations and bit-preserving copies. Cross-block operation-result graphs and
-other unsupported uses retain the existing fallback.
+Supported strict arithmetic, square-root and width-conversion results stay as
+integer bits when they feed supported strict operations and bit-preserving
+copies, including through branches and loop-carried PHIs. Unsupported uses
+retain the existing fallback pending the strict release guard.
 SelectionDAG discards explicit constrained rounding metadata. The M68k IR
 preparation path preserves it for strict i32/u32-to-float and double-to-float
 conversions, eligible arithmetic and square root, whose hard-runtime helpers

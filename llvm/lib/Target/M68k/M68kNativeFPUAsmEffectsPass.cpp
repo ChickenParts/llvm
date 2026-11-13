@@ -432,12 +432,6 @@ static bool prepareStrictRawOperations(Function &F, const M68kSubtarget &STI) {
         if (!collectRawFPGraph(Right, Graph))
           continue;
       }
-      if (llvm::any_of(Graph, [&](Value *V) {
-            auto *Producer = dyn_cast<ConstrainedFPIntrinsic>(V);
-            return Producer && (Producer->getParent() != FP->getParent() ||
-                                !Producer->comesBefore(FP));
-          }))
-        continue;
       Candidate C{FP};
       C.Graph.append(Graph.begin(), Graph.end());
       Candidates.push_back(std::move(C));
@@ -486,32 +480,35 @@ static bool prepareStrictRawOperations(Function &F, const M68kSubtarget &STI) {
     if (!C.Active)
       continue;
     for (Value *V : C.Graph) {
-        if (auto *I = dyn_cast<Instruction>(V))
-          OriginalNodes.insert(I);
-        // Constants are module-uniqued and can have unrelated users in other
-        // functions; the graph only owns their use as an incoming value.
-        if (isa<Constant>(V))
-          continue;
-        for (User *U : V->users())
-          if (isRawBitCopy(V, U))
-            Copies.insert(cast<Instruction>(U));
+      if (auto *I = dyn_cast<Instruction>(V))
+        OriginalNodes.insert(I);
+      // Constants are module-uniqued and can have unrelated users in other
+      // functions; the graph only owns their use as an incoming value.
+      if (isa<Constant>(V))
+        continue;
+      for (User *U : V->users())
+        if (isRawBitCopy(V, U))
+          Copies.insert(cast<Instruction>(U));
     }
     Work.push_back(C.Operation);
   }
 
   DenseMap<Value *, Value *> RawValues;
-  std::function<Value *(Value *)> RawBits = [&](Value *V) -> Value * {
+  SmallVector<std::pair<PHINode *, PHINode *>, 4> PendingPhis;
+  std::function<Value *(Value *)> RawBits;
+  std::function<Value *(ConstrainedFPIntrinsic *)> EmitRawOperation;
+  RawBits = [&](Value *V) -> Value * {
     if (Value *Existing = RawValues.lookup(V))
       return Existing;
+    if (auto *FP = dyn_cast<ConstrainedFPIntrinsic>(V))
+      return EmitRawOperation(FP);
     Type *IntTy = V->getType()->isFloatTy() ? Type::getInt32Ty(F.getContext())
                                             : Type::getInt64Ty(F.getContext());
     if (auto *Phi = dyn_cast<PHINode>(V)) {
       PHINode *Raw = PHINode::Create(IntTy, Phi->getNumIncomingValues(), "",
                                      Phi->getIterator());
       RawValues[V] = Raw;
-      for (unsigned I = 0; I < Phi->getNumIncomingValues(); ++I)
-        Raw->addIncoming(RawBits(Phi->getIncomingValue(I)),
-                         Phi->getIncomingBlock(I));
+      PendingPhis.emplace_back(Phi, Raw);
       return Raw;
     }
     Value *Raw;
@@ -546,57 +543,65 @@ static bool prepareStrictRawOperations(Function &F, const M68kSubtarget &STI) {
     return Raw;
   };
 
+  EmitRawOperation = [&](ConstrainedFPIntrinsic *FP) -> Value * {
+    if (Value *Existing = RawValues.lookup(FP))
+      return Existing;
+    IRBuilder<> B(FP);
+    Type *I32 = B.getInt32Ty();
+    Value *Left = RawBits(FP->getArgOperand(0));
+    Intrinsic::ID ID = FP->getIntrinsicID();
+    if (ID == Intrinsic::experimental_constrained_fpext) {
+      FunctionCallee Callee = F.getParent()->getOrInsertFunction(
+          "__m68k_strict_extsfdf_raw", B.getInt64Ty(), I32);
+      RawValues[FP] = B.CreateCall(Callee, {Left});
+      return RawValues[FP];
+    }
+    RoundingMode Mode = *FP->getRoundingMode();
+    Value *ModeValue = B.getInt32(
+        Mode == RoundingMode::Dynamic ? 5 : static_cast<unsigned>(Mode));
+    bool IsDoubleInput = FP->getArgOperand(0)->getType()->isDoubleTy();
+    SmallVector<Value *, 6> Args;
+    auto AppendBits = [&](Value *Bits) {
+      if (IsDoubleInput) {
+        Args.push_back(B.CreateTrunc(B.CreateLShr(Bits, 32), I32));
+        Args.push_back(B.CreateTrunc(Bits, I32));
+      } else {
+        Args.push_back(Bits);
+      }
+    };
+    AppendBits(Left);
+    bool Binary = FP->getNonMetadataArgCount() == 2;
+    if (Binary)
+      AppendBits(RawBits(FP->getArgOperand(1)));
+    Args.push_back(ModeValue);
+    bool MulDiv = ID == Intrinsic::experimental_constrained_fmul ||
+                  ID == Intrinsic::experimental_constrained_fdiv;
+    if (Binary)
+      Args.push_back(
+          B.getInt32(ID == Intrinsic::experimental_constrained_fsub ||
+                     ID == Intrinsic::experimental_constrained_fdiv));
+    const char *Name = ID == Intrinsic::experimental_constrained_fptrunc
+                           ? "__m68k_strict_truncdfsf_raw"
+                       : ID == Intrinsic::experimental_constrained_sqrt
+                           ? (IsDoubleInput ? "__m68k_strict_sqrtdf_raw"
+                                            : "__m68k_strict_sqrtsf_raw")
+                       : MulDiv ? (IsDoubleInput ? "__m68k_strict_muldivdf_raw"
+                                                 : "__m68k_strict_muldivsf_raw")
+                                : (IsDoubleInput ? "__m68k_strict_adddf_raw"
+                                                 : "__m68k_strict_addsf_raw");
+    SmallVector<Type *, 6> ParamTypes(Args.size(), I32);
+    Type *ResultType = FP->getType()->isFloatTy() ? I32 : B.getInt64Ty();
+    FunctionType *FT = FunctionType::get(ResultType, ParamTypes, false);
+    FunctionCallee Callee = F.getParent()->getOrInsertFunction(Name, FT);
+    RawValues[FP] = B.CreateCall(Callee, Args);
+    return RawValues[FP];
+  };
+
   for (ConstrainedFPIntrinsic *FP : Work) {
     IRBuilder<> B(FP);
     Type *I32 = B.getInt32Ty();
     if (OriginalNodes.contains(FP)) {
-      Value *Left = RawBits(FP->getArgOperand(0));
-      Intrinsic::ID ID = FP->getIntrinsicID();
-      if (ID == Intrinsic::experimental_constrained_fpext) {
-        FunctionCallee Callee = F.getParent()->getOrInsertFunction(
-            "__m68k_strict_extsfdf_raw", B.getInt64Ty(), I32);
-        RawValues[FP] = B.CreateCall(Callee, {Left});
-        continue;
-      }
-      RoundingMode Mode = *FP->getRoundingMode();
-      Value *ModeValue = B.getInt32(Mode == RoundingMode::Dynamic
-                                        ? 5
-                                        : static_cast<unsigned>(Mode));
-      bool IsDoubleInput = FP->getArgOperand(0)->getType()->isDoubleTy();
-      SmallVector<Value *, 6> Args;
-      auto AppendBits = [&](Value *Bits) {
-        if (IsDoubleInput) {
-          Args.push_back(B.CreateTrunc(B.CreateLShr(Bits, 32), I32));
-          Args.push_back(B.CreateTrunc(Bits, I32));
-        } else {
-          Args.push_back(Bits);
-        }
-      };
-      AppendBits(Left);
-      bool Binary = FP->getNonMetadataArgCount() == 2;
-      if (Binary)
-        AppendBits(RawBits(FP->getArgOperand(1)));
-      Args.push_back(ModeValue);
-      bool MulDiv = ID == Intrinsic::experimental_constrained_fmul ||
-                    ID == Intrinsic::experimental_constrained_fdiv;
-      if (Binary)
-        Args.push_back(B.getInt32(ID == Intrinsic::experimental_constrained_fsub ||
-                                  ID == Intrinsic::experimental_constrained_fdiv));
-      const char *Name =
-          ID == Intrinsic::experimental_constrained_fptrunc
-              ? "__m68k_strict_truncdfsf_raw"
-          : ID == Intrinsic::experimental_constrained_sqrt
-              ? (IsDoubleInput ? "__m68k_strict_sqrtdf_raw"
-                               : "__m68k_strict_sqrtsf_raw")
-          : MulDiv ? (IsDoubleInput ? "__m68k_strict_muldivdf_raw"
-                                    : "__m68k_strict_muldivsf_raw")
-                   : (IsDoubleInput ? "__m68k_strict_adddf_raw"
-                                    : "__m68k_strict_addsf_raw");
-      SmallVector<Type *, 6> ParamTypes(Args.size(), I32);
-      Type *ResultType = FP->getType()->isFloatTy() ? I32 : B.getInt64Ty();
-      FunctionType *FT = FunctionType::get(ResultType, ParamTypes, false);
-      FunctionCallee Callee = F.getParent()->getOrInsertFunction(Name, FT);
-      RawValues[FP] = B.CreateCall(Callee, Args);
+      RawBits(FP);
       continue;
     }
     bool IsSigned =
@@ -710,6 +715,15 @@ static bool prepareStrictRawOperations(Function &F, const M68kSubtarget &STI) {
     }
     FP->replaceAllUsesWith(Replacement);
     FP->eraseFromParent();
+  }
+  // Fill PHIs after operation calls have been materialized. Delaying the
+  // incoming edges permits a raw operation to feed its own loop-carried PHI.
+  for (size_t I = 0; I < PendingPhis.size(); ++I) {
+    PHINode *Old = PendingPhis[I].first;
+    PHINode *Raw = PendingPhis[I].second;
+    for (unsigned J = 0; J < Old->getNumIncomingValues(); ++J)
+      Raw->addIncoming(RawBits(Old->getIncomingValue(J)),
+                       Old->getIncomingBlock(J));
   }
   for (Instruction *I : Copies) {
     if (auto *Cast = dyn_cast<BitCastInst>(I)) {
