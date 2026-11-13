@@ -1,7 +1,8 @@
 ; RUN: llc -verify-machineinstrs -mtriple=m68k-linux-gnu -mcpu=M68040 -mattr=+hard-float-abi < %s | FileCheck %s
 ; RUN: llc -verify-machineinstrs -mtriple=m68k-linux-gnu -mcpu=M68040 -mattr=+native-fpu < %s | FileCheck %s --check-prefix=SOFT
 ; RUN: llc -verify-machineinstrs -mtriple=m68k-linux-gnu -mcpu=M68000 < %s | FileCheck %s --check-prefix=SOFT
-; RUN: llc -verify-machineinstrs -mtriple=m68k-linux-gnu -mcpu=M68030 -mattr=+isa-68882,+hard-float-abi < %s | FileCheck %s --check-prefix=SOFT
+; RUN: not --crash llc -mtriple=m68k-linux-gnu -mcpu=M68030 -mattr=+isa-68882,+hard-float-abi < %s 2>&1 | FileCheck %s --check-prefix=FLOOR
+; FLOOR: M68k Linux hard-float ABI requires M68040 or later
 ;
 ; Ordinary floating arithmetic must use the FPU when explicitly enabled.
 

@@ -102,6 +102,8 @@ M68kSubtarget &M68kSubtarget::initializeSubtargetDependencies(
     report_fatal_error("M68k native FPU support requires an 68881 or 68882 FPU");
   if (usesHardFloatABI() && !TT.isOSLinux())
     report_fatal_error("M68k hard-float ABI is supported only on Linux");
+  if (usesHardFloatABI() && !atLeastM68040())
+    report_fatal_error("M68k Linux hard-float ABI requires M68040 or later");
 
   // Initialize scheduling itinerary for the specified CPU.
   InstrItins = getInstrItineraryForCPU(CPUName);

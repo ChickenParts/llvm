@@ -1198,7 +1198,7 @@ else ()
       if("${arch}" STREQUAL "m68k" AND COMPILER_RT_M68K_HARD_FLOAT_BUILTINS)
         # Compile every C helper with the same scalar-return ABI as the
         # assembly routines, regardless of inherited soft-float flags.
-        list(APPEND BUILTIN_CFLAGS_${arch} -mhard-float)
+        list(APPEND BUILTIN_CFLAGS_${arch} -mcpu=M68040 -mhard-float)
       endif()
       append_list_if(COMPILER_RT_HAS_${arch}_FLOAT16 -DCOMPILER_RT_HAS_FLOAT16 BUILTIN_CFLAGS_${arch})
       check_c_source_compiles("__bf16 foo(__bf16 x) { return x; }
