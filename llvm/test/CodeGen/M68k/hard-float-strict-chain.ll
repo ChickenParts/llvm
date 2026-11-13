@@ -93,3 +93,25 @@ loop:
 exit:
   ret i32 %r
 }
+
+define float @escape_shared(float %a, float %b, ptr %out) strictfp {
+; CHECK-LABEL: escape_shared:
+; CHECK: jsr {{.*}}__m68k_strict_addsf_raw
+; CHECK: jsr {{.*}}__m68k_strict_fixsfsi_bits
+; CHECK: jsr {{.*}}__m68k_strict_rawsf_to_fp
+  %x = call float @llvm.experimental.constrained.fadd.f32(float %a, float %b, metadata !"round.upward", metadata !"fpexcept.strict")
+  %r = call i32 @llvm.experimental.constrained.fptosi.i32.f32(float %x, metadata !"fpexcept.strict")
+  store i32 %r, ptr %out
+  ret float %x
+}
+
+define double @escape_shared_double(double %a, double %b, ptr %out) strictfp {
+; CHECK-LABEL: escape_shared_double:
+; CHECK: jsr {{.*}}__m68k_strict_adddf_raw
+; CHECK: jsr {{.*}}__m68k_strict_fixdfsi_bits
+; CHECK: jsr {{.*}}__m68k_strict_rawdf_to_fp
+  %x = call double @llvm.experimental.constrained.fadd.f64(double %a, double %b, metadata !"round.upward", metadata !"fpexcept.strict")
+  %r = call i32 @llvm.experimental.constrained.fptosi.i32.f64(double %x, metadata !"fpexcept.strict")
+  store i32 %r, ptr %out
+  ret double %x
+}

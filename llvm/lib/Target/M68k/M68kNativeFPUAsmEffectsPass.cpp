@@ -405,6 +405,13 @@ static bool isRawBitCopy(Value *V, User *U) {
   return false;
 }
 
+static bool isRawResultReturn(Value *V, User *U) {
+  auto *Ret = dyn_cast<ReturnInst>(U);
+  return Ret && Ret->getReturnValue() == V &&
+         isa<ConstrainedFPIntrinsic>(V) &&
+         (V->getType()->isFloatTy() || V->getType()->isDoubleTy());
+}
+
 // Loading an sNaN into an FPU register can signal and quiet it before the
 // conversion. Keep eligible values as integer bits from their original source.
 static bool prepareStrictRawOperations(Function &F, const M68kSubtarget &STI) {
@@ -466,6 +473,7 @@ static bool prepareStrictRawOperations(Function &F, const M68kSubtarget &STI) {
         }
         bool Unsafe = llvm::any_of(V->users(), [&](User *U) {
           return !Nodes.contains(U) && !isRawBitCopy(V, U) &&
+                 !isRawResultReturn(V, U) &&
                  !Operations.contains(dyn_cast<Instruction>(U));
         });
         if (Unsafe) {
@@ -488,7 +496,7 @@ static bool prepareStrictRawOperations(Function &F, const M68kSubtarget &STI) {
       if (isa<Constant>(V))
         continue;
       for (User *U : V->users())
-        if (isRawBitCopy(V, U))
+        if (isRawBitCopy(V, U) || isRawResultReturn(V, U))
           Copies.insert(cast<Instruction>(U));
     }
     Work.push_back(C.Operation);
@@ -727,6 +735,27 @@ static bool prepareStrictRawOperations(Function &F, const M68kSubtarget &STI) {
                        Old->getIncomingBlock(J));
   }
   for (Instruction *I : Copies) {
+    if (auto *Ret = dyn_cast<ReturnInst>(I)) {
+      Value *Old = Ret->getReturnValue();
+      Value *Bits = RawBits(Old);
+      IRBuilder<> B(Ret);
+      FunctionCallee Callee;
+      CallInst *Result;
+      if (Old->getType()->isFloatTy()) {
+        Callee = F.getParent()->getOrInsertFunction(
+            "__m68k_strict_rawsf_to_fp", B.getFloatTy(), B.getInt32Ty());
+        Result = B.CreateCall(Callee, {Bits});
+      } else {
+        Value *High = B.CreateTrunc(B.CreateLShr(Bits, 32), B.getInt32Ty());
+        Value *Low = B.CreateTrunc(Bits, B.getInt32Ty());
+        Callee = F.getParent()->getOrInsertFunction(
+            "__m68k_strict_rawdf_to_fp", B.getDoubleTy(), B.getInt32Ty(),
+            B.getInt32Ty());
+        Result = B.CreateCall(Callee, {High, Low});
+      }
+      Ret->setOperand(0, Result);
+      continue;
+    }
     if (auto *Cast = dyn_cast<BitCastInst>(I)) {
       Cast->replaceAllUsesWith(RawBits(Cast->getOperand(0)));
       Cast->eraseFromParent();

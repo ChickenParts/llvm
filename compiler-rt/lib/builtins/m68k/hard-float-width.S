@@ -179,4 +179,32 @@ __m68k_strict_sqrtdf_bits:
   adda.l #28, %sp
   rts
 .size __m68k_strict_sqrtdf_bits, .-__m68k_strict_sqrtdf_bits
+
+/* Materialize an already-computed, quiet result without changing its status. */
+.globl __m68k_strict_rawsf_to_fp
+.type __m68k_strict_rawsf_to_fp,@function
+__m68k_strict_rawsf_to_fp:
+  fmove.l %fpsr, %d0
+  fmove.s 4(%sp), %fp0
+  fmove.l %d0, %fpsr
+  rts
+.size __m68k_strict_rawsf_to_fp, .-__m68k_strict_rawsf_to_fp
+
+.globl __m68k_strict_rawdf_to_fp
+.type __m68k_strict_rawdf_to_fp,@function
+__m68k_strict_rawdf_to_fp:
+  suba.l #28, %sp
+  fmove.l %fpsr, %d0
+  move.l %d0, 24(%sp)
+  move.l 32(%sp), 0(%sp)
+  move.l 36(%sp), 4(%sp)
+  lea 12(%sp), %a0
+  move.l %a0, 8(%sp)
+  jsr (__m68k_fp64_to_extended@PLT,%pc)
+  fmove.x 12(%sp), %fp0
+  move.l 24(%sp), %d0
+  fmove.l %d0, %fpsr
+  adda.l #28, %sp
+  rts
+.size __m68k_strict_rawdf_to_fp, .-__m68k_strict_rawdf_to_fp
 .section .note.GNU-stack,"",@progbits

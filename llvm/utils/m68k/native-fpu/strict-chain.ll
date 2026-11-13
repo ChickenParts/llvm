@@ -94,3 +94,15 @@ loop:
 exit:
   ret i32 %r
 }
+define float @chain_escape_float(float %a, float %b, ptr %out) noinline optnone strictfp {
+  %x = call float @llvm.experimental.constrained.fadd.f32(float %a, float %b, metadata !"round.upward", metadata !"fpexcept.strict")
+  %r = call i32 @llvm.experimental.constrained.fptosi.i32.f32(float %x, metadata !"fpexcept.strict")
+  store i32 %r, ptr %out
+  ret float %x
+}
+define double @chain_escape_double(double %a, double %b, ptr %out) noinline optnone strictfp {
+  %x = call double @llvm.experimental.constrained.fadd.f64(double %a, double %b, metadata !"round.upward", metadata !"fpexcept.strict")
+  %r = call i32 @llvm.experimental.constrained.fptosi.i32.f64(double %x, metadata !"fpexcept.strict")
+  store i32 %r, ptr %out
+  ret double %x
+}
