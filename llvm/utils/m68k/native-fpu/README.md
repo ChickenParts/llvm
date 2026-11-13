@@ -23,6 +23,17 @@ matching mlibc `options/ansi/include` directory as an eighth argument to build
 the `mlibc` fixture, which checks shared-library floating calls, formatting,
 parsing, and the `fenv_t` layout and rounding controls.
 
+For the separate soft-float mlibc and compiler-rt pair, run:
+
+```
+ruby llvm/utils/m68k/native-fpu/build-soft.rb CLANG SYSROOT CRT1 LIBCDIR LLD OUTDIR SOFT_BUILTINS MLIBC_ANSI_HEADERS
+```
+
+Run the resulting `mlibc-soft` and `muldiv-soft` executables in a suitable
+guest. When the source tree supplies it, `mlibc-fenv-soft` also checks the
+soft-only fenv behavior. Soft arithmetic currently supports nearest rounding;
+the tests do not claim hardware-style exception reporting for it.
+
 The `convert` executable checks signed and unsigned i32 conversions and
 float/double width conversion, including directed rounding, a subnormal input,
 and overflow. The `compare` executable checks ordered and unordered
