@@ -310,9 +310,8 @@ static bool isStrictRawOperation(const ConstrainedFPIntrinsic *FP) {
          (Input->isFloatTy() || Input->isDoubleTy());
 }
 
-// SelectionDAG does not retain constrained rounding metadata. Capture an
-// explicit mode in the call interface before the intrinsic reaches the DAG.
-static bool prepareStaticIntToFP(Function &F, const M68kSubtarget &STI) {
+// Capture integer conversion rounding and sequencing before SelectionDAG.
+static bool prepareIntToFP(Function &F, const M68kSubtarget &STI) {
   static_assert(static_cast<int>(RoundingMode::TowardZero) == 0 &&
                     static_cast<int>(RoundingMode::NearestTiesToEven) == 1 &&
                     static_cast<int>(RoundingMode::TowardPositive) == 2 &&
@@ -329,26 +328,35 @@ static bool prepareStaticIntToFP(Function &F, const M68kSubtarget &STI) {
           (FP->getIntrinsicID() != Intrinsic::experimental_constrained_sitofp &&
            FP->getIntrinsicID() !=
                Intrinsic::experimental_constrained_uitofp) ||
-          !FP->getType()->isFloatTy() ||
+          !(FP->getType()->isFloatTy() || FP->getType()->isDoubleTy()) ||
           !FP->getArgOperand(0)->getType()->isIntegerTy(32) ||
           FP->getExceptionBehavior() != fp::ExceptionBehavior::ebStrict)
         continue;
       auto Mode = FP->getRoundingMode();
-      if (!Mode || *Mode == RoundingMode::Dynamic ||
-          *Mode == RoundingMode::Invalid)
+      if (!Mode || *Mode == RoundingMode::Invalid)
         continue;
       Work.push_back(FP);
     }
   for (ConstrainedFPIntrinsic *FP : Work) {
     IRBuilder<> B(FP);
-    const char *Name =
-        FP->getIntrinsicID() == Intrinsic::experimental_constrained_sitofp
-            ? "__m68k_strict_floatsisf_mode"
-            : "__m68k_strict_floatunsisf_mode";
-    FunctionCallee Callee = F.getParent()->getOrInsertFunction(
-        Name, B.getFloatTy(), B.getInt32Ty(), B.getInt32Ty());
-    Value *Mode = B.getInt32(static_cast<int>(*FP->getRoundingMode()));
-    CallInst *Call = B.CreateCall(Callee, {FP->getArgOperand(0), Mode});
+    bool Signed = FP->getIntrinsicID() ==
+                  Intrinsic::experimental_constrained_sitofp;
+    bool Double = FP->getType()->isDoubleTy();
+    RoundingMode Mode = *FP->getRoundingMode();
+    bool StaticFloat = !Double && Mode != RoundingMode::Dynamic;
+    const char *Name = Double ? (Signed ? "__m68k_strict_floatsidf"
+                                       : "__m68k_strict_floatunsidf")
+                       : StaticFloat ? (Signed ? "__m68k_strict_floatsisf_mode"
+                                               : "__m68k_strict_floatunsisf_mode")
+                                     : (Signed ? "__m68k_strict_floatsisf"
+                                               : "__m68k_strict_floatunsisf");
+    SmallVector<Type *, 2> Types(StaticFloat ? 2 : 1, B.getInt32Ty());
+    FunctionType *FT = FunctionType::get(FP->getType(), Types, false);
+    FunctionCallee Callee = F.getParent()->getOrInsertFunction(Name, FT);
+    SmallVector<Value *, 2> Args{FP->getArgOperand(0)};
+    if (StaticFloat)
+      Args.push_back(B.getInt32(static_cast<int>(Mode)));
+    CallInst *Call = B.CreateCall(Callee, Args);
     FP->replaceAllUsesWith(Call);
     FP->eraseFromParent();
   }
@@ -841,23 +849,12 @@ public:
   bool runOnFunction(Function &F) override {
     const M68kSubtarget &STI = *TM.getSubtargetImpl(F);
     bool Changed = processFunction(F, STI);
-    Changed |= prepareStaticIntToFP(F, STI);
+    Changed |= prepareIntToFP(F, STI);
     Changed |= prepareStrictRawOperations(F, STI);
     if (STI.usesHardFloatABI())
       for (BasicBlock &BB : F)
         for (Instruction &I : BB)
           if (auto *FP = dyn_cast<ConstrainedFPIntrinsic>(&I)) {
-            Intrinsic::ID ID = FP->getIntrinsicID();
-            bool IntToFP =
-                (ID == Intrinsic::experimental_constrained_sitofp ||
-                 ID == Intrinsic::experimental_constrained_uitofp) &&
-                FP->getArgOperand(0)->getType()->isIntegerTy(32) &&
-                FP->getExceptionBehavior() == fp::ExceptionBehavior::ebStrict;
-            auto Mode = FP->getRoundingMode();
-            if (IntToFP && Mode && *Mode != RoundingMode::Invalid &&
-                (FP->getType()->isDoubleTy() ||
-                 (FP->getType()->isFloatTy() && *Mode == RoundingMode::Dynamic)))
-              continue;
             reportFatalUsageError(
                 Twine("M68k hard-float cannot safely lower constrained operation ") +
                 FP->getCalledFunction()->getName() + " in function " + F.getName());

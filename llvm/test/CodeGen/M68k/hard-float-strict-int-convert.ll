@@ -3,6 +3,22 @@
 declare float @llvm.experimental.constrained.uitofp.f32.i32(i32, metadata, metadata)
 declare double @llvm.experimental.constrained.sitofp.f64.i32(i32, metadata, metadata)
 declare float @llvm.experimental.constrained.sitofp.f32.i32(i32, metadata, metadata)
+declare double @llvm.experimental.constrained.uitofp.f64.i32(i32, metadata, metadata)
+declare void @observe()
+define void @sequence(i32 %x) strictfp {
+; CHECK-LABEL: sequence:
+; CHECK: jsr __m68k_strict_floatunsisf
+; CHECK: jsr __m68k_strict_floatunsidf
+; CHECK: jsr observe
+; CHECK: jsr __m68k_strict_floatunsisf
+; CHECK: jsr observe
+  %a = call float @llvm.experimental.constrained.uitofp.f32.i32(i32 %x, metadata !"round.dynamic", metadata !"fpexcept.strict")
+  %b = call double @llvm.experimental.constrained.uitofp.f64.i32(i32 %x, metadata !"round.dynamic", metadata !"fpexcept.strict")
+  call void @observe()
+  %c = call float @llvm.experimental.constrained.uitofp.f32.i32(i32 %x, metadata !"round.dynamic", metadata !"fpexcept.strict")
+  call void @observe()
+  ret void
+}
 define void @unused(i32 %x) strictfp {
 ; CHECK-LABEL: unused:
 ; CHECK: jsr __m68k_strict_floatunsisf

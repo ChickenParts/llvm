@@ -159,17 +159,21 @@ target atomic widths or operating-system atomic services.
 
 ## Slice 3: static rounding and remaining operations
 
-### Static i32/u32 to binary32
+### i32/u32 to binary32 and binary64
 
 - [x] Before SelectionDAG, rewrite strict i32/u32-to-f32 operations with an explicit
 rounding mode into a hard-runtime call carrying that mode as an integer. The
 runtime constructs binary32 bits using integer shifts, remainder and tie
 classification, raises one inexact exception when needed, then returns the
 exact result in FP0. Preserve FPCR, prior accrued flags and the conversion's
-FPSR; the final result load cannot add rounding. Keep dynamic rounding on the
-existing helper. Test every supported static mode with a deliberately different
+FPSR; the final result load cannot add rounding. Dynamic binary32 conversions
+and exact binary64 conversions also become side-effecting runtime calls before
+SelectionDAG, preserving their order with other prepared operations and status
+observers without changing generic SelectionDAG sequencing. Test every supported static mode with a deliberately different
 current FPCR, signed and unsigned boundaries, ties, zero, prior accrued flags,
-unused results and the full guest. This slice does not imply that static
+unused results and the full guest. A mixed exact/inexact dynamic sequence checks
+the current and accrued FPSR fields across all FPCR precisions and rounding
+modes. This slice does not imply that static
 rounding is supported for other operations.
 
 ### Strict binary32-to-binary64 widening

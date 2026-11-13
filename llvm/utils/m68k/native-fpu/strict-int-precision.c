@@ -3,6 +3,7 @@ typedef union { float f; unsigned u; } F;
 typedef union { double f; unsigned long long u; } D;
 extern float strict_unsigned(unsigned), strict_signed(int);
 extern double strict_unsigned_double(unsigned), strict_signed_double(int);
+extern void strict_int_sequence(unsigned,unsigned,unsigned *,unsigned *);
 int main(void) {
   const unsigned precisions[] = {0,0x40,0x80};
   for (unsigned p=0;p<3;++p) for (unsigned i=0;i<sizeof(vectors)/sizeof(vectors[0]);++i) {
@@ -27,6 +28,12 @@ int main(void) {
     d.f=strict_unsigned_double(vectors[i].input);
     __asm__ volatile("fmove.l %%fpsr, %0" : "=d"(status) :: "memory");
     if (d.u!=vectors[i].unsigned_double || (status&8)) return 4;
+  }
+  for (unsigned p=0;p<3;++p) for (unsigned m=0;m<4;++m) {
+    unsigned fpcr=precisions[p]|(m<<4), zero=0, exact=0, inexact=0;
+    __asm__ volatile("fmove.l %0, %%fpcr\n\tfmove.l %1, %%fpsr" :: "d"(fpcr), "d"(zero) : "memory");
+    strict_int_sequence(16777217,42,&exact,&inexact);
+    if ((exact&0xfff8)!=0x0008 || (inexact&0xfff8)!=0x0208) return 5;
   }
   return 0;
 }
