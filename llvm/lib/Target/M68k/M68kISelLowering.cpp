@@ -121,6 +121,8 @@ M68kTargetLowering::M68kTargetLowering(const M68kTargetMachine &TM,
     }
     for (MVT VT : {MVT::i32, MVT::f32, MVT::i64, MVT::f64})
       setOperationAction(ISD::BITCAST, VT, Expand);
+    if (Subtarget.usesHardFloatABI())
+      setOperationAction(ISD::BITCAST, MVT::i32, Custom);
     setOperationAction(ISD::FP_EXTEND, MVT::f64, LibCall);
     setOperationAction(ISD::FP_ROUND, MVT::f32, Legal);
     setTruncStoreAction(MVT::f64, MVT::f32, Expand);
@@ -1652,6 +1654,27 @@ SDValue M68kTargetLowering::LowerOperation(SDValue Op,
   switch (Op.getOpcode()) {
   default:
     llvm_unreachable("Should not custom lower this!");
+  case ISD::BITCAST: {
+    SDLoc DL(Op);
+    SDValue Input = Op.getOperand(0);
+    if (auto *Load = dyn_cast<LoadSDNode>(Input)) {
+      if (Input.getValueType() == MVT::f32 && !Load->isVolatile() &&
+          !Load->isAtomic() && Load->hasNUsesOfValue(1, 0)) {
+        SDValue Raw =
+            DAG.getLoad(MVT::i32, DL, Load->getChain(), Load->getBasePtr(),
+                        Load->getPointerInfo(), Load->getAlign(),
+                        Load->getMemOperand()->getFlags());
+        DAG.ReplaceAllUsesOfValueWith(SDValue(Load, 1), Raw.getValue(1));
+        return Raw;
+      }
+    }
+    SDValue Slot = DAG.CreateStackTemporary(Input.getValueType());
+    int FI = cast<FrameIndexSDNode>(Slot)->getIndex();
+    MachinePointerInfo MPI =
+        MachinePointerInfo::getFixedStack(DAG.getMachineFunction(), FI);
+    SDValue Chain = DAG.getStore(DAG.getEntryNode(), DL, Input, Slot, MPI);
+    return DAG.getLoad(MVT::i32, DL, Chain, Slot, MPI);
+  }
   case ISD::STRICT_SINT_TO_FP:
   case ISD::STRICT_UINT_TO_FP: {
     SDLoc DL(Op);

@@ -14,6 +14,9 @@ extern unsigned call_fptoi_float_multi(unsigned);
 extern unsigned strict_fptoi_float_multi_load(void *);
 extern unsigned call_fptoi_float_select(unsigned, unsigned, unsigned);
 extern unsigned call_fptoi_double_select(unsigned, unsigned, unsigned, unsigned, unsigned);
+extern unsigned call_fptoi_float_phi(unsigned, unsigned, unsigned);
+extern unsigned call_fptoi_double_phi(unsigned, unsigned, unsigned, unsigned, unsigned);
+extern unsigned raw_float_bits_before_store(void *);
 int main(void) {
   static const unsigned modes[] = {0, 0x10, 0x20, 0x30};
   for (unsigned m = 0; m < 4; ++m) {
@@ -108,6 +111,32 @@ int main(void) {
     call_fptoi_double_select(0, 0x3ff80000U, 0, 0x7ff00000U, 1);
     __asm__ volatile("fmove.l %%fpsr, %0" : "=d"(status) :: "memory");
     if ((status & 0xff80) != 0x4080) return 17;
+    status = 0;
+    __asm__ volatile("fmove.l %0, %%fpsr" :: "d"(status) : "memory");
+    old = call_fptoi_float_phi(1, 0x3fc00000U, 0x7f800001U);
+    __asm__ volatile("fmove.l %%fpsr, %0" : "=d"(status) :: "memory");
+    if (old != 1 || (status & 0x88) != 8) return 18;
+    status = 0;
+    __asm__ volatile("fmove.l %0, %%fpsr" :: "d"(status) : "memory");
+    call_fptoi_float_phi(0, 0x3fc00000U, 0x7f800001U);
+    __asm__ volatile("fmove.l %%fpsr, %0" : "=d"(status) :: "memory");
+    if ((status & 0xff80) != 0x4080) return 19;
+    status = 0;
+    __asm__ volatile("fmove.l %0, %%fpsr" :: "d"(status) : "memory");
+    old = call_fptoi_double_phi(1, 0x3ff80000U, 0, 0x7ff00000U, 1);
+    __asm__ volatile("fmove.l %%fpsr, %0" : "=d"(status) :: "memory");
+    if (old != 1 || (status & 0x88) != 8) return 20;
+    status = 0;
+    __asm__ volatile("fmove.l %0, %%fpsr" :: "d"(status) : "memory");
+    call_fptoi_double_phi(0, 0x3ff80000U, 0, 0x7ff00000U, 1);
+    __asm__ volatile("fmove.l %%fpsr, %0" : "=d"(status) :: "memory");
+    if ((status & 0xff80) != 0x4080) return 21;
+    before_store = 0x7f800001U;
+    status = 0;
+    __asm__ volatile("fmove.l %0, %%fpsr" :: "d"(status) : "memory");
+    old = raw_float_bits_before_store(&before_store);
+    __asm__ volatile("fmove.l %%fpsr, %0" : "=d"(status) :: "memory");
+    if (old != 0x7f800001U || before_store != 0 || (status & 0x80)) return 22;
   }
   unsigned mode = 0;
   __asm__ volatile("fmove.l %0, %%fpcr" :: "d"(mode) : "memory");

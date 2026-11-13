@@ -31,8 +31,8 @@ Constrained comparisons use matching hard-float helpers to distinguish quiet
 and signaling NaN comparisons. Strict floating-to-integer conversions remain
 unqualified in general: the generic fallback does not raise invalid for a
 quiet NaN. A raw-bit hard-runtime path covers strict float/double-to-i32/u32 when
-the input is a stack argument, ordinary non-atomic load, or a select between
-two single-use stack arguments, used only by these strict conversions. It
+the input is a stack argument, ordinary non-atomic load, or a select/PHI of
+single-use stack arguments, used only by these strict conversions. It
 classifies the input with integer operations and raises invalid or inexact
 without changing FPCR; its enabled-trap delivery remains unqualified.
 The current SelectionDAG path also discards explicit constrained rounding
