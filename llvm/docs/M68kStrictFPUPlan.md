@@ -184,6 +184,33 @@ unselected sNaNs, unused results, payloads and both optimization modes against
 an integer oracle; inspect FPSR before and after the operation. Physical trap
 delivery and handler visibility remain separate platform qualifications.
 
+### Strict binary64-to-binary32 narrowing
+
+- [ ] Capture the constrained operation's rounding metadata before DAG
+  lowering, and pass the raw binary64 bits and rounding mode to a hard-runtime
+  helper. Resolve dynamic rounding from FPCR without changing FPCR. Construct
+  the binary32 result with integer arithmetic, including all five LLVM static
+  modes, signed zeros, infinities, NaN payloads, and signaling NaNs. Round using
+  guard, remainder and tie information even when the shift exceeds the
+  significand width. Test static modes with conflicting caller FPCR modes.
+- [ ] Match the MC68040 exception sequence, including cases where the rounded
+  result crosses a normal/subnormal or finite/infinite boundary. The MC68040
+  User's Manual sections 9.7.4 and 9.7.5 specify underflow detection before
+  rounding and overflow detection after rounding. An exact tiny result can
+  cause an enabled underflow exception even though accrued underflow requires
+  both tininess and inexactness. Preserve existing accrued flags and generate
+  the correct current exception conditions; do not infer enabled-trap behavior
+  solely from the accrued flags. Synthetic raisers must also be reviewed for
+  exception priority, the number of traps, and handler-visible state.
+- [ ] Compare independently generated exact-rational boundary and random cases
+  in every rounding mode against guest results and direct native controls,
+  including tiny exact values, the largest subnormal, the smallest normal,
+  the largest finite value, halfway cases, NaNs, and existing FPSR flags. Test
+  unused results and operations separated by FPSR observers. Inspect emitted
+  accesses for premature signaling. Run both optimization modes, the complete
+  M68k suite and the staged hard-runtime guest. Physical FPSP and enabled
+  trap-handler qualification remain separate release gates.
+
 Preserve each constrained operation's explicit rounding metadata in the IR
 helper interface before SelectionDAG discards it. Test each static mode against
 an intentionally different current FPCR and test `round.dynamic` against all
