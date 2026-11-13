@@ -283,6 +283,11 @@ static bool isStrictRawOperation(const ConstrainedFPIntrinsic *FP) {
   Type *Input = FP->getArgOperand(0)->getType();
   if (ID == Intrinsic::experimental_constrained_fpext)
     return Input->isFloatTy() && FP->getType()->isDoubleTy();
+  if (ID == Intrinsic::experimental_constrained_fptrunc) {
+    auto Mode = FP->getRoundingMode();
+    return Input->isDoubleTy() && FP->getType()->isFloatTy() && Mode &&
+           *Mode != RoundingMode::Invalid;
+  }
   return (ID == Intrinsic::experimental_constrained_fptosi ||
           ID == Intrinsic::experimental_constrained_fptoui) &&
          FP->getType()->isIntegerTy(32) &&
@@ -478,6 +483,18 @@ static bool prepareStrictRawOperations(Function &F, const M68kSubtarget &STI) {
       FunctionCallee Callee = F.getParent()->getOrInsertFunction(
           "__m68k_strict_extsfdf_bits", B.getDoubleTy(), I32);
       Call = B.CreateCall(Callee, {Bits});
+    } else if (FP->getIntrinsicID() ==
+               Intrinsic::experimental_constrained_fptrunc) {
+      Value *Bits = RawBits(FP->getArgOperand(0));
+      Value *High = B.CreateTrunc(B.CreateLShr(Bits, 32), I32);
+      Value *Low = B.CreateTrunc(Bits, I32);
+      RoundingMode Mode = *FP->getRoundingMode();
+      unsigned ModeValue = Mode == RoundingMode::Dynamic
+                               ? 5
+                               : static_cast<unsigned>(Mode);
+      FunctionCallee Callee = F.getParent()->getOrInsertFunction(
+          "__m68k_strict_truncdfsf_bits", B.getFloatTy(), I32, I32, I32);
+      Call = B.CreateCall(Callee, {High, Low, B.getInt32(ModeValue)});
     } else if (FP->getArgOperand(0)->getType()->isFloatTy()) {
       Value *Bits = RawBits(FP->getArgOperand(0));
       const char *Name = IsSigned ? "__m68k_strict_fixsfsi_bits"
