@@ -1198,11 +1198,7 @@ SDValue SelectionDAGBuilder::getFPOperationRoot(fp::ExceptionBehavior EB) {
       assert(PendingConstrainedFPStrict.empty());
       updateRoot(PendingConstrainedFP);
     }
-    // Every strict operation can trap and thereby observe all earlier strict
-    // operations. Preserve their original order even without an explicit
-    // floating-point environment access between them.
-    if (!PendingConstrainedFPStrict.empty())
-      updateRoot(PendingConstrainedFPStrict);
+    // TODO: Add support for trapping-enabled scenarios.
   }
   return DAG.getRoot();
 }
@@ -8746,8 +8742,8 @@ void SelectionDAGBuilder::pushFPOpOutChain(SDValue Result,
 
   // Instead of updating the root immediately, push the produced chain to the
   // appropriate list, deferring the update until the root is requested. In this
-  // case, the nodes from each list are chained using TokenFactor. Strict
-  // operations are flushed before the next strict operation is created.
+  // case, the nodes from the lists are chained using TokenFactor, indicating
+  // that the operations are independent.
   //
   // In particular, the root is updated before any call that might access the
   // floating-point environment, except for constrained intrinsics.
@@ -8766,8 +8762,9 @@ void SelectionDAGBuilder::visitConstrainedFPIntrinsic(
     const ConstrainedFPIntrinsic &FPI) {
   SDLoc sdl = getCurSDLoc();
 
-  // Non-strict constrained operations and nonvolatile loads may be chained
-  // like loads. Strict operations are serialized to preserve trap order.
+  // We do not need to serialize constrained FP intrinsics against
+  // each other or against (nonvolatile) loads, so they can be
+  // chained like loads.
   fp::ExceptionBehavior EB = *FPI.getExceptionBehavior();
   SDValue Chain = getFPOperationRoot(EB);
   SmallVector<SDValue, 4> Opers;

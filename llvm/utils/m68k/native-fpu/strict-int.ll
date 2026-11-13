@@ -66,3 +66,11 @@ define void @strict_static_unsigned_unused(i32 %x) strictfp {
  %r = call float @llvm.experimental.constrained.uitofp.f32.i32(i32 %x, metadata !"round.upward", metadata !"fpexcept.strict")
  ret void
 }
+define void @strict_int_sequence(i32 %a, i32 %b, ptr %after_exact, ptr %after_inexact) noinline optnone strictfp {
+  %x = call float @llvm.experimental.constrained.uitofp.f32.i32(i32 %a, metadata !"round.dynamic", metadata !"fpexcept.strict")
+  %y = call double @llvm.experimental.constrained.uitofp.f64.i32(i32 %b, metadata !"round.dynamic", metadata !"fpexcept.strict")
+  call void asm sideeffect "fmovel fps,$0", "=*imr,~{memory}"(ptr elementtype(i32) %after_exact)
+  %z = call float @llvm.experimental.constrained.uitofp.f32.i32(i32 %a, metadata !"round.dynamic", metadata !"fpexcept.strict")
+  call void asm sideeffect "fmovel fps,$0", "=*imr,~{memory}"(ptr elementtype(i32) %after_inexact)
+  ret void
+}
