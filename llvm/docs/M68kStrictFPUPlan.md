@@ -249,6 +249,25 @@ observer. Enabled-trap behavior and physical FPSP qualification remain open.
   acceptance. Keep unsupported input graphs on the existing fallback and do not
   enable FENV_ACCESS on the strength of this slice alone.
 
+### Strict addition and subtraction
+
+- [ ] Preserve both operand graphs and static rounding metadata before DAG
+  lowering. Use a bit-level result algorithm or prove an equivalent native
+  sequence that does not change the caller's FPCR or expose intermediate
+  exceptions. Do not load a signaling NaN before the source operation.
+- [ ] Independently verify signed zero rules, cancellation, subnormals,
+  exponent alignment and sticky bits, every rounding mode, overflow and
+  inexact flags, infinities, and NaN selection. Exact subnormal sums of same
+  width operands need particular care: their mathematical values are integer
+  multiples of the smallest subnormal, but enabled underflow exception behavior
+  still needs architectural qualification. Check every operand ordering.
+- [ ] Build exact-rational f32/f64 oracles with edge and random vectors. Test
+  static modes against conflicting FPCR modes, dynamic modes, existing FPSR
+  flags, O0 input observers, unused results, and shared raw graphs. Compare
+  direct native controls where applicable, then run the full CodeGen and hard
+  guest suites. Track enabled-trap priority, trap-frame operands and physical
+  FPSP behavior independently; do not infer these from QEMU accrued flags.
+
 ## Release gates
 
 Enable Clang FENV_ACCESS only after every reachable constrained operation has
