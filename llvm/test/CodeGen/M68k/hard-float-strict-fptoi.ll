@@ -346,11 +346,29 @@ define i32 @volatile_unaligned_fallback(ptr %p) strictfp {
   ret i32 %r
 }
 
-define i32 @atomic_float_fallback(ptr %p) strictfp {
-; HARD-LABEL: atomic_float_fallback:
-; HARD-NOT: __m68k_strict_fixsfsi_bits
-; HARD: jsr __fixsfsi
+define i32 @atomic_float(ptr %p) strictfp {
+; HARD-LABEL: atomic_float:
+; HARD-NOT: fmove
+; HARD: jsr __m68k_strict_fixsfsi_bits
+; MIR-LABEL: name: atomic_float
+; MIR: load seq_cst (s32)
+; MIR-NOT: load seq_cst (s32)
   %x = load atomic float, ptr %p seq_cst, align 4
+  %r = call i32 @llvm.experimental.constrained.fptosi.i32.f32(float %x, metadata !"fpexcept.strict")
+  ret i32 %r
+}
+
+define i32 @atomic_float_copy(ptr %p, ptr %out) noinline optnone strictfp {
+; HARD-LABEL: atomic_float_copy:
+; HARD-NOT: fmove
+; HARD: jsr __m68k_strict_fixsfsi_bits
+; MIR-LABEL: name: atomic_float_copy
+; MIR: load seq_cst (s32)
+; MIR-NOT: load seq_cst (s32)
+; MIR: store seq_cst (s32)
+; MIR-NOT: store seq_cst (s32)
+  %x = load atomic float, ptr %p seq_cst, align 4
+  store atomic float %x, ptr %out seq_cst, align 4
   %r = call i32 @llvm.experimental.constrained.fptosi.i32.f32(float %x, metadata !"fpexcept.strict")
   ret i32 %r
 }

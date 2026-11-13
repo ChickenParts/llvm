@@ -141,10 +141,21 @@ conversion; keep unsupported producers and mixed uses outside the graph.
 - [x] Permit 4-byte-aligned volatile f32 loads and stores in the raw graph only when
 replacing each with one volatile i32 access at the same IR position and alignment. Remove the
 original volatile instruction only after all its FP graph uses are gone; never
-duplicate or drop an access. Continue to reject volatile f64 and all atomic
+duplicate or drop an access. Continue to reject volatile f64 and direct FP atomic
 accesses because splitting or changing target atomic lowering needs a separate
 contract. Test access count/order in generated code, signaling-NaN payloads,
 and FPSR before and after conversion in both optimized and unoptimized code.
+
+### Existing integer-backed atomic inputs
+
+- [x] AtomicExpand represents an atomic f32 load as the original ordered i32 load
+followed by an i32-to-f32 bitcast. Accept that bitcast as a raw graph leaf when
+its integer input is an argument, integer constant or integer load; reuse the
+existing integer value without rewriting or duplicating the atomic operation.
+Accept an atomic store only when AtomicExpand already exposes it through an
+ordinary integer bitcast user. Check original ordering and exact access count
+in MIR and test sNaN data without an early FPU transfer. Do not claim new
+target atomic widths or operating-system atomic services.
 
 ## Slice 3: static rounding and remaining operations
 

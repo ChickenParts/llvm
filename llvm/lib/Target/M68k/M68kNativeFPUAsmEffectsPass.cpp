@@ -339,6 +339,11 @@ static bool collectRawFPGraph(Value *V, SmallPtrSetImpl<Value *> &Seen) {
     return true;
   if (isa<Argument, ConstantFP, UndefValue, PoisonValue>(V))
     return true;
+  if (auto *Cast = dyn_cast<BitCastInst>(V)) {
+    Value *Input = Cast->getOperand(0);
+    return Input->getType()->isIntegerTy() &&
+           isa<Argument, ConstantInt, LoadInst>(Input);
+  }
   if (auto *Load = dyn_cast<LoadInst>(V))
     return !Load->isAtomic() &&
            (!Load->isVolatile() ||
@@ -430,6 +435,8 @@ static bool prepareStrictFPToInt(Function &F, const M68kSubtarget &STI) {
     if (isa<Argument, Constant>(V)) {
       IRBuilder<> B(&*F.getEntryBlock().getFirstInsertionPt());
       Raw = B.CreateBitCast(V, IntTy);
+    } else if (auto *Cast = dyn_cast<BitCastInst>(V)) {
+      Raw = Cast->getOperand(0);
     } else if (auto *Load = dyn_cast<LoadInst>(V)) {
       IRBuilder<> B(Load);
       auto *RawLoad = B.CreateLoad(IntTy, Load->getPointerOperand());
