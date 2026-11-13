@@ -65,7 +65,7 @@ std::string m68k::getM68kTargetCPU(const ArgList &Args,
   return Triple.isOSNextStep() ? "M68040" : "";
 }
 
-static void addFloatABIFeatures(const llvm::Triple &Triple,
+static void addFloatABIFeatures(const Driver &D, const llvm::Triple &Triple,
                                 const llvm::opt::ArgList &Args,
                                 std::vector<llvm::StringRef> &Features) {
   Arg *A = Args.getLastArg(options::OPT_msoft_float, options::OPT_mhard_float,
@@ -92,8 +92,11 @@ static void addFloatABIFeatures(const llvm::Triple &Triple,
 
   if (A && A->getOption().matches(options::OPT_mhard_float) &&
       Triple.isOSLinux()) {
-    if (CPU.empty())
-      Features.push_back("+isa-68881");
+    if (CPU != "M68040" && CPU != "M68060") {
+      D.Diag(diag::err_drv_unsupported_opt_for_target)
+          << A->getSpelling() << (Triple.getTriple() + " (requires -mcpu=68040 or 68060)");
+      return;
+    }
     Features.push_back("+native-fpu");
     Features.push_back("+hard-float-abi");
   }
@@ -102,7 +105,7 @@ static void addFloatABIFeatures(const llvm::Triple &Triple,
 void m68k::getM68kTargetFeatures(const Driver &D, const llvm::Triple &Triple,
                                  const ArgList &Args,
                                  std::vector<StringRef> &Features) {
-  addFloatABIFeatures(Triple, Args, Features);
+  addFloatABIFeatures(D, Triple, Args, Features);
 
   // Handle '-ffixed-<register>' flags
   if (Args.hasArg(options::OPT_ffixed_a0))
