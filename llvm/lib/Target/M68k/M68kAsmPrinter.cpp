@@ -18,6 +18,8 @@
 
 #include "M68k.h"
 #include "M68kMachineFunction.h"
+#include "M68kSubtarget.h"
+#include "MCTargetDesc/M68kBaseInfo.h"
 #include "MCTargetDesc/M68kInstPrinter.h"
 #include "MCTargetDesc/M68kMCAsmInfo.h"
 #include "TargetInfo/M68kTargetInfo.h"
@@ -29,6 +31,78 @@
 using namespace llvm;
 
 #define DEBUG_TYPE "m68k-asm-printer"
+
+static int farBranchCondition(unsigned Opcode) {
+  switch (Opcode) {
+  default:
+    return -1;
+  case M68k::BRA8:
+    return 0;
+  case M68k::Bhi8:
+    return 3;
+  case M68k::Bls8:
+    return 2;
+  case M68k::Bcc8:
+    return 5;
+  case M68k::Bcs8:
+    return 4;
+  case M68k::Bne8:
+    return 7;
+  case M68k::Beq8:
+    return 6;
+  case M68k::Bvc8:
+    return 9;
+  case M68k::Bvs8:
+    return 8;
+  case M68k::Bpl8:
+    return 11;
+  case M68k::Bmi8:
+    return 10;
+  case M68k::Bge8:
+    return 13;
+  case M68k::Blt8:
+    return 12;
+  case M68k::Bgt8:
+    return 15;
+  case M68k::Ble8:
+    return 14;
+  }
+}
+
+static unsigned inverseBranchOpcode(unsigned Cond) {
+  switch (Cond) {
+  default:
+    llvm_unreachable("invalid M68k branch condition");
+  case 2:
+    return M68k::Bhi8;
+  case 3:
+    return M68k::Bls8;
+  case 4:
+    return M68k::Bcc8;
+  case 5:
+    return M68k::Bcs8;
+  case 6:
+    return M68k::Bne8;
+  case 7:
+    return M68k::Beq8;
+  case 8:
+    return M68k::Bvc8;
+  case 9:
+    return M68k::Bvs8;
+  case 10:
+    return M68k::Bpl8;
+  case 11:
+    return M68k::Bmi8;
+  case 12:
+    return M68k::Bge8;
+  case 13:
+    return M68k::Blt8;
+  case 14:
+    return M68k::Bgt8;
+  case 15:
+    return M68k::Ble8;
+  }
+}
 
 bool M68kAsmPrinter::runOnMachineFunction(MachineFunction &MF) {
   MMFI = MF.getInfo<M68kMachineFunctionInfo>();
@@ -219,6 +293,54 @@ void M68kAsmPrinter::emitInstruction(const MachineInstr *MI) {
 
   MCInst TmpInst0;
   MCInstLowering->Lower(MI, TmpInst0);
+  int Cond = farBranchCondition(MI->getOpcode());
+  const auto &ST = MF->getSubtarget<M68kSubtarget>();
+  if (Cond >= 0 && MI->getOperand(0).isMBB() && ST.isTargetELF() &&
+      !ST.atLeastM68020() && TM.getCodeModel() == CodeModel::Large &&
+      ST.isPositionIndependent() &&
+      !MF->getFunction().hasFnAttribute(Attribute::Naked)) {
+    if (!OutStreamer->hasRawTextSupport()) {
+      // This extra operand is an internal marker. Only compiler-created
+      // branches in ordinary functions may acquire the stack-using veneer.
+      TmpInst0.addOperand(MCOperand::createImm(M68k::FarBranchRelaxMarker));
+    } else {
+      // Text assembly cannot carry the internal MC marker. Emit a conservative
+      // veneer with a local label so reassembly retains full reach.
+      auto Emit = [&](unsigned Opcode, std::initializer_list<MCOperand> Ops) {
+        MCInst Inst;
+        Inst.setOpcode(Opcode);
+        for (const MCOperand &Op : Ops)
+          Inst.addOperand(Op);
+        OutStreamer->emitInstruction(Inst, getSubtargetInfo());
+      };
+      auto Reg = [](unsigned R) { return MCOperand::createReg(R); };
+      auto Imm = [](int64_t V) { return MCOperand::createImm(V); };
+      MCSymbol *Skip = OutContext.createTempSymbol();
+      if (Cond) {
+        Emit(
+            inverseBranchOpcode(Cond),
+            {MCOperand::createExpr(MCSymbolRefExpr::create(Skip, OutContext))});
+      }
+      Emit(M68k::SUBQ32a, {Reg(M68k::SP), Imm(4), Reg(M68k::SP)});
+      Emit(M68k::MOVM32em, {Reg(M68k::SP), Imm(256)});
+      MCSymbol *PC = OutContext.createTempSymbol();
+      OutStreamer->emitLabel(PC);
+      Emit(M68k::LEA32q, {Reg(M68k::A0), Imm(0)});
+      const MCExpr *Disp = MCBinaryExpr::createSub(
+          TmpInst0.getOperand(0).getExpr(),
+          MCSymbolRefExpr::create(PC, OutContext), OutContext);
+      Disp = MCBinaryExpr::createSub(
+          Disp, MCConstantExpr::create(2, OutContext), OutContext);
+      Emit(M68k::ADD32ai,
+           {Reg(M68k::A0), Reg(M68k::A0), MCOperand::createExpr(Disp)});
+      Emit(M68k::MOVM32pm, {Imm(4), Reg(M68k::SP), Imm(256)});
+      Emit(M68k::MOVM32mo, {Imm(256), Reg(M68k::SP)});
+      Emit(M68k::RTS, {});
+      if (Cond)
+        OutStreamer->emitLabel(Skip);
+      return;
+    }
+  }
   OutStreamer->emitInstruction(TmpInst0, getSubtargetInfo());
 }
 

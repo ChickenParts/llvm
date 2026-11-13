@@ -1014,7 +1014,14 @@ define i64 @atomicrmw_max_i64(i64 %val, ptr %ptr) {
 ; NO-ATOMIC-PIC-000-NEXT: lea	(28,%sp), %a2
 ; NO-ATOMIC-PIC-000-NEXT: move.l	#__atomic_compare_exchange_8@GOTOFF, %a0
 ; NO-ATOMIC-PIC-000-NEXT: move.l	(0,%a3,%a0), %a3
-; NO-ATOMIC-PIC-000-NEXT:    bra .LBB7_1
+; NO-ATOMIC-PIC-000-NEXT: subq.l	#4, %sp
+; NO-ATOMIC-PIC-000-NEXT: movem.l	%a0, -(%sp)
+; NO-ATOMIC-PIC-000-NEXT: .Ltmp1:
+; NO-ATOMIC-PIC-000-NEXT: lea	(0,%pc), %a0
+; NO-ATOMIC-PIC-000-NEXT: adda.l	#.LBB7_1-.Ltmp1-2, %a0
+; NO-ATOMIC-PIC-000-NEXT: movem.l	%a0, (4,%sp)
+; NO-ATOMIC-PIC-000-NEXT: movem.l	(%sp)+, %a0
+; NO-ATOMIC-PIC-000-NEXT: rts
 ; NO-ATOMIC-PIC-000-NEXT:  .LBB7_3: | %atomicrmw.start
 ; NO-ATOMIC-PIC-000-NEXT:    | in Loop: Header=BB7_1 Depth=1
 ; NO-ATOMIC-PIC-000-NEXT:    move.l %d1, (12,%sp)
@@ -1026,7 +1033,16 @@ define i64 @atomicrmw_max_i64(i64 %val, ptr %ptr) {
 ; NO-ATOMIC-PIC-000-NEXT: move.l	(32,%sp), %d1
 ; NO-ATOMIC-PIC-000-NEXT: move.l	(28,%sp), %d0
 ; NO-ATOMIC-PIC-000-NEXT:    cmpi.b #0, %d2
-; NO-ATOMIC-PIC-000-NEXT:    bne .LBB7_4
+; NO-ATOMIC-PIC-000-NEXT: beq	.Ltmp2
+; NO-ATOMIC-PIC-000-NEXT: subq.l	#4, %sp
+; NO-ATOMIC-PIC-000-NEXT: movem.l	%a0, -(%sp)
+; NO-ATOMIC-PIC-000-NEXT: .Ltmp3:
+; NO-ATOMIC-PIC-000-NEXT: lea	(0,%pc), %a0
+; NO-ATOMIC-PIC-000-NEXT: adda.l	#.LBB7_4-.Ltmp3-2, %a0
+; NO-ATOMIC-PIC-000-NEXT: movem.l	%a0, (4,%sp)
+; NO-ATOMIC-PIC-000-NEXT: movem.l	(%sp)+, %a0
+; NO-ATOMIC-PIC-000-NEXT: rts
+; NO-ATOMIC-PIC-000-NEXT: .Ltmp2:
 ; NO-ATOMIC-PIC-000-NEXT:  .LBB7_1: | %atomicrmw.start
 ; NO-ATOMIC-PIC-000-NEXT:    | =>This Inner Loop Header: Depth=1
 ; NO-ATOMIC-PIC-000-NEXT: move.l	%d0, (28,%sp)
@@ -1041,12 +1057,28 @@ define i64 @atomicrmw_max_i64(i64 %val, ptr %ptr) {
 ; NO-ATOMIC-PIC-000-NEXT:    subx.l %d0, %d2
 ; NO-ATOMIC-PIC-000-NEXT:    slt %d2
 ; NO-ATOMIC-PIC-000-NEXT:    cmpi.b #0, %d2
-; NO-ATOMIC-PIC-000-NEXT:    bne .LBB7_3
+; NO-ATOMIC-PIC-000-NEXT: beq	.Ltmp4
+; NO-ATOMIC-PIC-000-NEXT: subq.l	#4, %sp
+; NO-ATOMIC-PIC-000-NEXT: movem.l	%a0, -(%sp)
+; NO-ATOMIC-PIC-000-NEXT: .Ltmp5:
+; NO-ATOMIC-PIC-000-NEXT: lea	(0,%pc), %a0
+; NO-ATOMIC-PIC-000-NEXT: adda.l	#.LBB7_3-.Ltmp5-2, %a0
+; NO-ATOMIC-PIC-000-NEXT: movem.l	%a0, (4,%sp)
+; NO-ATOMIC-PIC-000-NEXT: movem.l	(%sp)+, %a0
+; NO-ATOMIC-PIC-000-NEXT: rts
+; NO-ATOMIC-PIC-000-NEXT: .Ltmp4:
 ; NO-ATOMIC-PIC-000-NEXT:  | %bb.2: | %atomicrmw.start
 ; NO-ATOMIC-PIC-000-NEXT:    | in Loop: Header=BB7_1 Depth=1
 ; NO-ATOMIC-PIC-000-NEXT:    move.l %d4, %d1
 ; NO-ATOMIC-PIC-000-NEXT:    move.l %d5, %d0
-; NO-ATOMIC-PIC-000-NEXT:    bra .LBB7_3
+; NO-ATOMIC-PIC-000-NEXT: subq.l	#4, %sp
+; NO-ATOMIC-PIC-000-NEXT: movem.l	%a0, -(%sp)
+; NO-ATOMIC-PIC-000-NEXT: .Ltmp7:
+; NO-ATOMIC-PIC-000-NEXT: lea	(0,%pc), %a0
+; NO-ATOMIC-PIC-000-NEXT: adda.l	#.LBB7_3-.Ltmp7-2, %a0
+; NO-ATOMIC-PIC-000-NEXT: movem.l	%a0, (4,%sp)
+; NO-ATOMIC-PIC-000-NEXT: movem.l	(%sp)+, %a0
+; NO-ATOMIC-PIC-000-NEXT: rts
 ; NO-ATOMIC-PIC-000-NEXT:  .LBB7_4: | %atomicrmw.end
 ; NO-ATOMIC-PIC-000-NEXT: movem.l	(36,%sp), %d2-%d5/%a2-%a3       | 28-byte Folded Reload
 ; NO-ATOMIC-PIC-000-NEXT: adda.l	#60, %sp
@@ -1071,7 +1103,14 @@ define i64 @atomicrmw_max_i64(i64 %val, ptr %ptr) {
 ; NO-ATOMIC-PIC-010-NEXT: lea	(28,%sp), %a2
 ; NO-ATOMIC-PIC-010-NEXT: move.l	#__atomic_compare_exchange_8@GOTOFF, %a0
 ; NO-ATOMIC-PIC-010-NEXT: move.l	(0,%a3,%a0), %a3
-; NO-ATOMIC-PIC-010-NEXT:    bra .LBB7_1
+; NO-ATOMIC-PIC-010-NEXT: subq.l	#4, %sp
+; NO-ATOMIC-PIC-010-NEXT: movem.l	%a0, -(%sp)
+; NO-ATOMIC-PIC-010-NEXT: .Ltmp1:
+; NO-ATOMIC-PIC-010-NEXT: lea	(0,%pc), %a0
+; NO-ATOMIC-PIC-010-NEXT: adda.l	#.LBB7_1-.Ltmp1-2, %a0
+; NO-ATOMIC-PIC-010-NEXT: movem.l	%a0, (4,%sp)
+; NO-ATOMIC-PIC-010-NEXT: movem.l	(%sp)+, %a0
+; NO-ATOMIC-PIC-010-NEXT: rts
 ; NO-ATOMIC-PIC-010-NEXT:  .LBB7_3: | %atomicrmw.start
 ; NO-ATOMIC-PIC-010-NEXT:    | in Loop: Header=BB7_1 Depth=1
 ; NO-ATOMIC-PIC-010-NEXT:    move.l %d1, (12,%sp)
@@ -1083,7 +1122,16 @@ define i64 @atomicrmw_max_i64(i64 %val, ptr %ptr) {
 ; NO-ATOMIC-PIC-010-NEXT: move.l	(32,%sp), %d1
 ; NO-ATOMIC-PIC-010-NEXT: move.l	(28,%sp), %d0
 ; NO-ATOMIC-PIC-010-NEXT:    cmpi.b #0, %d2
-; NO-ATOMIC-PIC-010-NEXT:    bne .LBB7_4
+; NO-ATOMIC-PIC-010-NEXT: beq	.Ltmp2
+; NO-ATOMIC-PIC-010-NEXT: subq.l	#4, %sp
+; NO-ATOMIC-PIC-010-NEXT: movem.l	%a0, -(%sp)
+; NO-ATOMIC-PIC-010-NEXT: .Ltmp3:
+; NO-ATOMIC-PIC-010-NEXT: lea	(0,%pc), %a0
+; NO-ATOMIC-PIC-010-NEXT: adda.l	#.LBB7_4-.Ltmp3-2, %a0
+; NO-ATOMIC-PIC-010-NEXT: movem.l	%a0, (4,%sp)
+; NO-ATOMIC-PIC-010-NEXT: movem.l	(%sp)+, %a0
+; NO-ATOMIC-PIC-010-NEXT: rts
+; NO-ATOMIC-PIC-010-NEXT: .Ltmp2:
 ; NO-ATOMIC-PIC-010-NEXT:  .LBB7_1: | %atomicrmw.start
 ; NO-ATOMIC-PIC-010-NEXT:    | =>This Inner Loop Header: Depth=1
 ; NO-ATOMIC-PIC-010-NEXT: move.l	%d0, (28,%sp)
@@ -1098,12 +1146,28 @@ define i64 @atomicrmw_max_i64(i64 %val, ptr %ptr) {
 ; NO-ATOMIC-PIC-010-NEXT:    subx.l %d0, %d2
 ; NO-ATOMIC-PIC-010-NEXT:    slt %d2
 ; NO-ATOMIC-PIC-010-NEXT:    cmpi.b #0, %d2
-; NO-ATOMIC-PIC-010-NEXT:    bne .LBB7_3
+; NO-ATOMIC-PIC-010-NEXT: beq	.Ltmp4
+; NO-ATOMIC-PIC-010-NEXT: subq.l	#4, %sp
+; NO-ATOMIC-PIC-010-NEXT: movem.l	%a0, -(%sp)
+; NO-ATOMIC-PIC-010-NEXT: .Ltmp5:
+; NO-ATOMIC-PIC-010-NEXT: lea	(0,%pc), %a0
+; NO-ATOMIC-PIC-010-NEXT: adda.l	#.LBB7_3-.Ltmp5-2, %a0
+; NO-ATOMIC-PIC-010-NEXT: movem.l	%a0, (4,%sp)
+; NO-ATOMIC-PIC-010-NEXT: movem.l	(%sp)+, %a0
+; NO-ATOMIC-PIC-010-NEXT: rts
+; NO-ATOMIC-PIC-010-NEXT: .Ltmp4:
 ; NO-ATOMIC-PIC-010-NEXT:  | %bb.2: | %atomicrmw.start
 ; NO-ATOMIC-PIC-010-NEXT:    | in Loop: Header=BB7_1 Depth=1
 ; NO-ATOMIC-PIC-010-NEXT:    move.l %d4, %d1
 ; NO-ATOMIC-PIC-010-NEXT:    move.l %d5, %d0
-; NO-ATOMIC-PIC-010-NEXT:    bra .LBB7_3
+; NO-ATOMIC-PIC-010-NEXT: subq.l	#4, %sp
+; NO-ATOMIC-PIC-010-NEXT: movem.l	%a0, -(%sp)
+; NO-ATOMIC-PIC-010-NEXT: .Ltmp7:
+; NO-ATOMIC-PIC-010-NEXT: lea	(0,%pc), %a0
+; NO-ATOMIC-PIC-010-NEXT: adda.l	#.LBB7_3-.Ltmp7-2, %a0
+; NO-ATOMIC-PIC-010-NEXT: movem.l	%a0, (4,%sp)
+; NO-ATOMIC-PIC-010-NEXT: movem.l	(%sp)+, %a0
+; NO-ATOMIC-PIC-010-NEXT: rts
 ; NO-ATOMIC-PIC-010-NEXT:  .LBB7_4: | %atomicrmw.end
 ; NO-ATOMIC-PIC-010-NEXT: movem.l	(36,%sp), %d2-%d5/%a2-%a3       | 28-byte Folded Reload
 ; NO-ATOMIC-PIC-010-NEXT: adda.l	#60, %sp
