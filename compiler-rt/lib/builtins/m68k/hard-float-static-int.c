@@ -50,3 +50,38 @@ uint32_t __m68k_strict_floatsisf_mode_bits(uint32_t value, uint32_t mode) {
 uint32_t __m68k_strict_floatunsisf_mode_bits(uint32_t value, uint32_t mode) {
   return convert(value, mode, 0);
 }
+
+static uint32_t dynamic_mode(void) {
+  uint32_t fpcr;
+  __asm__ volatile("fmove.l %%fpcr, %0" : "=d"(fpcr) : : "memory");
+  static const unsigned modes[] = {1, 0, 3, 2};
+  return modes[(fpcr >> 4) & 3];
+}
+uint32_t __m68k_strict_floatsisf_dynamic_bits(uint32_t value) {
+  return convert(value, dynamic_mode(), 1);
+}
+uint32_t __m68k_strict_floatunsisf_dynamic_bits(uint32_t value) {
+  return convert(value, dynamic_mode(), 0);
+}
+
+/* Every 32-bit integer has an exact extended representation. */
+static void integer_extended(uint32_t value, int is_signed, uint32_t out[3]) {
+  uint32_t negative = is_signed && (value >> 31);
+  uint32_t magnitude = negative ? 0U - value : value;
+  __m68k_strict_clear_current();
+  if (!magnitude) {
+    out[0] = out[1] = out[2] = 0;
+    return;
+  }
+  unsigned n = 32U - (unsigned)__builtin_clz(magnitude);
+  uint64_t significand = (uint64_t)magnitude << (64 - n);
+  out[0] = (negative << 31) | ((n - 1 + 16383) << 16);
+  out[1] = (uint32_t)(significand >> 32);
+  out[2] = (uint32_t)significand;
+}
+void __m68k_strict_floatsidf_extended(uint32_t value, uint32_t out[3]) {
+  integer_extended(value, 1, out);
+}
+void __m68k_strict_floatunsidf_extended(uint32_t value, uint32_t out[3]) {
+  integer_extended(value, 0, out);
+}
