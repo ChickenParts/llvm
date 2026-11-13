@@ -223,6 +223,27 @@ conversions, add/sub/sqrt and multiply/divide. Prove exactly one correct trap
 per source operation, including sNaN and boundary cases, and preserve prior
 FPSR state. Qualify compiler-rt shared-library links and both runtime profiles.
 
+### Strict comparisons from two raw inputs
+
+- [ ] Extend graph ownership to both operands without accepting an unsupported
+  mixed use of either graph. Pass their integer shadows to a runtime helper;
+  never load a signaling NaN into an FP register before the source comparison.
+  Preserve one execution of the helper even for a constant predicate or unused
+  result. Map all ordered and unordered LLVM predicates from the helper result.
+- [ ] Classify both operands in integer code. A quiet comparison raises SNAN for
+  a signaling NaN; a signaling comparison also raises invalid for a quiet NaN.
+  Check both operand orders, both NaNs and exception priority. Compare signed
+  zeros equal, order finite values and infinities correctly, and handle all NaN
+  payloads without premature signaling. Preserve FPCR and accumulated flags.
+- [ ] Characterize the architecture's comparison condition codes, including
+  infinities, signed zeros and NaNs, with direct assembly controls before
+  changing FPSR. Test both widths, all predicates, both exception behaviors,
+  load/argument/select/PHI graphs, observers before and after, unused results,
+  and both optimization modes. Test enabled traps on a physical FPSP platform;
+  synthetic operands and handler-visible instruction addresses need separate
+  acceptance. Keep unsupported input graphs on the existing fallback and do not
+  enable FENV_ACCESS on the strength of this slice alone.
+
 ## Release gates
 
 Enable Clang FENV_ACCESS only after every reachable constrained operation has
