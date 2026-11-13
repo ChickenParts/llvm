@@ -281,6 +281,8 @@ static bool isStrictRawOperation(const ConstrainedFPIntrinsic *FP) {
     return false;
   Intrinsic::ID ID = FP->getIntrinsicID();
   Type *Input = FP->getArgOperand(0)->getType();
+  if (isa<ConstrainedFPCmpIntrinsic>(FP))
+    return Input->isFloatTy() || Input->isDoubleTy();
   if (ID == Intrinsic::experimental_constrained_fpext)
     return Input->isFloatTy() && FP->getType()->isDoubleTy();
   if (ID == Intrinsic::experimental_constrained_fptrunc) {
@@ -380,14 +382,18 @@ static bool isRawBitCopy(Value *V, User *U) {
 }
 
 static bool isExclusiveRawFPGraph(Value *Root,
-                                  const SmallPtrSetImpl<Value *> &Graph) {
+                                  const SmallPtrSetImpl<Value *> &Graph,
+                                  const ConstrainedFPIntrinsic *Operation) {
   for (Value *V : Graph) {
     if (isa<Constant>(V))
       continue;
     for (User *U : V->users())
       if (!Graph.contains(U) && !isRawBitCopy(V, U) &&
           !(V == Root &&
-            isStrictRawOperation(dyn_cast<ConstrainedFPIntrinsic>(U))))
+            isStrictRawOperation(dyn_cast<ConstrainedFPIntrinsic>(U)) &&
+            (U == Operation ||
+             (!isa<ConstrainedFPCmpIntrinsic>(Operation) &&
+              !isa<ConstrainedFPCmpIntrinsic>(U)))))
         return false;
   }
   return true;
@@ -409,8 +415,16 @@ static bool prepareStrictRawOperations(Function &F, const M68kSubtarget &STI) {
       Value *Input = FP->getArgOperand(0);
       SmallPtrSet<Value *, 16> Graph;
       if (!collectRawFPGraph(Input, Graph) ||
-          !isExclusiveRawFPGraph(Input, Graph))
+          !isExclusiveRawFPGraph(Input, Graph, FP))
         continue;
+      if (isa<ConstrainedFPCmpIntrinsic>(FP)) {
+        Value *Right = FP->getArgOperand(1);
+        SmallPtrSet<Value *, 16> RightGraph;
+        if (!collectRawFPGraph(Right, RightGraph) ||
+            !isExclusiveRawFPGraph(Right, RightGraph, FP))
+          continue;
+        Graph.insert(RightGraph.begin(), RightGraph.end());
+      }
       for (Value *V : Graph) {
         if (auto *I = dyn_cast<Instruction>(V))
           OriginalNodes.insert(I);
@@ -477,12 +491,34 @@ static bool prepareStrictRawOperations(Function &F, const M68kSubtarget &STI) {
     Type *I32 = B.getInt32Ty();
     bool IsSigned =
         FP->getIntrinsicID() == Intrinsic::experimental_constrained_fptosi;
-    CallInst *Call;
-    if (FP->getIntrinsicID() == Intrinsic::experimental_constrained_fpext) {
+    Value *Replacement;
+    if (auto *Cmp = dyn_cast<ConstrainedFPCmpIntrinsic>(FP)) {
+      Value *Left = RawBits(Cmp->getArgOperand(0));
+      Value *Right = RawBits(Cmp->getArgOperand(1));
+      Value *Signaling = B.getInt32(Cmp->isSignaling());
+      CallInst *Call;
+      if (Cmp->getArgOperand(0)->getType()->isFloatTy()) {
+        FunctionCallee Callee = F.getParent()->getOrInsertFunction(
+            "__m68k_strict_cmpsf_bits", I32, I32, I32, I32);
+        Call = B.CreateCall(Callee, {Left, Right, Signaling});
+      } else {
+        Value *LH = B.CreateTrunc(B.CreateLShr(Left, 32), I32);
+        Value *LL = B.CreateTrunc(Left, I32);
+        Value *RH = B.CreateTrunc(B.CreateLShr(Right, 32), I32);
+        Value *RL = B.CreateTrunc(Right, I32);
+        FunctionCallee Callee = F.getParent()->getOrInsertFunction(
+            "__m68k_strict_cmpdf_bits", I32, I32, I32, I32, I32, I32);
+        Call = B.CreateCall(Callee, {LH, LL, RH, RL, Signaling});
+      }
+      static constexpr unsigned Masks[] = {0, 2, 4, 6, 1, 3, 5, 7,
+                                           8, 10, 12, 14, 9, 11, 13, 15};
+      Value *Match = B.CreateAnd(Call, B.getInt32(Masks[Cmp->getPredicate()]));
+      Replacement = B.CreateICmpNE(Match, B.getInt32(0));
+    } else if (FP->getIntrinsicID() == Intrinsic::experimental_constrained_fpext) {
       Value *Bits = RawBits(FP->getArgOperand(0));
       FunctionCallee Callee = F.getParent()->getOrInsertFunction(
           "__m68k_strict_extsfdf_bits", B.getDoubleTy(), I32);
-      Call = B.CreateCall(Callee, {Bits});
+      Replacement = B.CreateCall(Callee, {Bits});
     } else if (FP->getIntrinsicID() ==
                Intrinsic::experimental_constrained_fptrunc) {
       Value *Bits = RawBits(FP->getArgOperand(0));
@@ -494,14 +530,14 @@ static bool prepareStrictRawOperations(Function &F, const M68kSubtarget &STI) {
                                : static_cast<unsigned>(Mode);
       FunctionCallee Callee = F.getParent()->getOrInsertFunction(
           "__m68k_strict_truncdfsf_bits", B.getFloatTy(), I32, I32, I32);
-      Call = B.CreateCall(Callee, {High, Low, B.getInt32(ModeValue)});
+      Replacement = B.CreateCall(Callee, {High, Low, B.getInt32(ModeValue)});
     } else if (FP->getArgOperand(0)->getType()->isFloatTy()) {
       Value *Bits = RawBits(FP->getArgOperand(0));
       const char *Name = IsSigned ? "__m68k_strict_fixsfsi_bits"
                                   : "__m68k_strict_fixunssfsi_bits";
       FunctionCallee Callee =
           F.getParent()->getOrInsertFunction(Name, I32, I32);
-      Call = B.CreateCall(Callee, {Bits});
+      Replacement = B.CreateCall(Callee, {Bits});
     } else {
       Value *Bits = RawBits(FP->getArgOperand(0));
       Value *High = B.CreateTrunc(B.CreateLShr(Bits, 32), I32);
@@ -510,9 +546,9 @@ static bool prepareStrictRawOperations(Function &F, const M68kSubtarget &STI) {
                                   : "__m68k_strict_fixunsdfsi_bits";
       FunctionCallee Callee =
           F.getParent()->getOrInsertFunction(Name, I32, I32, I32);
-      Call = B.CreateCall(Callee, {High, Low});
+      Replacement = B.CreateCall(Callee, {High, Low});
     }
-    FP->replaceAllUsesWith(Call);
+    FP->replaceAllUsesWith(Replacement);
     FP->eraseFromParent();
   }
   for (Instruction *I : Copies) {

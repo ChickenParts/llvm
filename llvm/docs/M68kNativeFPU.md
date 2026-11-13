@@ -27,8 +27,10 @@ and float/double width conversion. The float-to-integer lowering applies to
 ordinary non-strict conversions; it does not implement strict exception
 semantics. Multiplication and division call the matching hard-float compiler-rt
 builtins, which use the FPU and round their final result to the declared type.
-Constrained comparisons use matching hard-float helpers to distinguish quiet
-and signaling NaN comparisons. Strict floating-to-integer conversions remain
+Constrained comparisons with eligible raw input graphs use integer bit
+classification to distinguish quiet and signaling NaNs without moving them
+through FP registers before the comparison. Other graphs retain the existing
+hard-float helper fallback. Strict floating-to-integer conversions remain
 unqualified in general: the generic fallback does not raise invalid for a
 quiet NaN. A raw-bit hard-runtime path covers strict float/double-to-i32/u32 when
 the input is a bit-preserving graph of stack arguments, constants, ordinary
@@ -40,6 +42,8 @@ integer-backed atomic stores retain their existing ordering. Graphs with other
 mixed uses retain the generic fallback. The raw path
 classifies the input with integer operations and raises invalid or inexact
 without changing FPCR; its enabled-trap delivery remains unqualified.
+Raw comparisons currently require each operand graph to be exclusive to that
+comparison; sharing with another strict operation retains the fallback.
 The same raw input graph supports strict float-to-double widening and
 double-to-float narrowing, including signaling-NaN handling and payload
 preservation. Narrowing uses integer rounding with the constrained static mode
