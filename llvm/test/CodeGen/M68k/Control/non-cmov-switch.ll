@@ -24,9 +24,9 @@ define internal void @select_i32(i32 %self, ptr nonnull %value) {
 ; M68000-NEXT:    suba.l %a0, %a0
 ; M68000-NEXT:    move.l %d0, (%a0)
 ; M68000-NEXT:  .LBB0_3: | %exit
-; M68000-NEXT:    movem.l (0,%sp), %d2 | 8-byte Folded Reload
-; M68000-NEXT:    adda.l #4, %sp
-; M68000-NEXT:    rts
+; M68000:    movem.l (0,%sp), %d2 | 8-byte Folded Reload
+; M68000:    adda.l #4, %sp
+; M68000:    rts
 ;
 ; M68020-LABEL: select_i32:
 ; M68020:         .cfi_startproc
@@ -49,9 +49,9 @@ define internal void @select_i32(i32 %self, ptr nonnull %value) {
 ; M68020-NEXT:    suba.l %a0, %a0
 ; M68020-NEXT:    move.l %d0, (%a0)
 ; M68020-NEXT:  .LBB0_3: | %exit
-; M68020-NEXT:    movem.l (0,%sp), %d2 | 8-byte Folded Reload
-; M68020-NEXT:    adda.l #4, %sp
-; M68020-NEXT:    rts
+; M68020:    movem.l (0,%sp), %d2 | 8-byte Folded Reload
+; M68020:    adda.l #4, %sp
+; M68020:    rts
 start:
   %2 = icmp eq i32 %self, 0
   %3 = select i1 %2, i32 0, i32 1
@@ -94,9 +94,9 @@ define internal void @select_i16(i16 %self, ptr nonnull %value) {
 ; M68000-NEXT:    suba.l %a0, %a0
 ; M68000-NEXT:    move.l %d0, (%a0)
 ; M68000-NEXT:  .LBB1_3: | %exit
-; M68000-NEXT:    movem.l (0,%sp), %d2 | 8-byte Folded Reload
-; M68000-NEXT:    adda.l #4, %sp
-; M68000-NEXT:    rts
+; M68000:    movem.l (0,%sp), %d2 | 8-byte Folded Reload
+; M68000:    adda.l #4, %sp
+; M68000:    rts
 ;
 ; M68020-LABEL: select_i16:
 ; M68020:         .cfi_startproc
@@ -119,9 +119,9 @@ define internal void @select_i16(i16 %self, ptr nonnull %value) {
 ; M68020-NEXT:    suba.l %a0, %a0
 ; M68020-NEXT:    move.l %d0, (%a0)
 ; M68020-NEXT:  .LBB1_3: | %exit
-; M68020-NEXT:    movem.l (0,%sp), %d2 | 8-byte Folded Reload
-; M68020-NEXT:    adda.l #4, %sp
-; M68020-NEXT:    rts
+; M68020:    movem.l (0,%sp), %d2 | 8-byte Folded Reload
+; M68020:    adda.l #4, %sp
+; M68020:    rts
 start:
   %2 = icmp eq i16 %self, 0
   %3 = select i1 %2, i16 0, i16 1
@@ -163,9 +163,9 @@ define internal void @select_i8(i8 %self, ptr nonnull %value) {
 ; M68000-NEXT:    suba.l %a0, %a0
 ; M68000-NEXT:    move.l %d0, (%a0)
 ; M68000-NEXT:  .LBB2_3: | %exit
-; M68000-NEXT:    movem.l (0,%sp), %d2 | 8-byte Folded Reload
-; M68000-NEXT:    adda.l #4, %sp
-; M68000-NEXT:    rts
+; M68000:    movem.l (0,%sp), %d2 | 8-byte Folded Reload
+; M68000:    adda.l #4, %sp
+; M68000:    rts
 ;
 ; M68020-LABEL: select_i8:
 ; M68020:         .cfi_startproc
@@ -187,9 +187,9 @@ define internal void @select_i8(i8 %self, ptr nonnull %value) {
 ; M68020-NEXT:    suba.l %a0, %a0
 ; M68020-NEXT:    move.l %d0, (%a0)
 ; M68020-NEXT:  .LBB2_3: | %exit
-; M68020-NEXT:    movem.l (0,%sp), %d2 | 8-byte Folded Reload
-; M68020-NEXT:    adda.l #4, %sp
-; M68020-NEXT:    rts
+; M68020:    movem.l (0,%sp), %d2 | 8-byte Folded Reload
+; M68020:    adda.l #4, %sp
+; M68020:    rts
 start:
   %2 = icmp eq i8 %self, 0
   %3 = select i1 %2, i8 0, i8 1

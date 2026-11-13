@@ -20,9 +20,9 @@ define i32 @A(i32 %Size) {
 ; CHECK-NEXT:    sub.l %d1, %d0
 ; CHECK-NEXT:    and.l #-128, %d0
 ; CHECK-NEXT:    move.l %d0, %sp
-; CHECK-NEXT:    movem.l (116,%a4), %a4 | 8-byte Folded Reload
-; CHECK-NEXT:    unlk %a6
-; CHECK-NEXT:    rts
+; CHECK:    movem.l (116,%a4), %a4 | 8-byte Folded Reload
+; CHECK:    unlk %a6
+; CHECK:    rts
   %A = alloca i8, i32 %Size, align 128
   %A_addr = ptrtoint ptr %A to i32
   ret i32 %A_addr

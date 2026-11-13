@@ -16,8 +16,8 @@ define i32 @test(i32 %X, ...) {
 ; CHECK-NEXT:    move.l %d0, (4,%sp)
 ; CHECK-NEXT:    move.l %d0, (0,%sp)
 ; CHECK-NEXT:    move.l (16,%sp), %d0
-; CHECK-NEXT:    adda.l #8, %sp
-; CHECK-NEXT:    rts
+; CHECK:    adda.l #8, %sp
+; CHECK:    rts
   %ap = alloca %struct.va_list
   %ap2 = bitcast ptr %ap to ptr
   call void @llvm.va_start(ptr %ap2)

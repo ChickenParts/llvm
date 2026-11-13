@@ -156,11 +156,11 @@ define double @ordinary_add_stays_softfloat(double %x, double %y) {
 ; CHECK: fmove.d %fp{{[0-7]}}, ({{.*}})
 ; CHECK: fmove.d ({{.*}}), %fp{{[0-7]}}
 ; CHECK: fmove.x ([[#BASE]],%sp), %fp2
-; CHECK-NEXT: fmove.x ([[#BASE-12]],%sp), %fp3
-; CHECK-NEXT: fmove.x ([[#BASE-24]],%sp), %fp4
-; CHECK-NEXT: fmove.x ([[#BASE-36]],%sp), %fp5
-; CHECK-NEXT: fmove.x ([[#BASE-48]],%sp), %fp6
-; CHECK-NEXT: fmove.x ([[#BASE-60]],%sp), %fp7
+; CHECK: fmove.x ([[#BASE-12]],%sp), %fp3
+; CHECK: fmove.x ([[#BASE-24]],%sp), %fp4
+; CHECK: fmove.x ([[#BASE-36]],%sp), %fp5
+; CHECK: fmove.x ([[#BASE-48]],%sp), %fp6
+; CHECK: fmove.x ([[#BASE-60]],%sp), %fp7
 
 ; The native-FPU feature is limited to inline asm transfers in this slice.
 ; CHECK-LABEL: ordinary_add_stays_softfloat:

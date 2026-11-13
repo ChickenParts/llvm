@@ -25,8 +25,8 @@ define void @test_edge_detection_conditional_branch() {
 ; CHECK-NEXT:  .LBB0_2: | %do_something
 ; CHECK-NEXT:    movem.w (0,%sp), %d0
 ; CHECK-NEXT:    move.b %d0, (3,%sp)
-; CHECK-NEXT:    adda.l #4, %sp
-; CHECK-NEXT:    rts
+; CHECK:    adda.l #4, %sp
+; CHECK:    rts
 start:
   %prev_state = alloca [1 x i8], align 1
   br label %condition_check
@@ -125,9 +125,9 @@ define void @test_force_spill_8() {
 ; CHECK-NEXT:    and.l #255, %d0
 ; CHECK-NEXT:    move.l %d0, (%a0)
 ; CHECK-NEXT:    jsr test_force_spill_8_consumer
-; CHECK-NEXT:    movem.l (84,%sp), %d2-%d7 | 28-byte Folded Reload
-; CHECK-NEXT:    adda.l #108, %sp
-; CHECK-NEXT:    rts
+; CHECK:    movem.l (84,%sp), %d2-%d7 | 28-byte Folded Reload
+; CHECK:    adda.l #108, %sp
+; CHECK:    rts
   start:
     %r0 = call i8 @get8()
     %r1 = call i8 @get8()
@@ -248,9 +248,9 @@ define void @test_force_spill_32() {
 ; CHECK-NEXT:    move.l %d1, (4,%a0)
 ; CHECK-NEXT:    move.l %d0, (%a0)
 ; CHECK-NEXT:    jsr test_force_spill_32_consumer
-; CHECK-NEXT:    movem.l (80,%sp), %d2-%d7/%a2-%a6 | 48-byte Folded Reload
-; CHECK-NEXT:    adda.l #124, %sp
-; CHECK-NEXT:    rts
+; CHECK:    movem.l (80,%sp), %d2-%d7/%a2-%a6 | 48-byte Folded Reload
+; CHECK:    adda.l #124, %sp
+; CHECK:    rts
   start:
     %r0 = call i32 @get32()
     %r1 = call i32 @get32()

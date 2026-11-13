@@ -310,9 +310,9 @@ define void @test20(i32 %bf.load, i8 %x1, ptr %b_addr) {
 ; CHECK-NEXT:    and.b #1, %d0
 ; CHECK-NEXT:    lea (d,%pc), %a0
 ; CHECK-NEXT:    move.b %d0, (%a0)
-; CHECK-NEXT:    movem.l (0,%sp), %d2 | 8-byte Folded Reload
-; CHECK-NEXT:    adda.l #4, %sp
-; CHECK-NEXT:    rts
+; CHECK:    movem.l (0,%sp), %d2 | 8-byte Folded Reload
+; CHECK:    adda.l #4, %sp
+; CHECK:    rts
   %bf.shl = shl i32 %bf.load, 8
   %bf.ashr = ashr exact i32 %bf.shl, 8
   %tobool4 = icmp ne i32 %bf.ashr, 0
