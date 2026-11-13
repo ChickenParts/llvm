@@ -66,6 +66,36 @@ __m68k_strict_raise_inexact:
   rts
 .size __m68k_strict_raise_inexact, .-__m68k_strict_raise_inexact
 
+/* The operand is an exact binary64 power of two.  The single-precision
+ * store produces the requested overflow or underflow with caller FPCR. */
+.macro STRICT_RAISE_STORE name, high, current
+.globl \name
+.type \name,@function
+\name:
+  suba.l #16, %sp
+  fmove.l %fpsr, %d0
+  move.l %d0, 12(%sp)
+  move.l #\high, 0(%sp)
+  clr.l 4(%sp)
+  fmove.d 0(%sp), %fp0
+  fmove.l 12(%sp), %fpsr
+  fmove.s %fp0, 8(%sp)
+  fmove.l %fpsr, %d0
+  andi.l #0x000000ff, %d0
+  ori.l #\current, %d0
+  move.l 12(%sp), %d1
+  andi.l #0xffff0000, %d1
+  or.l %d1, %d0
+  fmove.l %d0, %fpsr
+  adda.l #16, %sp
+  rts
+.size \name, .-\name
+.endm
+
+STRICT_RAISE_STORE __m68k_strict_raise_tiny_exact, 0x36a00000, 0x0800
+STRICT_RAISE_STORE __m68k_strict_raise_tiny_inexact, 0x36900000, 0x0a00
+STRICT_RAISE_STORE __m68k_strict_raise_overflow, 0x47f00000, 0x1200
+
 .globl __m68k_strict_clear_current
 .type __m68k_strict_clear_current,@function
 __m68k_strict_clear_current:
