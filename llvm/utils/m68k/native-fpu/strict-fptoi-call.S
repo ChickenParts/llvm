@@ -42,6 +42,25 @@ call_fptoi_float_select:
   adda.l #12, %sp
   rts
 .size call_fptoi_float_select, .-call_fptoi_float_select
+.globl call_fptoi_graph_loop
+.type call_fptoi_graph_loop,@function
+call_fptoi_graph_loop:
+  move.l 12(%sp), -(%sp)
+  move.l 12(%sp), -(%sp)
+  move.l 12(%sp), -(%sp)
+  jsr strict_fptoi_graph_loop
+  adda.l #12, %sp
+  rts
+.size call_fptoi_graph_loop, .-call_fptoi_graph_loop
+.globl call_fptoi_observe
+.type call_fptoi_observe,@function
+call_fptoi_observe:
+  move.l 8(%sp), -(%sp)
+  move.l 8(%sp), -(%sp)
+  jsr strict_fptoi_observe
+  addq.l #8, %sp
+  rts
+.size call_fptoi_observe, .-call_fptoi_observe
 .globl call_fptoi_float_phi
 .type call_fptoi_float_phi,@function
 call_fptoi_float_phi:

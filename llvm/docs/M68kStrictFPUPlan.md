@@ -87,7 +87,7 @@ when copying f32 bits to a call stack slot, including an intervening store.
   actual branch calls in the guest. A hard-ABI f32 bitcast of an ordinary load
   uses an integer load with the same chain; test an intervening aliasing store.
 
-Extend raw-bit handling to f32 and f64 values with mixed uses, general PHIs and selects,
+Extend raw-bit handling to f32 and f64 values with mixed uses,
 spills, volatile and atomic loads, function arguments and return values, and
 calls. Preserve one memory access and its ordering; never reconstruct a value
 through an FP register merely to pass its bits. Add tests for each shape and
@@ -97,7 +97,7 @@ need integer-backed FP values; preserve non-strict ABI and existing #83 asm.
 
 ### Integer-backed SSA graph slice
 
-For each candidate conversion, collect its transitive input graph consisting
+- [x] For each candidate conversion, collect its transitive input graph consisting
 only of arguments, FP constants, ordinary non-atomic/nonvolatile loads,
 selects, and PHIs. Reject the graph if a nonconstant node has a user outside
 that graph or the supported strict conversions. Cache one integer shadow per
@@ -110,7 +110,7 @@ after an intervening store. Remove only now-dead original nonvolatile loads
 and FP selection nodes. Continue to reject calls, arithmetic, freeze, mixed
 uses, volatile and atomic inputs until each has its own semantics and tests.
 
-Test a multi-block PHI fed by ordinary loads on both branches, a nested
+- [x] Test a multi-block PHI fed by ordinary loads on both branches, a nested
 select/PHI graph, a loop-carried value, an intervening write, selected and
 unselected sNaNs, and a mixed-use negative control. Verify disassembly contains
 no FPU data transfers in accepted graphs; check one original memory access and
