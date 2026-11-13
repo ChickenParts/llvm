@@ -12,8 +12,8 @@
 - [x] Rebase copies of the #303 and #197 feature commits onto the #222 runtime acceptance checkpoint; do not rewrite contributor refs.
 - [x] Validate the combined candidate using the maintained context-transfer, raw-entry, intcall32, and stack-protector guest runners; exercise all five memory models where the interface supports them.
 - [x] Run the changed Clang/LLVM regression suites, legacy stackprotector bitcode upgrade, verifier/pass tests, and generic target controls.
-- [ ] Review #221's recovered frontend/redeclaration/LTO stages and rerun its C/assembly and full/ThinLTO acceptance. Integrate only after its exact-register, DS/ES, CF, and stack-protector interactions pass.
-- [ ] Push tested integration code, rebase the clean shared source, and use the maintained Ninja tool/runtime targets. Rerun original reproducers with the shared tools before closing issues.
+- [x] Review #221's recovered frontend/redeclaration/LTO stages and rerun its C/assembly and full/ThinLTO acceptance. Integrate only after its exact-register, DS/ES, CF, and stack-protector interactions pass.
+- [x] Push tested IA16 integration code, rebase the clean shared source, and use the maintained Ninja tool/runtime targets. Rerun original reproducers with the shared tools before closing issues.
 
 ## Independent compiler/runtime work
 
@@ -28,7 +28,7 @@
 
 Use Ninja targets and Ruby helpers; the existing llvm-lit runner is the specifically authorized Python exception. Reuse frozen, revision-matched libraries and generated headers for private candidates. Record source and input hashes, ordered archive membership (including duplicate filenames), commands and actual results. Avoid full duplicate LLVM builds. All guests run headless without program deadlines, with ownership and reaping recorded. Keep published handoffs and other sessions' processes untouched. A successful compile/link is not guest runtime acceptance.
 
-## Recovery and acceptance checkpoint
+## Historical recovery checkpoint at 63ba409d2457
 
 The WSL2 crash left some private object files and executables zero-filled or
 empty. Source and archive manifests were verified before rebuilding affected
@@ -61,3 +61,56 @@ script hashes were verified, but 100 reported-compiler and 100 current-compiler
 concurrent runs passed. A current-compiler Valgrind run found zero invalid-memory
 errors. Both #307 and the separately unreproduced #253 remain open; neither has
 a demonstrated causal fix.
+
+## Current recovery checkpoint and native-FPU release gates
+
+The shared compiler at `d0a389a51c9f` contains completed #197, #209, #221,
+#222, #303, #304, #306, #308 and #309 fixes, plus the #310 multiplication
+helper. Fresh post-recovery checks passed 557 focused and 587 M68k tests,
+with unchanged tool hashes. Shared #221 acceptance passed 96 maintained
+auxiliary C/assembly/LTO checks and 19 combined carry/stack-protector checks.
+#306 passed genuine DOS nested-EXEC acceptance with an immutable staged handoff.
+
+Independent review repaired the #282 asynchronous-unwind gap and harmless
+inline-assembly rejection. Those fixes, #308's prologue/MOVEM/epilogue CFI,
+and #309's aligned-frame preservation are integrated. Four shared-built
+programs are byte-identical to guest-qualified programs after removing only
+`.comment`; this is not a fresh guest run. Unchanged M68000/M68010 mlibc sources
+compile, but complete old-CPU closure still needs the two OS atomic helpers in
+#310. Their verified OS ABI is tracked by ChickenOS_dev#257; private per-DSO
+locks are not a substitute.
+
+The ordinary-operation #292 subset is isolated from the full strict-FP branch.
+It preserves default soft float and the NeXT integer-return ABI, adds explicit
+Linux hard float, rejects constrained operations it cannot implement, and
+provides separate 68000/68010/68020 soft and 68040 hard runtime instances.
+
+- [x] Build a coherent private compiler with frozen matching generic libraries,
+  regenerated M68k tables and all consumers of changed target headers.
+- [x] Pass 537 M68k CodeGen/MC tests, 16 M68k Clang driver tests, standalone
+  source-built runtime tiers and matched hard/soft mlibc guest acceptance.
+- [x] Independently repair link-only CPU-floor bypasses with libgcc,
+  `-nostdlib`, `-nodefaultlibs` and `-r`; validate the driver/query matrix.
+- [ ] Integrate the separately tested binary64 mul/div precision repair.
+  The original helper returned minimum normal for maximum binary64 subnormal
+  multiplied by 1.0 under single-precision FPCR. Qualify the staged-source
+  runtime under all three precision settings and four rounding modes, retaining
+  the original red result and avoiding precision-sensitive result reloads.
+- [ ] Review and validate the exact combined branch, then rebase it into
+  `metachicken` and push. Do not import unqualified strict-FP drafts.
+- [ ] Coordinate shared readers, update its clean source by rebase, and build
+  incrementally with Ninja. Reapply `M68kLinuxBuiltins.cmake` using the recorded
+  CMake source/build spellings documented in `SharedBuild.md`.
+- [ ] Build the actual aggregate `builtins` graph with all eighteen instances;
+  verify the previous fourteen remain and query each CPU/ABI runtime archive.
+  Rerun changed driver/target suites and combined runtime fixtures with shared
+  tools before announcing deployment.
+
+Two private consumer compiles crashed on their first attempt and passed retry.
+Thirty-six exact replay runs and four Valgrind invalid-access runs found no
+reproduction or invalid access; frozen inputs stayed unchanged. These results
+do not establish a causal fix or justify attributing the failures to hardware.
+
+#292 remains open beyond the staged release. Full strict dataflow, exception
+semantics, frontend support, enabled traps and physical CPU/FPSP acceptance
+must be qualified separately; QEMU arithmetic success does not establish them.
