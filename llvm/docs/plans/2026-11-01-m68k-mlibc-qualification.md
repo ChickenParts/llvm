@@ -83,13 +83,16 @@ Receipts and inputs are under `/mnt/build/llvm/issue282-oldcpu-runtime/`.
 
 The branch also relaxes compiler-generated far branches in ordinary ELF large
 PIC functions on the old CPUs. The position-independent veneer temporarily
-uses eight bytes below SP, preserving SP, all general registers and CCR. MC
-relaxation occurs after CFI is emitted: an asynchronous unwind sampled inside
-the veneer can therefore observe the temporary SP without a matching CFI row
-when the CFA is SP-based. The ordinary ABI stack must be usable. Naked
-functions and hand-written assembly do not receive this stack-using veneer;
-they diagnose an out-of-range branch. Text assembly uses conservative veneers
-for eligible branches so that reassembly does not depend on an internal MC
+uses eight bytes below SP, preserving SP, all general registers and CCR. For
+functions requiring unwind information, this code model reserves A6 as frame
+pointer, including in leaf functions; the frame has the corresponding size
+and instruction overhead. The compiler permits a veneer only where its CFI
+state proves an A6-based CFA. It conservatively rejects sites after inline
+assembly with unknown CFI effects and sites in basic-block sections, where a
+separate FDE may change the initial state. The ordinary ABI stack must be
+usable. Naked functions and hand-written assembly do not receive this veneer;
+ineligible branches diagnose when out of range. Text assembly uses conservative
+veneers for eligible branches so reassembly does not depend on an internal MC
 relaxation marker.
 
 A guest sentinel exercised taken, skipped, forward-unconditional and backward-

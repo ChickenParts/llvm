@@ -1188,12 +1188,21 @@ define void @store_arid(ptr nonnull align 4 %a) {
 ; NO-ATOMIC-NEXT:    rts
 ;
 ; NO-ATOMIC-PIC-LABEL: store_arid:
-; NO-ATOMIC-PIC:         .cfi_startproc
-; NO-ATOMIC-PIC-NEXT:  | %bb.0: | %start
-; NO-ATOMIC-PIC-NEXT:    moveq #1, %d0
-; NO-ATOMIC-PIC-NEXT:    move.l (4,%sp), %a0
-; NO-ATOMIC-PIC-NEXT:    move.l %d0, (32,%a0)
-; NO-ATOMIC-PIC-NEXT:    rts
+; NO-ATOMIC-PIC-NEXT: .cfi_startproc
+; NO-ATOMIC-PIC-NEXT: | %bb.0:                                | %start
+; NO-ATOMIC-PIC-NEXT: link.w	%a6, #0
+; NO-ATOMIC-PIC-NEXT: .cfi_def_cfa_offset 8
+; NO-ATOMIC-PIC-NEXT: .cfi_offset %a6, -8
+; NO-ATOMIC-PIC-NEXT: .cfi_def_cfa_register %a6
+; NO-ATOMIC-PIC-NEXT: moveq	#1, %d0
+; NO-ATOMIC-PIC-NEXT: move.l	(8,%a6), %a0
+; NO-ATOMIC-PIC-NEXT: move.l	%d0, (32,%a0)
+; NO-ATOMIC-PIC-NEXT: .cfi_remember_state
+; NO-ATOMIC-PIC-NEXT: unlk	%a6
+; NO-ATOMIC-PIC-NEXT: .cfi_def_cfa %sp, 4
+; NO-ATOMIC-PIC-NEXT: .cfi_restore %a6
+; NO-ATOMIC-PIC-NEXT: rts
+; NO-ATOMIC-PIC-NEXT: .cfi_restore_state
 ;
 ; ATOMIC-LABEL: store_arid:
 ; ATOMIC:         .cfi_startproc
@@ -1228,11 +1237,20 @@ define i32 @load_arid(ptr nonnull align 4 %a) {
 ; NO-ATOMIC-NEXT:    rts
 ;
 ; NO-ATOMIC-PIC-LABEL: load_arid:
-; NO-ATOMIC-PIC:         .cfi_startproc
-; NO-ATOMIC-PIC-NEXT:  | %bb.0: | %start
-; NO-ATOMIC-PIC-NEXT:    move.l (4,%sp), %a0
-; NO-ATOMIC-PIC-NEXT:    move.l (32,%a0), %d0
-; NO-ATOMIC-PIC-NEXT:    rts
+; NO-ATOMIC-PIC-NEXT: .cfi_startproc
+; NO-ATOMIC-PIC-NEXT: | %bb.0:                                | %start
+; NO-ATOMIC-PIC-NEXT: link.w	%a6, #0
+; NO-ATOMIC-PIC-NEXT: .cfi_def_cfa_offset 8
+; NO-ATOMIC-PIC-NEXT: .cfi_offset %a6, -8
+; NO-ATOMIC-PIC-NEXT: .cfi_def_cfa_register %a6
+; NO-ATOMIC-PIC-NEXT: move.l	(8,%a6), %a0
+; NO-ATOMIC-PIC-NEXT: move.l	(32,%a0), %d0
+; NO-ATOMIC-PIC-NEXT: .cfi_remember_state
+; NO-ATOMIC-PIC-NEXT: unlk	%a6
+; NO-ATOMIC-PIC-NEXT: .cfi_def_cfa %sp, 4
+; NO-ATOMIC-PIC-NEXT: .cfi_restore %a6
+; NO-ATOMIC-PIC-NEXT: rts
+; NO-ATOMIC-PIC-NEXT: .cfi_restore_state
 ;
 ; ATOMIC-LABEL: load_arid:
 ; ATOMIC:         .cfi_startproc
