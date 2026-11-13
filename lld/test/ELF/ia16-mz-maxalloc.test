@@ -1,0 +1,37 @@
+# REQUIRES: x86
+# RUN: split-file %s %t
+# RUN: llvm-mc -filetype=obj -triple=ia16-none-elf %t/text-only.s -o %t/text-only.o
+# RUN: ld.lld -m elf_ia16 --oformat=mz -e _start %t/text-only.o -o %t/default.exe
+# RUN: od -An -v -t x2 -j 10 -N 4 %t/default.exe | FileCheck %s --check-prefix=DEFAULT
+# RUN: ld.lld -m elf_ia16 --oformat=mz --mz-maxalloc=minimum -e _start %t/text-only.o -o %t/minimum.exe
+# RUN: od -An -v -t x2 -j 10 -N 4 %t/minimum.exe | FileCheck %s --check-prefix=MINIMUM
+# RUN: ld.lld -m elf_ia16 --oformat=mz --mz-maxalloc=256 -e _start %t/text-only.o -o %t/exact.exe
+# RUN: od -An -v -t x2 -j 10 -N 4 %t/exact.exe | FileCheck %s --check-prefix=EXACT
+# RUN: ld.lld -m elf_ia16 --oformat=mz --mz-maxalloc=0x101 -e _start %t/text-only.o -o %t/larger.exe
+# RUN: od -An -v -t x2 -j 10 -N 4 %t/larger.exe | FileCheck %s --check-prefix=LARGER
+# RUN: ld.lld -m elf_ia16 --oformat=mz --mz-maxalloc=65535 -e _start %t/text-only.o -o %t/maximum.exe
+# RUN: od -An -v -t x2 -j 10 -N 4 %t/maximum.exe | FileCheck %s --check-prefix=MAXIMUM
+# RUN: ld.lld -m elf_ia16 --oformat=mz --mz-maxalloc=0 --defsym=__stack_size=0 -e _start %t/text-only.o -o %t/zero.exe
+# RUN: od -An -v -t x2 -j 10 -N 4 %t/zero.exe | FileCheck %s --check-prefix=ZERO
+# RUN: not ld.lld -m elf_ia16 --oformat=mz --mz-maxalloc=255 -e _start %t/text-only.o -o /dev/null 2>&1 | FileCheck %s --check-prefix=BELOW
+# RUN: not ld.lld -m elf_ia16 --oformat=mz --mz-maxalloc=65536 -e _start %t/text-only.o -o /dev/null 2>&1 | FileCheck %s --check-prefix=RANGE
+# RUN: not ld.lld -m elf_ia16 --oformat=mz --mz-maxalloc=-1 -e _start %t/text-only.o -o /dev/null 2>&1 | FileCheck %s --check-prefix=RANGE
+# RUN: not ld.lld -m elf_ia16 --oformat=mz --mz-maxalloc=invalid -e _start %t/text-only.o -o /dev/null 2>&1 | FileCheck %s --check-prefix=INVALID
+# RUN: not ld.lld -m elf_ia16 --mz-maxalloc=minimum -e _start %t/text-only.o -o /dev/null 2>&1 | FileCheck %s --check-prefix=NON-MZ
+
+# DEFAULT: 0100 ffff
+# MINIMUM: 0100 0100
+# EXACT: 0100 0100
+# LARGER: 0100 0101
+# MAXIMUM: 0100 ffff
+# ZERO: 0000 0000
+# BELOW: --mz-maxalloc value 255 is below the required minimum of 256 paragraphs
+# RANGE: --mz-maxalloc value must be an integer from 0 through 65535 paragraphs
+# INVALID: invalid --mz-maxalloc value: invalid
+# NON-MZ: --mz-maxalloc is only valid with --oformat=mz
+
+#--- text-only.s
+.section .text,"ax",@progbits
+.globl _start
+_start:
+  ret
