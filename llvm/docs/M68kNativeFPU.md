@@ -31,12 +31,15 @@ implemented and qualified. Multiplication and division call the matching
 hard-float compiler-rt builtins, which use the FPU and round their final result
 to the declared type.
 The private strict comparison helpers distinguish quiet and signaling NaNs.
-Strict floating-to-integer conversion remains unqualified in this checkpoint.
+Private strict floating-to-integer helpers use raw input bits where supported.
 Static rounding metadata remains unqualified in this checkpoint; the
 strict integer-to-floating helpers follow the current FPCR.
 Typed floating-point transfers can signal and quiet a signaling NaN before a
 constrained operation consumes it. Accrued-flag checks therefore do not prove
 precise enabled-trap order, even for strict operations with guest tests.
+The raw-bit conversion path avoids those transfers for its supported inputs.
+Its invalid and inexact raisers use synthetic operands; their operands and
+instruction addresses as observed by a trap handler are not qualified.
 Selecting the ABI does not by itself install matching runtime libraries.
 
 An unconditional forced-precision multiply followed by a typed store is not

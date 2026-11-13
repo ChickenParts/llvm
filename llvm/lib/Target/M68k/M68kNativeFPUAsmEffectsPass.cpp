@@ -16,6 +16,8 @@
 #include "llvm/IR/BasicBlock.h"
 #include "llvm/IR/Function.h"
 #include "llvm/IR/InlineAsm.h"
+#include "llvm/IR/IRBuilder.h"
+#include "llvm/IR/IntrinsicInst.h"
 #include "llvm/IR/PassManager.h"
 #include "llvm/Pass.h"
 #include "llvm/Passes/PassBuilder.h"
@@ -273,6 +275,54 @@ static bool processFunction(Function &F, const M68kSubtarget &STI) {
   return Changed;
 }
 
+// Keep the original bits of a single-use stack argument or ordinary load
+// until the strict conversion. Loading an sNaN into an FPU register can raise
+// and quiet it before the conversion itself. More general SSA shapes require
+// a complete raw-bit dataflow and are deliberately left to existing lowering.
+static bool prepareStrictFPToInt(Function &F, const M68kSubtarget &STI) {
+  if (!STI.usesHardFloatABI())
+    return false;
+  SmallVector<ConstrainedFPIntrinsic *, 4> Work;
+  for (BasicBlock &BB : F)
+    for (Instruction &I : BB) {
+      auto *FP = dyn_cast<ConstrainedFPIntrinsic>(&I);
+      if (!FP ||
+          (FP->getIntrinsicID() != Intrinsic::experimental_constrained_fptosi &&
+           FP->getIntrinsicID() !=
+               Intrinsic::experimental_constrained_fptoui) ||
+          FP->getType() != Type::getInt32Ty(F.getContext()) ||
+          FP->getArgOperand(0)->getType() !=
+              Type::getDoubleTy(F.getContext()) ||
+          FP->getExceptionBehavior() != fp::ExceptionBehavior::ebStrict)
+        continue;
+      Value *Input = FP->getArgOperand(0);
+      auto *Load = dyn_cast<LoadInst>(Input);
+      if (!Input->hasOneUse() ||
+          (!isa<Argument>(Input) &&
+           (!Load || Load->isVolatile() || Load->isAtomic())))
+        continue;
+      Work.push_back(FP);
+    }
+
+  for (ConstrainedFPIntrinsic *FP : Work) {
+    IRBuilder<> B(FP);
+    Type *I32 = B.getInt32Ty();
+    Value *Bits = B.CreateBitCast(FP->getArgOperand(0), B.getInt64Ty());
+    Value *High = B.CreateTrunc(B.CreateLShr(Bits, 32), I32);
+    Value *Low = B.CreateTrunc(Bits, I32);
+    const char *Name =
+        FP->getIntrinsicID() == Intrinsic::experimental_constrained_fptosi
+            ? "__m68k_strict_fixdfsi_bits"
+            : "__m68k_strict_fixunsdfsi_bits";
+    FunctionCallee Callee =
+        F.getParent()->getOrInsertFunction(Name, I32, I32, I32);
+    CallInst *Call = B.CreateCall(Callee, {High, Low});
+    FP->replaceAllUsesWith(Call);
+    FP->eraseFromParent();
+  }
+  return !Work.empty();
+}
+
 class M68kNativeFPUAsmEffectsPass
     : public RequiredPassInfoMixin<M68kNativeFPUAsmEffectsPass> {
   M68kTargetMachine &TM;
@@ -301,7 +351,9 @@ public:
   }
 
   bool runOnFunction(Function &F) override {
-    return processFunction(F, *TM.getSubtargetImpl(F));
+    const M68kSubtarget &STI = *TM.getSubtargetImpl(F);
+    bool Changed = processFunction(F, STI);
+    return prepareStrictFPToInt(F, STI) || Changed;
   }
 };
 
