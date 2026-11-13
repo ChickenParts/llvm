@@ -4,6 +4,8 @@ unsigned long long __m68k_strict_muldiv_finite_bits(unsigned long long,
                                                     unsigned long long,
                                                     unsigned, unsigned,
                                                     unsigned, unsigned *);
+unsigned __m68k_strict_muldivsf_word(unsigned,unsigned,unsigned,unsigned);
+void __m68k_strict_muldivdf_extended(unsigned,unsigned,unsigned,unsigned,unsigned,unsigned,unsigned *);
 int main(void) {
   const unsigned modes[] = {1, 0, 3, 2, 4};
   static const struct { unsigned a, b, op, result, flags; } cases[] = {
@@ -45,7 +47,44 @@ int main(void) {
                    (unsigned)expected, flags);
             return 1;
           }
+          unsigned fpcr=0x40|(((m+1)%4)<<4);
+          __asm__ volatile("fmove.l %0, %%fpcr" :: "d"(fpcr) : "memory");
+          if (w) {
+            unsigned ext[3];
+            __m68k_strict_muldivdf_extended(a>>32,a,b>>32,b,modes[m],op,ext);
+            __asm__ volatile("fmove.x %1, %%fp0\n\tfmove.d %%fp0, %0" : "=m"(got) : "m"(ext) : "fp0", "memory");
+          } else got=__m68k_strict_muldivsf_word(a,b,modes[m],op);
+          if (got!=expected) return 3;
+          if (m<4) {
+            fpcr=0x40|(m<<4);
+            __asm__ volatile("fmove.l %0, %%fpcr" :: "d"(fpcr) : "memory");
+            if (w) {
+              unsigned ext[3];
+              __m68k_strict_muldivdf_extended(a>>32,a,b>>32,b,5,op,ext);
+              __asm__ volatile("fmove.x %1, %%fp0\n\tfmove.d %%fp0, %0" : "=m"(got) : "m"(ext) : "fp0", "memory");
+            } else got=__m68k_strict_muldivsf_word(a,b,5,op);
+            if (got!=expected) return 4;
+          }
         }
+  }
+  static const struct { unsigned a,b,op,result,status; } special[] = {
+    {0x3f800000,0,1,0x7f800000,0x0410},
+    {0,0,1,0x7fc00000,0x2080},
+    {0x7f800000,0,0,0x7fc00000,0x2080},
+    {0x7f800000,0,1,0x7f800000,0},
+    {0xff800000,0x3f800000,1,0xff800000,0},
+    {0x3f800000,0xff800000,1,0x80000000,0},
+    {0x7f812345,0x3f800000,0,0x7fc12345,0x4080},
+    {0x7fc00001,0xff812345,1,0xffc12345,0x4080},
+    {1,0x3f000000,0,0,0x0a28},
+    {0x7f7fffff,0x40000000,0,0x7f800000,0x1248}
+  };
+  for (unsigned i=0;i<sizeof(special)/sizeof(special[0]);++i) {
+    unsigned initial=0x055a5508, observed;
+    __asm__ volatile("fmove.l %0, %%fpsr" :: "d"(initial) : "memory");
+    unsigned got=__m68k_strict_muldivsf_word(special[i].a,special[i].b,1,special[i].op);
+    __asm__ volatile("fmove.l %%fpsr, %0" : "=d"(observed) :: "memory");
+    if(got!=special[i].result || (observed&0xfffffff8)!=(0x055a0008|special[i].status)) return 5+i;
   }
   return 0;
 }

@@ -96,6 +96,29 @@ STRICT_RAISE_STORE __m68k_strict_raise_tiny_exact, 0x36a00000, 0x0800
 STRICT_RAISE_STORE __m68k_strict_raise_tiny_inexact, 0x36900000, 0x0a00
 STRICT_RAISE_STORE __m68k_strict_raise_overflow, 0x47f00000, 0x1200
 
+.globl __m68k_strict_raise_divzero
+.type __m68k_strict_raise_divzero,@function
+__m68k_strict_raise_divzero:
+  suba.l #12, %sp
+  fmove.l %fpsr, %d0
+  move.l %d0, 8(%sp)
+  move.l #0x3f800000, 0(%sp)
+  clr.l 4(%sp)
+  fmove.s 0(%sp), %fp0
+  fmove.s 4(%sp), %fp1
+  fmove.l 8(%sp), %fpsr
+  fdiv.x %fp1, %fp0
+  fmove.l %fpsr, %d0
+  andi.l #0x000000ff, %d0
+  ori.l #0x0400, %d0
+  move.l 8(%sp), %d1
+  andi.l #0xffff0000, %d1
+  or.l %d1, %d0
+  fmove.l %d0, %fpsr
+  adda.l #12, %sp
+  rts
+.size __m68k_strict_raise_divzero, .-__m68k_strict_raise_divzero
+
 .globl __m68k_strict_clear_current
 .type __m68k_strict_clear_current,@function
 __m68k_strict_clear_current:
