@@ -288,6 +288,51 @@ static bool isStrictFPToInt(const ConstrainedFPIntrinsic *FP) {
          FP->getExceptionBehavior() == fp::ExceptionBehavior::ebStrict;
 }
 
+// SelectionDAG does not retain constrained rounding metadata. Capture an
+// explicit mode in the call interface before the intrinsic reaches the DAG.
+static bool prepareStaticIntToFP(Function &F, const M68kSubtarget &STI) {
+  static_assert(static_cast<int>(RoundingMode::TowardZero) == 0 &&
+                static_cast<int>(RoundingMode::NearestTiesToEven) == 1 &&
+                static_cast<int>(RoundingMode::TowardPositive) == 2 &&
+                static_cast<int>(RoundingMode::TowardNegative) == 3 &&
+                static_cast<int>(RoundingMode::NearestTiesToAway) == 4,
+                "M68k static-rounding runtime mode values must match LLVM");
+  if (!STI.usesHardFloatABI())
+    return false;
+  SmallVector<ConstrainedFPIntrinsic *, 4> Work;
+  for (BasicBlock &BB : F)
+    for (Instruction &I : BB) {
+      auto *FP = dyn_cast<ConstrainedFPIntrinsic>(&I);
+      if (!FP ||
+          (FP->getIntrinsicID() != Intrinsic::experimental_constrained_sitofp &&
+           FP->getIntrinsicID() !=
+               Intrinsic::experimental_constrained_uitofp) ||
+          !FP->getType()->isFloatTy() ||
+          !FP->getArgOperand(0)->getType()->isIntegerTy(32) ||
+          FP->getExceptionBehavior() != fp::ExceptionBehavior::ebStrict)
+        continue;
+      auto Mode = FP->getRoundingMode();
+      if (!Mode || *Mode == RoundingMode::Dynamic ||
+          *Mode == RoundingMode::Invalid)
+        continue;
+      Work.push_back(FP);
+    }
+  for (ConstrainedFPIntrinsic *FP : Work) {
+    IRBuilder<> B(FP);
+    const char *Name =
+        FP->getIntrinsicID() == Intrinsic::experimental_constrained_sitofp
+            ? "__m68k_strict_floatsisf_mode"
+            : "__m68k_strict_floatunsisf_mode";
+    FunctionCallee Callee = F.getParent()->getOrInsertFunction(
+        Name, B.getFloatTy(), B.getInt32Ty(), B.getInt32Ty());
+    Value *Mode = B.getInt32(static_cast<int>(*FP->getRoundingMode()));
+    CallInst *Call = B.CreateCall(Callee, {FP->getArgOperand(0), Mode});
+    FP->replaceAllUsesWith(Call);
+    FP->eraseFromParent();
+  }
+  return !Work.empty();
+}
+
 // Collect only bit-preserving FP dataflow. A placeholder in Seen permits PHI
 // cycles; calls, arithmetic and memory accesses with observable read behavior
 // need separate treatment.
@@ -491,6 +536,7 @@ public:
   bool runOnFunction(Function &F) override {
     const M68kSubtarget &STI = *TM.getSubtargetImpl(F);
     bool Changed = processFunction(F, STI);
+    Changed |= prepareStaticIntToFP(F, STI);
     return prepareStrictFPToInt(F, STI) || Changed;
   }
 };

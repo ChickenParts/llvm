@@ -37,10 +37,11 @@ ordinary non-atomic stores are preserved as integer copies; graphs with other
 mixed uses retain the generic fallback. The raw path
 classifies the input with integer operations and raises invalid or inexact
 without changing FPCR; its enabled-trap delivery remains unqualified.
-The current SelectionDAG path also discards explicit constrained rounding
-metadata. Strict integer-to-floating helpers follow the current FPCR, so they
-are qualified only for dynamic rounding, not an independently specified
-rounding mode. This limitation also affects other strict arithmetic.
+SelectionDAG discards explicit constrained rounding metadata. The M68k IR
+preparation path preserves it for strict i32/u32-to-float conversions, whose
+hard-runtime helpers implement the specified mode without changing FPCR.
+Dynamic conversions use the current FPCR; i32/u32-to-double is exact. Static
+rounding remains unqualified for other strict arithmetic and conversions.
 Typed floating-point transfers can signal and quiet a signaling NaN before a
 constrained operation consumes it. Accrued-flag checks therefore do not prove
 precise enabled-trap order, even for strict operations with guest tests.

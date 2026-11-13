@@ -130,6 +130,19 @@ and staged-runtime guest suites before committing.
 
 ## Slice 3: static rounding and remaining operations
 
+### Static i32/u32 to binary32
+
+- [x] Before SelectionDAG, rewrite strict i32/u32-to-f32 operations with an explicit
+rounding mode into a hard-runtime call carrying that mode as an integer. The
+runtime constructs binary32 bits using integer shifts, remainder and tie
+classification, raises one inexact exception when needed, then returns the
+exact result in FP0. Preserve FPCR, prior accrued flags and the conversion's
+FPSR; the final result load cannot add rounding. Keep dynamic rounding on the
+existing helper. Test every supported static mode with a deliberately different
+current FPCR, signed and unsigned boundaries, ties, zero, prior accrued flags,
+unused results and the full guest. This slice does not imply that static
+rounding is supported for other operations.
+
 Preserve each constrained operation's explicit rounding metadata in the IR
 helper interface before SelectionDAG discards it. Test each static mode against
 an intentionally different current FPCR and test `round.dynamic` against all

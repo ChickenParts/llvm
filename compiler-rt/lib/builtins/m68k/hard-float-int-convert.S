@@ -117,3 +117,33 @@ __m68k_strict_floatunsidf:
   rts
 .size __m68k_strict_floatunsidf, .-__m68k_strict_floatunsidf
 .section .note.GNU-stack,"",@progbits
+
+/* The integer classifier returns raw binary32 bits in D0. Merge the result
+ * condition codes from the exact FP0 load with its exception and accrued
+ * status, so the return transfer cannot erase the operation's flags. */
+.text
+.macro STATIC_INT_TO_FLOAT name, bits_helper
+.globl \name
+.type \name,@function
+\name:
+  suba.l #12, %sp
+  move.l 16(%sp), %d0
+  move.l %d0, 0(%sp)
+  move.l 20(%sp), %d0
+  move.l %d0, 4(%sp)
+  jsr (\bits_helper@PLT,%pc)
+  move.l %d0, 8(%sp)
+  fmove.l %fpsr, %d1
+  fmove.s 8(%sp), %fp0
+  fmove.l %fpsr, %d0
+  andi.l #0x0f000000, %d0
+  andi.l #0xf0ffffff, %d1
+  or.l %d0, %d1
+  fmove.l %d1, %fpsr
+  adda.l #12, %sp
+  rts
+.size \name, .-\name
+.endm
+STATIC_INT_TO_FLOAT __m68k_strict_floatsisf_mode, __m68k_strict_floatsisf_mode_bits
+STATIC_INT_TO_FLOAT __m68k_strict_floatunsisf_mode, __m68k_strict_floatunsisf_mode_bits
+.section .note.GNU-stack,"",@progbits
