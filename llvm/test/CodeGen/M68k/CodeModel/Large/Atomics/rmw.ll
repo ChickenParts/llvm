@@ -40,40 +40,52 @@ define i8 @atomicrmw_add_i8(i8 %val, ptr %ptr) {
 ; NO-ATOMIC-010:    rts
 ;
 ; NO-ATOMIC-PIC-000-LABEL: atomicrmw_add_i8:
-; NO-ATOMIC-PIC-000:         .cfi_startproc
-; NO-ATOMIC-PIC-000-NEXT:  | %bb.0:
-; NO-ATOMIC-PIC-000-NEXT:    suba.l #12, %sp
-; NO-ATOMIC-PIC-000-NEXT:    .cfi_def_cfa_offset 16
+; NO-ATOMIC-PIC-000-NEXT: .cfi_startproc
+; NO-ATOMIC-PIC-000-NEXT: | %bb.0:
+; NO-ATOMIC-PIC-000-NEXT: link.w	%a6, #-8
+; NO-ATOMIC-PIC-000-NEXT: .cfi_def_cfa_offset 8
+; NO-ATOMIC-PIC-000-NEXT: .cfi_offset %a6, -8
+; NO-ATOMIC-PIC-000-NEXT: .cfi_def_cfa_register %a6
 ; NO-ATOMIC-PIC-000-NEXT: lea	(0,%pc), %a0
 ; NO-ATOMIC-PIC-000-NEXT: adda.l	#_GLOBAL_OFFSET_TABLE_@GOTPCREL+4, %a0
-; NO-ATOMIC-PIC-000-NEXT:    moveq #0, %d0
-; NO-ATOMIC-PIC-000-NEXT:    move.b (19,%sp), %d0
-; NO-ATOMIC-PIC-000-NEXT:    move.l %d0, (4,%sp)
-; NO-ATOMIC-PIC-000-NEXT:    move.l (20,%sp), %d0
-; NO-ATOMIC-PIC-000-NEXT:    move.l %d0, (%sp)
+; NO-ATOMIC-PIC-000-NEXT: moveq	#0, %d0
+; NO-ATOMIC-PIC-000-NEXT: move.b	(11,%a6), %d0
+; NO-ATOMIC-PIC-000-NEXT: move.l	%d0, (4,%sp)
+; NO-ATOMIC-PIC-000-NEXT: move.l	(12,%a6), %d0
+; NO-ATOMIC-PIC-000-NEXT: move.l	%d0, (%sp)
 ; NO-ATOMIC-PIC-000-NEXT: move.l	#__sync_fetch_and_add_1@GOTOFF, %d0
 ; NO-ATOMIC-PIC-000-NEXT: move.l	(0,%a0,%d0), %a0
 ; NO-ATOMIC-PIC-000-NEXT: jsr	(%a0)
-; NO-ATOMIC-PIC-000:    adda.l #12, %sp
-; NO-ATOMIC-PIC-000:    rts
+; NO-ATOMIC-PIC-000-NEXT: .cfi_remember_state
+; NO-ATOMIC-PIC-000-NEXT: unlk	%a6
+; NO-ATOMIC-PIC-000-NEXT: .cfi_def_cfa %sp, 4
+; NO-ATOMIC-PIC-000-NEXT: .cfi_restore %a6
+; NO-ATOMIC-PIC-000-NEXT: rts
+; NO-ATOMIC-PIC-000-NEXT: .cfi_restore_state
 ;
 ; NO-ATOMIC-PIC-010-LABEL: atomicrmw_add_i8:
-; NO-ATOMIC-PIC-010:         .cfi_startproc
-; NO-ATOMIC-PIC-010-NEXT:  | %bb.0:
-; NO-ATOMIC-PIC-010-NEXT:    suba.l #12, %sp
-; NO-ATOMIC-PIC-010-NEXT:    .cfi_def_cfa_offset 16
+; NO-ATOMIC-PIC-010-NEXT: .cfi_startproc
+; NO-ATOMIC-PIC-010-NEXT: | %bb.0:
+; NO-ATOMIC-PIC-010-NEXT: link.w	%a6, #-8
+; NO-ATOMIC-PIC-010-NEXT: .cfi_def_cfa_offset 8
+; NO-ATOMIC-PIC-010-NEXT: .cfi_offset %a6, -8
+; NO-ATOMIC-PIC-010-NEXT: .cfi_def_cfa_register %a6
 ; NO-ATOMIC-PIC-010-NEXT: lea	(0,%pc), %a0
 ; NO-ATOMIC-PIC-010-NEXT: adda.l	#_GLOBAL_OFFSET_TABLE_@GOTPCREL+4, %a0
-; NO-ATOMIC-PIC-010-NEXT:    moveq #0, %d0
-; NO-ATOMIC-PIC-010-NEXT:    move.b (19,%sp), %d0
-; NO-ATOMIC-PIC-010-NEXT:    move.l %d0, (4,%sp)
-; NO-ATOMIC-PIC-010-NEXT:    move.l (20,%sp), %d0
-; NO-ATOMIC-PIC-010-NEXT:    move.l %d0, (%sp)
+; NO-ATOMIC-PIC-010-NEXT: moveq	#0, %d0
+; NO-ATOMIC-PIC-010-NEXT: move.b	(11,%a6), %d0
+; NO-ATOMIC-PIC-010-NEXT: move.l	%d0, (4,%sp)
+; NO-ATOMIC-PIC-010-NEXT: move.l	(12,%a6), %d0
+; NO-ATOMIC-PIC-010-NEXT: move.l	%d0, (%sp)
 ; NO-ATOMIC-PIC-010-NEXT: move.l	#__sync_fetch_and_add_1@GOTOFF, %d0
 ; NO-ATOMIC-PIC-010-NEXT: move.l	(0,%a0,%d0), %a0
 ; NO-ATOMIC-PIC-010-NEXT: jsr	(%a0)
-; NO-ATOMIC-PIC-010:    adda.l #12, %sp
-; NO-ATOMIC-PIC-010:    rts
+; NO-ATOMIC-PIC-010-NEXT: .cfi_remember_state
+; NO-ATOMIC-PIC-010-NEXT: unlk	%a6
+; NO-ATOMIC-PIC-010-NEXT: .cfi_def_cfa %sp, 4
+; NO-ATOMIC-PIC-010-NEXT: .cfi_restore %a6
+; NO-ATOMIC-PIC-010-NEXT: rts
+; NO-ATOMIC-PIC-010-NEXT: .cfi_restore_state
 ;
 ; ATOMIC-LABEL: atomicrmw_add_i8:
 ; ATOMIC:         .cfi_startproc
@@ -164,40 +176,52 @@ define i16 @atomicrmw_sub_i16(i16 %val, ptr %ptr) {
 ; NO-ATOMIC-010:    rts
 ;
 ; NO-ATOMIC-PIC-000-LABEL: atomicrmw_sub_i16:
-; NO-ATOMIC-PIC-000:         .cfi_startproc
-; NO-ATOMIC-PIC-000-NEXT:  | %bb.0:
-; NO-ATOMIC-PIC-000-NEXT:    suba.l #12, %sp
-; NO-ATOMIC-PIC-000-NEXT:    .cfi_def_cfa_offset 16
+; NO-ATOMIC-PIC-000-NEXT: .cfi_startproc
+; NO-ATOMIC-PIC-000-NEXT: | %bb.0:
+; NO-ATOMIC-PIC-000-NEXT: link.w	%a6, #-8
+; NO-ATOMIC-PIC-000-NEXT: .cfi_def_cfa_offset 8
+; NO-ATOMIC-PIC-000-NEXT: .cfi_offset %a6, -8
+; NO-ATOMIC-PIC-000-NEXT: .cfi_def_cfa_register %a6
 ; NO-ATOMIC-PIC-000-NEXT: lea	(0,%pc), %a0
 ; NO-ATOMIC-PIC-000-NEXT: adda.l	#_GLOBAL_OFFSET_TABLE_@GOTPCREL+4, %a0
-; NO-ATOMIC-PIC-000-NEXT:    moveq #0, %d0
-; NO-ATOMIC-PIC-000-NEXT:    move.w (18,%sp), %d0
-; NO-ATOMIC-PIC-000-NEXT:    move.l %d0, (4,%sp)
-; NO-ATOMIC-PIC-000-NEXT:    move.l (20,%sp), %d0
-; NO-ATOMIC-PIC-000-NEXT:    move.l %d0, (%sp)
+; NO-ATOMIC-PIC-000-NEXT: moveq	#0, %d0
+; NO-ATOMIC-PIC-000-NEXT: move.w	(10,%a6), %d0
+; NO-ATOMIC-PIC-000-NEXT: move.l	%d0, (4,%sp)
+; NO-ATOMIC-PIC-000-NEXT: move.l	(12,%a6), %d0
+; NO-ATOMIC-PIC-000-NEXT: move.l	%d0, (%sp)
 ; NO-ATOMIC-PIC-000-NEXT: move.l	#__sync_fetch_and_sub_2@GOTOFF, %d0
 ; NO-ATOMIC-PIC-000-NEXT: move.l	(0,%a0,%d0), %a0
 ; NO-ATOMIC-PIC-000-NEXT: jsr	(%a0)
-; NO-ATOMIC-PIC-000:    adda.l #12, %sp
-; NO-ATOMIC-PIC-000:    rts
+; NO-ATOMIC-PIC-000-NEXT: .cfi_remember_state
+; NO-ATOMIC-PIC-000-NEXT: unlk	%a6
+; NO-ATOMIC-PIC-000-NEXT: .cfi_def_cfa %sp, 4
+; NO-ATOMIC-PIC-000-NEXT: .cfi_restore %a6
+; NO-ATOMIC-PIC-000-NEXT: rts
+; NO-ATOMIC-PIC-000-NEXT: .cfi_restore_state
 ;
 ; NO-ATOMIC-PIC-010-LABEL: atomicrmw_sub_i16:
-; NO-ATOMIC-PIC-010:         .cfi_startproc
-; NO-ATOMIC-PIC-010-NEXT:  | %bb.0:
-; NO-ATOMIC-PIC-010-NEXT:    suba.l #12, %sp
-; NO-ATOMIC-PIC-010-NEXT:    .cfi_def_cfa_offset 16
+; NO-ATOMIC-PIC-010-NEXT: .cfi_startproc
+; NO-ATOMIC-PIC-010-NEXT: | %bb.0:
+; NO-ATOMIC-PIC-010-NEXT: link.w	%a6, #-8
+; NO-ATOMIC-PIC-010-NEXT: .cfi_def_cfa_offset 8
+; NO-ATOMIC-PIC-010-NEXT: .cfi_offset %a6, -8
+; NO-ATOMIC-PIC-010-NEXT: .cfi_def_cfa_register %a6
 ; NO-ATOMIC-PIC-010-NEXT: lea	(0,%pc), %a0
 ; NO-ATOMIC-PIC-010-NEXT: adda.l	#_GLOBAL_OFFSET_TABLE_@GOTPCREL+4, %a0
-; NO-ATOMIC-PIC-010-NEXT:    moveq #0, %d0
-; NO-ATOMIC-PIC-010-NEXT:    move.w (18,%sp), %d0
-; NO-ATOMIC-PIC-010-NEXT:    move.l %d0, (4,%sp)
-; NO-ATOMIC-PIC-010-NEXT:    move.l (20,%sp), %d0
-; NO-ATOMIC-PIC-010-NEXT:    move.l %d0, (%sp)
+; NO-ATOMIC-PIC-010-NEXT: moveq	#0, %d0
+; NO-ATOMIC-PIC-010-NEXT: move.w	(10,%a6), %d0
+; NO-ATOMIC-PIC-010-NEXT: move.l	%d0, (4,%sp)
+; NO-ATOMIC-PIC-010-NEXT: move.l	(12,%a6), %d0
+; NO-ATOMIC-PIC-010-NEXT: move.l	%d0, (%sp)
 ; NO-ATOMIC-PIC-010-NEXT: move.l	#__sync_fetch_and_sub_2@GOTOFF, %d0
 ; NO-ATOMIC-PIC-010-NEXT: move.l	(0,%a0,%d0), %a0
 ; NO-ATOMIC-PIC-010-NEXT: jsr	(%a0)
-; NO-ATOMIC-PIC-010:    adda.l #12, %sp
-; NO-ATOMIC-PIC-010:    rts
+; NO-ATOMIC-PIC-010-NEXT: .cfi_remember_state
+; NO-ATOMIC-PIC-010-NEXT: unlk	%a6
+; NO-ATOMIC-PIC-010-NEXT: .cfi_def_cfa %sp, 4
+; NO-ATOMIC-PIC-010-NEXT: .cfi_restore %a6
+; NO-ATOMIC-PIC-010-NEXT: rts
+; NO-ATOMIC-PIC-010-NEXT: .cfi_restore_state
 ;
 ; ATOMIC-LABEL: atomicrmw_sub_i16:
 ; ATOMIC:         .cfi_startproc
@@ -286,38 +310,50 @@ define i32 @atomicrmw_and_i32(i32 %val, ptr %ptr) {
 ; NO-ATOMIC-010:    rts
 ;
 ; NO-ATOMIC-PIC-000-LABEL: atomicrmw_and_i32:
-; NO-ATOMIC-PIC-000:         .cfi_startproc
-; NO-ATOMIC-PIC-000-NEXT:  | %bb.0:
-; NO-ATOMIC-PIC-000-NEXT:    suba.l #12, %sp
-; NO-ATOMIC-PIC-000-NEXT:    .cfi_def_cfa_offset 16
+; NO-ATOMIC-PIC-000-NEXT: .cfi_startproc
+; NO-ATOMIC-PIC-000-NEXT: | %bb.0:
+; NO-ATOMIC-PIC-000-NEXT: link.w	%a6, #-8
+; NO-ATOMIC-PIC-000-NEXT: .cfi_def_cfa_offset 8
+; NO-ATOMIC-PIC-000-NEXT: .cfi_offset %a6, -8
+; NO-ATOMIC-PIC-000-NEXT: .cfi_def_cfa_register %a6
 ; NO-ATOMIC-PIC-000-NEXT: lea	(0,%pc), %a0
 ; NO-ATOMIC-PIC-000-NEXT: adda.l	#_GLOBAL_OFFSET_TABLE_@GOTPCREL+4, %a0
-; NO-ATOMIC-PIC-000-NEXT:    move.l (16,%sp), %d0
-; NO-ATOMIC-PIC-000-NEXT:    move.l %d0, (4,%sp)
-; NO-ATOMIC-PIC-000-NEXT:    move.l (20,%sp), %d0
-; NO-ATOMIC-PIC-000-NEXT:    move.l %d0, (%sp)
+; NO-ATOMIC-PIC-000-NEXT: move.l	(8,%a6), %d0
+; NO-ATOMIC-PIC-000-NEXT: move.l	%d0, (4,%sp)
+; NO-ATOMIC-PIC-000-NEXT: move.l	(12,%a6), %d0
+; NO-ATOMIC-PIC-000-NEXT: move.l	%d0, (%sp)
 ; NO-ATOMIC-PIC-000-NEXT: move.l	#__sync_fetch_and_and_4@GOTOFF, %d0
 ; NO-ATOMIC-PIC-000-NEXT: move.l	(0,%a0,%d0), %a0
 ; NO-ATOMIC-PIC-000-NEXT: jsr	(%a0)
-; NO-ATOMIC-PIC-000:    adda.l #12, %sp
-; NO-ATOMIC-PIC-000:    rts
+; NO-ATOMIC-PIC-000-NEXT: .cfi_remember_state
+; NO-ATOMIC-PIC-000-NEXT: unlk	%a6
+; NO-ATOMIC-PIC-000-NEXT: .cfi_def_cfa %sp, 4
+; NO-ATOMIC-PIC-000-NEXT: .cfi_restore %a6
+; NO-ATOMIC-PIC-000-NEXT: rts
+; NO-ATOMIC-PIC-000-NEXT: .cfi_restore_state
 ;
 ; NO-ATOMIC-PIC-010-LABEL: atomicrmw_and_i32:
-; NO-ATOMIC-PIC-010:         .cfi_startproc
-; NO-ATOMIC-PIC-010-NEXT:  | %bb.0:
-; NO-ATOMIC-PIC-010-NEXT:    suba.l #12, %sp
-; NO-ATOMIC-PIC-010-NEXT:    .cfi_def_cfa_offset 16
+; NO-ATOMIC-PIC-010-NEXT: .cfi_startproc
+; NO-ATOMIC-PIC-010-NEXT: | %bb.0:
+; NO-ATOMIC-PIC-010-NEXT: link.w	%a6, #-8
+; NO-ATOMIC-PIC-010-NEXT: .cfi_def_cfa_offset 8
+; NO-ATOMIC-PIC-010-NEXT: .cfi_offset %a6, -8
+; NO-ATOMIC-PIC-010-NEXT: .cfi_def_cfa_register %a6
 ; NO-ATOMIC-PIC-010-NEXT: lea	(0,%pc), %a0
 ; NO-ATOMIC-PIC-010-NEXT: adda.l	#_GLOBAL_OFFSET_TABLE_@GOTPCREL+4, %a0
-; NO-ATOMIC-PIC-010-NEXT:    move.l (16,%sp), %d0
-; NO-ATOMIC-PIC-010-NEXT:    move.l %d0, (4,%sp)
-; NO-ATOMIC-PIC-010-NEXT:    move.l (20,%sp), %d0
-; NO-ATOMIC-PIC-010-NEXT:    move.l %d0, (%sp)
+; NO-ATOMIC-PIC-010-NEXT: move.l	(8,%a6), %d0
+; NO-ATOMIC-PIC-010-NEXT: move.l	%d0, (4,%sp)
+; NO-ATOMIC-PIC-010-NEXT: move.l	(12,%a6), %d0
+; NO-ATOMIC-PIC-010-NEXT: move.l	%d0, (%sp)
 ; NO-ATOMIC-PIC-010-NEXT: move.l	#__sync_fetch_and_and_4@GOTOFF, %d0
 ; NO-ATOMIC-PIC-010-NEXT: move.l	(0,%a0,%d0), %a0
 ; NO-ATOMIC-PIC-010-NEXT: jsr	(%a0)
-; NO-ATOMIC-PIC-010:    adda.l #12, %sp
-; NO-ATOMIC-PIC-010:    rts
+; NO-ATOMIC-PIC-010-NEXT: .cfi_remember_state
+; NO-ATOMIC-PIC-010-NEXT: unlk	%a6
+; NO-ATOMIC-PIC-010-NEXT: .cfi_def_cfa %sp, 4
+; NO-ATOMIC-PIC-010-NEXT: .cfi_restore %a6
+; NO-ATOMIC-PIC-010-NEXT: rts
+; NO-ATOMIC-PIC-010-NEXT: .cfi_restore_state
 ;
 ; ATOMIC-LABEL: atomicrmw_and_i32:
 ; ATOMIC:         .cfi_startproc
@@ -412,44 +448,56 @@ define i64 @atomicrmw_xor_i64(i64 %val, ptr %ptr) {
 ; NO-ATOMIC-010:    rts
 ;
 ; NO-ATOMIC-PIC-000-LABEL: atomicrmw_xor_i64:
-; NO-ATOMIC-PIC-000:         .cfi_startproc
-; NO-ATOMIC-PIC-000-NEXT:  | %bb.0:
-; NO-ATOMIC-PIC-000-NEXT:    suba.l #20, %sp
-; NO-ATOMIC-PIC-000-NEXT:    .cfi_def_cfa_offset 24
+; NO-ATOMIC-PIC-000-NEXT: .cfi_startproc
+; NO-ATOMIC-PIC-000-NEXT: | %bb.0:
+; NO-ATOMIC-PIC-000-NEXT: link.w	%a6, #-16
+; NO-ATOMIC-PIC-000-NEXT: .cfi_def_cfa_offset 8
+; NO-ATOMIC-PIC-000-NEXT: .cfi_offset %a6, -8
+; NO-ATOMIC-PIC-000-NEXT: .cfi_def_cfa_register %a6
 ; NO-ATOMIC-PIC-000-NEXT: lea	(0,%pc), %a0
 ; NO-ATOMIC-PIC-000-NEXT: adda.l	#_GLOBAL_OFFSET_TABLE_@GOTPCREL+4, %a0
-; NO-ATOMIC-PIC-000-NEXT:    move.l (28,%sp), %d0
-; NO-ATOMIC-PIC-000-NEXT:    move.l %d0, (8,%sp)
-; NO-ATOMIC-PIC-000-NEXT:    move.l (24,%sp), %d0
-; NO-ATOMIC-PIC-000-NEXT:    move.l %d0, (4,%sp)
-; NO-ATOMIC-PIC-000-NEXT:    move.l (32,%sp), %d0
-; NO-ATOMIC-PIC-000-NEXT:    move.l %d0, (%sp)
-; NO-ATOMIC-PIC-000-NEXT:    move.l #3, (12,%sp)
+; NO-ATOMIC-PIC-000-NEXT: move.l	(12,%a6), %d0
+; NO-ATOMIC-PIC-000-NEXT: move.l	%d0, (8,%sp)
+; NO-ATOMIC-PIC-000-NEXT: move.l	(8,%a6), %d0
+; NO-ATOMIC-PIC-000-NEXT: move.l	%d0, (4,%sp)
+; NO-ATOMIC-PIC-000-NEXT: move.l	(16,%a6), %d0
+; NO-ATOMIC-PIC-000-NEXT: move.l	%d0, (%sp)
+; NO-ATOMIC-PIC-000-NEXT: move.l	#3, (12,%sp)
 ; NO-ATOMIC-PIC-000-NEXT: move.l	#__atomic_fetch_xor_8@GOTOFF, %d0
 ; NO-ATOMIC-PIC-000-NEXT: move.l	(0,%a0,%d0), %a0
 ; NO-ATOMIC-PIC-000-NEXT: jsr	(%a0)
-; NO-ATOMIC-PIC-000:    adda.l #20, %sp
-; NO-ATOMIC-PIC-000:    rts
+; NO-ATOMIC-PIC-000-NEXT: .cfi_remember_state
+; NO-ATOMIC-PIC-000-NEXT: unlk	%a6
+; NO-ATOMIC-PIC-000-NEXT: .cfi_def_cfa %sp, 4
+; NO-ATOMIC-PIC-000-NEXT: .cfi_restore %a6
+; NO-ATOMIC-PIC-000-NEXT: rts
+; NO-ATOMIC-PIC-000-NEXT: .cfi_restore_state
 ;
 ; NO-ATOMIC-PIC-010-LABEL: atomicrmw_xor_i64:
-; NO-ATOMIC-PIC-010:         .cfi_startproc
-; NO-ATOMIC-PIC-010-NEXT:  | %bb.0:
-; NO-ATOMIC-PIC-010-NEXT:    suba.l #20, %sp
-; NO-ATOMIC-PIC-010-NEXT:    .cfi_def_cfa_offset 24
+; NO-ATOMIC-PIC-010-NEXT: .cfi_startproc
+; NO-ATOMIC-PIC-010-NEXT: | %bb.0:
+; NO-ATOMIC-PIC-010-NEXT: link.w	%a6, #-16
+; NO-ATOMIC-PIC-010-NEXT: .cfi_def_cfa_offset 8
+; NO-ATOMIC-PIC-010-NEXT: .cfi_offset %a6, -8
+; NO-ATOMIC-PIC-010-NEXT: .cfi_def_cfa_register %a6
 ; NO-ATOMIC-PIC-010-NEXT: lea	(0,%pc), %a0
 ; NO-ATOMIC-PIC-010-NEXT: adda.l	#_GLOBAL_OFFSET_TABLE_@GOTPCREL+4, %a0
-; NO-ATOMIC-PIC-010-NEXT:    move.l (28,%sp), %d0
-; NO-ATOMIC-PIC-010-NEXT:    move.l %d0, (8,%sp)
-; NO-ATOMIC-PIC-010-NEXT:    move.l (24,%sp), %d0
-; NO-ATOMIC-PIC-010-NEXT:    move.l %d0, (4,%sp)
-; NO-ATOMIC-PIC-010-NEXT:    move.l (32,%sp), %d0
-; NO-ATOMIC-PIC-010-NEXT:    move.l %d0, (%sp)
-; NO-ATOMIC-PIC-010-NEXT:    move.l #3, (12,%sp)
+; NO-ATOMIC-PIC-010-NEXT: move.l	(12,%a6), %d0
+; NO-ATOMIC-PIC-010-NEXT: move.l	%d0, (8,%sp)
+; NO-ATOMIC-PIC-010-NEXT: move.l	(8,%a6), %d0
+; NO-ATOMIC-PIC-010-NEXT: move.l	%d0, (4,%sp)
+; NO-ATOMIC-PIC-010-NEXT: move.l	(16,%a6), %d0
+; NO-ATOMIC-PIC-010-NEXT: move.l	%d0, (%sp)
+; NO-ATOMIC-PIC-010-NEXT: move.l	#3, (12,%sp)
 ; NO-ATOMIC-PIC-010-NEXT: move.l	#__atomic_fetch_xor_8@GOTOFF, %d0
 ; NO-ATOMIC-PIC-010-NEXT: move.l	(0,%a0,%d0), %a0
 ; NO-ATOMIC-PIC-010-NEXT: jsr	(%a0)
-; NO-ATOMIC-PIC-010:    adda.l #20, %sp
-; NO-ATOMIC-PIC-010:    rts
+; NO-ATOMIC-PIC-010-NEXT: .cfi_remember_state
+; NO-ATOMIC-PIC-010-NEXT: unlk	%a6
+; NO-ATOMIC-PIC-010-NEXT: .cfi_def_cfa %sp, 4
+; NO-ATOMIC-PIC-010-NEXT: .cfi_restore %a6
+; NO-ATOMIC-PIC-010-NEXT: rts
+; NO-ATOMIC-PIC-010-NEXT: .cfi_restore_state
 ;
 ; ATOMIC-LABEL: atomicrmw_xor_i64:
 ; ATOMIC:         .cfi_startproc
@@ -516,40 +564,52 @@ define i8 @atomicrmw_or_i8(i8 %val, ptr %ptr) {
 ; NO-ATOMIC-010:    rts
 ;
 ; NO-ATOMIC-PIC-000-LABEL: atomicrmw_or_i8:
-; NO-ATOMIC-PIC-000:         .cfi_startproc
-; NO-ATOMIC-PIC-000-NEXT:  | %bb.0:
-; NO-ATOMIC-PIC-000-NEXT:    suba.l #12, %sp
-; NO-ATOMIC-PIC-000-NEXT:    .cfi_def_cfa_offset 16
+; NO-ATOMIC-PIC-000-NEXT: .cfi_startproc
+; NO-ATOMIC-PIC-000-NEXT: | %bb.0:
+; NO-ATOMIC-PIC-000-NEXT: link.w	%a6, #-8
+; NO-ATOMIC-PIC-000-NEXT: .cfi_def_cfa_offset 8
+; NO-ATOMIC-PIC-000-NEXT: .cfi_offset %a6, -8
+; NO-ATOMIC-PIC-000-NEXT: .cfi_def_cfa_register %a6
 ; NO-ATOMIC-PIC-000-NEXT: lea	(0,%pc), %a0
 ; NO-ATOMIC-PIC-000-NEXT: adda.l	#_GLOBAL_OFFSET_TABLE_@GOTPCREL+4, %a0
-; NO-ATOMIC-PIC-000-NEXT:    moveq #0, %d0
-; NO-ATOMIC-PIC-000-NEXT:    move.b (19,%sp), %d0
-; NO-ATOMIC-PIC-000-NEXT:    move.l %d0, (4,%sp)
-; NO-ATOMIC-PIC-000-NEXT:    move.l (20,%sp), %d0
-; NO-ATOMIC-PIC-000-NEXT:    move.l %d0, (%sp)
+; NO-ATOMIC-PIC-000-NEXT: moveq	#0, %d0
+; NO-ATOMIC-PIC-000-NEXT: move.b	(11,%a6), %d0
+; NO-ATOMIC-PIC-000-NEXT: move.l	%d0, (4,%sp)
+; NO-ATOMIC-PIC-000-NEXT: move.l	(12,%a6), %d0
+; NO-ATOMIC-PIC-000-NEXT: move.l	%d0, (%sp)
 ; NO-ATOMIC-PIC-000-NEXT: move.l	#__sync_fetch_and_or_1@GOTOFF, %d0
 ; NO-ATOMIC-PIC-000-NEXT: move.l	(0,%a0,%d0), %a0
 ; NO-ATOMIC-PIC-000-NEXT: jsr	(%a0)
-; NO-ATOMIC-PIC-000:    adda.l #12, %sp
-; NO-ATOMIC-PIC-000:    rts
+; NO-ATOMIC-PIC-000-NEXT: .cfi_remember_state
+; NO-ATOMIC-PIC-000-NEXT: unlk	%a6
+; NO-ATOMIC-PIC-000-NEXT: .cfi_def_cfa %sp, 4
+; NO-ATOMIC-PIC-000-NEXT: .cfi_restore %a6
+; NO-ATOMIC-PIC-000-NEXT: rts
+; NO-ATOMIC-PIC-000-NEXT: .cfi_restore_state
 ;
 ; NO-ATOMIC-PIC-010-LABEL: atomicrmw_or_i8:
-; NO-ATOMIC-PIC-010:         .cfi_startproc
-; NO-ATOMIC-PIC-010-NEXT:  | %bb.0:
-; NO-ATOMIC-PIC-010-NEXT:    suba.l #12, %sp
-; NO-ATOMIC-PIC-010-NEXT:    .cfi_def_cfa_offset 16
+; NO-ATOMIC-PIC-010-NEXT: .cfi_startproc
+; NO-ATOMIC-PIC-010-NEXT: | %bb.0:
+; NO-ATOMIC-PIC-010-NEXT: link.w	%a6, #-8
+; NO-ATOMIC-PIC-010-NEXT: .cfi_def_cfa_offset 8
+; NO-ATOMIC-PIC-010-NEXT: .cfi_offset %a6, -8
+; NO-ATOMIC-PIC-010-NEXT: .cfi_def_cfa_register %a6
 ; NO-ATOMIC-PIC-010-NEXT: lea	(0,%pc), %a0
 ; NO-ATOMIC-PIC-010-NEXT: adda.l	#_GLOBAL_OFFSET_TABLE_@GOTPCREL+4, %a0
-; NO-ATOMIC-PIC-010-NEXT:    moveq #0, %d0
-; NO-ATOMIC-PIC-010-NEXT:    move.b (19,%sp), %d0
-; NO-ATOMIC-PIC-010-NEXT:    move.l %d0, (4,%sp)
-; NO-ATOMIC-PIC-010-NEXT:    move.l (20,%sp), %d0
-; NO-ATOMIC-PIC-010-NEXT:    move.l %d0, (%sp)
+; NO-ATOMIC-PIC-010-NEXT: moveq	#0, %d0
+; NO-ATOMIC-PIC-010-NEXT: move.b	(11,%a6), %d0
+; NO-ATOMIC-PIC-010-NEXT: move.l	%d0, (4,%sp)
+; NO-ATOMIC-PIC-010-NEXT: move.l	(12,%a6), %d0
+; NO-ATOMIC-PIC-010-NEXT: move.l	%d0, (%sp)
 ; NO-ATOMIC-PIC-010-NEXT: move.l	#__sync_fetch_and_or_1@GOTOFF, %d0
 ; NO-ATOMIC-PIC-010-NEXT: move.l	(0,%a0,%d0), %a0
 ; NO-ATOMIC-PIC-010-NEXT: jsr	(%a0)
-; NO-ATOMIC-PIC-010:    adda.l #12, %sp
-; NO-ATOMIC-PIC-010:    rts
+; NO-ATOMIC-PIC-010-NEXT: .cfi_remember_state
+; NO-ATOMIC-PIC-010-NEXT: unlk	%a6
+; NO-ATOMIC-PIC-010-NEXT: .cfi_def_cfa %sp, 4
+; NO-ATOMIC-PIC-010-NEXT: .cfi_restore %a6
+; NO-ATOMIC-PIC-010-NEXT: rts
+; NO-ATOMIC-PIC-010-NEXT: .cfi_restore_state
 ;
 ; ATOMIC-LABEL: atomicrmw_or_i8:
 ; ATOMIC:         .cfi_startproc
@@ -648,48 +708,64 @@ define i16 @atmoicrmw_nand_i16(i16 %val, ptr %ptr) {
 ; NO-ATOMIC-010:    rts
 ;
 ; NO-ATOMIC-PIC-000-LABEL: atmoicrmw_nand_i16:
-; NO-ATOMIC-PIC-000:         .cfi_startproc
-; NO-ATOMIC-PIC-000-NEXT:  | %bb.0:
-; NO-ATOMIC-PIC-000-NEXT:    suba.l #12, %sp
-; NO-ATOMIC-PIC-000-NEXT:    .cfi_def_cfa_offset 16
-; NO-ATOMIC-PIC-000-NEXT:    movem.l %d2, (8,%sp) | 8-byte Folded Spill
-; NO-ATOMIC-PIC-000: lea	(0,%pc), %a0
+; NO-ATOMIC-PIC-000-NEXT: .cfi_startproc
+; NO-ATOMIC-PIC-000-NEXT: | %bb.0:
+; NO-ATOMIC-PIC-000-NEXT: link.w	%a6, #-16
+; NO-ATOMIC-PIC-000-NEXT: .cfi_def_cfa_offset 8
+; NO-ATOMIC-PIC-000-NEXT: .cfi_offset %a6, -8
+; NO-ATOMIC-PIC-000-NEXT: .cfi_def_cfa_register %a6
+; NO-ATOMIC-PIC-000-NEXT: movem.l	%d2, (-4,%a6)                   | 8-byte Folded Spill
+; NO-ATOMIC-PIC-000-NEXT: .cfi_offset %d2, -12
+; NO-ATOMIC-PIC-000-NEXT: lea	(0,%pc), %a0
 ; NO-ATOMIC-PIC-000-NEXT: adda.l	#_GLOBAL_OFFSET_TABLE_@GOTPCREL+4, %a0
-; NO-ATOMIC-PIC-000-NEXT:    move.w (18,%sp), %d2
-; NO-ATOMIC-PIC-000-NEXT:    moveq #0, %d0
-; NO-ATOMIC-PIC-000-NEXT:    move.w %d2, %d0
-; NO-ATOMIC-PIC-000-NEXT:    move.l %d0, (4,%sp)
-; NO-ATOMIC-PIC-000-NEXT:    move.l (20,%sp), %d0
-; NO-ATOMIC-PIC-000-NEXT:    move.l %d0, (%sp)
+; NO-ATOMIC-PIC-000-NEXT: move.w	(10,%a6), %d2
+; NO-ATOMIC-PIC-000-NEXT: moveq	#0, %d0
+; NO-ATOMIC-PIC-000-NEXT: move.w	%d2, %d0
+; NO-ATOMIC-PIC-000-NEXT: move.l	%d0, (4,%sp)
+; NO-ATOMIC-PIC-000-NEXT: move.l	(12,%a6), %d0
+; NO-ATOMIC-PIC-000-NEXT: move.l	%d0, (%sp)
 ; NO-ATOMIC-PIC-000-NEXT: move.l	#__sync_fetch_and_nand_2@GOTOFF, %d0
 ; NO-ATOMIC-PIC-000-NEXT: move.l	(0,%a0,%d0), %a0
 ; NO-ATOMIC-PIC-000-NEXT: jsr	(%a0)
-; NO-ATOMIC-PIC-000-NEXT:    move.w %d2, %d0
-; NO-ATOMIC-PIC-000:    movem.l (8,%sp), %d2 | 8-byte Folded Reload
-; NO-ATOMIC-PIC-000:    adda.l #12, %sp
-; NO-ATOMIC-PIC-000:    rts
+; NO-ATOMIC-PIC-000-NEXT: move.w	%d2, %d0
+; NO-ATOMIC-PIC-000-NEXT: .cfi_remember_state
+; NO-ATOMIC-PIC-000-NEXT: movem.l	(-4,%a6), %d2                   | 8-byte Folded Reload
+; NO-ATOMIC-PIC-000-NEXT: .cfi_restore %d2
+; NO-ATOMIC-PIC-000-NEXT: unlk	%a6
+; NO-ATOMIC-PIC-000-NEXT: .cfi_def_cfa %sp, 4
+; NO-ATOMIC-PIC-000-NEXT: .cfi_restore %a6
+; NO-ATOMIC-PIC-000-NEXT: rts
+; NO-ATOMIC-PIC-000-NEXT: .cfi_restore_state
 ;
 ; NO-ATOMIC-PIC-010-LABEL: atmoicrmw_nand_i16:
-; NO-ATOMIC-PIC-010:         .cfi_startproc
-; NO-ATOMIC-PIC-010-NEXT:  | %bb.0:
-; NO-ATOMIC-PIC-010-NEXT:    suba.l #12, %sp
-; NO-ATOMIC-PIC-010-NEXT:    .cfi_def_cfa_offset 16
-; NO-ATOMIC-PIC-010-NEXT:    movem.l %d2, (8,%sp) | 8-byte Folded Spill
-; NO-ATOMIC-PIC-010: lea	(0,%pc), %a0
+; NO-ATOMIC-PIC-010-NEXT: .cfi_startproc
+; NO-ATOMIC-PIC-010-NEXT: | %bb.0:
+; NO-ATOMIC-PIC-010-NEXT: link.w	%a6, #-16
+; NO-ATOMIC-PIC-010-NEXT: .cfi_def_cfa_offset 8
+; NO-ATOMIC-PIC-010-NEXT: .cfi_offset %a6, -8
+; NO-ATOMIC-PIC-010-NEXT: .cfi_def_cfa_register %a6
+; NO-ATOMIC-PIC-010-NEXT: movem.l	%d2, (-4,%a6)                   | 8-byte Folded Spill
+; NO-ATOMIC-PIC-010-NEXT: .cfi_offset %d2, -12
+; NO-ATOMIC-PIC-010-NEXT: lea	(0,%pc), %a0
 ; NO-ATOMIC-PIC-010-NEXT: adda.l	#_GLOBAL_OFFSET_TABLE_@GOTPCREL+4, %a0
-; NO-ATOMIC-PIC-010-NEXT:    move.w (18,%sp), %d2
-; NO-ATOMIC-PIC-010-NEXT:    moveq #0, %d0
-; NO-ATOMIC-PIC-010-NEXT:    move.w %d2, %d0
-; NO-ATOMIC-PIC-010-NEXT:    move.l %d0, (4,%sp)
-; NO-ATOMIC-PIC-010-NEXT:    move.l (20,%sp), %d0
-; NO-ATOMIC-PIC-010-NEXT:    move.l %d0, (%sp)
+; NO-ATOMIC-PIC-010-NEXT: move.w	(10,%a6), %d2
+; NO-ATOMIC-PIC-010-NEXT: moveq	#0, %d0
+; NO-ATOMIC-PIC-010-NEXT: move.w	%d2, %d0
+; NO-ATOMIC-PIC-010-NEXT: move.l	%d0, (4,%sp)
+; NO-ATOMIC-PIC-010-NEXT: move.l	(12,%a6), %d0
+; NO-ATOMIC-PIC-010-NEXT: move.l	%d0, (%sp)
 ; NO-ATOMIC-PIC-010-NEXT: move.l	#__sync_fetch_and_nand_2@GOTOFF, %d0
 ; NO-ATOMIC-PIC-010-NEXT: move.l	(0,%a0,%d0), %a0
 ; NO-ATOMIC-PIC-010-NEXT: jsr	(%a0)
-; NO-ATOMIC-PIC-010-NEXT:    move.w %d2, %d0
-; NO-ATOMIC-PIC-010:    movem.l (8,%sp), %d2 | 8-byte Folded Reload
-; NO-ATOMIC-PIC-010:    adda.l #12, %sp
-; NO-ATOMIC-PIC-010:    rts
+; NO-ATOMIC-PIC-010-NEXT: move.w	%d2, %d0
+; NO-ATOMIC-PIC-010-NEXT: .cfi_remember_state
+; NO-ATOMIC-PIC-010-NEXT: movem.l	(-4,%a6), %d2                   | 8-byte Folded Reload
+; NO-ATOMIC-PIC-010-NEXT: .cfi_restore %d2
+; NO-ATOMIC-PIC-010-NEXT: unlk	%a6
+; NO-ATOMIC-PIC-010-NEXT: .cfi_def_cfa %sp, 4
+; NO-ATOMIC-PIC-010-NEXT: .cfi_restore %a6
+; NO-ATOMIC-PIC-010-NEXT: rts
+; NO-ATOMIC-PIC-010-NEXT: .cfi_restore_state
 ;
 ; ATOMIC-LABEL: atmoicrmw_nand_i16:
 ; ATOMIC:         .cfi_startproc
@@ -780,38 +856,50 @@ define i32 @atomicrmw_min_i32(i32 %val, ptr %ptr) {
 ; NO-ATOMIC-010:    rts
 ;
 ; NO-ATOMIC-PIC-000-LABEL: atomicrmw_min_i32:
-; NO-ATOMIC-PIC-000:         .cfi_startproc
-; NO-ATOMIC-PIC-000-NEXT:  | %bb.0:
-; NO-ATOMIC-PIC-000-NEXT:    suba.l #12, %sp
-; NO-ATOMIC-PIC-000-NEXT:    .cfi_def_cfa_offset 16
+; NO-ATOMIC-PIC-000-NEXT: .cfi_startproc
+; NO-ATOMIC-PIC-000-NEXT: | %bb.0:
+; NO-ATOMIC-PIC-000-NEXT: link.w	%a6, #-8
+; NO-ATOMIC-PIC-000-NEXT: .cfi_def_cfa_offset 8
+; NO-ATOMIC-PIC-000-NEXT: .cfi_offset %a6, -8
+; NO-ATOMIC-PIC-000-NEXT: .cfi_def_cfa_register %a6
 ; NO-ATOMIC-PIC-000-NEXT: lea	(0,%pc), %a0
 ; NO-ATOMIC-PIC-000-NEXT: adda.l	#_GLOBAL_OFFSET_TABLE_@GOTPCREL+4, %a0
-; NO-ATOMIC-PIC-000-NEXT:    move.l (16,%sp), %d0
-; NO-ATOMIC-PIC-000-NEXT:    move.l %d0, (4,%sp)
-; NO-ATOMIC-PIC-000-NEXT:    move.l (20,%sp), %d0
-; NO-ATOMIC-PIC-000-NEXT:    move.l %d0, (%sp)
+; NO-ATOMIC-PIC-000-NEXT: move.l	(8,%a6), %d0
+; NO-ATOMIC-PIC-000-NEXT: move.l	%d0, (4,%sp)
+; NO-ATOMIC-PIC-000-NEXT: move.l	(12,%a6), %d0
+; NO-ATOMIC-PIC-000-NEXT: move.l	%d0, (%sp)
 ; NO-ATOMIC-PIC-000-NEXT: move.l	#__sync_fetch_and_min_4@GOTOFF, %d0
 ; NO-ATOMIC-PIC-000-NEXT: move.l	(0,%a0,%d0), %a0
 ; NO-ATOMIC-PIC-000-NEXT: jsr	(%a0)
-; NO-ATOMIC-PIC-000:    adda.l #12, %sp
-; NO-ATOMIC-PIC-000:    rts
+; NO-ATOMIC-PIC-000-NEXT: .cfi_remember_state
+; NO-ATOMIC-PIC-000-NEXT: unlk	%a6
+; NO-ATOMIC-PIC-000-NEXT: .cfi_def_cfa %sp, 4
+; NO-ATOMIC-PIC-000-NEXT: .cfi_restore %a6
+; NO-ATOMIC-PIC-000-NEXT: rts
+; NO-ATOMIC-PIC-000-NEXT: .cfi_restore_state
 ;
 ; NO-ATOMIC-PIC-010-LABEL: atomicrmw_min_i32:
-; NO-ATOMIC-PIC-010:         .cfi_startproc
-; NO-ATOMIC-PIC-010-NEXT:  | %bb.0:
-; NO-ATOMIC-PIC-010-NEXT:    suba.l #12, %sp
-; NO-ATOMIC-PIC-010-NEXT:    .cfi_def_cfa_offset 16
+; NO-ATOMIC-PIC-010-NEXT: .cfi_startproc
+; NO-ATOMIC-PIC-010-NEXT: | %bb.0:
+; NO-ATOMIC-PIC-010-NEXT: link.w	%a6, #-8
+; NO-ATOMIC-PIC-010-NEXT: .cfi_def_cfa_offset 8
+; NO-ATOMIC-PIC-010-NEXT: .cfi_offset %a6, -8
+; NO-ATOMIC-PIC-010-NEXT: .cfi_def_cfa_register %a6
 ; NO-ATOMIC-PIC-010-NEXT: lea	(0,%pc), %a0
 ; NO-ATOMIC-PIC-010-NEXT: adda.l	#_GLOBAL_OFFSET_TABLE_@GOTPCREL+4, %a0
-; NO-ATOMIC-PIC-010-NEXT:    move.l (16,%sp), %d0
-; NO-ATOMIC-PIC-010-NEXT:    move.l %d0, (4,%sp)
-; NO-ATOMIC-PIC-010-NEXT:    move.l (20,%sp), %d0
-; NO-ATOMIC-PIC-010-NEXT:    move.l %d0, (%sp)
+; NO-ATOMIC-PIC-010-NEXT: move.l	(8,%a6), %d0
+; NO-ATOMIC-PIC-010-NEXT: move.l	%d0, (4,%sp)
+; NO-ATOMIC-PIC-010-NEXT: move.l	(12,%a6), %d0
+; NO-ATOMIC-PIC-010-NEXT: move.l	%d0, (%sp)
 ; NO-ATOMIC-PIC-010-NEXT: move.l	#__sync_fetch_and_min_4@GOTOFF, %d0
 ; NO-ATOMIC-PIC-010-NEXT: move.l	(0,%a0,%d0), %a0
 ; NO-ATOMIC-PIC-010-NEXT: jsr	(%a0)
-; NO-ATOMIC-PIC-010:    adda.l #12, %sp
-; NO-ATOMIC-PIC-010:    rts
+; NO-ATOMIC-PIC-010-NEXT: .cfi_remember_state
+; NO-ATOMIC-PIC-010-NEXT: unlk	%a6
+; NO-ATOMIC-PIC-010-NEXT: .cfi_def_cfa %sp, 4
+; NO-ATOMIC-PIC-010-NEXT: .cfi_restore %a6
+; NO-ATOMIC-PIC-010-NEXT: rts
+; NO-ATOMIC-PIC-010-NEXT: .cfi_restore_state
 ;
 ; ATOMIC-LABEL: atomicrmw_min_i32:
 ; ATOMIC:         .cfi_startproc
@@ -996,22 +1084,30 @@ define i64 @atomicrmw_max_i64(i64 %val, ptr %ptr) {
 ; NO-ATOMIC-010:    rts
 ;
 ; NO-ATOMIC-PIC-000-LABEL: atomicrmw_max_i64:
-; NO-ATOMIC-PIC-000:         .cfi_startproc
-; NO-ATOMIC-PIC-000-NEXT:  | %bb.0:
-; NO-ATOMIC-PIC-000-NEXT: suba.l	#60, %sp
-; NO-ATOMIC-PIC-000-NEXT: .cfi_def_cfa_offset 64
-; NO-ATOMIC-PIC-000-NEXT: movem.l	%d2-%d5/%a2-%a3, (36,%sp)       | 28-byte Folded Spill
-; NO-ATOMIC-PIC-000: lea	(0,%pc), %a3
+; NO-ATOMIC-PIC-000-NEXT: .cfi_startproc
+; NO-ATOMIC-PIC-000-NEXT: | %bb.0:
+; NO-ATOMIC-PIC-000-NEXT: link.w	%a6, #-56
+; NO-ATOMIC-PIC-000-NEXT: .cfi_def_cfa_offset 8
+; NO-ATOMIC-PIC-000-NEXT: .cfi_offset %a6, -8
+; NO-ATOMIC-PIC-000-NEXT: .cfi_def_cfa_register %a6
+; NO-ATOMIC-PIC-000-NEXT: movem.l	%d2-%d5/%a2-%a3, (-24,%a6)      | 28-byte Folded Spill
+; NO-ATOMIC-PIC-000-NEXT: .cfi_offset %d2, -32
+; NO-ATOMIC-PIC-000-NEXT: .cfi_offset %d3, -28
+; NO-ATOMIC-PIC-000-NEXT: .cfi_offset %d4, -24
+; NO-ATOMIC-PIC-000-NEXT: .cfi_offset %d5, -20
+; NO-ATOMIC-PIC-000-NEXT: .cfi_offset %a2, -16
+; NO-ATOMIC-PIC-000-NEXT: .cfi_offset %a3, -12
+; NO-ATOMIC-PIC-000-NEXT: lea	(0,%pc), %a3
 ; NO-ATOMIC-PIC-000-NEXT: adda.l	#_GLOBAL_OFFSET_TABLE_@GOTPCREL+4, %a3
-; NO-ATOMIC-PIC-000-NEXT: move.l	(72,%sp), %d3
-; NO-ATOMIC-PIC-000-NEXT:    move.l %d3, (%sp)
-; NO-ATOMIC-PIC-000-NEXT:    clr.l (4,%sp)
+; NO-ATOMIC-PIC-000-NEXT: move.l	(16,%a6), %d3
+; NO-ATOMIC-PIC-000-NEXT: move.l	%d3, (%sp)
+; NO-ATOMIC-PIC-000-NEXT: clr.l	(4,%sp)
 ; NO-ATOMIC-PIC-000-NEXT: move.l	#__atomic_load_8@GOTOFF, %d0
 ; NO-ATOMIC-PIC-000-NEXT: move.l	(0,%a3,%d0), %a0
 ; NO-ATOMIC-PIC-000-NEXT: jsr	(%a0)
-; NO-ATOMIC-PIC-000-NEXT: move.l	(68,%sp), %d4
-; NO-ATOMIC-PIC-000-NEXT: move.l	(64,%sp), %d5
-; NO-ATOMIC-PIC-000-NEXT: lea	(28,%sp), %a2
+; NO-ATOMIC-PIC-000-NEXT: move.l	(12,%a6), %d4
+; NO-ATOMIC-PIC-000-NEXT: move.l	(8,%a6), %d5
+; NO-ATOMIC-PIC-000-NEXT: lea	(-32,%a6), %a2
 ; NO-ATOMIC-PIC-000-NEXT: move.l	#__atomic_compare_exchange_8@GOTOFF, %a0
 ; NO-ATOMIC-PIC-000-NEXT: move.l	(0,%a3,%a0), %a3
 ; NO-ATOMIC-PIC-000-NEXT: subq.l	#4, %sp
@@ -1022,17 +1118,17 @@ define i64 @atomicrmw_max_i64(i64 %val, ptr %ptr) {
 ; NO-ATOMIC-PIC-000-NEXT: movem.l	%a0, (4,%sp)
 ; NO-ATOMIC-PIC-000-NEXT: movem.l	(%sp)+, %a0
 ; NO-ATOMIC-PIC-000-NEXT: rts
-; NO-ATOMIC-PIC-000-NEXT:  .LBB7_3: | %atomicrmw.start
-; NO-ATOMIC-PIC-000-NEXT:    | in Loop: Header=BB7_1 Depth=1
-; NO-ATOMIC-PIC-000-NEXT:    move.l %d1, (12,%sp)
-; NO-ATOMIC-PIC-000-NEXT:    move.l %d0, (8,%sp)
-; NO-ATOMIC-PIC-000-NEXT:    move.l #5, (20,%sp)
-; NO-ATOMIC-PIC-000-NEXT:    move.l #5, (16,%sp)
+; NO-ATOMIC-PIC-000-NEXT: .LBB7_3:                                | %atomicrmw.start
+; NO-ATOMIC-PIC-000-NEXT: |   in Loop: Header=BB7_1 Depth=1
+; NO-ATOMIC-PIC-000-NEXT: move.l	%d1, (12,%sp)
+; NO-ATOMIC-PIC-000-NEXT: move.l	%d0, (8,%sp)
+; NO-ATOMIC-PIC-000-NEXT: move.l	#5, (20,%sp)
+; NO-ATOMIC-PIC-000-NEXT: move.l	#5, (16,%sp)
 ; NO-ATOMIC-PIC-000-NEXT: jsr	(%a3)
-; NO-ATOMIC-PIC-000-NEXT:    move.b %d0, %d2
-; NO-ATOMIC-PIC-000-NEXT: move.l	(32,%sp), %d1
-; NO-ATOMIC-PIC-000-NEXT: move.l	(28,%sp), %d0
-; NO-ATOMIC-PIC-000-NEXT:    cmpi.b #0, %d2
+; NO-ATOMIC-PIC-000-NEXT: move.b	%d0, %d2
+; NO-ATOMIC-PIC-000-NEXT: move.l	(-28,%a6), %d1
+; NO-ATOMIC-PIC-000-NEXT: move.l	(-32,%a6), %d0
+; NO-ATOMIC-PIC-000-NEXT: cmpi.b	#0, %d2
 ; NO-ATOMIC-PIC-000-NEXT: beq	.Ltmp2
 ; NO-ATOMIC-PIC-000-NEXT: subq.l	#4, %sp
 ; NO-ATOMIC-PIC-000-NEXT: movem.l	%a0, -(%sp)
@@ -1043,20 +1139,20 @@ define i64 @atomicrmw_max_i64(i64 %val, ptr %ptr) {
 ; NO-ATOMIC-PIC-000-NEXT: movem.l	(%sp)+, %a0
 ; NO-ATOMIC-PIC-000-NEXT: rts
 ; NO-ATOMIC-PIC-000-NEXT: .Ltmp2:
-; NO-ATOMIC-PIC-000-NEXT:  .LBB7_1: | %atomicrmw.start
-; NO-ATOMIC-PIC-000-NEXT:    | =>This Inner Loop Header: Depth=1
-; NO-ATOMIC-PIC-000-NEXT: move.l	%d0, (28,%sp)
-; NO-ATOMIC-PIC-000-NEXT: move.l	%d1, (32,%sp)
-; NO-ATOMIC-PIC-000-NEXT:    move.l %a2, (4,%sp)
+; NO-ATOMIC-PIC-000-NEXT: .LBB7_1:                                | %atomicrmw.start
+; NO-ATOMIC-PIC-000-NEXT: | =>This Inner Loop Header: Depth=1
+; NO-ATOMIC-PIC-000-NEXT: move.l	%d0, (-32,%a6)
+; NO-ATOMIC-PIC-000-NEXT: move.l	%d1, (-28,%a6)
+; NO-ATOMIC-PIC-000-NEXT: move.l	%a2, (4,%sp)
 ; NO-ATOMIC-PIC-000-NEXT: move.l	%d3, (%sp)
-; NO-ATOMIC-PIC-000-NEXT:    move.l %d4, %d2
-; NO-ATOMIC-PIC-000-NEXT:    sub.l %d1, %d2
-; NO-ATOMIC-PIC-000-NEXT:    move.w %sr, -(%sp)
-; NO-ATOMIC-PIC-000-NEXT:    move.l %d5, %d2
-; NO-ATOMIC-PIC-000-NEXT:    move.w (%sp)+, %ccr
-; NO-ATOMIC-PIC-000-NEXT:    subx.l %d0, %d2
-; NO-ATOMIC-PIC-000-NEXT:    slt %d2
-; NO-ATOMIC-PIC-000-NEXT:    cmpi.b #0, %d2
+; NO-ATOMIC-PIC-000-NEXT: move.l	%d4, %d2
+; NO-ATOMIC-PIC-000-NEXT: sub.l	%d1, %d2
+; NO-ATOMIC-PIC-000-NEXT: move.w	%sr, -(%sp)
+; NO-ATOMIC-PIC-000-NEXT: move.l	%d5, %d2
+; NO-ATOMIC-PIC-000-NEXT: move.w	(%sp)+, %ccr
+; NO-ATOMIC-PIC-000-NEXT: subx.l	%d0, %d2
+; NO-ATOMIC-PIC-000-NEXT: slt	%d2
+; NO-ATOMIC-PIC-000-NEXT: cmpi.b	#0, %d2
 ; NO-ATOMIC-PIC-000-NEXT: beq	.Ltmp4
 ; NO-ATOMIC-PIC-000-NEXT: subq.l	#4, %sp
 ; NO-ATOMIC-PIC-000-NEXT: movem.l	%a0, -(%sp)
@@ -1067,10 +1163,10 @@ define i64 @atomicrmw_max_i64(i64 %val, ptr %ptr) {
 ; NO-ATOMIC-PIC-000-NEXT: movem.l	(%sp)+, %a0
 ; NO-ATOMIC-PIC-000-NEXT: rts
 ; NO-ATOMIC-PIC-000-NEXT: .Ltmp4:
-; NO-ATOMIC-PIC-000-NEXT:  | %bb.2: | %atomicrmw.start
-; NO-ATOMIC-PIC-000-NEXT:    | in Loop: Header=BB7_1 Depth=1
-; NO-ATOMIC-PIC-000-NEXT:    move.l %d4, %d1
-; NO-ATOMIC-PIC-000-NEXT:    move.l %d5, %d0
+; NO-ATOMIC-PIC-000-NEXT: | %bb.2:                                | %atomicrmw.start
+; NO-ATOMIC-PIC-000-NEXT: |   in Loop: Header=BB7_1 Depth=1
+; NO-ATOMIC-PIC-000-NEXT: move.l	%d4, %d1
+; NO-ATOMIC-PIC-000-NEXT: move.l	%d5, %d0
 ; NO-ATOMIC-PIC-000-NEXT: subq.l	#4, %sp
 ; NO-ATOMIC-PIC-000-NEXT: movem.l	%a0, -(%sp)
 ; NO-ATOMIC-PIC-000-NEXT: .Ltmp7:
@@ -1079,28 +1175,46 @@ define i64 @atomicrmw_max_i64(i64 %val, ptr %ptr) {
 ; NO-ATOMIC-PIC-000-NEXT: movem.l	%a0, (4,%sp)
 ; NO-ATOMIC-PIC-000-NEXT: movem.l	(%sp)+, %a0
 ; NO-ATOMIC-PIC-000-NEXT: rts
-; NO-ATOMIC-PIC-000-NEXT:  .LBB7_4: | %atomicrmw.end
-; NO-ATOMIC-PIC-000: movem.l	(36,%sp), %d2-%d5/%a2-%a3       | 28-byte Folded Reload
-; NO-ATOMIC-PIC-000: adda.l	#60, %sp
-; NO-ATOMIC-PIC-000:    rts
+; NO-ATOMIC-PIC-000-NEXT: .LBB7_4:                                | %atomicrmw.end
+; NO-ATOMIC-PIC-000-NEXT: .cfi_remember_state
+; NO-ATOMIC-PIC-000-NEXT: movem.l	(-24,%a6), %d2-%d5/%a2-%a3      | 28-byte Folded Reload
+; NO-ATOMIC-PIC-000-NEXT: .cfi_restore %d2
+; NO-ATOMIC-PIC-000-NEXT: .cfi_restore %d3
+; NO-ATOMIC-PIC-000-NEXT: .cfi_restore %d4
+; NO-ATOMIC-PIC-000-NEXT: .cfi_restore %d5
+; NO-ATOMIC-PIC-000-NEXT: .cfi_restore %a2
+; NO-ATOMIC-PIC-000-NEXT: .cfi_restore %a3
+; NO-ATOMIC-PIC-000-NEXT: unlk	%a6
+; NO-ATOMIC-PIC-000-NEXT: .cfi_def_cfa %sp, 4
+; NO-ATOMIC-PIC-000-NEXT: .cfi_restore %a6
+; NO-ATOMIC-PIC-000-NEXT: rts
+; NO-ATOMIC-PIC-000-NEXT: .cfi_restore_state
 ;
 ; NO-ATOMIC-PIC-010-LABEL: atomicrmw_max_i64:
-; NO-ATOMIC-PIC-010:         .cfi_startproc
-; NO-ATOMIC-PIC-010-NEXT:  | %bb.0:
-; NO-ATOMIC-PIC-010-NEXT: suba.l	#60, %sp
-; NO-ATOMIC-PIC-010-NEXT: .cfi_def_cfa_offset 64
-; NO-ATOMIC-PIC-010-NEXT: movem.l	%d2-%d5/%a2-%a3, (36,%sp)       | 28-byte Folded Spill
-; NO-ATOMIC-PIC-010: lea	(0,%pc), %a3
+; NO-ATOMIC-PIC-010-NEXT: .cfi_startproc
+; NO-ATOMIC-PIC-010-NEXT: | %bb.0:
+; NO-ATOMIC-PIC-010-NEXT: link.w	%a6, #-56
+; NO-ATOMIC-PIC-010-NEXT: .cfi_def_cfa_offset 8
+; NO-ATOMIC-PIC-010-NEXT: .cfi_offset %a6, -8
+; NO-ATOMIC-PIC-010-NEXT: .cfi_def_cfa_register %a6
+; NO-ATOMIC-PIC-010-NEXT: movem.l	%d2-%d5/%a2-%a3, (-24,%a6)      | 28-byte Folded Spill
+; NO-ATOMIC-PIC-010-NEXT: .cfi_offset %d2, -32
+; NO-ATOMIC-PIC-010-NEXT: .cfi_offset %d3, -28
+; NO-ATOMIC-PIC-010-NEXT: .cfi_offset %d4, -24
+; NO-ATOMIC-PIC-010-NEXT: .cfi_offset %d5, -20
+; NO-ATOMIC-PIC-010-NEXT: .cfi_offset %a2, -16
+; NO-ATOMIC-PIC-010-NEXT: .cfi_offset %a3, -12
+; NO-ATOMIC-PIC-010-NEXT: lea	(0,%pc), %a3
 ; NO-ATOMIC-PIC-010-NEXT: adda.l	#_GLOBAL_OFFSET_TABLE_@GOTPCREL+4, %a3
-; NO-ATOMIC-PIC-010-NEXT: move.l	(72,%sp), %d3
-; NO-ATOMIC-PIC-010-NEXT:    move.l %d3, (%sp)
-; NO-ATOMIC-PIC-010-NEXT:    clr.l (4,%sp)
+; NO-ATOMIC-PIC-010-NEXT: move.l	(16,%a6), %d3
+; NO-ATOMIC-PIC-010-NEXT: move.l	%d3, (%sp)
+; NO-ATOMIC-PIC-010-NEXT: clr.l	(4,%sp)
 ; NO-ATOMIC-PIC-010-NEXT: move.l	#__atomic_load_8@GOTOFF, %d0
 ; NO-ATOMIC-PIC-010-NEXT: move.l	(0,%a3,%d0), %a0
 ; NO-ATOMIC-PIC-010-NEXT: jsr	(%a0)
-; NO-ATOMIC-PIC-010-NEXT: move.l	(68,%sp), %d4
-; NO-ATOMIC-PIC-010-NEXT: move.l	(64,%sp), %d5
-; NO-ATOMIC-PIC-010-NEXT: lea	(28,%sp), %a2
+; NO-ATOMIC-PIC-010-NEXT: move.l	(12,%a6), %d4
+; NO-ATOMIC-PIC-010-NEXT: move.l	(8,%a6), %d5
+; NO-ATOMIC-PIC-010-NEXT: lea	(-32,%a6), %a2
 ; NO-ATOMIC-PIC-010-NEXT: move.l	#__atomic_compare_exchange_8@GOTOFF, %a0
 ; NO-ATOMIC-PIC-010-NEXT: move.l	(0,%a3,%a0), %a3
 ; NO-ATOMIC-PIC-010-NEXT: subq.l	#4, %sp
@@ -1111,17 +1225,17 @@ define i64 @atomicrmw_max_i64(i64 %val, ptr %ptr) {
 ; NO-ATOMIC-PIC-010-NEXT: movem.l	%a0, (4,%sp)
 ; NO-ATOMIC-PIC-010-NEXT: movem.l	(%sp)+, %a0
 ; NO-ATOMIC-PIC-010-NEXT: rts
-; NO-ATOMIC-PIC-010-NEXT:  .LBB7_3: | %atomicrmw.start
-; NO-ATOMIC-PIC-010-NEXT:    | in Loop: Header=BB7_1 Depth=1
-; NO-ATOMIC-PIC-010-NEXT:    move.l %d1, (12,%sp)
-; NO-ATOMIC-PIC-010-NEXT:    move.l %d0, (8,%sp)
-; NO-ATOMIC-PIC-010-NEXT:    move.l #5, (20,%sp)
-; NO-ATOMIC-PIC-010-NEXT:    move.l #5, (16,%sp)
+; NO-ATOMIC-PIC-010-NEXT: .LBB7_3:                                | %atomicrmw.start
+; NO-ATOMIC-PIC-010-NEXT: |   in Loop: Header=BB7_1 Depth=1
+; NO-ATOMIC-PIC-010-NEXT: move.l	%d1, (12,%sp)
+; NO-ATOMIC-PIC-010-NEXT: move.l	%d0, (8,%sp)
+; NO-ATOMIC-PIC-010-NEXT: move.l	#5, (20,%sp)
+; NO-ATOMIC-PIC-010-NEXT: move.l	#5, (16,%sp)
 ; NO-ATOMIC-PIC-010-NEXT: jsr	(%a3)
-; NO-ATOMIC-PIC-010-NEXT:    move.b %d0, %d2
-; NO-ATOMIC-PIC-010-NEXT: move.l	(32,%sp), %d1
-; NO-ATOMIC-PIC-010-NEXT: move.l	(28,%sp), %d0
-; NO-ATOMIC-PIC-010-NEXT:    cmpi.b #0, %d2
+; NO-ATOMIC-PIC-010-NEXT: move.b	%d0, %d2
+; NO-ATOMIC-PIC-010-NEXT: move.l	(-28,%a6), %d1
+; NO-ATOMIC-PIC-010-NEXT: move.l	(-32,%a6), %d0
+; NO-ATOMIC-PIC-010-NEXT: cmpi.b	#0, %d2
 ; NO-ATOMIC-PIC-010-NEXT: beq	.Ltmp2
 ; NO-ATOMIC-PIC-010-NEXT: subq.l	#4, %sp
 ; NO-ATOMIC-PIC-010-NEXT: movem.l	%a0, -(%sp)
@@ -1132,20 +1246,20 @@ define i64 @atomicrmw_max_i64(i64 %val, ptr %ptr) {
 ; NO-ATOMIC-PIC-010-NEXT: movem.l	(%sp)+, %a0
 ; NO-ATOMIC-PIC-010-NEXT: rts
 ; NO-ATOMIC-PIC-010-NEXT: .Ltmp2:
-; NO-ATOMIC-PIC-010-NEXT:  .LBB7_1: | %atomicrmw.start
-; NO-ATOMIC-PIC-010-NEXT:    | =>This Inner Loop Header: Depth=1
-; NO-ATOMIC-PIC-010-NEXT: move.l	%d0, (28,%sp)
-; NO-ATOMIC-PIC-010-NEXT: move.l	%d1, (32,%sp)
-; NO-ATOMIC-PIC-010-NEXT:    move.l %a2, (4,%sp)
+; NO-ATOMIC-PIC-010-NEXT: .LBB7_1:                                | %atomicrmw.start
+; NO-ATOMIC-PIC-010-NEXT: | =>This Inner Loop Header: Depth=1
+; NO-ATOMIC-PIC-010-NEXT: move.l	%d0, (-32,%a6)
+; NO-ATOMIC-PIC-010-NEXT: move.l	%d1, (-28,%a6)
+; NO-ATOMIC-PIC-010-NEXT: move.l	%a2, (4,%sp)
 ; NO-ATOMIC-PIC-010-NEXT: move.l	%d3, (%sp)
-; NO-ATOMIC-PIC-010-NEXT:    move.l %d4, %d2
-; NO-ATOMIC-PIC-010-NEXT:    sub.l %d1, %d2
-; NO-ATOMIC-PIC-010-NEXT:    move.w %ccr, -(%sp)
-; NO-ATOMIC-PIC-010-NEXT:    move.l %d5, %d2
-; NO-ATOMIC-PIC-010-NEXT:    move.w (%sp)+, %ccr
-; NO-ATOMIC-PIC-010-NEXT:    subx.l %d0, %d2
-; NO-ATOMIC-PIC-010-NEXT:    slt %d2
-; NO-ATOMIC-PIC-010-NEXT:    cmpi.b #0, %d2
+; NO-ATOMIC-PIC-010-NEXT: move.l	%d4, %d2
+; NO-ATOMIC-PIC-010-NEXT: sub.l	%d1, %d2
+; NO-ATOMIC-PIC-010-NEXT: move.w	%ccr, -(%sp)
+; NO-ATOMIC-PIC-010-NEXT: move.l	%d5, %d2
+; NO-ATOMIC-PIC-010-NEXT: move.w	(%sp)+, %ccr
+; NO-ATOMIC-PIC-010-NEXT: subx.l	%d0, %d2
+; NO-ATOMIC-PIC-010-NEXT: slt	%d2
+; NO-ATOMIC-PIC-010-NEXT: cmpi.b	#0, %d2
 ; NO-ATOMIC-PIC-010-NEXT: beq	.Ltmp4
 ; NO-ATOMIC-PIC-010-NEXT: subq.l	#4, %sp
 ; NO-ATOMIC-PIC-010-NEXT: movem.l	%a0, -(%sp)
@@ -1156,10 +1270,10 @@ define i64 @atomicrmw_max_i64(i64 %val, ptr %ptr) {
 ; NO-ATOMIC-PIC-010-NEXT: movem.l	(%sp)+, %a0
 ; NO-ATOMIC-PIC-010-NEXT: rts
 ; NO-ATOMIC-PIC-010-NEXT: .Ltmp4:
-; NO-ATOMIC-PIC-010-NEXT:  | %bb.2: | %atomicrmw.start
-; NO-ATOMIC-PIC-010-NEXT:    | in Loop: Header=BB7_1 Depth=1
-; NO-ATOMIC-PIC-010-NEXT:    move.l %d4, %d1
-; NO-ATOMIC-PIC-010-NEXT:    move.l %d5, %d0
+; NO-ATOMIC-PIC-010-NEXT: | %bb.2:                                | %atomicrmw.start
+; NO-ATOMIC-PIC-010-NEXT: |   in Loop: Header=BB7_1 Depth=1
+; NO-ATOMIC-PIC-010-NEXT: move.l	%d4, %d1
+; NO-ATOMIC-PIC-010-NEXT: move.l	%d5, %d0
 ; NO-ATOMIC-PIC-010-NEXT: subq.l	#4, %sp
 ; NO-ATOMIC-PIC-010-NEXT: movem.l	%a0, -(%sp)
 ; NO-ATOMIC-PIC-010-NEXT: .Ltmp7:
@@ -1168,10 +1282,20 @@ define i64 @atomicrmw_max_i64(i64 %val, ptr %ptr) {
 ; NO-ATOMIC-PIC-010-NEXT: movem.l	%a0, (4,%sp)
 ; NO-ATOMIC-PIC-010-NEXT: movem.l	(%sp)+, %a0
 ; NO-ATOMIC-PIC-010-NEXT: rts
-; NO-ATOMIC-PIC-010-NEXT:  .LBB7_4: | %atomicrmw.end
-; NO-ATOMIC-PIC-010: movem.l	(36,%sp), %d2-%d5/%a2-%a3       | 28-byte Folded Reload
-; NO-ATOMIC-PIC-010: adda.l	#60, %sp
-; NO-ATOMIC-PIC-010:    rts
+; NO-ATOMIC-PIC-010-NEXT: .LBB7_4:                                | %atomicrmw.end
+; NO-ATOMIC-PIC-010-NEXT: .cfi_remember_state
+; NO-ATOMIC-PIC-010-NEXT: movem.l	(-24,%a6), %d2-%d5/%a2-%a3      | 28-byte Folded Reload
+; NO-ATOMIC-PIC-010-NEXT: .cfi_restore %d2
+; NO-ATOMIC-PIC-010-NEXT: .cfi_restore %d3
+; NO-ATOMIC-PIC-010-NEXT: .cfi_restore %d4
+; NO-ATOMIC-PIC-010-NEXT: .cfi_restore %d5
+; NO-ATOMIC-PIC-010-NEXT: .cfi_restore %a2
+; NO-ATOMIC-PIC-010-NEXT: .cfi_restore %a3
+; NO-ATOMIC-PIC-010-NEXT: unlk	%a6
+; NO-ATOMIC-PIC-010-NEXT: .cfi_def_cfa %sp, 4
+; NO-ATOMIC-PIC-010-NEXT: .cfi_restore %a6
+; NO-ATOMIC-PIC-010-NEXT: rts
+; NO-ATOMIC-PIC-010-NEXT: .cfi_restore_state
 ;
 ; ATOMIC-LABEL: atomicrmw_max_i64:
 ; ATOMIC:         .cfi_startproc
@@ -1308,40 +1432,52 @@ define i8 @atomicrmw_i8_umin(i8 %val, ptr %ptr) {
 ; NO-ATOMIC-010:    rts
 ;
 ; NO-ATOMIC-PIC-000-LABEL: atomicrmw_i8_umin:
-; NO-ATOMIC-PIC-000:         .cfi_startproc
-; NO-ATOMIC-PIC-000-NEXT:  | %bb.0:
-; NO-ATOMIC-PIC-000-NEXT:    suba.l #12, %sp
-; NO-ATOMIC-PIC-000-NEXT:    .cfi_def_cfa_offset 16
+; NO-ATOMIC-PIC-000-NEXT: .cfi_startproc
+; NO-ATOMIC-PIC-000-NEXT: | %bb.0:
+; NO-ATOMIC-PIC-000-NEXT: link.w	%a6, #-8
+; NO-ATOMIC-PIC-000-NEXT: .cfi_def_cfa_offset 8
+; NO-ATOMIC-PIC-000-NEXT: .cfi_offset %a6, -8
+; NO-ATOMIC-PIC-000-NEXT: .cfi_def_cfa_register %a6
 ; NO-ATOMIC-PIC-000-NEXT: lea	(0,%pc), %a0
 ; NO-ATOMIC-PIC-000-NEXT: adda.l	#_GLOBAL_OFFSET_TABLE_@GOTPCREL+4, %a0
-; NO-ATOMIC-PIC-000-NEXT:    moveq #0, %d0
-; NO-ATOMIC-PIC-000-NEXT:    move.b (19,%sp), %d0
-; NO-ATOMIC-PIC-000-NEXT:    move.l %d0, (4,%sp)
-; NO-ATOMIC-PIC-000-NEXT:    move.l (20,%sp), %d0
-; NO-ATOMIC-PIC-000-NEXT:    move.l %d0, (%sp)
+; NO-ATOMIC-PIC-000-NEXT: moveq	#0, %d0
+; NO-ATOMIC-PIC-000-NEXT: move.b	(11,%a6), %d0
+; NO-ATOMIC-PIC-000-NEXT: move.l	%d0, (4,%sp)
+; NO-ATOMIC-PIC-000-NEXT: move.l	(12,%a6), %d0
+; NO-ATOMIC-PIC-000-NEXT: move.l	%d0, (%sp)
 ; NO-ATOMIC-PIC-000-NEXT: move.l	#__sync_fetch_and_umin_1@GOTOFF, %d0
 ; NO-ATOMIC-PIC-000-NEXT: move.l	(0,%a0,%d0), %a0
 ; NO-ATOMIC-PIC-000-NEXT: jsr	(%a0)
-; NO-ATOMIC-PIC-000:    adda.l #12, %sp
-; NO-ATOMIC-PIC-000:    rts
+; NO-ATOMIC-PIC-000-NEXT: .cfi_remember_state
+; NO-ATOMIC-PIC-000-NEXT: unlk	%a6
+; NO-ATOMIC-PIC-000-NEXT: .cfi_def_cfa %sp, 4
+; NO-ATOMIC-PIC-000-NEXT: .cfi_restore %a6
+; NO-ATOMIC-PIC-000-NEXT: rts
+; NO-ATOMIC-PIC-000-NEXT: .cfi_restore_state
 ;
 ; NO-ATOMIC-PIC-010-LABEL: atomicrmw_i8_umin:
-; NO-ATOMIC-PIC-010:         .cfi_startproc
-; NO-ATOMIC-PIC-010-NEXT:  | %bb.0:
-; NO-ATOMIC-PIC-010-NEXT:    suba.l #12, %sp
-; NO-ATOMIC-PIC-010-NEXT:    .cfi_def_cfa_offset 16
+; NO-ATOMIC-PIC-010-NEXT: .cfi_startproc
+; NO-ATOMIC-PIC-010-NEXT: | %bb.0:
+; NO-ATOMIC-PIC-010-NEXT: link.w	%a6, #-8
+; NO-ATOMIC-PIC-010-NEXT: .cfi_def_cfa_offset 8
+; NO-ATOMIC-PIC-010-NEXT: .cfi_offset %a6, -8
+; NO-ATOMIC-PIC-010-NEXT: .cfi_def_cfa_register %a6
 ; NO-ATOMIC-PIC-010-NEXT: lea	(0,%pc), %a0
 ; NO-ATOMIC-PIC-010-NEXT: adda.l	#_GLOBAL_OFFSET_TABLE_@GOTPCREL+4, %a0
-; NO-ATOMIC-PIC-010-NEXT:    moveq #0, %d0
-; NO-ATOMIC-PIC-010-NEXT:    move.b (19,%sp), %d0
-; NO-ATOMIC-PIC-010-NEXT:    move.l %d0, (4,%sp)
-; NO-ATOMIC-PIC-010-NEXT:    move.l (20,%sp), %d0
-; NO-ATOMIC-PIC-010-NEXT:    move.l %d0, (%sp)
+; NO-ATOMIC-PIC-010-NEXT: moveq	#0, %d0
+; NO-ATOMIC-PIC-010-NEXT: move.b	(11,%a6), %d0
+; NO-ATOMIC-PIC-010-NEXT: move.l	%d0, (4,%sp)
+; NO-ATOMIC-PIC-010-NEXT: move.l	(12,%a6), %d0
+; NO-ATOMIC-PIC-010-NEXT: move.l	%d0, (%sp)
 ; NO-ATOMIC-PIC-010-NEXT: move.l	#__sync_fetch_and_umin_1@GOTOFF, %d0
 ; NO-ATOMIC-PIC-010-NEXT: move.l	(0,%a0,%d0), %a0
 ; NO-ATOMIC-PIC-010-NEXT: jsr	(%a0)
-; NO-ATOMIC-PIC-010:    adda.l #12, %sp
-; NO-ATOMIC-PIC-010:    rts
+; NO-ATOMIC-PIC-010-NEXT: .cfi_remember_state
+; NO-ATOMIC-PIC-010-NEXT: unlk	%a6
+; NO-ATOMIC-PIC-010-NEXT: .cfi_def_cfa %sp, 4
+; NO-ATOMIC-PIC-010-NEXT: .cfi_restore %a6
+; NO-ATOMIC-PIC-010-NEXT: rts
+; NO-ATOMIC-PIC-010-NEXT: .cfi_restore_state
 ;
 ; ATOMIC-LABEL: atomicrmw_i8_umin:
 ; ATOMIC:         .cfi_startproc
@@ -1452,40 +1588,52 @@ define i16 @atomicrmw_umax_i16(i16 %val, ptr %ptr) {
 ; NO-ATOMIC-010:    rts
 ;
 ; NO-ATOMIC-PIC-000-LABEL: atomicrmw_umax_i16:
-; NO-ATOMIC-PIC-000:         .cfi_startproc
-; NO-ATOMIC-PIC-000-NEXT:  | %bb.0:
-; NO-ATOMIC-PIC-000-NEXT:    suba.l #12, %sp
-; NO-ATOMIC-PIC-000-NEXT:    .cfi_def_cfa_offset 16
+; NO-ATOMIC-PIC-000-NEXT: .cfi_startproc
+; NO-ATOMIC-PIC-000-NEXT: | %bb.0:
+; NO-ATOMIC-PIC-000-NEXT: link.w	%a6, #-8
+; NO-ATOMIC-PIC-000-NEXT: .cfi_def_cfa_offset 8
+; NO-ATOMIC-PIC-000-NEXT: .cfi_offset %a6, -8
+; NO-ATOMIC-PIC-000-NEXT: .cfi_def_cfa_register %a6
 ; NO-ATOMIC-PIC-000-NEXT: lea	(0,%pc), %a0
 ; NO-ATOMIC-PIC-000-NEXT: adda.l	#_GLOBAL_OFFSET_TABLE_@GOTPCREL+4, %a0
-; NO-ATOMIC-PIC-000-NEXT:    moveq #0, %d0
-; NO-ATOMIC-PIC-000-NEXT:    move.w (18,%sp), %d0
-; NO-ATOMIC-PIC-000-NEXT:    move.l %d0, (4,%sp)
-; NO-ATOMIC-PIC-000-NEXT:    move.l (20,%sp), %d0
-; NO-ATOMIC-PIC-000-NEXT:    move.l %d0, (%sp)
+; NO-ATOMIC-PIC-000-NEXT: moveq	#0, %d0
+; NO-ATOMIC-PIC-000-NEXT: move.w	(10,%a6), %d0
+; NO-ATOMIC-PIC-000-NEXT: move.l	%d0, (4,%sp)
+; NO-ATOMIC-PIC-000-NEXT: move.l	(12,%a6), %d0
+; NO-ATOMIC-PIC-000-NEXT: move.l	%d0, (%sp)
 ; NO-ATOMIC-PIC-000-NEXT: move.l	#__sync_fetch_and_umax_2@GOTOFF, %d0
 ; NO-ATOMIC-PIC-000-NEXT: move.l	(0,%a0,%d0), %a0
 ; NO-ATOMIC-PIC-000-NEXT: jsr	(%a0)
-; NO-ATOMIC-PIC-000:    adda.l #12, %sp
-; NO-ATOMIC-PIC-000:    rts
+; NO-ATOMIC-PIC-000-NEXT: .cfi_remember_state
+; NO-ATOMIC-PIC-000-NEXT: unlk	%a6
+; NO-ATOMIC-PIC-000-NEXT: .cfi_def_cfa %sp, 4
+; NO-ATOMIC-PIC-000-NEXT: .cfi_restore %a6
+; NO-ATOMIC-PIC-000-NEXT: rts
+; NO-ATOMIC-PIC-000-NEXT: .cfi_restore_state
 ;
 ; NO-ATOMIC-PIC-010-LABEL: atomicrmw_umax_i16:
-; NO-ATOMIC-PIC-010:         .cfi_startproc
-; NO-ATOMIC-PIC-010-NEXT:  | %bb.0:
-; NO-ATOMIC-PIC-010-NEXT:    suba.l #12, %sp
-; NO-ATOMIC-PIC-010-NEXT:    .cfi_def_cfa_offset 16
+; NO-ATOMIC-PIC-010-NEXT: .cfi_startproc
+; NO-ATOMIC-PIC-010-NEXT: | %bb.0:
+; NO-ATOMIC-PIC-010-NEXT: link.w	%a6, #-8
+; NO-ATOMIC-PIC-010-NEXT: .cfi_def_cfa_offset 8
+; NO-ATOMIC-PIC-010-NEXT: .cfi_offset %a6, -8
+; NO-ATOMIC-PIC-010-NEXT: .cfi_def_cfa_register %a6
 ; NO-ATOMIC-PIC-010-NEXT: lea	(0,%pc), %a0
 ; NO-ATOMIC-PIC-010-NEXT: adda.l	#_GLOBAL_OFFSET_TABLE_@GOTPCREL+4, %a0
-; NO-ATOMIC-PIC-010-NEXT:    moveq #0, %d0
-; NO-ATOMIC-PIC-010-NEXT:    move.w (18,%sp), %d0
-; NO-ATOMIC-PIC-010-NEXT:    move.l %d0, (4,%sp)
-; NO-ATOMIC-PIC-010-NEXT:    move.l (20,%sp), %d0
-; NO-ATOMIC-PIC-010-NEXT:    move.l %d0, (%sp)
+; NO-ATOMIC-PIC-010-NEXT: moveq	#0, %d0
+; NO-ATOMIC-PIC-010-NEXT: move.w	(10,%a6), %d0
+; NO-ATOMIC-PIC-010-NEXT: move.l	%d0, (4,%sp)
+; NO-ATOMIC-PIC-010-NEXT: move.l	(12,%a6), %d0
+; NO-ATOMIC-PIC-010-NEXT: move.l	%d0, (%sp)
 ; NO-ATOMIC-PIC-010-NEXT: move.l	#__sync_fetch_and_umax_2@GOTOFF, %d0
 ; NO-ATOMIC-PIC-010-NEXT: move.l	(0,%a0,%d0), %a0
 ; NO-ATOMIC-PIC-010-NEXT: jsr	(%a0)
-; NO-ATOMIC-PIC-010:    adda.l #12, %sp
-; NO-ATOMIC-PIC-010:    rts
+; NO-ATOMIC-PIC-010-NEXT: .cfi_remember_state
+; NO-ATOMIC-PIC-010-NEXT: unlk	%a6
+; NO-ATOMIC-PIC-010-NEXT: .cfi_def_cfa %sp, 4
+; NO-ATOMIC-PIC-010-NEXT: .cfi_restore %a6
+; NO-ATOMIC-PIC-010-NEXT: rts
+; NO-ATOMIC-PIC-010-NEXT: .cfi_restore_state
 ;
 ; ATOMIC-LABEL: atomicrmw_umax_i16:
 ; ATOMIC:         .cfi_startproc
@@ -1596,40 +1744,52 @@ define i16 @atomicrmw_xchg_i16(i16 %val, ptr %ptr) {
 ; NO-ATOMIC-010:    rts
 ;
 ; NO-ATOMIC-PIC-000-LABEL: atomicrmw_xchg_i16:
-; NO-ATOMIC-PIC-000:         .cfi_startproc
-; NO-ATOMIC-PIC-000-NEXT:  | %bb.0: | %entry
-; NO-ATOMIC-PIC-000-NEXT:    suba.l #12, %sp
-; NO-ATOMIC-PIC-000-NEXT:    .cfi_def_cfa_offset 16
+; NO-ATOMIC-PIC-000-NEXT: .cfi_startproc
+; NO-ATOMIC-PIC-000-NEXT: | %bb.0:                                | %entry
+; NO-ATOMIC-PIC-000-NEXT: link.w	%a6, #-8
+; NO-ATOMIC-PIC-000-NEXT: .cfi_def_cfa_offset 8
+; NO-ATOMIC-PIC-000-NEXT: .cfi_offset %a6, -8
+; NO-ATOMIC-PIC-000-NEXT: .cfi_def_cfa_register %a6
 ; NO-ATOMIC-PIC-000-NEXT: lea	(0,%pc), %a0
 ; NO-ATOMIC-PIC-000-NEXT: adda.l	#_GLOBAL_OFFSET_TABLE_@GOTPCREL+4, %a0
-; NO-ATOMIC-PIC-000-NEXT:    moveq #0, %d0
-; NO-ATOMIC-PIC-000-NEXT:    move.w (18,%sp), %d0
-; NO-ATOMIC-PIC-000-NEXT:    move.l %d0, (4,%sp)
-; NO-ATOMIC-PIC-000-NEXT:    move.l (20,%sp), %d0
-; NO-ATOMIC-PIC-000-NEXT:    move.l %d0, (%sp)
+; NO-ATOMIC-PIC-000-NEXT: moveq	#0, %d0
+; NO-ATOMIC-PIC-000-NEXT: move.w	(10,%a6), %d0
+; NO-ATOMIC-PIC-000-NEXT: move.l	%d0, (4,%sp)
+; NO-ATOMIC-PIC-000-NEXT: move.l	(12,%a6), %d0
+; NO-ATOMIC-PIC-000-NEXT: move.l	%d0, (%sp)
 ; NO-ATOMIC-PIC-000-NEXT: move.l	#__sync_lock_test_and_set_2@GOTOFF, %d0
 ; NO-ATOMIC-PIC-000-NEXT: move.l	(0,%a0,%d0), %a0
 ; NO-ATOMIC-PIC-000-NEXT: jsr	(%a0)
-; NO-ATOMIC-PIC-000:    adda.l #12, %sp
-; NO-ATOMIC-PIC-000:    rts
+; NO-ATOMIC-PIC-000-NEXT: .cfi_remember_state
+; NO-ATOMIC-PIC-000-NEXT: unlk	%a6
+; NO-ATOMIC-PIC-000-NEXT: .cfi_def_cfa %sp, 4
+; NO-ATOMIC-PIC-000-NEXT: .cfi_restore %a6
+; NO-ATOMIC-PIC-000-NEXT: rts
+; NO-ATOMIC-PIC-000-NEXT: .cfi_restore_state
 ;
 ; NO-ATOMIC-PIC-010-LABEL: atomicrmw_xchg_i16:
-; NO-ATOMIC-PIC-010:         .cfi_startproc
-; NO-ATOMIC-PIC-010-NEXT:  | %bb.0: | %entry
-; NO-ATOMIC-PIC-010-NEXT:    suba.l #12, %sp
-; NO-ATOMIC-PIC-010-NEXT:    .cfi_def_cfa_offset 16
+; NO-ATOMIC-PIC-010-NEXT: .cfi_startproc
+; NO-ATOMIC-PIC-010-NEXT: | %bb.0:                                | %entry
+; NO-ATOMIC-PIC-010-NEXT: link.w	%a6, #-8
+; NO-ATOMIC-PIC-010-NEXT: .cfi_def_cfa_offset 8
+; NO-ATOMIC-PIC-010-NEXT: .cfi_offset %a6, -8
+; NO-ATOMIC-PIC-010-NEXT: .cfi_def_cfa_register %a6
 ; NO-ATOMIC-PIC-010-NEXT: lea	(0,%pc), %a0
 ; NO-ATOMIC-PIC-010-NEXT: adda.l	#_GLOBAL_OFFSET_TABLE_@GOTPCREL+4, %a0
-; NO-ATOMIC-PIC-010-NEXT:    moveq #0, %d0
-; NO-ATOMIC-PIC-010-NEXT:    move.w (18,%sp), %d0
-; NO-ATOMIC-PIC-010-NEXT:    move.l %d0, (4,%sp)
-; NO-ATOMIC-PIC-010-NEXT:    move.l (20,%sp), %d0
-; NO-ATOMIC-PIC-010-NEXT:    move.l %d0, (%sp)
+; NO-ATOMIC-PIC-010-NEXT: moveq	#0, %d0
+; NO-ATOMIC-PIC-010-NEXT: move.w	(10,%a6), %d0
+; NO-ATOMIC-PIC-010-NEXT: move.l	%d0, (4,%sp)
+; NO-ATOMIC-PIC-010-NEXT: move.l	(12,%a6), %d0
+; NO-ATOMIC-PIC-010-NEXT: move.l	%d0, (%sp)
 ; NO-ATOMIC-PIC-010-NEXT: move.l	#__sync_lock_test_and_set_2@GOTOFF, %d0
 ; NO-ATOMIC-PIC-010-NEXT: move.l	(0,%a0,%d0), %a0
 ; NO-ATOMIC-PIC-010-NEXT: jsr	(%a0)
-; NO-ATOMIC-PIC-010:    adda.l #12, %sp
-; NO-ATOMIC-PIC-010:    rts
+; NO-ATOMIC-PIC-010-NEXT: .cfi_remember_state
+; NO-ATOMIC-PIC-010-NEXT: unlk	%a6
+; NO-ATOMIC-PIC-010-NEXT: .cfi_def_cfa %sp, 4
+; NO-ATOMIC-PIC-010-NEXT: .cfi_restore %a6
+; NO-ATOMIC-PIC-010-NEXT: rts
+; NO-ATOMIC-PIC-010-NEXT: .cfi_restore_state
 ;
 ; ATOMIC-LABEL: atomicrmw_xchg_i16:
 ; ATOMIC:         .cfi_startproc
@@ -1715,38 +1875,50 @@ define i32 @atomicrmw_xchg_i32(i32 %val, ptr %ptr) {
 ; NO-ATOMIC-010:    rts
 ;
 ; NO-ATOMIC-PIC-000-LABEL: atomicrmw_xchg_i32:
-; NO-ATOMIC-PIC-000:         .cfi_startproc
-; NO-ATOMIC-PIC-000-NEXT:  | %bb.0: | %entry
-; NO-ATOMIC-PIC-000-NEXT:    suba.l #12, %sp
-; NO-ATOMIC-PIC-000-NEXT:    .cfi_def_cfa_offset 16
+; NO-ATOMIC-PIC-000-NEXT: .cfi_startproc
+; NO-ATOMIC-PIC-000-NEXT: | %bb.0:                                | %entry
+; NO-ATOMIC-PIC-000-NEXT: link.w	%a6, #-8
+; NO-ATOMIC-PIC-000-NEXT: .cfi_def_cfa_offset 8
+; NO-ATOMIC-PIC-000-NEXT: .cfi_offset %a6, -8
+; NO-ATOMIC-PIC-000-NEXT: .cfi_def_cfa_register %a6
 ; NO-ATOMIC-PIC-000-NEXT: lea	(0,%pc), %a0
 ; NO-ATOMIC-PIC-000-NEXT: adda.l	#_GLOBAL_OFFSET_TABLE_@GOTPCREL+4, %a0
-; NO-ATOMIC-PIC-000-NEXT:    move.l (16,%sp), %d0
-; NO-ATOMIC-PIC-000-NEXT:    move.l %d0, (4,%sp)
-; NO-ATOMIC-PIC-000-NEXT:    move.l (20,%sp), %d0
-; NO-ATOMIC-PIC-000-NEXT:    move.l %d0, (%sp)
+; NO-ATOMIC-PIC-000-NEXT: move.l	(8,%a6), %d0
+; NO-ATOMIC-PIC-000-NEXT: move.l	%d0, (4,%sp)
+; NO-ATOMIC-PIC-000-NEXT: move.l	(12,%a6), %d0
+; NO-ATOMIC-PIC-000-NEXT: move.l	%d0, (%sp)
 ; NO-ATOMIC-PIC-000-NEXT: move.l	#__sync_lock_test_and_set_4@GOTOFF, %d0
 ; NO-ATOMIC-PIC-000-NEXT: move.l	(0,%a0,%d0), %a0
 ; NO-ATOMIC-PIC-000-NEXT: jsr	(%a0)
-; NO-ATOMIC-PIC-000:    adda.l #12, %sp
-; NO-ATOMIC-PIC-000:    rts
+; NO-ATOMIC-PIC-000-NEXT: .cfi_remember_state
+; NO-ATOMIC-PIC-000-NEXT: unlk	%a6
+; NO-ATOMIC-PIC-000-NEXT: .cfi_def_cfa %sp, 4
+; NO-ATOMIC-PIC-000-NEXT: .cfi_restore %a6
+; NO-ATOMIC-PIC-000-NEXT: rts
+; NO-ATOMIC-PIC-000-NEXT: .cfi_restore_state
 ;
 ; NO-ATOMIC-PIC-010-LABEL: atomicrmw_xchg_i32:
-; NO-ATOMIC-PIC-010:         .cfi_startproc
-; NO-ATOMIC-PIC-010-NEXT:  | %bb.0: | %entry
-; NO-ATOMIC-PIC-010-NEXT:    suba.l #12, %sp
-; NO-ATOMIC-PIC-010-NEXT:    .cfi_def_cfa_offset 16
+; NO-ATOMIC-PIC-010-NEXT: .cfi_startproc
+; NO-ATOMIC-PIC-010-NEXT: | %bb.0:                                | %entry
+; NO-ATOMIC-PIC-010-NEXT: link.w	%a6, #-8
+; NO-ATOMIC-PIC-010-NEXT: .cfi_def_cfa_offset 8
+; NO-ATOMIC-PIC-010-NEXT: .cfi_offset %a6, -8
+; NO-ATOMIC-PIC-010-NEXT: .cfi_def_cfa_register %a6
 ; NO-ATOMIC-PIC-010-NEXT: lea	(0,%pc), %a0
 ; NO-ATOMIC-PIC-010-NEXT: adda.l	#_GLOBAL_OFFSET_TABLE_@GOTPCREL+4, %a0
-; NO-ATOMIC-PIC-010-NEXT:    move.l (16,%sp), %d0
-; NO-ATOMIC-PIC-010-NEXT:    move.l %d0, (4,%sp)
-; NO-ATOMIC-PIC-010-NEXT:    move.l (20,%sp), %d0
-; NO-ATOMIC-PIC-010-NEXT:    move.l %d0, (%sp)
+; NO-ATOMIC-PIC-010-NEXT: move.l	(8,%a6), %d0
+; NO-ATOMIC-PIC-010-NEXT: move.l	%d0, (4,%sp)
+; NO-ATOMIC-PIC-010-NEXT: move.l	(12,%a6), %d0
+; NO-ATOMIC-PIC-010-NEXT: move.l	%d0, (%sp)
 ; NO-ATOMIC-PIC-010-NEXT: move.l	#__sync_lock_test_and_set_4@GOTOFF, %d0
 ; NO-ATOMIC-PIC-010-NEXT: move.l	(0,%a0,%d0), %a0
 ; NO-ATOMIC-PIC-010-NEXT: jsr	(%a0)
-; NO-ATOMIC-PIC-010:    adda.l #12, %sp
-; NO-ATOMIC-PIC-010:    rts
+; NO-ATOMIC-PIC-010-NEXT: .cfi_remember_state
+; NO-ATOMIC-PIC-010-NEXT: unlk	%a6
+; NO-ATOMIC-PIC-010-NEXT: .cfi_def_cfa %sp, 4
+; NO-ATOMIC-PIC-010-NEXT: .cfi_restore %a6
+; NO-ATOMIC-PIC-010-NEXT: rts
+; NO-ATOMIC-PIC-010-NEXT: .cfi_restore_state
 ;
 ; ATOMIC-LABEL: atomicrmw_xchg_i32:
 ; ATOMIC:         .cfi_startproc
@@ -1834,40 +2006,52 @@ define i8 @atomicrmw_sub_i8_arid(ptr align 2 %self) {
 ; NO-ATOMIC-010:    rts
 ;
 ; NO-ATOMIC-PIC-000-LABEL: atomicrmw_sub_i8_arid:
-; NO-ATOMIC-PIC-000:         .cfi_startproc
-; NO-ATOMIC-PIC-000-NEXT:  | %bb.0: | %start
-; NO-ATOMIC-PIC-000-NEXT:    suba.l #12, %sp
-; NO-ATOMIC-PIC-000-NEXT:    .cfi_def_cfa_offset 16
+; NO-ATOMIC-PIC-000-NEXT: .cfi_startproc
+; NO-ATOMIC-PIC-000-NEXT: | %bb.0:                                | %start
+; NO-ATOMIC-PIC-000-NEXT: link.w	%a6, #-8
+; NO-ATOMIC-PIC-000-NEXT: .cfi_def_cfa_offset 8
+; NO-ATOMIC-PIC-000-NEXT: .cfi_offset %a6, -8
+; NO-ATOMIC-PIC-000-NEXT: .cfi_def_cfa_register %a6
 ; NO-ATOMIC-PIC-000-NEXT: lea	(0,%pc), %a0
 ; NO-ATOMIC-PIC-000-NEXT: adda.l	#_GLOBAL_OFFSET_TABLE_@GOTPCREL+4, %a0
-; NO-ATOMIC-PIC-000-NEXT: move.l	(16,%sp), %a1
+; NO-ATOMIC-PIC-000-NEXT: move.l	(8,%a6), %a1
 ; NO-ATOMIC-PIC-000-NEXT: move.l	(%a1), %d0
-; NO-ATOMIC-PIC-000-NEXT:    add.l #4, %d0
-; NO-ATOMIC-PIC-000-NEXT:    move.l %d0, (%sp)
-; NO-ATOMIC-PIC-000-NEXT:    move.l #1, (4,%sp)
+; NO-ATOMIC-PIC-000-NEXT: add.l	#4, %d0
+; NO-ATOMIC-PIC-000-NEXT: move.l	%d0, (%sp)
+; NO-ATOMIC-PIC-000-NEXT: move.l	#1, (4,%sp)
 ; NO-ATOMIC-PIC-000-NEXT: move.l	#__sync_fetch_and_sub_1@GOTOFF, %d0
 ; NO-ATOMIC-PIC-000-NEXT: move.l	(0,%a0,%d0), %a0
 ; NO-ATOMIC-PIC-000-NEXT: jsr	(%a0)
-; NO-ATOMIC-PIC-000:    adda.l #12, %sp
-; NO-ATOMIC-PIC-000:    rts
+; NO-ATOMIC-PIC-000-NEXT: .cfi_remember_state
+; NO-ATOMIC-PIC-000-NEXT: unlk	%a6
+; NO-ATOMIC-PIC-000-NEXT: .cfi_def_cfa %sp, 4
+; NO-ATOMIC-PIC-000-NEXT: .cfi_restore %a6
+; NO-ATOMIC-PIC-000-NEXT: rts
+; NO-ATOMIC-PIC-000-NEXT: .cfi_restore_state
 ;
 ; NO-ATOMIC-PIC-010-LABEL: atomicrmw_sub_i8_arid:
-; NO-ATOMIC-PIC-010:         .cfi_startproc
-; NO-ATOMIC-PIC-010-NEXT:  | %bb.0: | %start
-; NO-ATOMIC-PIC-010-NEXT:    suba.l #12, %sp
-; NO-ATOMIC-PIC-010-NEXT:    .cfi_def_cfa_offset 16
+; NO-ATOMIC-PIC-010-NEXT: .cfi_startproc
+; NO-ATOMIC-PIC-010-NEXT: | %bb.0:                                | %start
+; NO-ATOMIC-PIC-010-NEXT: link.w	%a6, #-8
+; NO-ATOMIC-PIC-010-NEXT: .cfi_def_cfa_offset 8
+; NO-ATOMIC-PIC-010-NEXT: .cfi_offset %a6, -8
+; NO-ATOMIC-PIC-010-NEXT: .cfi_def_cfa_register %a6
 ; NO-ATOMIC-PIC-010-NEXT: lea	(0,%pc), %a0
 ; NO-ATOMIC-PIC-010-NEXT: adda.l	#_GLOBAL_OFFSET_TABLE_@GOTPCREL+4, %a0
-; NO-ATOMIC-PIC-010-NEXT: move.l	(16,%sp), %a1
+; NO-ATOMIC-PIC-010-NEXT: move.l	(8,%a6), %a1
 ; NO-ATOMIC-PIC-010-NEXT: move.l	(%a1), %d0
-; NO-ATOMIC-PIC-010-NEXT:    add.l #4, %d0
-; NO-ATOMIC-PIC-010-NEXT:    move.l %d0, (%sp)
-; NO-ATOMIC-PIC-010-NEXT:    move.l #1, (4,%sp)
+; NO-ATOMIC-PIC-010-NEXT: add.l	#4, %d0
+; NO-ATOMIC-PIC-010-NEXT: move.l	%d0, (%sp)
+; NO-ATOMIC-PIC-010-NEXT: move.l	#1, (4,%sp)
 ; NO-ATOMIC-PIC-010-NEXT: move.l	#__sync_fetch_and_sub_1@GOTOFF, %d0
 ; NO-ATOMIC-PIC-010-NEXT: move.l	(0,%a0,%d0), %a0
 ; NO-ATOMIC-PIC-010-NEXT: jsr	(%a0)
-; NO-ATOMIC-PIC-010:    adda.l #12, %sp
-; NO-ATOMIC-PIC-010:    rts
+; NO-ATOMIC-PIC-010-NEXT: .cfi_remember_state
+; NO-ATOMIC-PIC-010-NEXT: unlk	%a6
+; NO-ATOMIC-PIC-010-NEXT: .cfi_def_cfa %sp, 4
+; NO-ATOMIC-PIC-010-NEXT: .cfi_restore %a6
+; NO-ATOMIC-PIC-010-NEXT: rts
+; NO-ATOMIC-PIC-010-NEXT: .cfi_restore_state
 ;
 ; ATOMIC-LABEL: atomicrmw_sub_i8_arid:
 ; ATOMIC:         .cfi_startproc
@@ -1961,40 +2145,52 @@ define i16 @atomicrmw_sub_i16_arid(ptr align 2 %self) {
 ; NO-ATOMIC-010:    rts
 ;
 ; NO-ATOMIC-PIC-000-LABEL: atomicrmw_sub_i16_arid:
-; NO-ATOMIC-PIC-000:         .cfi_startproc
-; NO-ATOMIC-PIC-000-NEXT:  | %bb.0: | %start
-; NO-ATOMIC-PIC-000-NEXT:    suba.l #12, %sp
-; NO-ATOMIC-PIC-000-NEXT:    .cfi_def_cfa_offset 16
+; NO-ATOMIC-PIC-000-NEXT: .cfi_startproc
+; NO-ATOMIC-PIC-000-NEXT: | %bb.0:                                | %start
+; NO-ATOMIC-PIC-000-NEXT: link.w	%a6, #-8
+; NO-ATOMIC-PIC-000-NEXT: .cfi_def_cfa_offset 8
+; NO-ATOMIC-PIC-000-NEXT: .cfi_offset %a6, -8
+; NO-ATOMIC-PIC-000-NEXT: .cfi_def_cfa_register %a6
 ; NO-ATOMIC-PIC-000-NEXT: lea	(0,%pc), %a0
 ; NO-ATOMIC-PIC-000-NEXT: adda.l	#_GLOBAL_OFFSET_TABLE_@GOTPCREL+4, %a0
-; NO-ATOMIC-PIC-000-NEXT: move.l	(16,%sp), %a1
+; NO-ATOMIC-PIC-000-NEXT: move.l	(8,%a6), %a1
 ; NO-ATOMIC-PIC-000-NEXT: move.l	(%a1), %d0
-; NO-ATOMIC-PIC-000-NEXT:    add.l #4, %d0
-; NO-ATOMIC-PIC-000-NEXT:    move.l %d0, (%sp)
-; NO-ATOMIC-PIC-000-NEXT:    move.l #1, (4,%sp)
+; NO-ATOMIC-PIC-000-NEXT: add.l	#4, %d0
+; NO-ATOMIC-PIC-000-NEXT: move.l	%d0, (%sp)
+; NO-ATOMIC-PIC-000-NEXT: move.l	#1, (4,%sp)
 ; NO-ATOMIC-PIC-000-NEXT: move.l	#__sync_fetch_and_sub_2@GOTOFF, %d0
 ; NO-ATOMIC-PIC-000-NEXT: move.l	(0,%a0,%d0), %a0
 ; NO-ATOMIC-PIC-000-NEXT: jsr	(%a0)
-; NO-ATOMIC-PIC-000:    adda.l #12, %sp
-; NO-ATOMIC-PIC-000:    rts
+; NO-ATOMIC-PIC-000-NEXT: .cfi_remember_state
+; NO-ATOMIC-PIC-000-NEXT: unlk	%a6
+; NO-ATOMIC-PIC-000-NEXT: .cfi_def_cfa %sp, 4
+; NO-ATOMIC-PIC-000-NEXT: .cfi_restore %a6
+; NO-ATOMIC-PIC-000-NEXT: rts
+; NO-ATOMIC-PIC-000-NEXT: .cfi_restore_state
 ;
 ; NO-ATOMIC-PIC-010-LABEL: atomicrmw_sub_i16_arid:
-; NO-ATOMIC-PIC-010:         .cfi_startproc
-; NO-ATOMIC-PIC-010-NEXT:  | %bb.0: | %start
-; NO-ATOMIC-PIC-010-NEXT:    suba.l #12, %sp
-; NO-ATOMIC-PIC-010-NEXT:    .cfi_def_cfa_offset 16
+; NO-ATOMIC-PIC-010-NEXT: .cfi_startproc
+; NO-ATOMIC-PIC-010-NEXT: | %bb.0:                                | %start
+; NO-ATOMIC-PIC-010-NEXT: link.w	%a6, #-8
+; NO-ATOMIC-PIC-010-NEXT: .cfi_def_cfa_offset 8
+; NO-ATOMIC-PIC-010-NEXT: .cfi_offset %a6, -8
+; NO-ATOMIC-PIC-010-NEXT: .cfi_def_cfa_register %a6
 ; NO-ATOMIC-PIC-010-NEXT: lea	(0,%pc), %a0
 ; NO-ATOMIC-PIC-010-NEXT: adda.l	#_GLOBAL_OFFSET_TABLE_@GOTPCREL+4, %a0
-; NO-ATOMIC-PIC-010-NEXT: move.l	(16,%sp), %a1
+; NO-ATOMIC-PIC-010-NEXT: move.l	(8,%a6), %a1
 ; NO-ATOMIC-PIC-010-NEXT: move.l	(%a1), %d0
-; NO-ATOMIC-PIC-010-NEXT:    add.l #4, %d0
-; NO-ATOMIC-PIC-010-NEXT:    move.l %d0, (%sp)
-; NO-ATOMIC-PIC-010-NEXT:    move.l #1, (4,%sp)
+; NO-ATOMIC-PIC-010-NEXT: add.l	#4, %d0
+; NO-ATOMIC-PIC-010-NEXT: move.l	%d0, (%sp)
+; NO-ATOMIC-PIC-010-NEXT: move.l	#1, (4,%sp)
 ; NO-ATOMIC-PIC-010-NEXT: move.l	#__sync_fetch_and_sub_2@GOTOFF, %d0
 ; NO-ATOMIC-PIC-010-NEXT: move.l	(0,%a0,%d0), %a0
 ; NO-ATOMIC-PIC-010-NEXT: jsr	(%a0)
-; NO-ATOMIC-PIC-010:    adda.l #12, %sp
-; NO-ATOMIC-PIC-010:    rts
+; NO-ATOMIC-PIC-010-NEXT: .cfi_remember_state
+; NO-ATOMIC-PIC-010-NEXT: unlk	%a6
+; NO-ATOMIC-PIC-010-NEXT: .cfi_def_cfa %sp, 4
+; NO-ATOMIC-PIC-010-NEXT: .cfi_restore %a6
+; NO-ATOMIC-PIC-010-NEXT: rts
+; NO-ATOMIC-PIC-010-NEXT: .cfi_restore_state
 ;
 ; ATOMIC-LABEL: atomicrmw_sub_i16_arid:
 ; ATOMIC:         .cfi_startproc
@@ -2088,40 +2284,52 @@ define i32 @atomicrmw_sub_i32_arid(ptr align 2 %self) {
 ; NO-ATOMIC-010:    rts
 ;
 ; NO-ATOMIC-PIC-000-LABEL: atomicrmw_sub_i32_arid:
-; NO-ATOMIC-PIC-000:         .cfi_startproc
-; NO-ATOMIC-PIC-000-NEXT:  | %bb.0: | %start
-; NO-ATOMIC-PIC-000-NEXT:    suba.l #12, %sp
-; NO-ATOMIC-PIC-000-NEXT:    .cfi_def_cfa_offset 16
+; NO-ATOMIC-PIC-000-NEXT: .cfi_startproc
+; NO-ATOMIC-PIC-000-NEXT: | %bb.0:                                | %start
+; NO-ATOMIC-PIC-000-NEXT: link.w	%a6, #-8
+; NO-ATOMIC-PIC-000-NEXT: .cfi_def_cfa_offset 8
+; NO-ATOMIC-PIC-000-NEXT: .cfi_offset %a6, -8
+; NO-ATOMIC-PIC-000-NEXT: .cfi_def_cfa_register %a6
 ; NO-ATOMIC-PIC-000-NEXT: lea	(0,%pc), %a0
 ; NO-ATOMIC-PIC-000-NEXT: adda.l	#_GLOBAL_OFFSET_TABLE_@GOTPCREL+4, %a0
-; NO-ATOMIC-PIC-000-NEXT: move.l	(16,%sp), %a1
+; NO-ATOMIC-PIC-000-NEXT: move.l	(8,%a6), %a1
 ; NO-ATOMIC-PIC-000-NEXT: move.l	(%a1), %d0
-; NO-ATOMIC-PIC-000-NEXT:    add.l #4, %d0
-; NO-ATOMIC-PIC-000-NEXT:    move.l %d0, (%sp)
-; NO-ATOMIC-PIC-000-NEXT:    move.l #1, (4,%sp)
+; NO-ATOMIC-PIC-000-NEXT: add.l	#4, %d0
+; NO-ATOMIC-PIC-000-NEXT: move.l	%d0, (%sp)
+; NO-ATOMIC-PIC-000-NEXT: move.l	#1, (4,%sp)
 ; NO-ATOMIC-PIC-000-NEXT: move.l	#__sync_fetch_and_sub_4@GOTOFF, %d0
 ; NO-ATOMIC-PIC-000-NEXT: move.l	(0,%a0,%d0), %a0
 ; NO-ATOMIC-PIC-000-NEXT: jsr	(%a0)
-; NO-ATOMIC-PIC-000:    adda.l #12, %sp
-; NO-ATOMIC-PIC-000:    rts
+; NO-ATOMIC-PIC-000-NEXT: .cfi_remember_state
+; NO-ATOMIC-PIC-000-NEXT: unlk	%a6
+; NO-ATOMIC-PIC-000-NEXT: .cfi_def_cfa %sp, 4
+; NO-ATOMIC-PIC-000-NEXT: .cfi_restore %a6
+; NO-ATOMIC-PIC-000-NEXT: rts
+; NO-ATOMIC-PIC-000-NEXT: .cfi_restore_state
 ;
 ; NO-ATOMIC-PIC-010-LABEL: atomicrmw_sub_i32_arid:
-; NO-ATOMIC-PIC-010:         .cfi_startproc
-; NO-ATOMIC-PIC-010-NEXT:  | %bb.0: | %start
-; NO-ATOMIC-PIC-010-NEXT:    suba.l #12, %sp
-; NO-ATOMIC-PIC-010-NEXT:    .cfi_def_cfa_offset 16
+; NO-ATOMIC-PIC-010-NEXT: .cfi_startproc
+; NO-ATOMIC-PIC-010-NEXT: | %bb.0:                                | %start
+; NO-ATOMIC-PIC-010-NEXT: link.w	%a6, #-8
+; NO-ATOMIC-PIC-010-NEXT: .cfi_def_cfa_offset 8
+; NO-ATOMIC-PIC-010-NEXT: .cfi_offset %a6, -8
+; NO-ATOMIC-PIC-010-NEXT: .cfi_def_cfa_register %a6
 ; NO-ATOMIC-PIC-010-NEXT: lea	(0,%pc), %a0
 ; NO-ATOMIC-PIC-010-NEXT: adda.l	#_GLOBAL_OFFSET_TABLE_@GOTPCREL+4, %a0
-; NO-ATOMIC-PIC-010-NEXT: move.l	(16,%sp), %a1
+; NO-ATOMIC-PIC-010-NEXT: move.l	(8,%a6), %a1
 ; NO-ATOMIC-PIC-010-NEXT: move.l	(%a1), %d0
-; NO-ATOMIC-PIC-010-NEXT:    add.l #4, %d0
-; NO-ATOMIC-PIC-010-NEXT:    move.l %d0, (%sp)
-; NO-ATOMIC-PIC-010-NEXT:    move.l #1, (4,%sp)
+; NO-ATOMIC-PIC-010-NEXT: add.l	#4, %d0
+; NO-ATOMIC-PIC-010-NEXT: move.l	%d0, (%sp)
+; NO-ATOMIC-PIC-010-NEXT: move.l	#1, (4,%sp)
 ; NO-ATOMIC-PIC-010-NEXT: move.l	#__sync_fetch_and_sub_4@GOTOFF, %d0
 ; NO-ATOMIC-PIC-010-NEXT: move.l	(0,%a0,%d0), %a0
 ; NO-ATOMIC-PIC-010-NEXT: jsr	(%a0)
-; NO-ATOMIC-PIC-010:    adda.l #12, %sp
-; NO-ATOMIC-PIC-010:    rts
+; NO-ATOMIC-PIC-010-NEXT: .cfi_remember_state
+; NO-ATOMIC-PIC-010-NEXT: unlk	%a6
+; NO-ATOMIC-PIC-010-NEXT: .cfi_def_cfa %sp, 4
+; NO-ATOMIC-PIC-010-NEXT: .cfi_restore %a6
+; NO-ATOMIC-PIC-010-NEXT: rts
+; NO-ATOMIC-PIC-010-NEXT: .cfi_restore_state
 ;
 ; ATOMIC-LABEL: atomicrmw_sub_i32_arid:
 ; ATOMIC:         .cfi_startproc
