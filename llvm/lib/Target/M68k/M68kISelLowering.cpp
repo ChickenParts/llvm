@@ -45,6 +45,26 @@ using namespace llvm;
 
 STATISTIC(NumTailCalls, "Number of tail calls");
 
+static unsigned getFPCondition(ISD::CondCode CC) {
+  switch (CC) {
+  case ISD::SETOEQ: case ISD::SETEQ: return 1;
+  case ISD::SETOGT: case ISD::SETGT: return 2;
+  case ISD::SETOGE: case ISD::SETGE: return 3;
+  case ISD::SETOLT: case ISD::SETLT: return 4;
+  case ISD::SETOLE: case ISD::SETLE: return 5;
+  case ISD::SETONE: case ISD::SETNE: return 6;
+  case ISD::SETO: return 7;
+  case ISD::SETUO: return 8;
+  case ISD::SETUEQ: return 9;
+  case ISD::SETUGT: return 10;
+  case ISD::SETUGE: return 11;
+  case ISD::SETULT: return 12;
+  case ISD::SETULE: return 13;
+  case ISD::SETUNE: return 14;
+  default: llvm_unreachable("unexpected floating-point comparison");
+  }
+}
+
 M68kTargetLowering::M68kTargetLowering(const M68kTargetMachine &TM,
                                        const M68kSubtarget &STI)
     : TargetLowering(TM, STI), Subtarget(STI), TM(TM) {
@@ -79,6 +99,8 @@ M68kTargetLowering::M68kTargetLowering(const M68kTargetMachine &TM,
         setOperationAction({ISD::FADD, ISD::FSUB}, VT, Legal);
         setOperationAction({ISD::STRICT_FADD, ISD::STRICT_FSUB,
                             ISD::STRICT_FSQRT}, VT, Legal);
+        setOperationAction({ISD::STRICT_FSETCC, ISD::STRICT_FSETCCS}, VT,
+                           Custom);
       }
     // Native register allocation is needed by legacy inline assembly, while
     // ordinary C conversions remain on the established soft-float ABI path.
@@ -1623,6 +1645,38 @@ SDValue M68kTargetLowering::LowerOperation(SDValue Op,
   switch (Op.getOpcode()) {
   default:
     llvm_unreachable("Should not custom lower this!");
+  case ISD::STRICT_FSETCC:
+  case ISD::STRICT_FSETCCS: {
+    SDLoc DL(Op);
+    SDValue Chain = Op.getOperand(0);
+    SDValue Left = Op.getOperand(1), Right = Op.getOperand(2);
+    ISD::CondCode CC = cast<CondCodeSDNode>(Op.getOperand(3))->get();
+    // FCMP itself raises invalid for a quiet NaN. The hard-float runtime
+    // distinguishes quiet and signaling comparisons before using FCMP.
+    const bool Signaling = Op.getOpcode() == ISD::STRICT_FSETCCS;
+    const bool IsDouble = Left.getValueType() == MVT::f64;
+    const char *Name = Signaling ? (IsDouble ? "__m68k_cmpsdf2" : "__m68k_cmpssf2")
+                                 : (IsDouble ? "__m68k_cmpdf2" : "__m68k_cmpsf2");
+    Type *ArgTy = Left.getValueType().getTypeForEVT(*DAG.getContext());
+    ArgListTy Args;
+    Args.emplace_back(nullptr, Left, ArgTy);
+    Args.emplace_back(nullptr, Right, ArgTy);
+    CallLoweringInfo CLI(DAG);
+    CLI.setDebugLoc(DL).setChain(Chain).setLibCallee(
+        CallingConv::C, Type::getInt32Ty(*DAG.getContext()),
+        DAG.getExternalSymbol(Name, getPointerTy(DAG.getDataLayout())),
+        std::move(Args));
+    auto Call = LowerCallTo(CLI);
+    // The helper returns one bit for less, equal, greater or unordered.
+    static constexpr unsigned Masks[] = {0, 2, 4, 6, 1, 3, 5, 7,
+                                         8, 10, 12, 14, 9, 11, 13};
+    SDValue Bits = DAG.getNode(ISD::AND, DL, MVT::i32, Call.first,
+                               DAG.getConstant(Masks[getFPCondition(CC)], DL,
+                                               MVT::i32));
+    SDValue Result = DAG.getSetCC(DL, MVT::i8, Bits,
+                                  DAG.getConstant(0, DL, MVT::i32), ISD::SETNE);
+    return DAG.getMergeValues({Result, Call.second}, DL);
+  }
   case ISD::FP_TO_SINT:
   case ISD::FP_TO_UINT: {
     // Ordinary FP_TO_* is undefined for an out-of-range result. For the
@@ -2421,24 +2475,7 @@ SDValue M68kTargetLowering::LowerSETCC(SDValue Op, SelectionDAG &DAG) const {
 
   if (Op0.getValueType().isFloatingPoint()) {
     if (Subtarget.usesHardFloatABI() && Subtarget.atLeastM68040()) {
-      unsigned FPCC;
-      switch (CC) {
-      case ISD::SETOEQ: case ISD::SETEQ: FPCC = 1; break;
-      case ISD::SETOGT: case ISD::SETGT: FPCC = 2; break;
-      case ISD::SETOGE: case ISD::SETGE: FPCC = 3; break;
-      case ISD::SETOLT: case ISD::SETLT: FPCC = 4; break;
-      case ISD::SETOLE: case ISD::SETLE: FPCC = 5; break;
-      case ISD::SETONE: case ISD::SETNE: FPCC = 6; break;
-      case ISD::SETO: FPCC = 7; break;
-      case ISD::SETUO: FPCC = 8; break;
-      case ISD::SETUEQ: FPCC = 9; break;
-      case ISD::SETUGT: FPCC = 10; break;
-      case ISD::SETUGE: FPCC = 11; break;
-      case ISD::SETULT: FPCC = 12; break;
-      case ISD::SETULE: FPCC = 13; break;
-      case ISD::SETUNE: FPCC = 14; break;
-      default: llvm_unreachable("unexpected floating-point comparison");
-      }
+      unsigned FPCC = getFPCondition(CC);
       // FCMP subtracts the source from the destination for its condition
       // codes, so place the IR left operand in the destination position.
       SDValue FPSR = DAG.getNode(M68kISD::FCMP, DL, MVT::i32, Op1, Op0);
