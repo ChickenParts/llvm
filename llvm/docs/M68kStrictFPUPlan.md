@@ -186,6 +186,10 @@ delivery and handler visibility remain separate platform qualifications.
 
 ### Strict binary64-to-binary32 narrowing
 
+The first raw-input lowering and runtime path is implemented. Guest tests cover
+all five static modes, all four dynamic modes and disabled-trap boundary
+status. The unchecked items below retain the remaining qualification work.
+
 - [ ] Capture the constrained operation's rounding metadata before DAG
   lowering, and pass the raw binary64 bits and rounding mode to a hard-runtime
   helper. Resolve dynamic rounding from FPCR without changing FPCR. Construct

@@ -27,4 +27,26 @@ __m68k_strict_extsfdf_bits:
   adda.l #16, %sp
   rts
 .size __m68k_strict_extsfdf_bits, .-__m68k_strict_extsfdf_bits
+
+/* Return the rounded, quiet binary32 result in FP0, retaining the operation's
+ * status across the final data transfer and taking CC from the result. */
+.globl __m68k_strict_truncdfsf_bits
+.type __m68k_strict_truncdfsf_bits,@function
+__m68k_strict_truncdfsf_bits:
+  suba.l #16, %sp
+  move.l 20(%sp), 0(%sp)
+  move.l 24(%sp), 4(%sp)
+  move.l 28(%sp), 8(%sp)
+  jsr (__m68k_strict_truncdfsf_word@PLT,%pc)
+  move.l %d0, 0(%sp)
+  fmove.l %fpsr, %d1
+  fmove.s 0(%sp), %fp0
+  fmove.l %fpsr, %d0
+  andi.l #0x0f000000, %d0
+  andi.l #0xf0ffffff, %d1
+  or.l %d0, %d1
+  fmove.l %d1, %fpsr
+  adda.l #16, %sp
+  rts
+.size __m68k_strict_truncdfsf_bits, .-__m68k_strict_truncdfsf_bits
 .section .note.GNU-stack,"",@progbits
