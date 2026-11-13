@@ -383,6 +383,10 @@ static void initLLVM() {
 // Some command line options or some combinations of them are not allowed.
 // This function checks for such errors.
 static void checkOptions(Ctx &ctx) {
+  if (ctx.arg.mzMaxAlloc.kind != MZMaxAllocKind::Default &&
+      !ctx.arg.oFormatMZ)
+    ErrAlways(ctx) << "--mz-maxalloc is only valid with --oformat=mz";
+
   // The MIPS ABI as of 2016 does not support the GNU-style symbol lookup
   // table which is a relatively new feature.
   if (ctx.arg.emachine == EM_MIPS && ctx.arg.gnuHash)
@@ -1618,6 +1622,23 @@ static void readConfigs(Ctx &ctx, opt::InputArgList &args) {
   ctx.arg.oFormatOMF = isOutputFormatOMF(ctx, args);
   ctx.arg.oFormatROM = isOutputFormatROM(ctx, args);
   ctx.arg.oFormatNE = isOutputFormatNE(ctx, args);
+  if (auto *arg = args.getLastArg(OPT_mz_maxalloc)) {
+    StringRef value = arg->getValue();
+    if (value == "minimum") {
+      ctx.arg.mzMaxAlloc.kind = MZMaxAllocKind::Minimum;
+    } else {
+      uint64_t maxAlloc;
+      if (value.getAsInteger(0, maxAlloc)) {
+        ErrAlways(ctx) << "invalid --mz-maxalloc value: " << value;
+      } else if (maxAlloc > UINT16_MAX) {
+        ErrAlways(ctx) << "--mz-maxalloc value must be an integer from 0 "
+                          "through 65535 paragraphs";
+      } else {
+        ctx.arg.mzMaxAlloc = {MZMaxAllocKind::Value,
+                              static_cast<uint16_t>(maxAlloc)};
+      }
+    }
+  }
   for (auto *arg : args.filtered(OPT_ne_import)) {
     StringRef value = arg->getValue();
     auto [symbol, target] = value.split('=');
