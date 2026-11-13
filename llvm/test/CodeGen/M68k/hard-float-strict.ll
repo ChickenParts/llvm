@@ -4,6 +4,8 @@
 
 declare double @llvm.experimental.constrained.fadd.f64(double, double, metadata, metadata)
 declare float @llvm.experimental.constrained.fsub.f32(float, float, metadata, metadata)
+declare double @llvm.experimental.constrained.fmul.f64(double, double, metadata, metadata)
+declare float @llvm.experimental.constrained.fdiv.f32(float, float, metadata, metadata)
 declare double @llvm.experimental.constrained.sqrt.f64(double, metadata, metadata)
 
 define void @unused_add(double %a, double %b) strictfp {
@@ -27,6 +29,22 @@ define void @unused_sqrt(double %a) strictfp {
 ; CHECK: jsr {{.*}}__m68k_strict_sqrtdf_bits
 ; CHECK: rts
   %v = call double @llvm.experimental.constrained.sqrt.f64(double %a, metadata !"round.dynamic", metadata !"fpexcept.strict")
+  ret void
+}
+
+define void @unused_mul(double %a, double %b) strictfp {
+; CHECK-LABEL: unused_mul:
+; CHECK-NOT: fmove.d
+; CHECK: jsr {{.*}}__m68k_strict_muldivdf_bits
+  %v = call double @llvm.experimental.constrained.fmul.f64(double %a, double %b, metadata !"round.tonearestaway", metadata !"fpexcept.strict")
+  ret void
+}
+
+define void @unused_div(float %a, float %b) strictfp {
+; CHECK-LABEL: unused_div:
+; CHECK-NOT: fmove.s
+; CHECK: jsr {{.*}}__m68k_strict_muldivsf_bits
+  %v = call float @llvm.experimental.constrained.fdiv.f32(float %a, float %b, metadata !"round.dynamic", metadata !"fpexcept.strict")
   ret void
 }
 

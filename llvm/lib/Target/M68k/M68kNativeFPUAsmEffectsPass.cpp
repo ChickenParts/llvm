@@ -284,7 +284,9 @@ static bool isStrictRawOperation(const ConstrainedFPIntrinsic *FP) {
   if (isa<ConstrainedFPCmpIntrinsic>(FP))
     return Input->isFloatTy() || Input->isDoubleTy();
   if (ID == Intrinsic::experimental_constrained_fadd ||
-      ID == Intrinsic::experimental_constrained_fsub) {
+      ID == Intrinsic::experimental_constrained_fsub ||
+      ID == Intrinsic::experimental_constrained_fmul ||
+      ID == Intrinsic::experimental_constrained_fdiv) {
     auto Mode = FP->getRoundingMode();
     return (Input->isFloatTy() || Input->isDoubleTy()) && Mode &&
            *Mode != RoundingMode::Invalid;
@@ -550,30 +552,37 @@ static bool prepareStrictRawOperations(Function &F, const M68kSubtarget &STI) {
       Value *Match = B.CreateAnd(Call, B.getInt32(Masks[Cmp->getPredicate()]));
       Replacement = B.CreateICmpNE(Match, B.getInt32(0));
     } else if (FP->getIntrinsicID() == Intrinsic::experimental_constrained_fadd ||
-               FP->getIntrinsicID() == Intrinsic::experimental_constrained_fsub) {
+               FP->getIntrinsicID() == Intrinsic::experimental_constrained_fsub ||
+               FP->getIntrinsicID() == Intrinsic::experimental_constrained_fmul ||
+               FP->getIntrinsicID() == Intrinsic::experimental_constrained_fdiv) {
       Value *Left = RawBits(FP->getArgOperand(0));
       Value *Right = RawBits(FP->getArgOperand(1));
       RoundingMode Mode = *FP->getRoundingMode();
       unsigned ModeValue = Mode == RoundingMode::Dynamic
                                ? 5
                                : static_cast<unsigned>(Mode);
-      Value *Sub = B.getInt32(FP->getIntrinsicID() ==
-                              Intrinsic::experimental_constrained_fsub);
+      bool MulDiv = FP->getIntrinsicID() == Intrinsic::experimental_constrained_fmul ||
+                    FP->getIntrinsicID() == Intrinsic::experimental_constrained_fdiv;
+      Value *Operation = B.getInt32(
+          FP->getIntrinsicID() == Intrinsic::experimental_constrained_fsub ||
+          FP->getIntrinsicID() == Intrinsic::experimental_constrained_fdiv);
       if (FP->getType()->isFloatTy()) {
         FunctionCallee Callee = F.getParent()->getOrInsertFunction(
-            "__m68k_strict_addsf_bits", B.getFloatTy(), I32, I32, I32, I32);
+            MulDiv ? "__m68k_strict_muldivsf_bits" : "__m68k_strict_addsf_bits",
+            B.getFloatTy(), I32, I32, I32, I32);
         Replacement = B.CreateCall(Callee,
-                                   {Left, Right, B.getInt32(ModeValue), Sub});
+                                   {Left, Right, B.getInt32(ModeValue), Operation});
       } else {
         Value *LH = B.CreateTrunc(B.CreateLShr(Left, 32), I32);
         Value *LL = B.CreateTrunc(Left, I32);
         Value *RH = B.CreateTrunc(B.CreateLShr(Right, 32), I32);
         Value *RL = B.CreateTrunc(Right, I32);
         FunctionCallee Callee = F.getParent()->getOrInsertFunction(
-            "__m68k_strict_adddf_bits", B.getDoubleTy(), I32, I32, I32, I32,
+            MulDiv ? "__m68k_strict_muldivdf_bits" : "__m68k_strict_adddf_bits",
+            B.getDoubleTy(), I32, I32, I32, I32,
             I32, I32);
         Replacement = B.CreateCall(
-            Callee, {LH, LL, RH, RL, B.getInt32(ModeValue), Sub});
+            Callee, {LH, LL, RH, RL, B.getInt32(ModeValue), Operation});
       }
     } else if (FP->getIntrinsicID() == Intrinsic::experimental_constrained_sqrt) {
       Value *Bits = RawBits(FP->getArgOperand(0));

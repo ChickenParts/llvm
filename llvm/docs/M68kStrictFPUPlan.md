@@ -297,6 +297,11 @@ FPSP qualifications remain open.
 
 ### Strict multiplication and division
 
+An initial raw-input path implements both widths, all static and dynamic
+rounding modes and special values. Independent rational and guest controls
+cover the result and disabled-trap status. Enabled-trap delivery and physical
+FPSP behavior remain unqualified; the checklist remains open.
+
 - [ ] Preserve both input graphs and static rounding metadata before DAG
   lowering. Compute the binary32/binary64 result without changing FPCR or
   executing intermediate FP operations that can trap. Use an exact integer
