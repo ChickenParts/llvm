@@ -9,6 +9,13 @@
 // RUN: %clang -### --target=m68k-linux-gnu -msoft-float --rtlib=compiler-rt -nostartfiles -resource-dir=%t %s 2>&1 | FileCheck %s --check-prefix=LEGACY-SOFT
 // RUN: rm %t/lib/linux/m68000/libclang_rt.builtins-m68k.a
 // RUN: touch %t/lib/m68k-unknown-linux-gnu/hard-float/libclang_rt.builtins.a
+// RUN: touch %t/input.o
+// RUN: not %clang -### --target=m68k-linux-gnu -mcpu=68000 -mhard-float --rtlib=compiler-rt -resource-dir=%t %t/input.o 2>&1 | FileCheck %s --check-prefix=FLOOR
+// RUN: not %clang -### --target=m68k-linux-gnu -mcpu=68020 -msoft-float -mhard-float --rtlib=compiler-rt -resource-dir=%t %t/input.o 2>&1 | FileCheck %s --check-prefix=FLOOR
+// RUN: %clang -### --target=m68k-linux-gnu -mcpu=68040 -mhard-float --rtlib=compiler-rt -resource-dir=%t %t/input.o 2>&1 | FileCheck %s --check-prefix=HARD
+// RUN: %clang -### --target=m68k-linux-gnu -mcpu=68000 -mhard-float -msoft-float --rtlib=compiler-rt -resource-dir=%t %t/input.o 2>&1 | FileCheck %s --check-prefix=QUERY-000
+// RUN: %clang -### --target=m68k-linux-gnu -mcpu=68000 -mhard-float -m68881 --rtlib=compiler-rt -resource-dir=%t %t/input.o 2>&1 | FileCheck %s --check-prefix=QUERY-000
+// RUN: %clang -### --target=m68k-linux-gnu -mcpu=68000 -msoft-float --rtlib=libgcc -resource-dir=%t %t/input.o 2>&1 | FileCheck %s --check-prefix=LINK-LIBGCC
 // RUN: %clang -### --target=m68k-linux-gnu -mcpu=68040 -mhard-float --rtlib=compiler-rt -nostartfiles -resource-dir=%t %s 2>&1 | FileCheck %s --check-prefix=HARD
 // RUN: touch %t/lib/m68k-unknown-linux-gnu/libclang_rt.builtins.a
 // RUN: %clang --target=m68k-linux-gnu -mcpu=68000 -msoft-float --rtlib=compiler-rt -resource-dir=%t -print-libgcc-file-name | FileCheck %s --check-prefix=QUERY-000
@@ -39,4 +46,5 @@
 // BAD-CPU: error: unsupported option '-mcpu=invalid'
 // BAD-CPU-NOT: libclang_rt.builtins
 // LIBGCC: libgcc.a
+// LINK-LIBGCC: "-lgcc"
 int main(void) { return 0; }

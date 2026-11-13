@@ -45,7 +45,8 @@ std::string Linux::getCompilerRT(const ArgList &Args, StringRef Component,
                                  FileType Type, bool IsFortran) const {
   if (Component == "builtins" && Type == FT_Static && !IsFortran &&
       getTriple().getArch() == llvm::Triple::m68k) {
-    if (!tools::m68k::validateM68kRuntimeCPU(getDriver(), getTriple(), Args))
+    if (!tools::m68k::validateM68kHardFloatABI(getDriver(), getTriple(), Args) ||
+        !tools::m68k::validateM68kRuntimeCPU(getDriver(), getTriple(), Args))
       return "";
     StringRef Subdir;
     if (useM68kHardFloat(getTriple(), Args)) {
