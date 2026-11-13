@@ -654,10 +654,24 @@ void M68kFrameLowering::emitPrologue(MachineFunction &MF,
             (IsFMOVE && (!IsFP || !I->readsRegister(Reg, TRI))) ||
             (IsPUSH && !I->readsRegister(Reg, TRI)))
           continue;
-        BuildCFI(MBB, Insert, DL,
-                 MCCFIInstruction::createOffset(
-                     nullptr, MRI->getDwarfRegNum(Reg, true),
-                     MFI.getObjectOffset(CS.getFrameIdx())));
+        int64_t Offset = MFI.getObjectOffset(CS.getFrameIdx());
+        if (IsMOVEM) {
+          // MOVEM writes registers in ascending mask order to ascending
+          // addresses. CSI slot indices need not be in that order.
+          assert(I->getOperand(1).isFI() && "expected a MOVEM frame index");
+          Offset = MFI.getObjectOffset(I->getOperand(1).getIndex()) +
+                   I->getOperand(0).getImm();
+          int Order = TRI->getSpillRegisterOrder(Reg);
+          for (const CalleeSavedInfo &Other : CSI) {
+            MCRegister OtherReg = Other.getReg();
+            if (OtherReg >= M68k::FP2 && OtherReg <= M68k::FP7)
+              continue;
+            if (TRI->getSpillRegisterOrder(OtherReg) < Order)
+              Offset += SlotSize;
+          }
+        }
+        BuildCFI(MBB, Insert, DL, MCCFIInstruction::createOffset(
+                                     nullptr, MRI->getDwarfRegNum(Reg, true), Offset));
       }
     }
   }
