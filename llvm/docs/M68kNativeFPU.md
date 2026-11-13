@@ -49,10 +49,14 @@ double-to-float narrowing, including signaling-NaN handling and payload
 preservation. Narrowing uses integer rounding with the constrained static mode
 or the current FPCR mode, and raises the corresponding exceptions without
 changing FPCR. Its enabled-trap and handler-visible behavior is unqualified.
+Eligible binary input graphs also support strict float/double addition and
+subtraction with explicit or dynamic rounding. Binary64 results are loaded into
+FP0 from an exact extended representation so caller FPCR precision cannot
+round the result again. Unsupported graphs retain the existing fallback.
 SelectionDAG discards explicit constrained rounding metadata. The M68k IR
 preparation path preserves it for strict i32/u32-to-float and double-to-float
-conversions, whose hard-runtime helpers implement the specified mode without
-changing FPCR.
+conversions and eligible addition/subtraction, whose hard-runtime helpers
+implement the specified mode without changing FPCR.
 Dynamic conversions use the current FPCR; i32/u32-to-double is exact. Static
 rounding remains unqualified for other strict arithmetic and conversions.
 Typed floating-point transfers can signal and quiet a signaling NaN before a

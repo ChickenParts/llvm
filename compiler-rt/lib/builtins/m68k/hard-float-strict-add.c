@@ -173,3 +173,34 @@ void __m68k_strict_adddf_words(uint32_t ah, uint32_t al, uint32_t bh,
   out[0] = (uint32_t)(result >> 32);
   out[1] = (uint32_t)result;
 }
+
+/* FMOVE.D to an FP register observes FPCR precision on this target. Construct
+ * an exact extended representation so the FP0 return does not round again. */
+void __m68k_strict_adddf_extended(uint32_t ah, uint32_t al, uint32_t bh,
+                                   uint32_t bl, uint32_t mode,
+                                   uint32_t subtract, uint32_t out[3]) {
+  uint32_t words[2];
+  __m68k_strict_adddf_words(ah, al, bh, bl, mode, subtract, words);
+  uint32_t sign = words[0] & 0x80000000U;
+  unsigned exponent = (words[0] >> 20) & 0x7ff;
+  uint64_t fraction = ((uint64_t)(words[0] & 0xfffffU) << 32) | words[1];
+  uint64_t significand;
+  if (exponent == 0x7ff) {
+    exponent = 0x7fff;
+    significand = (1ULL << 63) | (fraction << 11);
+  } else if (exponent == 0 && !fraction) {
+    significand = 0;
+  } else {
+    int unbiased = exponent ? (int)exponent - 1023 : -1022;
+    significand = fraction | (exponent ? 1ULL << 52 : 0);
+    while (!(significand & (1ULL << 52))) {
+      significand <<= 1;
+      --unbiased;
+    }
+    exponent = (unsigned)(unbiased + 16383);
+    significand <<= 11;
+  }
+  out[0] = sign | (exponent << 16);
+  out[1] = (uint32_t)(significand >> 32);
+  out[2] = (uint32_t)significand;
+}

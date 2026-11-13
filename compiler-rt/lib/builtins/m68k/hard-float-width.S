@@ -49,4 +49,49 @@ __m68k_strict_truncdfsf_bits:
   adda.l #16, %sp
   rts
 .size __m68k_strict_truncdfsf_bits, .-__m68k_strict_truncdfsf_bits
+
+.globl __m68k_strict_addsf_bits
+.type __m68k_strict_addsf_bits,@function
+__m68k_strict_addsf_bits:
+  suba.l #16, %sp
+  move.l 20(%sp), 0(%sp)
+  move.l 24(%sp), 4(%sp)
+  move.l 28(%sp), 8(%sp)
+  move.l 32(%sp), 12(%sp)
+  jsr (__m68k_strict_addsf_word@PLT,%pc)
+  move.l %d0, 0(%sp)
+  fmove.l %fpsr, %d1
+  fmove.s 0(%sp), %fp0
+  fmove.l %fpsr, %d0
+  andi.l #0x0f000000, %d0
+  andi.l #0xf0ffffff, %d1
+  or.l %d0, %d1
+  fmove.l %d1, %fpsr
+  adda.l #16, %sp
+  rts
+.size __m68k_strict_addsf_bits, .-__m68k_strict_addsf_bits
+
+.globl __m68k_strict_adddf_bits
+.type __m68k_strict_adddf_bits,@function
+__m68k_strict_adddf_bits:
+  suba.l #40, %sp
+  move.l 44(%sp), 0(%sp)
+  move.l 48(%sp), 4(%sp)
+  move.l 52(%sp), 8(%sp)
+  move.l 56(%sp), 12(%sp)
+  move.l 60(%sp), 16(%sp)
+  move.l 64(%sp), 20(%sp)
+  lea 28(%sp), %a0
+  move.l %a0, 24(%sp)
+  jsr (__m68k_strict_adddf_extended@PLT,%pc)
+  fmove.l %fpsr, %d1
+  fmove.x 28(%sp), %fp0
+  fmove.l %fpsr, %d0
+  andi.l #0x0f000000, %d0
+  andi.l #0xf0ffffff, %d1
+  or.l %d0, %d1
+  fmove.l %d1, %fpsr
+  adda.l #40, %sp
+  rts
+.size __m68k_strict_adddf_bits, .-__m68k_strict_adddf_bits
 .section .note.GNU-stack,"",@progbits

@@ -7,7 +7,7 @@ declare double @llvm.experimental.constrained.sqrt.f64(double, metadata, metadat
 
 define void @unused_add(double %a, double %b) strictfp {
 ; CHECK-LABEL: unused_add:
-; CHECK: fdadd.x
+; CHECK: jsr {{.*}}__m68k_strict_adddf_bits
 ; CHECK: rts
   %v = call double @llvm.experimental.constrained.fadd.f64(double %a, double %b, metadata !"round.dynamic", metadata !"fpexcept.strict")
   ret void
@@ -15,7 +15,7 @@ define void @unused_add(double %a, double %b) strictfp {
 
 define void @unused_sub(float %a, float %b) strictfp {
 ; CHECK-LABEL: unused_sub:
-; CHECK: fssub.x
+; CHECK: jsr {{.*}}__m68k_strict_addsf_bits
 ; CHECK: rts
   %v = call float @llvm.experimental.constrained.fsub.f32(float %a, float %b, metadata !"round.dynamic", metadata !"fpexcept.strict")
   ret void
@@ -31,7 +31,7 @@ define void @unused_sqrt(double %a) strictfp {
 
 define void @ordered_exceptions(double %a, double %b) strictfp {
 ; CHECK-LABEL: ordered_exceptions:
-; CHECK: fdadd.x
+; CHECK: jsr {{.*}}__m68k_strict_adddf_bits
 ; CHECK: fmove.d
 ; CHECK: fdsqrt.x
 ; CHECK: rts
