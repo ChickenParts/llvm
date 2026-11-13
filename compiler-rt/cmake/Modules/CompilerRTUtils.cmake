@@ -543,10 +543,14 @@ function(get_compiler_rt_output_dir arch output_dir)
   # TODO: Use RUNTIMES_OUTPUT_RESOURCE_LIB_DIR instead
   if(LLVM_ENABLE_PER_TARGET_RUNTIME_DIR AND NOT APPLE)
     get_compiler_rt_target(${arch} target)
-    set(${output_dir} ${COMPILER_RT_OUTPUT_LIBRARY_DIR}/${target} PARENT_SCOPE)
+    set(_output_dir ${COMPILER_RT_OUTPUT_LIBRARY_DIR}/${target})
   else()
-    set(${output_dir} ${COMPILER_RT_OUTPUT_LIBRARY_DIR} PARENT_SCOPE)
+    set(_output_dir ${COMPILER_RT_OUTPUT_LIBRARY_DIR})
   endif()
+  if(COMPILER_RT_M68K_HARD_FLOAT_INSTALL AND "${arch}" STREQUAL "m68k")
+    string(APPEND _output_dir "/hard-float")
+  endif()
+  set(${output_dir} ${_output_dir} PARENT_SCOPE)
 endfunction()
 
 # compiler_rt_process_sources(
