@@ -275,6 +275,11 @@ hardware/FPSP behavior remain unqualified; the checklist remains open.
 
 ### Strict square root
 
+An initial raw-input path handles both widths, all static and dynamic rounding
+modes, and special values. Rational and guest controls include caller FPCR
+precision modes and an O0 signaling-NaN observer. Enabled-trap and physical
+FPSP qualifications remain open.
+
 - [ ] Preserve the input graph and rounding metadata before DAG lowering.
   Build an integer-square-root reference from exact rationals and use it to
   test all static modes, all dynamic FPCR modes, and all FPCR precisions. A

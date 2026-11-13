@@ -77,9 +77,9 @@ define void @ordered(double %x, double %y) strictfp {
 
 define void @mixed_order(double %a, double %b, double %x) strictfp {
 ; HARD-LABEL: mixed_order:
-; HARD: fdadd
+; HARD: jsr __m68k_strict_adddf_bits
 ; HARD: jsr __m68k_strict_fixdfsi_bits
-; HARD: fdsqrt
+; HARD: jsr __m68k_strict_sqrtdf_bits
   %sum = call double @llvm.experimental.constrained.fadd.f64(double %a, double %b, metadata !"round.dynamic", metadata !"fpexcept.strict")
   %r = call i32 @llvm.experimental.constrained.fptosi.i32.f64(double %x, metadata !"fpexcept.strict")
   %root = call double @llvm.experimental.constrained.sqrt.f64(double %b, metadata !"round.dynamic", metadata !"fpexcept.strict")
