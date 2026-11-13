@@ -22,6 +22,7 @@
 #include "llvm/Bitcode/BitcodeReader.h"
 #include "llvm/Bitcode/BitcodeWriter.h"
 #include "llvm/CGData/CodeGenData.h"
+#include "llvm/IR/DataLayout.h"
 #include "llvm/IR/LLVMRemarkStreamer.h"
 #include "llvm/IR/LegacyPassManager.h"
 #include "llvm/IR/PassManager.h"
@@ -42,6 +43,7 @@
 #include "llvm/Support/raw_ostream.h"
 #include "llvm/Target/TargetMachine.h"
 #include "llvm/TargetParser/SubtargetFeature.h"
+#include "llvm/TargetParser/Triple.h"
 #include "llvm/Transforms/IPO/WholeProgramDevirt.h"
 #include "llvm/Transforms/Utils/FunctionImportUtils.h"
 #include "llvm/Transforms/Utils/SplitModule.h"
@@ -218,6 +220,18 @@ static void RegisterPassPlugins(const Config &Conf, PassBuilder &PB) {
     LoadedPlugin->registerPassBuilderCallbacks(PB);
 }
 
+static StringRef getM68kAlignmentABIFromDataLayout(const Module &M) {
+  const Triple &TT = M.getTargetTriple();
+  if (TT.getArch() != Triple::m68k || M.getDataLayoutStr().empty())
+    return {};
+
+  if (M.getDataLayout() == DataLayout(TT.computeDataLayout("gnu")))
+    return "gnu";
+  if (M.getDataLayout() == DataLayout(TT.computeDataLayout("align-int")))
+    return "align-int";
+  return {};
+}
+
 static std::unique_ptr<TargetMachine>
 createTargetMachine(const Config &Conf, const Target *TheTarget, Module &M) {
   const Triple &TheTriple = M.getTargetTriple();
@@ -242,6 +256,8 @@ createTargetMachine(const Config &Conf, const Target *TheTarget, Module &M) {
   TargetOptions TargetOpts = Conf.Options;
   if (TargetOpts.MCOptions.ABIName.empty()) {
     TargetOpts.MCOptions.ABIName = M.getTargetABIFromMD();
+    if (TargetOpts.MCOptions.ABIName.empty())
+      TargetOpts.MCOptions.ABIName = getM68kAlignmentABIFromDataLayout(M);
   }
 
   std::unique_ptr<TargetMachine> TM(TheTarget->createTargetMachine(

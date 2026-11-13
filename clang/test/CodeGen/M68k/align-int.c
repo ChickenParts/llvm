@@ -36,3 +36,5 @@ int alignof_short = _Alignof(short);
 int size_of_record = sizeof(struct { char c; int i; });
 // GNU:      @size_of_record = {{.*}} i32 6
 // ALIGNINT: @size_of_record = {{.*}} i32 8
+// GNU:      !{i32 1, !"target-abi", !"gnu"}
+// ALIGNINT: !{i32 1, !"target-abi", !"align-int"}

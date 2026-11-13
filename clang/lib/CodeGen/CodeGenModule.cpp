@@ -1536,7 +1536,8 @@ void CodeGenModule::Release() {
   if (IsIA16 && ABIStr.empty())
     ABIStr = Target.getTargetOpts().IA16MemoryModel;
   if (!ABIStr.empty() && (IsIA16 || T.isARM() || T.isThumb() || T.isRISCV() ||
-                          T.isPPC() || T.isLoongArch())) {
+                          T.isPPC() || T.isLoongArch() ||
+                          T.getArch() == llvm::Triple::m68k)) {
     getModule().addModuleFlag(llvm::Module::Error, "target-abi",
                               llvm::MDString::get(VMContext, ABIStr));
   }

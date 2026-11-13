@@ -18,14 +18,19 @@
 #include "llvm/ADT/StringRef.h"
 #include "llvm/ADT/Twine.h"
 #include "llvm/BinaryFormat/ELF.h"
+#include "llvm/Bitcode/BitcodeReader.h"
 #include "llvm/Bitcode/BitcodeWriter.h"
 #include "llvm/DTLTO/DTLTO.h"
+#include "llvm/IR/LLVMContext.h"
+#include "llvm/IR/Module.h"
 #include "llvm/LTO/Config.h"
 #include "llvm/LTO/LTO.h"
 #include "llvm/Support/Caching.h"
 #include "llvm/Support/CodeGen.h"
+#include "llvm/Support/Error.h"
 #include "llvm/Support/MemoryBuffer.h"
 #include "llvm/Support/Path.h"
+#include "llvm/TargetParser/Triple.h"
 #include <cstddef>
 #include <memory>
 #include <string>
@@ -186,7 +191,13 @@ static lto::Config createConfig(Ctx &ctx) {
   return c;
 }
 
+static bool validateM68kLTOAlignmentABIs(Ctx &ctx);
+
 BitcodeCompiler::BitcodeCompiler(Ctx &ctx) : ctx(ctx) {
+  // Validate before add() transfers the selected bitcode inputs into LTO.
+  if (!validateM68kLTOAlignmentABIs(ctx))
+    return;
+
   // Initialize indexFile.
   if (!ctx.arg.thinLTOIndexOnlyArg.empty())
     indexFile = openFile(ctx.arg.thinLTOIndexOnlyArg);
@@ -247,6 +258,9 @@ void BitcodeCompiler::waitForLTOCleanup() {
 }
 
 void BitcodeCompiler::add(BitcodeFile &f) {
+  if (!ltoObj)
+    return;
+
   lto::InputFile &obj = *f.obj;
   bool isExec = !ctx.arg.shared && !ctx.arg.relocatable;
 
@@ -337,9 +351,115 @@ static void thinLTOCreateEmptyIndexFiles(Ctx &ctx) {
   }
 }
 
+static bool validateM68kLTOAlignmentABIs(Ctx &ctx) {
+  if (ctx.arg.emachine != EM_68K || ctx.bitcodeFiles.empty())
+    return true;
+
+  TargetOptions targetOptions = initTargetOptionsFromCodeGenFlags();
+  StringRef optionABI = targetOptions.MCOptions.ABIName;
+  if (!optionABI.empty() && optionABI != "gnu" && optionABI != "align-int") {
+    Err(ctx) << "unsupported M68k LTO target ABI option '" << optionABI << "'";
+    return false;
+  }
+
+  std::string linkAlignmentABI;
+  for (BitcodeFile *file : ctx.bitcodeFiles) {
+    auto modulesOrErr = getBitcodeModuleList(file->obj->getFileBuffer());
+    if (!modulesOrErr) {
+      Err(ctx) << file << ": " << toString(modulesOrErr.takeError());
+      return false;
+    }
+
+    // This validates the M68k scalar-alignment ABI only. It does not infer
+    // hard/soft-float or OS calling-convention compatibility. Validate every
+    // module in a bitcode container: the thin link does not merge Error module
+    // flags from separate modules.
+    for (BitcodeModule &bitcodeModule : *modulesOrErr) {
+      LLVMContext llvmContext;
+      auto moduleOrErr = bitcodeModule.getLazyModule(
+          llvmContext, /*ShouldLazyLoadMetadata=*/false, /*IsImporting=*/false);
+      if (!moduleOrErr) {
+        Err(ctx) << file << ": " << toString(moduleOrErr.takeError());
+        return false;
+      }
+
+      const Module &module = **moduleOrErr;
+      const Triple &triple = module.getTargetTriple();
+      if (triple.getArch() != Triple::m68k) {
+        Err(ctx) << file << ": M68k LTO contains a non-M68k module";
+        return false;
+      }
+
+      std::string moduleABI;
+      if (Metadata *abiMetadata = module.getModuleFlag("target-abi")) {
+        auto *abiString = dyn_cast<MDString>(abiMetadata);
+        if (!abiString) {
+          Err(ctx) << file
+                   << ": malformed M68k target-abi module flag (expected a string)";
+          return false;
+        }
+        moduleABI = abiString->getString().str();
+        if (moduleABI != "gnu" && moduleABI != "align-int") {
+          Err(ctx) << file << ": unsupported M68k target-abi '" << moduleABI
+                   << "'";
+          return false;
+        }
+      }
+
+      const bool hasDataLayout = !module.getDataLayoutStr().empty();
+      if (!hasDataLayout) {
+        Err(ctx) << file << ": M68k LTO module has no data layout";
+        return false;
+      }
+      const DataLayout &dataLayout = module.getDataLayout();
+      const DataLayout gnuLayout(triple.computeDataLayout("gnu"));
+      const DataLayout alignIntLayout(triple.computeDataLayout("align-int"));
+      const bool matchesGNU = dataLayout == gnuLayout;
+      const bool matchesAlignInt = dataLayout == alignIntLayout;
+
+      if (moduleABI.empty()) {
+        if (matchesGNU)
+          moduleABI = "gnu";
+        else if (matchesAlignInt)
+          moduleABI = "align-int";
+        else {
+          Err(ctx) << file
+                   << ": M68k bitcode has a noncanonical data layout without a target-abi module flag";
+          return false;
+        }
+      } else if ((moduleABI == "gnu" && !matchesGNU) ||
+                 (moduleABI == "align-int" && !matchesAlignInt)) {
+        Err(ctx) << file << ": M68k target-abi '" << moduleABI
+                 << "' does not match the module data layout";
+        return false;
+      }
+
+      if (!optionABI.empty() && optionABI != moduleABI) {
+        Err(ctx) << file << ": M68k target-abi '" << moduleABI
+                 << "' conflicts with LTO target ABI option '" << optionABI
+                 << "'";
+        return false;
+      }
+
+      if (linkAlignmentABI.empty())
+        linkAlignmentABI = moduleABI;
+      else if (linkAlignmentABI != moduleABI) {
+        Err(ctx) << file
+                 << ": incompatible M68k scalar alignment target-abi values '"
+                 << linkAlignmentABI << "' and '" << moduleABI << "'";
+        return false;
+      }
+    }
+  }
+  return true;
+}
+
 // Merge all the bitcode files we have seen, codegen the result
 // and return the resulting ObjectFile(s).
 SmallVector<std::unique_ptr<InputFile>, 0> BitcodeCompiler::compile() {
+  if (!ltoObj)
+    return {};
+
   unsigned maxTasks = ltoObj->getMaxTasks();
   buf.resize(maxTasks);
   files.resize(maxTasks);
@@ -449,5 +569,7 @@ SmallVector<std::unique_ptr<InputFile>, 0> BitcodeCompiler::compile() {
 }
 
 void BitcodeCompiler::setBitcodeLibFuncs(ArrayRef<StringRef> bitcodeLibFuncs) {
+  if (!ltoObj)
+    return;
   ltoObj->setBitcodeLibFuncs(bitcodeLibFuncs);
 }
