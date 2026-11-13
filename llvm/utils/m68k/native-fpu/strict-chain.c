@@ -5,6 +5,8 @@ extern int chain_width_test(unsigned,unsigned *);
 extern int chain_muldiv_test(unsigned,unsigned);
 extern int chain_sqrt_test(unsigned);
 extern int chain_double_muldiv_test(unsigned,unsigned,unsigned,unsigned);
+extern int chain_branch_test(unsigned,unsigned,unsigned,unsigned *);
+extern int chain_loop_test(unsigned,unsigned);
 int main(void) {
   unsigned fpcr=0x60, zero=0, before=0, between=0, after=0, bits=0;
   __asm__ volatile("fmove.l %0, %%fpcr\n\tfmove.l %1, %%fpsr" :: "d"(fpcr), "d"(zero) : "memory");
@@ -24,5 +26,14 @@ int main(void) {
   if(chain_muldiv_test(0x3fc00000,0x40000000)!=1) return 5;
   if(chain_sqrt_test(0x40800000)!=2) return 6;
   if(chain_double_muldiv_test(0x3ff80000,0,0x40000000,0)!=1) return 7;
+  __asm__ volatile("fmove.l %0, %%fpsr" :: "d"(zero) : "memory");
+  r=chain_branch_test(0,0x7f800001,0x40000000,&between);
+  __asm__ volatile("fmove.l %%fpsr, %0" : "=d"(after) :: "memory");
+  if(r!=3 || (between&0xff80)!=0 || (after&0xff80)!=0) return 8;
+  __asm__ volatile("fmove.l %0, %%fpsr" :: "d"(zero) : "memory");
+  r=chain_branch_test(1,0x7f800001,0x40000000,&between);
+  __asm__ volatile("fmove.l %%fpsr, %0" : "=d"(after) :: "memory");
+  if(r!=0 || (between&0xff80)!=0x4080 || (after&0xff80)!=0x2080) return 9;
+  if(chain_loop_test(0,3)!=3) return 10;
   return 0;
 }
