@@ -1,0 +1,104 @@
+# M68k strict FPU implementation plan
+
+> Execute each slice with a failing regression, independent guest controls,
+> a reviewable commit and a push. This plan tracks Linux hard-float only.
+
+**Goal:** Preserve constrained rounding, accrued status and exception order
+for f32/f64 operations without changing the NeXT or soft ABI.
+
+**Architecture:** Before SelectionDAG loses rounding metadata, M68k IR
+preparation replaces supported constrained operations with effectful calls
+whose inputs and outputs are integer bit patterns. A hard-ABI runtime computes
+integer classifications and results and invokes one native exception raiser
+when needed. Raw bits cross load and stack argument boundaries without an FPU
+transfer; native arithmetic and FP0 are used only where their behavior is
+proved. The transformation is initially limited to inputs whose bits can be
+preserved end to end, then extended systematically to complete functions.
+
+**Tech stack:** LLVM IR target passes and SelectionDAG, compiler-rt C and M68k
+assembly, Ninja, llvm-lit, Ruby exact-integer oracles and headless M68k guests.
+
+## Existing hooks and evidence
+
+`M68kTargetMachine.cpp` registers `M68kNativeFPUAsmEffectsPass.cpp` both at the
+optimizer pipeline start and in `M68kPassConfig::addIRPasses`, before DAG
+construction. `visitConstrainedFPIntrinsic` in `SelectionDAGBuilder.cpp`
+currently discards rounding metadata. An isolated llc probe bitcasting a
+single-use f64 stack argument or ordinary f64 load to i64, splitting it into
+two i32 arguments and calling an integer helper produced only integer moves;
+no FPU instruction appeared. This is evidence for those specific shapes, not
+for arbitrary SSA values, calls, PHIs, volatile loads or return paths.
+QEMU independently shows a typed load/store quiets an sNaN and that native
+integer FMOVE raises invalid for qNaN. The kernel's enabled-SIGFPE control
+fails even for direct assembly; it cannot establish hardware trap delivery.
+
+## Slice 1: strict f64 to i32 from raw stack arguments and ordinary loads
+
+Files: `llvm/lib/Target/M68k/M68kNativeFPUAsmEffectsPass.cpp`,
+`compiler-rt/lib/builtins/m68k/hard-float-strict-fptoi.c`,
+`compiler-rt/lib/builtins/m68k/hard-float-raise.S`,
+`compiler-rt/lib/builtins/CMakeLists.txt`,
+`llvm/test/CodeGen/M68k/hard-float-strict-fptoi.ll`, and
+`llvm/utils/m68k/native-fpu/strict-fptoi.{c,ll}` plus its Ruby oracle.
+
+- [ ] Add a codegen regression for a single-use f64 argument and a single-use,
+  nonvolatile, nonatomic f64 load consumed by constrained signed/unsigned
+  fptoi. Require integer loads and a hard-runtime call; forbid FPU input
+  transfers. Keep a separate test proving unrelated NeXT and soft lowering is
+  unchanged. Run the test against the current candidate and record its failure.
+- [ ] At the M68k IR preparation hook, gate on Linux hard ABI and strict
+  exception behavior. Rewrite only those exact inputs: bitcast f64 to i64,
+  split high and low words, and call `__m68k_strict_fixdfsi_bits` or
+  `__m68k_strict_fixunsdfsi_bits` with the two i32 words. Give the call normal
+  side effects; retain it even if the result is unused. Do not rewrite volatile
+  or atomic loads, multi-use inputs, other widths or non-strict conversions.
+- [ ] Implement helpers using integer sign, exponent and significand. Truncate
+  toward zero; classify NaNs, infinities and signed/unsigned bounds before
+  arithmetic. Sub-unit nonzero inputs yield zero and inexact. Out-of-range
+  inputs raise invalid, without a preceding inexact. Use unsigned integer
+  arithmetic for shifts and bounds, avoiding C signed overflow.
+- [ ] Implement separate native raisers for sNaN, other invalid and inexact.
+  Each must preserve FPCR and accrued status and execute only one matching
+  exception-producing operation. sNaN uses a single transfer of the original
+  raw value; other invalid uses an integer FMOVE of a quiet NaN; inexact uses
+  an integer FMOVE of an exactly represented fractional value. Record the
+  hardware vector/status distinction and the exact assumptions about a signal
+  handler inspecting synthetic operands; do not claim physical trap delivery.
+- [ ] Compare f64 signed and unsigned conversion against an integer oracle at
+  zero, subnormal, both signs, fractional values, signed limits, unsigned
+  limits, infinities, qNaNs and sNaNs under all four caller rounding modes.
+  Assert result when defined, accrued invalid/inexact, pre-existing flags,
+  unchanged FPCR, and survival of unused strict operations. Test raw sNaN
+  movement and direct hardware raisers independently in the guest.
+- [ ] Run the M68k CodeGen suite and the full hard guest. Repeat the same guest
+  with staged profile builtins. Commit only after all promised cases pass.
+
+## Slice 2: complete raw dataflow and ABI boundaries
+
+Extend raw-bit handling to f32, f64 values with multiple uses, PHIs/selects,
+spills, volatile and atomic loads, function arguments and return values, and
+calls. Preserve one memory access and its ordering; never reconstruct a value
+through an FP register merely to pass its bits. Add tests for each shape and
+for sNaNs across call boundaries. A single-use argument/load slice must not be
+presented as full strict support. Re-evaluate whether whole strict functions
+need integer-backed FP values; preserve non-strict ABI and existing #83 asm.
+
+## Slice 3: static rounding and remaining operations
+
+Preserve each constrained operation's explicit rounding metadata in the IR
+helper interface before SelectionDAG discards it. Test each static mode against
+an intentionally different current FPCR and test `round.dynamic` against all
+four FPCR modes. Apply the raw-bit/exception contract to comparisons, width
+conversions, add/sub/sqrt and multiply/divide. Prove exactly one correct trap
+per source operation, including sNaN and boundary cases, and preserve prior
+FPSR state. Qualify compiler-rt shared-library links and both runtime profiles.
+
+## Release gates
+
+Enable Clang FENV_ACCESS only after every reachable constrained operation has
+correct sequencing, raw movement and rounding. Independently test a real
+68040 with an OS unsupported-data/FPSP handler and enabled exception delivery;
+QEMU accrued flags and a platform whose direct SIGFPE control fails do not
+qualify that behavior. Run the canonical fourteen-to-sixteen builtin target
+reconfiguration and Ninja build in a coordinated integration candidate, then
+validate staged hard and soft consumers before updating the shared toolchain.
