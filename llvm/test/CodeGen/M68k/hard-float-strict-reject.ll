@@ -5,13 +5,23 @@
 ; RUN: not llc -mtriple=m68k-linux-gnu -mcpu=M68040 -mattr=+hard-float-abi < %t/volatile_unaligned_fallback.ll 2>&1 | FileCheck %s --check-prefix=ERR
 ; RUN: not llc -mtriple=m68k-linux-gnu -mcpu=M68040 -mattr=+hard-float-abi < %t/shared_unsupported_user.ll 2>&1 | FileCheck %s --check-prefix=ERR
 ; RUN: not llc -mtriple=m68k-linux-gnu -mcpu=M68040 -mattr=+hard-float-abi < %t/prune_shared_component.ll 2>&1 | FileCheck %s --check-prefix=ERR
-; RUN: not llc -mtriple=m68k-linux-gnu -mcpu=M68040 -mattr=+hard-float-abi < %t/escape.ll 2>&1 | FileCheck %s --check-prefix=ERR
-; RUN: not llc -O0 -mtriple=m68k-linux-gnu -mcpu=M68040 -mattr=+hard-float-abi < %t/escape.ll 2>&1 | FileCheck %s --check-prefix=ERR
 ; RUN: not llc -mtriple=m68k-linux-gnu -mcpu=M68040 -mattr=+hard-float-abi < %t/remainder.ll 2>&1 | FileCheck %s --check-prefix=ERR
 ; RUN: not llc -mtriple=m68k-linux-gnu -mcpu=M68040 -mattr=+hard-float-abi < %t/wide_integer.ll 2>&1 | FileCheck %s --check-prefix=ERR
 ; RUN: not llc -mtriple=m68k-linux-gnu -mcpu=M68040 -mattr=+hard-float-abi < %t/maytrap.ll 2>&1 | FileCheck %s --check-prefix=ERR
+; RUN: not llc -O0 -mtriple=m68k-linux-gnu -mcpu=M68040 -mattr=+hard-float-abi < %t/selected_return.ll 2>&1 | FileCheck %s --check-prefix=ERR
 ; RUN: llc -mtriple=m68k-next-nextstep -mcpu=M68040 -mattr=+native-fpu < %t/mixed_uses.ll -o /dev/null
 ; ERR: M68k hard-float cannot safely lower constrained operation
+
+;--- selected_return.ll
+declare float @llvm.experimental.constrained.fadd.f32(float, float, metadata, metadata)
+declare i32 @llvm.experimental.constrained.fptosi.i32.f32(float, metadata)
+define float @selected_return(i1 %c, float %a, float %b, ptr %out) strictfp {
+  %x = call float @llvm.experimental.constrained.fadd.f32(float %a, float %b, metadata !"round.upward", metadata !"fpexcept.strict")
+  %y = select i1 %c, float %x, float %a
+  %r = call i32 @llvm.experimental.constrained.fptosi.i32.f32(float %y, metadata !"fpexcept.strict")
+  store i32 %r, ptr %out
+  ret float %y
+}
 
 ;--- remainder.ll
 declare double @llvm.experimental.constrained.frem.f64(double, double, metadata, metadata)
@@ -121,18 +131,4 @@ define i32 @prune_shared_component(double %a, double %b, double %c, i1 %pick) st
   %sum = add i32 %x, %pz
   %result = add i32 %sum, %qz
   ret i32 %result
-}
-
-;--- escape.ll
-declare i32 @llvm.experimental.constrained.fptosi.i32.f32(float, metadata)
-declare i32 @llvm.experimental.constrained.fptosi.i32.f64(double, metadata)
-declare i1 @llvm.experimental.constrained.fcmp.f64(double, double, metadata, metadata)
-declare float @llvm.experimental.constrained.fadd.f32(float, float, metadata, metadata)
-declare void @consume_float(float)
-
-define float @escape(float %a, float %b, ptr %out) strictfp {
-  %x = call float @llvm.experimental.constrained.fadd.f32(float %a, float %b, metadata !"round.upward", metadata !"fpexcept.strict")
-  %r = call i32 @llvm.experimental.constrained.fptosi.i32.f32(float %x, metadata !"fpexcept.strict")
-  store i32 %r, ptr %out
-  ret float %x
 }

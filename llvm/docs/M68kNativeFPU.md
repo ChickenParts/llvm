@@ -44,9 +44,11 @@ without changing FPCR; its enabled-trap delivery remains unqualified.
 Raw comparisons can share input graphs with other supported strict operations.
 The IR pass rejects a connected group if any consumer cannot use the raw path.
 The diagnostic also covers volatile double or unaligned volatile float inputs,
-unsupported FP producers or mixed consumers, a result that both escapes as FP
-and feeds a strict operation, constrained remainder, integer conversions other
-than i32/u32, and constrained exception behaviors other than `fpexcept.strict`.
+unsupported FP producers or mixed consumers, a selected or PHI result that both
+returns as FP and feeds a strict operation, constrained remainder, integer
+conversions other than i32/u32, and constrained exception behaviors other than
+`fpexcept.strict`. A direct strict-operation result can both feed a supported
+strict operation and return through FP0 without changing the intervening status.
 Standalone strict i32/u32-to-f32/f64 conversions remain supported; a conversion
 result feeding another strict operation is rejected until it has a raw-result
 path. The diagnostic applies only to the Linux hard-float ABI.
