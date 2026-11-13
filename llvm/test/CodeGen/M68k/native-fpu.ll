@@ -142,11 +142,17 @@ define double @ordinary_add_stays_softfloat(double %x, double %y) {
 ; The six physical save slots occupy distinct 12-byte ranges.
 ; CHECK-LABEL: fp_spill_pressure:
 ; CHECK: fmove.x %fp2, ([[#BASE:]],%sp)
+; CHECK-NEXT: .cfi_offset %fp2, -16
 ; CHECK-NEXT: fmove.x %fp3, ([[#BASE-12]],%sp)
+; CHECK-NEXT: .cfi_offset %fp3, -28
 ; CHECK-NEXT: fmove.x %fp4, ([[#BASE-24]],%sp)
+; CHECK-NEXT: .cfi_offset %fp4, -40
 ; CHECK-NEXT: fmove.x %fp5, ([[#BASE-36]],%sp)
+; CHECK-NEXT: .cfi_offset %fp5, -52
 ; CHECK-NEXT: fmove.x %fp6, ([[#BASE-48]],%sp)
+; CHECK-NEXT: .cfi_offset %fp6, -64
 ; CHECK-NEXT: fmove.x %fp7, ([[#BASE-60]],%sp)
+; CHECK-NEXT: .cfi_offset %fp7, -76
 ; CHECK: fmove.d %fp{{[0-7]}}, ({{.*}})
 ; CHECK: fmove.d ({{.*}}), %fp{{[0-7]}}
 ; CHECK: fmove.x ([[#BASE]],%sp), %fp2

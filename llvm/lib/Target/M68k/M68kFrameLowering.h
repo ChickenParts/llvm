@@ -57,10 +57,6 @@ class M68kFrameLowering : public TargetFrameLowering {
   void BuildCFI(MachineBasicBlock &MBB, MachineBasicBlock::iterator MBBI,
                 const DebugLoc &DL, const MCCFIInstruction &CFIInst) const;
 
-  void emitPrologueCalleeSavedFrameMoves(MachineBasicBlock &MBB,
-                                         MachineBasicBlock::iterator MBBI,
-                                         const DebugLoc &DL) const;
-
   unsigned getPSPSlotOffsetFromSP(const MachineFunction &MF) const;
 
 public:
