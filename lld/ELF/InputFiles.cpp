@@ -1855,6 +1855,8 @@ static uint16_t getBitcodeMachineKind(Ctx &ctx, StringRef path,
   case Triple::mips64:
   case Triple::mips64el:
     return EM_MIPS;
+  case Triple::m68k:
+    return EM_68K;
   case Triple::msp430:
     return EM_MSP430;
   case Triple::ia16:
