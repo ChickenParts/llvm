@@ -87,6 +87,12 @@ behavior; the archived `floor.c` `rint` helper's prevailing-rounding comment doe
 not make that helper honor FPCR. The SDK's separate `FINT` inline path does obey
 FPCR.
 
+The ChickenOS mlibc soft-float environment is a separate configuration from
+the hard-FPU environment. Its software arithmetic uses nearest rounding and
+does not automatically report hardware exception flags; its `fesetround`
+rejects other modes. A soft build does not require FPU instructions or the
+68040 unsupported-data handler.
+
 Original NeXT libm inline assembly can use the archived `fasinx`, `fscalel`,
 `fremx`, and bare `fps`/`fpc` spellings. A discrete 68881/68882 supports the
 extended operations directly. M68040 implements only `FABS` and `FSQRT` from
