@@ -18,6 +18,7 @@
 WRAP call_fptosi, strict_fptosi
 WRAP call_fptoui, strict_fptoui
 WRAP call_fptosi_unused, strict_fptosi_unused
+WRAP call_fptoi_double_multi, strict_fptoi_double_multi
 .macro WRAP_FLOAT name, target
 .globl \name
 .type \name,@function
@@ -30,4 +31,12 @@ WRAP call_fptosi_unused, strict_fptosi_unused
 .endm
 WRAP_FLOAT call_fptosi_float, strict_fptosi_float
 WRAP_FLOAT call_fptoui_float, strict_fptoui_float
+WRAP_FLOAT call_fptoi_float_multi, strict_fptoi_float_multi
+.globl clear_fpsr
+.type clear_fpsr,@function
+clear_fpsr:
+  moveq #0, %d0
+  fmove.l %d0, %fpsr
+  rts
+.size clear_fpsr, .-clear_fpsr
 .section .note.GNU-stack,"",@progbits

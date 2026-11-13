@@ -275,7 +275,18 @@ static bool processFunction(Function &F, const M68kSubtarget &STI) {
   return Changed;
 }
 
-// Keep the original bits of a single-use stack argument or ordinary load
+static bool isStrictFPToInt(const ConstrainedFPIntrinsic *FP) {
+  return FP &&
+         (FP->getIntrinsicID() == Intrinsic::experimental_constrained_fptosi ||
+          FP->getIntrinsicID() == Intrinsic::experimental_constrained_fptoui) &&
+         FP->getType()->isIntegerTy(32) &&
+         (FP->getArgOperand(0)->getType()->isDoubleTy() ||
+          FP->getArgOperand(0)->getType()->isFloatTy()) &&
+         FP->getExceptionBehavior() == fp::ExceptionBehavior::ebStrict;
+}
+
+// Keep the original bits of a stack argument or ordinary load used only by
+// supported strict conversions. The value can feed multiple such operations.
 // until the strict conversion. Loading an sNaN into an FPU register can raise
 // and quiet it before the conversion itself. More general SSA shapes require
 // a complete raw-bit dataflow and are deliberately left to existing lowering.
@@ -286,20 +297,16 @@ static bool prepareStrictFPToInt(Function &F, const M68kSubtarget &STI) {
   for (BasicBlock &BB : F)
     for (Instruction &I : BB) {
       auto *FP = dyn_cast<ConstrainedFPIntrinsic>(&I);
-      if (!FP ||
-          (FP->getIntrinsicID() != Intrinsic::experimental_constrained_fptosi &&
-           FP->getIntrinsicID() !=
-               Intrinsic::experimental_constrained_fptoui) ||
-          FP->getType() != Type::getInt32Ty(F.getContext()) ||
-          (!FP->getArgOperand(0)->getType()->isDoubleTy() &&
-           !FP->getArgOperand(0)->getType()->isFloatTy()) ||
-          FP->getExceptionBehavior() != fp::ExceptionBehavior::ebStrict)
+      if (!isStrictFPToInt(FP))
         continue;
       Value *Input = FP->getArgOperand(0);
       auto *Load = dyn_cast<LoadInst>(Input);
-      if (!Input->hasOneUse() ||
-          (!isa<Argument>(Input) &&
+      if ((!isa<Argument>(Input) &&
            (!Load || Load->isVolatile() || Load->isAtomic())))
+        continue;
+      if (!llvm::all_of(Input->users(), [](const User *U) {
+            return isStrictFPToInt(dyn_cast<ConstrainedFPIntrinsic>(U));
+          }))
         continue;
       Work.push_back(FP);
     }

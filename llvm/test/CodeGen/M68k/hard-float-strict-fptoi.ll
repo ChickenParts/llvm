@@ -7,6 +7,7 @@ declare i32 @llvm.experimental.constrained.fptosi.i32.f32(float, metadata)
 declare i32 @llvm.experimental.constrained.fptoui.i32.f32(float, metadata)
 declare double @llvm.experimental.constrained.fadd.f64(double, double, metadata, metadata)
 declare double @llvm.experimental.constrained.sqrt.f64(double, metadata, metadata)
+declare void @consume_float(float)
 
 define i32 @argument(double %x) strictfp {
 ; HARD-LABEL: argument:
@@ -82,4 +83,38 @@ define void @mixed_order(double %a, double %b, double %x) strictfp {
   %r = call i32 @llvm.experimental.constrained.fptosi.i32.f64(double %x, metadata !"fpexcept.strict")
   %root = call double @llvm.experimental.constrained.sqrt.f64(double %b, metadata !"round.dynamic", metadata !"fpexcept.strict")
   ret void
+}
+
+define i32 @multi_use_float(float %x) strictfp {
+; HARD-LABEL: multi_use_float:
+; HARD-NOT: fmove
+; HARD: jsr __m68k_strict_fixsfsi_bits
+; HARD-NOT: fmove
+; HARD: jsr __m68k_strict_fixunssfsi_bits
+  %a = call i32 @llvm.experimental.constrained.fptosi.i32.f32(float %x, metadata !"fpexcept.strict")
+  %b = call i32 @llvm.experimental.constrained.fptoui.i32.f32(float %x, metadata !"fpexcept.strict")
+  %sum = add i32 %a, %b
+  ret i32 %sum
+}
+
+define i32 @multi_use_double(double %x) strictfp {
+; HARD-LABEL: multi_use_double:
+; HARD-NOT: fmove
+; HARD: jsr __m68k_strict_fixdfsi_bits
+; HARD-NOT: fmove
+; HARD: jsr __m68k_strict_fixunsdfsi_bits
+  %a = call i32 @llvm.experimental.constrained.fptosi.i32.f64(double %x, metadata !"fpexcept.strict")
+  %b = call i32 @llvm.experimental.constrained.fptoui.i32.f64(double %x, metadata !"fpexcept.strict")
+  %sum = add i32 %a, %b
+  ret i32 %sum
+}
+
+define i32 @mixed_uses(float %x) strictfp {
+; HARD-LABEL: mixed_uses:
+; HARD-NOT: __m68k_strict_fixsfsi_bits
+; HARD: jsr __fixsfsi
+; HARD: jsr consume_float
+  %a = call i32 @llvm.experimental.constrained.fptosi.i32.f32(float %x, metadata !"fpexcept.strict")
+  call void @consume_float(float %x)
+  ret i32 %a
 }

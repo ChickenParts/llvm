@@ -78,7 +78,11 @@ Files: `llvm/lib/Target/M68k/M68kNativeFPUAsmEffectsPass.cpp`,
 - [x] Extend the single-use argument/load slice to f32. Preserve the load chain
 when copying f32 bits to a call stack slot, including an intervening store.
 
-Extend raw-bit handling to f32 and f64 values with multiple uses, PHIs/selects,
+- [x] Preserve multiple uses when all uses are supported strict conversions.
+  Guest controls clear FPSR between repeated sNaN conversions and overwrite a
+  loaded value between conversions to verify that the raw value is retained.
+
+Extend raw-bit handling to f32 and f64 values with mixed uses, PHIs/selects,
 spills, volatile and atomic loads, function arguments and return values, and
 calls. Preserve one memory access and its ordering; never reconstruct a value
 through an FP register merely to pass its bits. Add tests for each shape and
