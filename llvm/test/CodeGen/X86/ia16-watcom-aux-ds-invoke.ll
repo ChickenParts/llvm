@@ -1,4 +1,4 @@
-; RUN: ulimit -c 0 && not --crash llc -mtriple=ia16-pc-msdos -mcpu=8086 < %s -o /dev/null 2>&1 | FileCheck %s
+; RUN: not --crash llc -mtriple=ia16-pc-msdos -mcpu=8086 < %s -o /dev/null 2>&1 | FileCheck %s
 ; CHECK: LLVM ERROR: IA16 auxiliary DS calls cannot unwind
 declare i32 @__gxx_personality_v0(...)
 declare x86_watcallcc void @external()
