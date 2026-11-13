@@ -34,6 +34,9 @@ The current SelectionDAG path also discards explicit constrained rounding
 metadata. Strict integer-to-floating helpers follow the current FPCR, so they
 are qualified only for dynamic rounding, not an independently specified
 rounding mode. This limitation also affects other strict arithmetic.
+Typed floating-point transfers can signal and quiet a signaling NaN before a
+constrained operation consumes it. Accrued-flag checks therefore do not prove
+precise enabled-trap order, even for strict operations with guest tests.
 Selecting the ABI does not by itself install matching runtime libraries.
 
 An unconditional forced-precision multiply followed by a typed store is not
