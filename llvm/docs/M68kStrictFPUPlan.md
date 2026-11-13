@@ -295,6 +295,26 @@ FPSP qualifications remain open.
   physical FPSP behavior. Do not enable FENV_ACCESS until all strict operations
   and producer/consumer graphs meet the release gates.
 
+### Strict multiplication and division
+
+- [ ] Preserve both input graphs and static rounding metadata before DAG
+  lowering. Compute the binary32/binary64 result without changing FPCR or
+  executing intermediate FP operations that can trap. Use an exact integer
+  product or restoring quotient and retain guard, remainder and sticky data
+  through subnormal rounding; prove overflow after rounding and tininess before
+  rounding separately.
+- [ ] Classify zeros, infinities, qNaNs and sNaNs before FP data movement.
+  Handle 0/0, infinity/infinity, zero times infinity and division by zero with
+  the appropriate single operation's exception. Preserve prior status and FPCR;
+  return exact binary64 via extended bits. A synthetic exception's trap frame
+  and enabled-trap delivery require their own qualification.
+- [ ] Test both widths, operations, signs and all static/dynamic modes against
+  an independent exact-rational oracle with extreme exponents and subnormals.
+  Include cancellation-independent boundary and tie cases, FPCR precision
+  settings, existing status, O0 pre-operation sNaN observers, unused results,
+  shared input graphs and direct native controls. Run the full CodeGen and
+  hard-runtime guest suites; physical 040/FPSP acceptance stays a release gate.
+
 ## Release gates
 
 Enable Clang FENV_ACCESS only after every reachable constrained operation has
