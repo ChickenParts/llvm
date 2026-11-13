@@ -18,6 +18,7 @@ define i32 @chain(float %a, float %b) strictfp {
 
 declare double @llvm.experimental.constrained.fadd.f64(double, double, metadata, metadata)
 declare double @llvm.experimental.constrained.sqrt.f64(double, metadata, metadata)
+declare float @llvm.experimental.constrained.sqrt.f32(float, metadata, metadata)
 declare i32 @llvm.experimental.constrained.fptosi.i32.f64(double, metadata)
 declare double @llvm.experimental.constrained.fpext.f64.f32(float, metadata)
 declare float @llvm.experimental.constrained.fptrunc.f32.f64(double, metadata, metadata)
@@ -114,4 +115,18 @@ define double @escape_shared_double(double %a, double %b, ptr %out) strictfp {
   %r = call i32 @llvm.experimental.constrained.fptosi.i32.f64(double %x, metadata !"fpexcept.strict")
   store i32 %r, ptr %out
   ret double %x
+}
+
+define float @return_selected_results(i1 %c, float %a, float %b, ptr %out) strictfp {
+; CHECK-LABEL: return_selected_results:
+; CHECK: jsr {{.*}}__m68k_strict_addsf_raw
+; CHECK: jsr {{.*}}__m68k_strict_sqrtsf_raw
+; CHECK: jsr {{.*}}__m68k_strict_fixsfsi_bits
+; CHECK: jsr {{.*}}__m68k_strict_rawsf_to_fp
+  %x = call float @llvm.experimental.constrained.fadd.f32(float %a, float %b, metadata !"round.upward", metadata !"fpexcept.strict")
+  %y = call float @llvm.experimental.constrained.sqrt.f32(float %b, metadata !"round.downward", metadata !"fpexcept.strict")
+  %z = select i1 %c, float %x, float %y
+  %r = call i32 @llvm.experimental.constrained.fptosi.i32.f32(float %z, metadata !"fpexcept.strict")
+  store i32 %r, ptr %out
+  ret float %z
 }
