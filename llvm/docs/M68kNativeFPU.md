@@ -30,6 +30,10 @@ builtins, which use the FPU and round their final result to the declared type.
 Constrained comparisons use matching hard-float helpers to distinguish quiet
 and signaling NaN comparisons. Strict floating-to-integer conversions remain
 unqualified: the current generic helper does not raise invalid for a quiet NaN.
+The current SelectionDAG path also discards explicit constrained rounding
+metadata. Strict integer-to-floating helpers follow the current FPCR, so they
+are qualified only for dynamic rounding, not an independently specified
+rounding mode. This limitation also affects other strict arithmetic.
 Selecting the ABI does not by itself install matching runtime libraries.
 
 An unconditional forced-precision multiply followed by a typed store is not
