@@ -1,5 +1,6 @@
 ; RUN: llc -verify-machineinstrs -mtriple=m68k-linux-gnu -mcpu=M68040 -mattr=+hard-float-abi < %s | FileCheck %s --check-prefix=HARD
 ; RUN: llc -verify-machineinstrs -mtriple=m68k-next-nextstep -mcpu=M68040 -mattr=+native-fpu < %s | FileCheck %s --check-prefix=NEXT
+; RUN: llc -verify-machineinstrs -mtriple=m68k-linux-gnu -mcpu=M68040 -mattr=+hard-float-abi -stop-after=finalize-isel < %s | FileCheck %s --check-prefix=MIR
 
 declare i32 @llvm.experimental.constrained.fptosi.i32.f64(double, metadata)
 declare i32 @llvm.experimental.constrained.fptoui.i32.f64(double, metadata)
@@ -269,10 +270,13 @@ define i32 @optnone_read_fpsr(float %a, ptr %status) noinline optnone strictfp {
   ret i32 %r
 }
 
-define i32 @volatile_fallback(ptr %p) strictfp {
-; HARD-LABEL: volatile_fallback:
-; HARD-NOT: __m68k_strict_fixsfsi_bits
-; HARD: jsr __fixsfsi
+define i32 @volatile_float(ptr %p) strictfp {
+; HARD-LABEL: volatile_float:
+; HARD-NOT: fmove
+; HARD: jsr __m68k_strict_fixsfsi_bits
+; MIR-LABEL: name: volatile_float
+; MIR: volatile load (s32)
+; MIR-NOT: volatile load
   %x = load volatile float, ptr %p, align 4
   %r = call i32 @llvm.experimental.constrained.fptosi.i32.f32(float %x, metadata !"fpexcept.strict")
   ret i32 %r
@@ -292,9 +296,61 @@ define i32 @mixed_copy(ptr %p, ptr %out, ptr %raw) noinline optnone strictfp {
 
 define i32 @mixed_volatile_store(float %x, ptr %out) strictfp {
 ; HARD-LABEL: mixed_volatile_store:
+; HARD-NOT: fmove
+; HARD: jsr __m68k_strict_fixsfsi_bits
+; MIR-LABEL: name: mixed_volatile_store
+; MIR: volatile store (s32)
+; MIR-NOT: volatile store
+  store volatile float %x, ptr %out, align 4
+  %r = call i32 @llvm.experimental.constrained.fptosi.i32.f32(float %x, metadata !"fpexcept.strict")
+  ret i32 %r
+}
+
+define i32 @volatile_loop(ptr %p, i1 %choose) noinline optnone strictfp {
+; HARD-LABEL: volatile_loop:
+; HARD-NOT: fmove
+; HARD: jsr __m68k_strict_fixsfsi_bits
+; MIR-LABEL: name: volatile_loop
+; MIR: volatile load (s32)
+; MIR-NOT: volatile load
+  %a = load volatile float, ptr %p, align 4
+  br label %loop
+loop:
+  %i = phi i32 [ 0, %0 ], [ %nexti, %loop ]
+  %x = phi float [ %a, %0 ], [ %next, %loop ]
+  %next = select i1 %choose, float %a, float %x
+  %nexti = add i32 %i, 1
+  %again = icmp ult i32 %nexti, 2
+  br i1 %again, label %loop, label %exit
+exit:
+  %r = call i32 @llvm.experimental.constrained.fptosi.i32.f32(float %x, metadata !"fpexcept.strict")
+  ret i32 %r
+}
+
+define i32 @volatile_double_fallback(ptr %p) strictfp {
+; HARD-LABEL: volatile_double_fallback:
+; HARD-NOT: __m68k_strict_fixdfsi_bits
+; HARD: jsr __fixdfsi
+; MIR-LABEL: name: volatile_double_fallback
+  %x = load volatile double, ptr %p, align 8
+  %r = call i32 @llvm.experimental.constrained.fptosi.i32.f64(double %x, metadata !"fpexcept.strict")
+  ret i32 %r
+}
+
+define i32 @volatile_unaligned_fallback(ptr %p) strictfp {
+; HARD-LABEL: volatile_unaligned_fallback:
 ; HARD-NOT: __m68k_strict_fixsfsi_bits
 ; HARD: jsr __fixsfsi
-  store volatile float %x, ptr %out, align 4
+  %x = load volatile float, ptr %p, align 2
+  %r = call i32 @llvm.experimental.constrained.fptosi.i32.f32(float %x, metadata !"fpexcept.strict")
+  ret i32 %r
+}
+
+define i32 @atomic_float_fallback(ptr %p) strictfp {
+; HARD-LABEL: atomic_float_fallback:
+; HARD-NOT: __m68k_strict_fixsfsi_bits
+; HARD: jsr __fixsfsi
+  %x = load atomic float, ptr %p seq_cst, align 4
   %r = call i32 @llvm.experimental.constrained.fptosi.i32.f32(float %x, metadata !"fpexcept.strict")
   ret i32 %r
 }

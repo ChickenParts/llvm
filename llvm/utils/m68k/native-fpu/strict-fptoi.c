@@ -25,6 +25,8 @@ extern unsigned strict_fptoi_mixed_copy(void *, void *, void *, void *);
 extern unsigned strict_fptoi_mixed_copy_double(void *, void *, void *, void *);
 extern unsigned call_fptoi_freeze_float(unsigned, void *);
 extern unsigned call_fptoi_freeze_double(unsigned, unsigned, void *);
+extern unsigned strict_fptoi_volatile_copy(void *, void *, void *);
+extern unsigned strict_fptoi_volatile_loop(void *, unsigned);
 int main(void) {
   static const unsigned modes[] = {0, 0x10, 0x20, 0x30};
   for (unsigned m = 0; m < 4; ++m) {
@@ -210,6 +212,16 @@ int main(void) {
     call_fptoi_freeze_double(0x7ff00000U, 1, &before_conversion);
     __asm__ volatile("fmove.l %%fpsr, %0" : "=d"(status) :: "memory");
     if ((before_conversion & 0xff80) || (status & 0xff80) != 0x4080) return 33;
+    source = 0x7f800001U; copied = 0; before_conversion = ~0U; status = 0;
+    __asm__ volatile("fmove.l %0, %%fpsr" :: "d"(status) : "memory");
+    strict_fptoi_volatile_copy(&source, &copied, &before_conversion);
+    __asm__ volatile("fmove.l %%fpsr, %0" : "=d"(status) :: "memory");
+    if (copied != source || (before_conversion & 0xff80) || (status & 0xff80) != 0x4080) return 34;
+    status = 0;
+    __asm__ volatile("fmove.l %0, %%fpsr" :: "d"(status) : "memory");
+    strict_fptoi_volatile_loop(&source, 1);
+    __asm__ volatile("fmove.l %%fpsr, %0" : "=d"(status) :: "memory");
+    if ((status & 0xff80) != 0x4080) return 35;
   }
   unsigned mode = 0;
   __asm__ volatile("fmove.l %0, %%fpcr" :: "d"(mode) : "memory");

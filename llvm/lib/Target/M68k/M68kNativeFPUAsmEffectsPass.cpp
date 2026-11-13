@@ -20,12 +20,10 @@
 #include "llvm/IR/IRBuilder.h"
 #include "llvm/IR/IntrinsicInst.h"
 #include "llvm/IR/PassManager.h"
-#include "llvm/IR/ValueHandle.h"
 #include "llvm/Pass.h"
 #include "llvm/Passes/PassBuilder.h"
 #include "llvm/PassRegistry.h"
 #include "llvm/Support/raw_ostream.h"
-#include "llvm/Transforms/Utils/Local.h"
 #include <optional>
 #include <utility>
 
@@ -342,7 +340,9 @@ static bool collectRawFPGraph(Value *V, SmallPtrSetImpl<Value *> &Seen) {
   if (isa<Argument, ConstantFP, UndefValue, PoisonValue>(V))
     return true;
   if (auto *Load = dyn_cast<LoadInst>(V))
-    return !Load->isVolatile() && !Load->isAtomic();
+    return !Load->isAtomic() &&
+           (!Load->isVolatile() ||
+            (Load->getType()->isFloatTy() && Load->getAlign() >= Align(4)));
   if (auto *Select = dyn_cast<SelectInst>(V))
     return collectRawFPGraph(Select->getTrueValue(), Seen) &&
            collectRawFPGraph(Select->getFalseValue(), Seen);
@@ -360,8 +360,9 @@ static bool isRawBitCopy(Value *V, User *U) {
     return Cast->getOperand(0) == V &&
            Cast->getType()->isIntegerTy(V->getType()->getPrimitiveSizeInBits());
   if (auto *Store = dyn_cast<StoreInst>(U))
-    return Store->getValueOperand() == V && !Store->isVolatile() &&
-           !Store->isAtomic();
+    return Store->getValueOperand() == V && !Store->isAtomic() &&
+           (!Store->isVolatile() ||
+            (V->getType()->isFloatTy() && Store->getAlign() >= Align(4)));
   return false;
 }
 
@@ -433,6 +434,7 @@ static bool prepareStrictFPToInt(Function &F, const M68kSubtarget &STI) {
       IRBuilder<> B(Load);
       auto *RawLoad = B.CreateLoad(IntTy, Load->getPointerOperand());
       RawLoad->setAlignment(Load->getAlign());
+      RawLoad->setVolatile(Load->isVolatile());
       RawLoad->setDebugLoc(Load->getDebugLoc());
       RawLoad->copyMetadata(
           *Load, {LLVMContext::MD_tbaa, LLVMContext::MD_alias_scope,
@@ -491,6 +493,7 @@ static bool prepareStrictFPToInt(Function &F, const M68kSubtarget &STI) {
     IRBuilder<> B(Store);
     StoreInst *RawStore = B.CreateAlignedStore(Bits, Store->getPointerOperand(),
                                                Store->getAlign());
+    RawStore->setVolatile(Store->isVolatile());
     RawStore->setDebugLoc(Store->getDebugLoc());
     RawStore->copyMetadata(
         *Store, {LLVMContext::MD_tbaa, LLVMContext::MD_alias_scope,
@@ -498,15 +501,20 @@ static bool prepareStrictFPToInt(Function &F, const M68kSubtarget &STI) {
                  LLVMContext::MD_access_group});
     Store->eraseFromParent();
   }
-  SmallVector<WeakTrackingVH, 16> Old;
+  // Every remaining use of the old graph is internal to that graph. Drop all
+  // edges first so loop cycles can be erased, including replaced volatile
+  // loads that generic dead-instruction cleanup must otherwise retain.
+  for (Instruction *I : OriginalNodes) {
+    assert(llvm::all_of(I->users(),
+                        [&](User *U) {
+                          return OriginalNodes.contains(
+                              dyn_cast<Instruction>(U));
+                        }) &&
+           "raw FP graph has an unexpected external use");
+    I->dropAllReferences();
+  }
   for (Instruction *I : OriginalNodes)
-    Old.emplace_back(I);
-  for (WeakTrackingVH &V : Old)
-    if (auto *Phi = dyn_cast_or_null<PHINode>(V))
-      RecursivelyDeleteDeadPHINode(Phi);
-  for (WeakTrackingVH &V : Old)
-    if (Value *Inst = V)
-      RecursivelyDeleteTriviallyDeadInstructions(Inst);
+    I->eraseFromParent();
   if (!Work.empty())
     F.addFnAttr("m68k-raw-fp-bits");
   return !Work.empty();

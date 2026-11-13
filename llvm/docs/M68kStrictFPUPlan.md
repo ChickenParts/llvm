@@ -136,6 +136,16 @@ choose one arbitrary bit pattern. Cache that integer freeze so all uses observe
 the same choice. Test f32/f64 sNaNs, multiple uses and an FPSR read before
 conversion; keep unsupported producers and mixed uses outside the graph.
 
+### Volatile binary32 copies
+
+- [x] Permit 4-byte-aligned volatile f32 loads and stores in the raw graph only when
+replacing each with one volatile i32 access at the same IR position and alignment. Remove the
+original volatile instruction only after all its FP graph uses are gone; never
+duplicate or drop an access. Continue to reject volatile f64 and all atomic
+accesses because splitting or changing target atomic lowering needs a separate
+contract. Test access count/order in generated code, signaling-NaN payloads,
+and FPSR before and after conversion in both optimized and unoptimized code.
+
 ## Slice 3: static rounding and remaining operations
 
 ### Static i32/u32 to binary32
