@@ -342,6 +342,21 @@ void M68kAsmPrinter::emitInstruction(const MachineInstr *MI) {
     }
   }
   OutStreamer->emitInstruction(TmpInst0, getSubtargetInfo());
+  if (MI->isReturn() && getFunctionCFISectionType(*MF) != CFISection::None) {
+    // MachineVerifier does not allow a CFI instruction after a terminator.
+    // Close an epilogue's remembered state here, at the address after return,
+    // so subsequent blocks in layout start with the pre-epilogue frame.
+    for (const MachineInstr &I : *MI->getParent()) {
+      if (!I.isCFIInstruction() || !I.getFlag(MachineInstr::FrameDestroy))
+        continue;
+      const auto &CFI =
+          MF->getFrameInstructions()[I.getOperand(0).getCFIIndex()];
+      if (CFI.getOperation() == MCCFIInstruction::OpRememberState) {
+        OutStreamer->emitCFIRestoreState({});
+        break;
+      }
+    }
+  }
 }
 
 void M68kAsmPrinter::emitFunctionBodyStart() {}

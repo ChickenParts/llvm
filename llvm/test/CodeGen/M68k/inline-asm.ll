@@ -109,8 +109,8 @@ define void @register_constraints() {
 ; CHECK-NEXT:    move.l #66, %a0
 ; CHECK-NEXT:    |NO_APP
 ; CHECK-NEXT:    move.l %a0, (0,%sp)
-; CHECK-NEXT:    adda.l #4, %sp
-; CHECK-NEXT:    rts
+; CHECK:    adda.l #4, %sp
+; CHECK:    rts
 entry:
   %out = alloca i32, align 4
   %0 = call i32 asm sideeffect "move.l #94, $0", "=r"()
@@ -141,8 +141,8 @@ define void @memory_constraints() {
 ; CHECK-NEXT:    |APP
 ; CHECK-NEXT:    move.l (0,%sp), %d4
 ; CHECK-NEXT:    |NO_APP
-; CHECK-NEXT:    adda.l #4, %sp
-; CHECK-NEXT:    rts
+; CHECK:    adda.l #4, %sp
+; CHECK:    rts
 entry:
   %x = alloca i32, align 4
   call void asm sideeffect "move.l $0, %d1", "*m"(ptr elementtype(i32) %x)

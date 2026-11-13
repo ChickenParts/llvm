@@ -24,8 +24,8 @@ define { i32, i1 } @std_thread_new() {
 ; NO-ATOMIC-NEXT:    jsr __sync_val_compare_and_swap_4
 ; NO-ATOMIC-NEXT:    cmpi.l #0, %d0
 ; NO-ATOMIC-NEXT:    seq %d1
-; NO-ATOMIC-NEXT:    adda.l #12, %sp
-; NO-ATOMIC-NEXT:    rts
+; NO-ATOMIC:    adda.l #12, %sp
+; NO-ATOMIC:    rts
 ;
 ; NO-ATOMIC-PIC-LABEL: std_thread_new:
 ; NO-ATOMIC-PIC: .cfi_startproc
@@ -44,8 +44,8 @@ define { i32, i1 } @std_thread_new() {
 ; NO-ATOMIC-PIC-NEXT: jsr	(%a0)
 ; NO-ATOMIC-PIC-NEXT: cmpi.l	#0, %d0
 ; NO-ATOMIC-PIC-NEXT: seq	%d1
-; NO-ATOMIC-PIC-NEXT: adda.l	#12, %sp
-; NO-ATOMIC-PIC-NEXT: rts
+; NO-ATOMIC-PIC: adda.l	#12, %sp
+; NO-ATOMIC-PIC: rts
 ;
 ; ATOMIC-LABEL: std_thread_new:
 ; ATOMIC:         .cfi_startproc

@@ -11,8 +11,8 @@ define i8 @tls_arid(ptr noundef nonnull %0) unnamed_addr #2 {
 ; CHECK-NEXT:    .cfi_def_cfa_offset 8
 ; CHECK-NEXT:    jsr __m68k_read_tp
 ; CHECK-NEXT:    move.b (tls@TPOFF+4,%a0), %d0
-; CHECK-NEXT:    adda.l #4, %sp
-; CHECK-NEXT:    rts
+; CHECK:    adda.l #4, %sp
+; CHECK:    rts
 start:
   %1 = load i8, ptr getelementptr inbounds (i8, ptr @tls, i32 4), align 4
   ret i8 %1

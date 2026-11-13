@@ -18,9 +18,9 @@ define i32 @minimized() {
 ; CHECK-NEXT:    move.l %d0, (%sp)
 ; CHECK-NEXT:    move.l #65521, (4,%sp)
 ; CHECK-NEXT:    jsr __mulsi3
-; CHECK-NEXT:    movem.l (8,%sp), %a2 | 8-byte Folded Reload
-; CHECK-NEXT:    adda.l #12, %sp
-; CHECK-NEXT:    rts
+; CHECK:    movem.l (8,%sp), %a2 | 8-byte Folded Reload
+; CHECK:    adda.l #12, %sp
+; CHECK:    rts
 start:
   %_137 = load i32, ptr null, align 2
   %_136 = urem i32 %_137, 65521

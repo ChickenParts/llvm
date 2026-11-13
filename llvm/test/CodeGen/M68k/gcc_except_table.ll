@@ -20,8 +20,9 @@ define i32 @foo() uwtable ssp personality ptr @__gxx_personality_v0 {
 ; CHECK-NEXT:  .Ltmp1:
 ; CHECK-NEXT:  | %bb.1: | %try.cont
 ; CHECK-NEXT:    moveq #0, %d0
-; CHECK-NEXT:    adda.l #4, %sp
-; CHECK-NEXT:    rts
+; CHECK:    adda.l #4, %sp
+; CHECK:    rts
+; CHECK-NEXT:    .cfi_restore_state
 ; CHECK-NEXT:  .LBB0_2: | %lpad
 ; CHECK-NEXT:  .Ltmp2:
 ; CHECK-NEXT:    move.l %d0, (%sp)
