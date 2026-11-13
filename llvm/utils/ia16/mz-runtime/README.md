@@ -64,3 +64,29 @@ ruby llvm/utils/ia16/mz-runtime/run.rb \
 The runner uses NASM, mtools, and QEMU from `PATH` (or the `NASM`, `MCOPY`, and
 `QEMU` environment variables). It does not impose a wall-clock timeout; the
 guest signals success or failure through QEMU's ISA debug-exit device.
+
+## MZ maximum-allocation parent/child check
+
+This runner links a medium-model MZ parent and child through the staged Clang
+driver. The parent calls DOS `EXEC` for `MZCHILD.EXE`. The existing COM memory
+cap first leaves about 24 KB free, then EXECs the MZ parent. The default header
+must leave DOS unable to allocate the child and return error 8 (insufficient
+memory); the `minimum` header must let the child run and return successfully.
+The runner checks both headers as emitted, installs them on separate copies of
+the FreeDOS image, and checks the guest output and QEMU exit code. It does not
+edit the linked headers.
+
+Use the immutable ChickenDOS #301 medium-stage Clang, the feature branch's
+`ld.lld`, and a FreeDOS image:
+
+```sh
+ruby llvm/utils/ia16/mz-runtime/test_exec_maxalloc.rb \
+  /mnt/build/llvm/stages/metachicken-ia16-72e2fb3a4c40-issue301-20261108/usr/local/bin/clang \
+  /path/to/feature/ld.lld \
+  /mnt/build/llvm/issue63-validation/mz-runtime-canonical/good/freedos.img \
+  /mnt/build/llvm/issue306-validation-20261112/dos-exec
+```
+
+The MZ parent and child are freestanding assembly fixtures compiled with the
+staged medium-model driver. `-Wl,--mz-maxalloc=minimum` is passed through that
+driver to LLD; no post-link header patching is performed.
