@@ -251,6 +251,11 @@ observer. Enabled-trap behavior and physical FPSP qualification remain open.
 
 ### Strict addition and subtraction
 
+An initial raw-input path implements both widths and all static and dynamic
+rounding modes. Rational vector and disabled-trap guest tests include caller
+FPCR precision modes, NaNs and O0 observation. Enabled-trap delivery and
+hardware/FPSP behavior remain unqualified; the checklist remains open.
+
 - [ ] Preserve both operand graphs and static rounding metadata before DAG
   lowering. Use a bit-level result algorithm or prove an equivalent native
   sequence that does not change the caller's FPCR or expose intermediate
