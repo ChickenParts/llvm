@@ -118,3 +118,31 @@ define i32 @mixed_uses(float %x) strictfp {
   call void @consume_float(float %x)
   ret i32 %a
 }
+
+define i32 @selected_float(i1 %c, float %a, float %b) strictfp {
+; HARD-LABEL: selected_float:
+; HARD-NOT: fmove
+; HARD: jsr __m68k_strict_fixsfsi_bits
+  %x = select i1 %c, float %a, float %b
+  %r = call i32 @llvm.experimental.constrained.fptosi.i32.f32(float %x, metadata !"fpexcept.strict")
+  ret i32 %r
+}
+
+define i32 @selected_double(i1 %c, double %a, double %b) strictfp {
+; HARD-LABEL: selected_double:
+; HARD-NOT: fmove
+; HARD: jsr __m68k_strict_fixunsdfsi_bits
+  %x = select i1 %c, double %a, double %b
+  %r = call i32 @llvm.experimental.constrained.fptoui.i32.f64(double %x, metadata !"fpexcept.strict")
+  ret i32 %r
+}
+
+define i32 @selected_mixed(i1 %c, float %a, float %b) strictfp {
+; HARD-LABEL: selected_mixed:
+; HARD-NOT: __m68k_strict_fixsfsi_bits
+; HARD: jsr __fixsfsi
+  %x = select i1 %c, float %a, float %b
+  %r = call i32 @llvm.experimental.constrained.fptosi.i32.f32(float %x, metadata !"fpexcept.strict")
+  call void @consume_float(float %a)
+  ret i32 %r
+}

@@ -285,8 +285,8 @@ static bool isStrictFPToInt(const ConstrainedFPIntrinsic *FP) {
          FP->getExceptionBehavior() == fp::ExceptionBehavior::ebStrict;
 }
 
-// Keep the original bits of a stack argument or ordinary load used only by
-// supported strict conversions. The value can feed multiple such operations.
+// Keep the original bits of a stack argument, ordinary load or select of two
+// single-use arguments consumed only by supported strict conversions.
 // until the strict conversion. Loading an sNaN into an FPU register can raise
 // and quiet it before the conversion itself. More general SSA shapes require
 // a complete raw-bit dataflow and are deliberately left to existing lowering.
@@ -301,8 +301,13 @@ static bool prepareStrictFPToInt(Function &F, const M68kSubtarget &STI) {
         continue;
       Value *Input = FP->getArgOperand(0);
       auto *Load = dyn_cast<LoadInst>(Input);
-      if ((!isa<Argument>(Input) &&
-           (!Load || Load->isVolatile() || Load->isAtomic())))
+      auto *Select = dyn_cast<SelectInst>(Input);
+      bool RawSelect = Select && isa<Argument>(Select->getTrueValue()) &&
+                       isa<Argument>(Select->getFalseValue()) &&
+                       Select->getTrueValue()->hasOneUse() &&
+                       Select->getFalseValue()->hasOneUse();
+      if (!isa<Argument>(Input) &&
+          (!Load || Load->isVolatile() || Load->isAtomic()) && !RawSelect)
         continue;
       if (!llvm::all_of(Input->users(), [](const User *U) {
             return isStrictFPToInt(dyn_cast<ConstrainedFPIntrinsic>(U));
@@ -316,16 +321,25 @@ static bool prepareStrictFPToInt(Function &F, const M68kSubtarget &STI) {
     Type *I32 = B.getInt32Ty();
     bool IsSigned =
         FP->getIntrinsicID() == Intrinsic::experimental_constrained_fptosi;
+    auto RawBits = [&](Type *IntTy) -> Value * {
+      Value *Input = FP->getArgOperand(0);
+      if (auto *Select = dyn_cast<SelectInst>(Input)) {
+        Value *True = B.CreateBitCast(Select->getTrueValue(), IntTy);
+        Value *False = B.CreateBitCast(Select->getFalseValue(), IntTy);
+        return B.CreateSelect(Select->getCondition(), True, False);
+      }
+      return B.CreateBitCast(Input, IntTy);
+    };
     CallInst *Call;
     if (FP->getArgOperand(0)->getType()->isFloatTy()) {
-      Value *Bits = B.CreateBitCast(FP->getArgOperand(0), I32);
+      Value *Bits = RawBits(I32);
       const char *Name = IsSigned ? "__m68k_strict_fixsfsi_bits"
                                   : "__m68k_strict_fixunssfsi_bits";
       FunctionCallee Callee =
           F.getParent()->getOrInsertFunction(Name, I32, I32);
       Call = B.CreateCall(Callee, {Bits});
     } else {
-      Value *Bits = B.CreateBitCast(FP->getArgOperand(0), B.getInt64Ty());
+      Value *Bits = RawBits(B.getInt64Ty());
       Value *High = B.CreateTrunc(B.CreateLShr(Bits, 32), I32);
       Value *Low = B.CreateTrunc(Bits, I32);
       const char *Name = IsSigned ? "__m68k_strict_fixdfsi_bits"

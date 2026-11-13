@@ -72,3 +72,15 @@ define i32 @strict_fptoi_float_multi_load(ptr %p) strictfp {
   %sum = add i32 %a, %b
   ret i32 %sum
 }
+define i32 @strict_fptoi_float_select(i32 %c, float %a, float %b) strictfp {
+  %test = icmp ne i32 %c, 0
+  %x = select i1 %test, float %a, float %b
+  %r = call i32 @llvm.experimental.constrained.fptosi.i32.f32(float %x, metadata !"fpexcept.strict")
+  ret i32 %r
+}
+define i32 @strict_fptoi_double_select(i32 %c, double %a, double %b) strictfp {
+  %test = icmp ne i32 %c, 0
+  %x = select i1 %test, double %a, double %b
+  %r = call i32 @llvm.experimental.constrained.fptosi.i32.f64(double %x, metadata !"fpexcept.strict")
+  ret i32 %r
+}
