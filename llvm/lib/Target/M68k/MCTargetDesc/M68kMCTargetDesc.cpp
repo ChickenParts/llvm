@@ -53,7 +53,8 @@ static MCInstrInfo *createM68kMCInstrInfo() {
 
 static MCRegisterInfo *createM68kMCRegisterInfo(const Triple &TT) {
   MCRegisterInfo *X = new MCRegisterInfo();
-  InitM68kMCRegisterInfo(X, llvm::M68k::A0, 0, 0, llvm::M68k::PC);
+  unsigned Flavour = TT.isOSBinFormatMachO() ? 1 : 0;
+  InitM68kMCRegisterInfo(X, llvm::M68k::PC, Flavour, Flavour, llvm::M68k::PC);
   return X;
 }
 

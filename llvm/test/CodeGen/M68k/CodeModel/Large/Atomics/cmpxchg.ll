@@ -17,7 +17,7 @@ define { i32, i1 } @std_thread_new() {
 ; NO-ATOMIC:         .cfi_startproc
 ; NO-ATOMIC-NEXT:  | %bb.0: | %start
 ; NO-ATOMIC-NEXT:    suba.l #12, %sp
-; NO-ATOMIC-NEXT:    .cfi_def_cfa_offset -16
+; NO-ATOMIC-NEXT:    .cfi_def_cfa_offset 16
 ; NO-ATOMIC-NEXT:    move.l #1, (8,%sp)
 ; NO-ATOMIC-NEXT:    clr.l (4,%sp)
 ; NO-ATOMIC-NEXT:    move.l #thread_id, (%sp)
@@ -31,7 +31,7 @@ define { i32, i1 } @std_thread_new() {
 ; NO-ATOMIC-PIC: .cfi_startproc
 ; NO-ATOMIC-PIC-NEXT: | %bb.0:                                | %start
 ; NO-ATOMIC-PIC-NEXT: suba.l	#12, %sp
-; NO-ATOMIC-PIC-NEXT: .cfi_def_cfa_offset -16
+; NO-ATOMIC-PIC-NEXT: .cfi_def_cfa_offset 16
 ; NO-ATOMIC-PIC-NEXT: lea (0,%pc), %a0
 ; NO-ATOMIC-PIC-NEXT: adda.l #_GLOBAL_OFFSET_TABLE_@GOTPCREL+4, %a0
 ; NO-ATOMIC-PIC-NEXT: move.l	#thread_id@GOTOFF, %d0
