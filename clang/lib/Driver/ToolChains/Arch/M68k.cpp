@@ -65,6 +65,36 @@ std::string m68k::getM68kTargetCPU(const ArgList &Args,
   return Triple.isOSNextStep() ? "M68040" : "";
 }
 
+bool m68k::validateM68kHardFloatABI(const Driver &D, const llvm::Triple &Triple,
+                                    const ArgList &Args) {
+  if (Triple.getArch() != llvm::Triple::m68k || !Triple.isOSLinux())
+    return true;
+  const Arg *A = Args.getLastArg(options::OPT_msoft_float,
+                                 options::OPT_mhard_float, options::OPT_m68881);
+  if (!A || !A->getOption().matches(options::OPT_mhard_float))
+    return true;
+  std::string CPU = getM68kTargetCPU(Args, Triple);
+  if (CPU == "M68040" || CPU == "M68060")
+    return true;
+  D.Diag(diag::err_drv_unsupported_opt_for_target)
+      << A->getSpelling()
+      << (Triple.getTriple() + " (requires -mcpu=68040 or 68060)");
+  return false;
+}
+
+bool m68k::validateM68kRuntimeCPU(const Driver &D, const llvm::Triple &Triple,
+                                  const ArgList &Args) {
+  if (Triple.getArch() != llvm::Triple::m68k || !Triple.isOSLinux())
+    return true;
+  std::string CPU = getM68kTargetCPU(Args, Triple);
+  if (CPU.empty() || CPU == "generic" || CPU == "M68000" || CPU == "M68010" ||
+      CPU == "M68020" || CPU == "M68030" || CPU == "M68040" || CPU == "M68060")
+    return true;
+  D.Diag(diag::err_drv_unsupported_opt_for_target)
+      << ("-mcpu=" + CPU) << Triple.getTriple();
+  return false;
+}
+
 static void addFloatABIFeatures(const Driver &D, const llvm::Triple &Triple,
                                 const llvm::opt::ArgList &Args,
                                 std::vector<llvm::StringRef> &Features) {
@@ -92,11 +122,8 @@ static void addFloatABIFeatures(const Driver &D, const llvm::Triple &Triple,
 
   if (A && A->getOption().matches(options::OPT_mhard_float) &&
       Triple.isOSLinux()) {
-    if (CPU != "M68040" && CPU != "M68060") {
-      D.Diag(diag::err_drv_unsupported_opt_for_target)
-          << A->getSpelling() << (Triple.getTriple() + " (requires -mcpu=68040 or 68060)");
+    if (!m68k::validateM68kHardFloatABI(D, Triple, Args))
       return;
-    }
     Features.push_back("+native-fpu");
     Features.push_back("+hard-float-abi");
   }

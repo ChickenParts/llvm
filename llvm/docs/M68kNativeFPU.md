@@ -48,6 +48,13 @@ runtime for this ABI is compiler-rt; an explicitly selected alternative must
 use the same FP0 result convention. Build and select mlibc and other libraries
 for the same ABI as well.
 
+Linux soft-float compiler-rt uses distinct M68000, M68010 and M68020-and-later
+archives. Clang selects the tier from the target CPU when compiler-rt is
+requested. An M68000 archive can use user-mode reads of SR to preserve CCR;
+those reads are privileged on M68010 and later. Missing tier archives are not
+silently replaced with another tier. The availability of compiler-rt builtins
+alone does not supply the old-CPU atomic runtime needed by every consumer.
+
 The multiplication and division helpers temporarily change FPCR and FPSR for
 their extended-precision round-to-odd intermediate, then restore the caller's
 control mode and accrued flags before the final typed conversion. Their

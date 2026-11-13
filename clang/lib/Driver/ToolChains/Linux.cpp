@@ -9,6 +9,7 @@
 #include "Linux.h"
 #include "Arch/ARM.h"
 #include "Arch/LoongArch.h"
+#include "Arch/M68k.h"
 #include "Arch/Mips.h"
 #include "Arch/PPC.h"
 #include "Arch/RISCV.h"
@@ -43,12 +44,29 @@ static bool useM68kHardFloat(const llvm::Triple &Triple, const ArgList &Args) {
 std::string Linux::getCompilerRT(const ArgList &Args, StringRef Component,
                                  FileType Type, bool IsFortran) const {
   if (Component == "builtins" && Type == FT_Static && !IsFortran &&
-      useM68kHardFloat(getTriple(), Args)) {
+      getTriple().getArch() == llvm::Triple::m68k) {
+    if (!tools::m68k::validateM68kRuntimeCPU(getDriver(), getTriple(), Args))
+      return "";
+    StringRef Subdir;
+    if (useM68kHardFloat(getTriple(), Args)) {
+      Subdir = "hard-float";
+    } else {
+      std::string CPU = tools::m68k::getM68kTargetCPU(Args, getTriple());
+      // A 68000 build may read SR to preserve CCR, which is privileged on
+      // 68010 and later. Keep the 010 and 020+ archives separate as well.
+      if (CPU.empty() || CPU == "generic" || CPU == "M68000")
+        Subdir = "m68000";
+      else if (CPU == "M68010")
+        Subdir = "m68010";
+      else if (CPU == "M68020" || CPU == "M68030" || CPU == "M68040" ||
+               CPU == "M68060")
+        Subdir = "m68020";
+    }
     SmallString<128> Path(*getRuntimePath());
-    llvm::sys::path::append(Path, "hard-float", "libclang_rt.builtins.a");
+    llvm::sys::path::append(Path, Subdir, "libclang_rt.builtins.a");
     if (!getVFS().exists(Path)) {
       SmallString<128> Legacy(getCompilerRTPath());
-      llvm::sys::path::append(Legacy, "hard-float",
+      llvm::sys::path::append(Legacy, Subdir,
                               "libclang_rt.builtins-m68k.a");
       if (getVFS().exists(Legacy))
         return std::string(Legacy);

@@ -23,6 +23,11 @@ namespace m68k {
 std::string getM68kTargetCPU(const llvm::opt::ArgList &Args,
                              const llvm::Triple &Triple);
 
+bool validateM68kHardFloatABI(const Driver &D, const llvm::Triple &Triple,
+                              const llvm::opt::ArgList &Args);
+bool validateM68kRuntimeCPU(const Driver &D, const llvm::Triple &Triple,
+                            const llvm::opt::ArgList &Args);
+
 void getM68kTargetFeatures(const Driver &D, const llvm::Triple &Triple,
                            const llvm::opt::ArgList &Args,
                            std::vector<llvm::StringRef> &Features);

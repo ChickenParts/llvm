@@ -11,6 +11,7 @@
 #include "ToolChains/AMDGPU.h"
 #include "ToolChains/AVR.h"
 #include "ToolChains/Arch/RISCV.h"
+#include "ToolChains/Arch/M68k.h"
 #include "ToolChains/BareMetal.h"
 #include "ToolChains/CSKYToolChain.h"
 #include "ToolChains/Clang.h"
@@ -2851,6 +2852,11 @@ bool Driver::HandleImmediateArgs(Compilation &C) {
   if (C.getArgs().hasArg(options::OPT_print_libgcc_file_name)) {
     ToolChain::RuntimeLibType RLT = TC.GetRuntimeLibType(C.getArgs());
     const llvm::Triple Triple(TC.ComputeEffectiveClangTriple(C.getArgs()));
+    if (!tools::m68k::validateM68kHardFloatABI(*this, Triple, C.getArgs()))
+      return false;
+    if (RLT == ToolChain::RLT_CompilerRT &&
+        !tools::m68k::validateM68kRuntimeCPU(*this, Triple, C.getArgs()))
+      return false;
     // The 'Darwin' toolchain is initialized only when its arguments are
     // computed. Get the default arguments for OFK_None to ensure that
     // initialization is performed before trying to access properties of

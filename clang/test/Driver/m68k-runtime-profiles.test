@@ -1,0 +1,2 @@
+# RUN: cmake -DCACHE_FILE=%S/../../cmake/caches/M68kLinuxBuiltins.cmake -P %S/Inputs/m68k-runtime-profiles.cmake
+# RUN: cmake -DMIGRATE=ON -DCACHE_FILE=%S/../../cmake/caches/M68kLinuxBuiltins.cmake -P %S/Inputs/m68k-runtime-profiles.cmake

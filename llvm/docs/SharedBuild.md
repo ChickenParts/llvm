@@ -205,8 +205,9 @@ worktree metadata. These historical trees are not the shared toolchain.
 
 ## M68k Linux compiler-rt builtins
 
-`M68kLinuxBuiltins.cmake` appends Linux soft-float and 68040 hard-float
-instances to the existing builtins list. Reapply it to an existing canonical
+`M68kLinuxBuiltins.cmake` appends Linux soft-float 68000, 68010 and 68020
+instances and a 68040 hard-float instance to the existing builtins list.
+Reapply it to an existing canonical
 fourteen-target build using the same source and build path spellings recorded
 in its CMake cache. Reapplying an initial cache is necessary: Ninja's automatic
 CMake regeneration does not reload it.
@@ -219,14 +220,20 @@ cmake -G Ninja \
   -S /mnt/build/llvm-rebase-validation-source-20260920/llvm \
   -B /mnt/build/llvm-rebase-validation-build-20260920
 ninja -C /mnt/build/llvm/metachicken-llvm \
-  builtins-m68k-unknown-linux-gnu builtins-m68k-unknown-linux-gnu-hard-float
+  builtins-m68k-unknown-linux-gnu builtins-m68k-unknown-linux-gnu-m68010 \
+  builtins-m68k-unknown-linux-gnu-m68020 builtins-m68k-unknown-linux-gnu-hard-float
 ```
 
-The instances install as `lib/clang/<version>/lib/m68k-unknown-linux-gnu/`
-`libclang_rt.builtins.a` and `hard-float/libclang_rt.builtins.a`, respectively.
+The archives install below `lib/clang/<version>/lib/m68k-unknown-linux-gnu/`
+in `m68000`, `m68010`, `m68020`, and `hard-float` subdirectories. The compiler
+driver selects the matching tier
+for `--rtlib=compiler-rt`, without falling back across tiers.
 Build and stage them with the corresponding `install-builtins-...` targets.
 Use `--target=m68k-linux-gnu --rtlib=compiler-rt -print-libgcc-file-name`
-with `-msoft-float` or `-mcpu=68040 -mhard-float` to inspect driver selection.
+with the intended `-mcpu` and `-msoft-float` or `-mhard-float` to inspect
+driver selection. Code built for 68000 can read SR in user mode; that
+instruction is privileged on 68010 and later, so the archives are not
+interchangeable merely because the arithmetic ABI matches.
 The hard archive and ABI require a 68040 or 68060 and a matching hard-float
 libc, libm, and loader. Real 68040 systems must provide an unsupported-data
 handler for denormal operands. The soft runtime uses the soft ABI and
