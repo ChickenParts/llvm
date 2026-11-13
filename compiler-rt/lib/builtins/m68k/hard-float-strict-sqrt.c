@@ -59,3 +59,61 @@ uint64_t __m68k_strict_sqrt_finite_bits(uint64_t bits, unsigned width,
   }
   return ((uint64_t)(result_e + (int)bias) << fb) | (root & fracmask);
 }
+
+extern void __m68k_strict_raise_snan(uint32_t, uint32_t);
+extern void __m68k_strict_extsfdf_words(uint32_t, uint32_t[2]);
+extern void __m68k_strict_raise_invalid(void);
+extern void __m68k_strict_raise_inexact(void);
+extern void __m68k_strict_clear_current(void);
+extern void __m68k_fp64_to_extended(uint32_t, uint32_t, uint32_t[3]);
+
+static uint64_t sqrt_full(uint64_t bits, unsigned width, unsigned mode) {
+  unsigned fb = width == 32 ? 23 : 52;
+  unsigned eb = width == 32 ? 8 : 11;
+  uint64_t signbit = 1ULL << (width - 1);
+  uint64_t fracmask = (1ULL << fb) - 1;
+  uint64_t expmask = ((1ULL << eb) - 1) << fb;
+  uint64_t quietbit = 1ULL << (fb - 1);
+  if ((bits & expmask) == expmask && (bits & fracmask)) {
+    if (!(bits & quietbit)) {
+      if (width == 32) {
+        uint32_t words[2];
+        __m68k_strict_extsfdf_words((uint32_t)bits, words);
+      } else {
+        __m68k_strict_raise_snan((uint32_t)(bits >> 32), (uint32_t)bits);
+      }
+    } else {
+      __m68k_strict_clear_current();
+    }
+    return bits | quietbit;
+  }
+  if ((bits & signbit) && (bits & ~signbit)) {
+    __m68k_strict_raise_invalid();
+    return expmask | quietbit;
+  }
+  if ((bits & expmask) == expmask || !(bits & ~signbit)) {
+    __m68k_strict_clear_current();
+    return bits;
+  }
+  if (mode == 5) {
+    uint32_t fpcr;
+    __asm__ volatile("fmove.l %%fpcr, %0" : "=d"(fpcr) : : "memory");
+    static const unsigned modes[] = {1, 0, 3, 2};
+    mode = modes[(fpcr >> 4) & 3];
+  }
+  unsigned flags;
+  uint64_t result = __m68k_strict_sqrt_finite_bits(bits, width, mode, &flags);
+  if (flags & 1)
+    __m68k_strict_raise_inexact();
+  else
+    __m68k_strict_clear_current();
+  return result;
+}
+uint32_t __m68k_strict_sqrtsf_word(uint32_t bits, uint32_t mode) {
+  return (uint32_t)sqrt_full(bits, 32, mode);
+}
+void __m68k_strict_sqrtdf_extended(uint32_t high, uint32_t low, uint32_t mode,
+                                   uint32_t out[3]) {
+  uint64_t result = sqrt_full(((uint64_t)high << 32) | low, 64, mode);
+  __m68k_fp64_to_extended((uint32_t)(result >> 32), (uint32_t)result, out);
+}
