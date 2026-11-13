@@ -10,6 +10,10 @@
 // RUN: rm %t/lib/linux/m68000/libclang_rt.builtins-m68k.a
 // RUN: touch %t/lib/m68k-unknown-linux-gnu/hard-float/libclang_rt.builtins.a
 // RUN: touch %t/input.o
+// RUN: not %clang -### --target=m68k-linux-gnu -mcpu=68000 -mhard-float --rtlib=libgcc %t/input.o 2>&1 | FileCheck %s --check-prefix=FLOOR
+// RUN: not %clang -### --target=m68k-linux-gnu -mcpu=68000 -mhard-float -nostdlib %t/input.o 2>&1 | FileCheck %s --check-prefix=FLOOR
+// RUN: not %clang -### --target=m68k-linux-gnu -mcpu=68000 -mhard-float -nodefaultlibs %t/input.o 2>&1 | FileCheck %s --check-prefix=FLOOR
+// RUN: not %clang -### --target=m68k-linux-gnu -mcpu=68000 -mhard-float -r %t/input.o 2>&1 | FileCheck %s --check-prefix=FLOOR
 // RUN: not %clang -### --target=m68k-linux-gnu -mcpu=68000 -mhard-float --rtlib=compiler-rt -resource-dir=%t %t/input.o 2>&1 | FileCheck %s --check-prefix=FLOOR
 // RUN: not %clang -### --target=m68k-linux-gnu -mcpu=68020 -msoft-float -mhard-float --rtlib=compiler-rt -resource-dir=%t %t/input.o 2>&1 | FileCheck %s --check-prefix=FLOOR
 // RUN: %clang -### --target=m68k-linux-gnu -mcpu=68040 -mhard-float --rtlib=compiler-rt -resource-dir=%t %t/input.o 2>&1 | FileCheck %s --check-prefix=HARD
