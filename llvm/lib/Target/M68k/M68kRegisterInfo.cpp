@@ -43,9 +43,12 @@ static cl::opt<bool> EnableBasePointer(
 void M68kRegisterInfo::anchor() {}
 
 M68kRegisterInfo::M68kRegisterInfo(const M68kSubtarget &ST)
-    // FIXME x26 not sure it this the correct value, it expects RA, but M68k
-    // passes IP anyway, how this works?
-    : M68kGenRegisterInfo(M68k::A0, 0, 0, M68k::PC), Subtarget(ST) {
+    // The derived subtarget's TargetTriple member is initialized after
+    // InstrInfo and this register info. Use the already initialized MC base.
+    : M68kGenRegisterInfo(
+          M68k::PC, ST.MCSubtargetInfo::getTargetTriple().isOSBinFormatMachO(),
+          ST.MCSubtargetInfo::getTargetTriple().isOSBinFormatMachO(), M68k::PC),
+      Subtarget(ST) {
   StackPtr = M68k::SP;
   FramePtr = M68k::A6;
   GlobalBasePtr = M68k::A5;

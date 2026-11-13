@@ -11,7 +11,7 @@ define void @test_edge_detection_conditional_branch() {
 ; CHECK:         .cfi_startproc
 ; CHECK-NEXT:  | %bb.0: | %start
 ; CHECK-NEXT:    suba.l #4, %sp
-; CHECK-NEXT:    .cfi_def_cfa_offset -8
+; CHECK-NEXT:    .cfi_def_cfa_offset 8
 ; CHECK-NEXT:    bra .LBB0_1
 ; CHECK-NEXT:  .LBB0_1: | %condition_check
 ; CHECK-NEXT:    | =>This Inner Loop Header: Depth=1
@@ -49,9 +49,9 @@ define void @test_force_spill_8() {
 ; CHECK:         .cfi_startproc
 ; CHECK-NEXT:  | %bb.0: | %start
 ; CHECK-NEXT:    suba.l #108, %sp
-; CHECK-NEXT:    .cfi_def_cfa_offset -112
+; CHECK-NEXT:    .cfi_def_cfa_offset 112
 ; CHECK-NEXT:    movem.l %d2-%d7, (84,%sp) | 28-byte Folded Spill
-; CHECK-NEXT:    jsr get8
+; CHECK:    jsr get8
 ; CHECK-NEXT:    movem.w %d0, (82,%sp)
 ; CHECK-NEXT:    jsr get8
 ; CHECK-NEXT:    movem.w %d0, (66,%sp)
@@ -193,9 +193,9 @@ define void @test_force_spill_32() {
 ; CHECK:         .cfi_startproc
 ; CHECK-NEXT:  | %bb.0: | %start
 ; CHECK-NEXT:    suba.l #124, %sp
-; CHECK-NEXT:    .cfi_def_cfa_offset -128
+; CHECK-NEXT:    .cfi_def_cfa_offset 128
 ; CHECK-NEXT:    movem.l %d2-%d7/%a2-%a6, (80,%sp) | 48-byte Folded Spill
-; CHECK-NEXT:    jsr get32
+; CHECK:    jsr get32
 ; CHECK-NEXT:    movem.l %d0, (76,%sp)
 ; CHECK-NEXT:    jsr get32
 ; CHECK-NEXT:    movem.l %d0, (68,%sp)

@@ -30,24 +30,24 @@ let Namespace = "M68k" in {
 }
 
 multiclass MxDataRegister<int INDEX, string REG_NAME, list<string> ALTNAMES = []> {
-  def "B"#NAME : MxReg<REG_NAME, INDEX, [], [], [INDEX], ALTNAMES>;
+  def "B"#NAME : MxReg<REG_NAME, INDEX, [], [], [INDEX, INDEX], ALTNAMES>;
   def "W"#NAME
     : MxReg<REG_NAME, INDEX,
             [!cast<Register>("B"#NAME)], [MxSubRegIndex8Lo],
-            [INDEX], ALTNAMES>;
+            [INDEX, INDEX], ALTNAMES>;
   def NAME
     : MxReg<REG_NAME, INDEX,
             [!cast<Register>("W"#NAME)], [MxSubRegIndex16Lo],
-            [INDEX], ALTNAMES>;
+            [INDEX, INDEX], ALTNAMES>;
 }
 
 multiclass MxAddressRegister<int INDEX, string REG_NAME, list<string> ALTNAMES = []> {
   def "W"#NAME
-    : MxReg<REG_NAME, INDEX, [], [], [!add(8,INDEX)], ALTNAMES>;
+    : MxReg<REG_NAME, INDEX, [], [], [!add(8,INDEX), !add(8,INDEX)], ALTNAMES>;
   def NAME
     : MxReg<REG_NAME, INDEX,
             [!cast<Register>("W"#NAME)], [MxSubRegIndex16Lo],
-            [!add(8,INDEX)], ALTNAMES>;
+            [!add(8,INDEX), !add(8,INDEX)], ALTNAMES>;
 }
 
 defm D0 : MxDataRegister<0, "d0">;
@@ -71,7 +71,8 @@ defm SP : MxAddressRegister<7, "sp", ["ssp", "isp", "a7"]>;
 // Floating Point Registers
 class MxFPRegister<int INDEX, string REG_NAME, list<string> ALTNAMES = []>
     : MxReg<REG_NAME, INDEX, /*SUBREGS=*/[], /*SUBIDX=*/[],
-            /*DWREGS=*/[!add(18,INDEX)], ALTNAMES>;
+            /*DWREGS=*/[!if(!lt(INDEX, 8), !add(16, INDEX), !add(18, INDEX)),
+                        !add(18, INDEX)], ALTNAMES>;
 
 foreach i = {0-7} in
   def FP#i : MxFPRegister<i, "fp"#i>;
@@ -98,7 +99,9 @@ class MxPseudoReg<string N, list<Register> SUBREGS = [], list<SubRegIndex> SUBID
 def CCR : MxPseudoReg<"ccr">;
 def SR  : MxPseudoReg<"sr", [CCR], [MxSubRegIndex8Lo]>;
 
-def PC  : MxPseudoReg<"pc">;
+// ELF follows GNU M68k DWARF. Mach-O uses the historical NeXT DBX debugger
+// numbering (PC 17, FP0 18); a NeXT DWARF convention is not established.
+def PC  : MxReg<"pc", 0, [], [], [24, 17]>;
 
 //===----------------------------------------------------------------------===//
 // Register Classes
