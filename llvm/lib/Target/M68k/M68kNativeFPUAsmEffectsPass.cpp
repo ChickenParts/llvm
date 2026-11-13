@@ -302,12 +302,17 @@ static bool prepareStrictFPToInt(Function &F, const M68kSubtarget &STI) {
       Value *Input = FP->getArgOperand(0);
       auto *Load = dyn_cast<LoadInst>(Input);
       auto *Select = dyn_cast<SelectInst>(Input);
+      auto *Phi = dyn_cast<PHINode>(Input);
       bool RawSelect = Select && isa<Argument>(Select->getTrueValue()) &&
                        isa<Argument>(Select->getFalseValue()) &&
                        Select->getTrueValue()->hasOneUse() &&
                        Select->getFalseValue()->hasOneUse();
+      bool RawPhi = Phi && llvm::all_of(Phi->incoming_values(), [](Value *V) {
+                      return isa<Argument>(V) && V->hasOneUse();
+                    });
       if (!isa<Argument>(Input) &&
-          (!Load || Load->isVolatile() || Load->isAtomic()) && !RawSelect)
+          (!Load || Load->isVolatile() || Load->isAtomic()) && !RawSelect &&
+          !RawPhi)
         continue;
       if (!llvm::all_of(Input->users(), [](const User *U) {
             return isStrictFPToInt(dyn_cast<ConstrainedFPIntrinsic>(U));
@@ -327,6 +332,18 @@ static bool prepareStrictFPToInt(Function &F, const M68kSubtarget &STI) {
         Value *True = B.CreateBitCast(Select->getTrueValue(), IntTy);
         Value *False = B.CreateBitCast(Select->getFalseValue(), IntTy);
         return B.CreateSelect(Select->getCondition(), True, False);
+      }
+      if (auto *Phi = dyn_cast<PHINode>(Input)) {
+        PHINode *Raw = PHINode::Create(IntTy, Phi->getNumIncomingValues(), "",
+                                       Phi->getIterator());
+        IRBuilder<> EntryBuilder(&*F.getEntryBlock().getFirstInsertionPt());
+        for (unsigned I = 0; I < Phi->getNumIncomingValues(); ++I) {
+          BasicBlock *Pred = Phi->getIncomingBlock(I);
+          Value *Bits =
+              EntryBuilder.CreateBitCast(Phi->getIncomingValue(I), IntTy);
+          Raw->addIncoming(Bits, Pred);
+        }
+        return Raw;
       }
       return B.CreateBitCast(Input, IntTy);
     };

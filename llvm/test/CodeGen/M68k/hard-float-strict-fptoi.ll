@@ -146,3 +146,45 @@ define i32 @selected_mixed(i1 %c, float %a, float %b) strictfp {
   call void @consume_float(float %a)
   ret i32 %r
 }
+
+define i32 @phi_float(i1 %c, float %a, float %b) strictfp {
+; HARD-LABEL: phi_float:
+; HARD-NOT: fmove
+; HARD: jsr __m68k_strict_fixsfsi_bits
+  br i1 %c, label %left, label %right
+left:
+  br label %join
+right:
+  br label %join
+join:
+  %x = phi float [ %a, %left ], [ %b, %right ]
+  %r = call i32 @llvm.experimental.constrained.fptosi.i32.f32(float %x, metadata !"fpexcept.strict")
+  ret i32 %r
+}
+
+define i32 @phi_double(i1 %c, double %a, double %b) strictfp {
+; HARD-LABEL: phi_double:
+; HARD-NOT: fmove
+; HARD: jsr __m68k_strict_fixunsdfsi_bits
+  br i1 %c, label %left, label %right
+left:
+  br label %join
+right:
+  br label %join
+join:
+  %x = phi double [ %a, %left ], [ %b, %right ]
+  %r = call i32 @llvm.experimental.constrained.fptoui.i32.f64(double %x, metadata !"fpexcept.strict")
+  ret i32 %r
+}
+
+define i32 @raw_load_before_store(ptr %p) {
+; HARD-LABEL: raw_load_before_store:
+; HARD-NOT: fmove
+; HARD: move.l ({{.*}}), %d{{[0-7]}}
+; HARD: clr.l
+; HARD: rts
+  %x = load float, ptr %p, align 4
+  store i32 0, ptr %p, align 4
+  %bits = bitcast float %x to i32
+  ret i32 %bits
+}

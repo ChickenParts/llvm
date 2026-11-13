@@ -42,6 +42,16 @@ call_fptoi_float_select:
   adda.l #12, %sp
   rts
 .size call_fptoi_float_select, .-call_fptoi_float_select
+.globl call_fptoi_float_phi
+.type call_fptoi_float_phi,@function
+call_fptoi_float_phi:
+  move.l 12(%sp), -(%sp)
+  move.l 12(%sp), -(%sp)
+  move.l 12(%sp), -(%sp)
+  jsr strict_fptoi_float_phi
+  adda.l #12, %sp
+  rts
+.size call_fptoi_float_phi, .-call_fptoi_float_phi
 .globl call_fptoi_double_select
 .type call_fptoi_double_select,@function
 call_fptoi_double_select:
@@ -54,6 +64,18 @@ call_fptoi_double_select:
   adda.l #20, %sp
   rts
 .size call_fptoi_double_select, .-call_fptoi_double_select
+.globl call_fptoi_double_phi
+.type call_fptoi_double_phi,@function
+call_fptoi_double_phi:
+  move.l 20(%sp), -(%sp)
+  move.l 20(%sp), -(%sp)
+  move.l 20(%sp), -(%sp)
+  move.l 20(%sp), -(%sp)
+  move.l 20(%sp), -(%sp)
+  jsr strict_fptoi_double_phi
+  adda.l #20, %sp
+  rts
+.size call_fptoi_double_phi, .-call_fptoi_double_phi
 .globl clear_fpsr
 .type clear_fpsr,@function
 clear_fpsr:
@@ -61,4 +83,14 @@ clear_fpsr:
   fmove.l %d0, %fpsr
   rts
 .size clear_fpsr, .-clear_fpsr
+.globl phi_left
+.type phi_left,@function
+phi_left:
+  rts
+.size phi_left, .-phi_left
+.globl phi_right
+.type phi_right,@function
+phi_right:
+  rts
+.size phi_right, .-phi_right
 .section .note.GNU-stack,"",@progbits

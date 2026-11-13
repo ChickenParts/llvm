@@ -83,8 +83,11 @@ when copying f32 bits to a call stack slot, including an intervening store.
   loaded value between conversions to verify that the raw value is retained.
 - [x] Preserve a select of two single-use stack arguments as an integer select.
   Test that an unselected sNaN does not signal and a selected sNaN does.
+- [x] Preserve PHIs of single-use stack arguments as integer PHIs, including
+  actual branch calls in the guest. A hard-ABI f32 bitcast of an ordinary load
+  uses an integer load with the same chain; test an intervening aliasing store.
 
-Extend raw-bit handling to f32 and f64 values with mixed uses, PHIs and general selects,
+Extend raw-bit handling to f32 and f64 values with mixed uses, general PHIs and selects,
 spills, volatile and atomic loads, function arguments and return values, and
 calls. Preserve one memory access and its ordering; never reconstruct a value
 through an FP register merely to pass its bits. Add tests for each shape and
