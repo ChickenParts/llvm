@@ -12,7 +12,7 @@ tracksRegLiveness: false
 body: |
   bb.0:
     CFI_INSTRUCTION def_cfa $a6, 8
-    INLINEASM &"nop", sideeffect attdialect
+    INLINEASM &".cfi_escape 0x0f, 0x01, 0x7f", sideeffect attdialect
     CFI_INSTRUCTION def_cfa_register $a6
     Bne8 %bb.2, implicit $ccr
   bb.1:
