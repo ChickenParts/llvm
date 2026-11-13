@@ -9,8 +9,20 @@
 ; RUN: not llc -mtriple=m68k-linux-gnu -mcpu=M68040 -mattr=+hard-float-abi < %t/wide_integer.ll 2>&1 | FileCheck %s --check-prefix=ERR
 ; RUN: not llc -mtriple=m68k-linux-gnu -mcpu=M68040 -mattr=+hard-float-abi < %t/maytrap.ll 2>&1 | FileCheck %s --check-prefix=ERR
 ; RUN: not llc -O0 -mtriple=m68k-linux-gnu -mcpu=M68040 -mattr=+hard-float-abi < %t/selected_return.ll 2>&1 | FileCheck %s --check-prefix=ERR
+; RUN: not llc -mtriple=m68k-linux-gnu -mcpu=M68040 -mattr=+hard-float-abi < %t/int_mixed.ll 2>&1 | FileCheck %s --check-prefix=ERR
 ; RUN: llc -mtriple=m68k-next-nextstep -mcpu=M68040 -mattr=+native-fpu < %t/mixed_uses.ll -o /dev/null
 ; ERR: M68k hard-float cannot safely lower constrained operation
+
+;--- int_mixed.ll
+declare float @llvm.experimental.constrained.uitofp.f32.i32(i32, metadata, metadata)
+declare i32 @llvm.experimental.constrained.fptosi.i32.f32(float, metadata)
+declare void @consume_float(float)
+define i32 @int_mixed(i32 %x) strictfp {
+  %f = call float @llvm.experimental.constrained.uitofp.f32.i32(i32 %x, metadata !"round.dynamic", metadata !"fpexcept.strict")
+  call void @consume_float(float %f)
+  %i = call i32 @llvm.experimental.constrained.fptosi.i32.f32(float %f, metadata !"fpexcept.strict")
+  ret i32 %i
+}
 
 ;--- selected_return.ll
 declare float @llvm.experimental.constrained.fadd.f32(float, float, metadata, metadata)

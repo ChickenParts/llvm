@@ -277,9 +277,23 @@ static bool processFunction(Function &F, const M68kSubtarget &STI) {
   return Changed;
 }
 
+static bool isStrictIntToRawFloat(const ConstrainedFPIntrinsic *FP) {
+  if (!FP || FP->getExceptionBehavior() != fp::ExceptionBehavior::ebStrict ||
+      !FP->getType()->isFloatTy() ||
+      !FP->getArgOperand(0)->getType()->isIntegerTy(32))
+    return false;
+  Intrinsic::ID ID = FP->getIntrinsicID();
+  auto Mode = FP->getRoundingMode();
+  return (ID == Intrinsic::experimental_constrained_sitofp ||
+          ID == Intrinsic::experimental_constrained_uitofp) &&
+         Mode && *Mode != RoundingMode::Invalid;
+}
+
 static bool isStrictRawOperation(const ConstrainedFPIntrinsic *FP) {
   if (!FP || FP->getExceptionBehavior() != fp::ExceptionBehavior::ebStrict)
     return false;
+  if (isStrictIntToRawFloat(FP))
+    return true;
   Intrinsic::ID ID = FP->getIntrinsicID();
   Type *Input = FP->getArgOperand(0)->getType();
   if (isa<ConstrainedFPCmpIntrinsic>(FP))
@@ -375,6 +389,8 @@ static bool collectRawFPGraph(Value *V, SmallPtrSetImpl<Value *> &Seen) {
     if (!isStrictRawOperation(FP) ||
         !(FP->getType()->isFloatTy() || FP->getType()->isDoubleTy()))
       return false;
+    if (isStrictIntToRawFloat(FP))
+      return true;
     if (!collectRawFPGraph(FP->getArgOperand(0), Seen))
       return false;
     return FP->getNonMetadataArgCount() == 1 ||
@@ -456,6 +472,17 @@ static bool prepareStrictRawOperations(Function &F, const M68kSubtarget &STI) {
       auto *FP = dyn_cast<ConstrainedFPIntrinsic>(&I);
       if (!isStrictRawOperation(FP))
         continue;
+      if (isStrictIntToRawFloat(FP)) {
+        if (!llvm::any_of(FP->users(), [](User *U) {
+              auto *Consumer = dyn_cast<ConstrainedFPIntrinsic>(U);
+              return Consumer && isStrictRawOperation(Consumer);
+            }))
+          continue;
+        Candidate C{FP};
+        C.Graph.push_back(FP);
+        Candidates.push_back(std::move(C));
+        continue;
+      }
       Value *Input = FP->getArgOperand(0);
       SmallPtrSet<Value *, 16> Graph;
       if (!collectRawFPGraph(Input, Graph))
@@ -582,8 +609,20 @@ static bool prepareStrictRawOperations(Function &F, const M68kSubtarget &STI) {
       return Existing;
     IRBuilder<> B(FP);
     Type *I32 = B.getInt32Ty();
-    Value *Left = RawBits(FP->getArgOperand(0));
     Intrinsic::ID ID = FP->getIntrinsicID();
+    if (isStrictIntToRawFloat(FP)) {
+      RoundingMode Mode = *FP->getRoundingMode();
+      Value *ModeValue = B.getInt32(
+          Mode == RoundingMode::Dynamic ? 5 : static_cast<unsigned>(Mode));
+      FunctionCallee Callee = F.getParent()->getOrInsertFunction(
+          ID == Intrinsic::experimental_constrained_sitofp
+              ? "__m68k_strict_floatsisf_raw"
+              : "__m68k_strict_floatunsisf_raw",
+          I32, I32, I32);
+      RawValues[FP] = B.CreateCall(Callee, {FP->getArgOperand(0), ModeValue});
+      return RawValues[FP];
+    }
+    Value *Left = RawBits(FP->getArgOperand(0));
     if (ID == Intrinsic::experimental_constrained_fpext) {
       FunctionCallee Callee = F.getParent()->getOrInsertFunction(
           "__m68k_strict_extsfdf_raw", B.getInt64Ty(), I32);
@@ -848,8 +887,8 @@ public:
   bool runOnFunction(Function &F) override {
     const M68kSubtarget &STI = *TM.getSubtargetImpl(F);
     bool Changed = processFunction(F, STI);
-    Changed |= prepareIntToFP(F, STI);
     Changed |= prepareStrictRawOperations(F, STI);
+    Changed |= prepareIntToFP(F, STI);
     if (STI.usesHardFloatABI())
       for (BasicBlock &BB : F)
         for (Instruction &I : BB)

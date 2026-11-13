@@ -4,6 +4,9 @@ typedef union { double f; unsigned long long u; } D;
 extern float strict_unsigned(unsigned), strict_signed(int);
 extern double strict_unsigned_double(unsigned), strict_signed_double(int);
 extern void strict_int_sequence(unsigned,unsigned,unsigned *,unsigned *);
+extern void strict_int_raw_signed(unsigned,unsigned *,unsigned *);
+extern void strict_int_raw_unsigned(unsigned,unsigned *,unsigned *);
+extern float strict_int_raw_return_up(unsigned,unsigned *,unsigned *);
 int main(void) {
   const unsigned precisions[] = {0,0x40,0x80};
   for (unsigned p=0;p<3;++p) for (unsigned i=0;i<sizeof(vectors)/sizeof(vectors[0]);++i) {
@@ -18,6 +21,17 @@ int main(void) {
     f.f=strict_unsigned(vectors[i].input);
     __asm__ volatile("fmove.l %%fpsr, %0" : "=d"(status) :: "memory");
     if (f.u!=vectors[i].unsigned_bits || !!(status&8)!=vectors[i].unsigned_inexact) return 2;
+    unsigned bits, mid, cc;
+    status=0;
+    __asm__ volatile("fmove.l %0, %%fpsr" :: "d"(status) : "memory");
+    strict_int_raw_signed(vectors[i].input,&bits,&mid);
+    cc=(bits & 0x80000000U ? 0x08000000U : 0) | (bits == 0 ? 0x04000000U : 0);
+    if (bits!=vectors[i].signed_bits || !!(mid&8)!=vectors[i].signed_inexact || (mid&0x0f000000U)!=cc) return 6;
+    status=0;
+    __asm__ volatile("fmove.l %0, %%fpsr" :: "d"(status) : "memory");
+    strict_int_raw_unsigned(vectors[i].input,&bits,&mid);
+    cc=bits == 0 ? 0x04000000U : 0;
+    if (bits!=vectors[i].unsigned_bits || !!(mid&8)!=vectors[i].unsigned_inexact || (mid&0x0f000000U)!=cc) return 7;
     status=0;
     __asm__ volatile("fmove.l %0, %%fpsr" :: "d"(status) : "memory");
     d.f=strict_signed_double((int)vectors[i].input);
@@ -34,6 +48,10 @@ int main(void) {
     __asm__ volatile("fmove.l %0, %%fpcr\n\tfmove.l %1, %%fpsr" :: "d"(fpcr), "d"(zero) : "memory");
     strict_int_sequence(16777217,42,&exact,&inexact);
     if ((exact&0xfff8)!=0x0008 || (inexact&0xfff8)!=0x0208) return 5;
+    unsigned converted=0, mid=0; F returned;
+    __asm__ volatile("fmove.l %0, %%fpsr" :: "d"(zero) : "memory");
+    returned.f=strict_int_raw_return_up(16777217,&converted,&mid);
+    if (returned.u!=0x4b800001U || converted!=16777218U || (mid&0xfff8)!=0x0208) return 8;
   }
   return 0;
 }

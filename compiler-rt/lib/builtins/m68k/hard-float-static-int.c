@@ -57,6 +57,18 @@ static uint32_t dynamic_mode(void) {
   static const unsigned modes[] = {1, 0, 3, 2};
   return modes[(fpcr >> 4) & 3];
 }
+extern void __m68k_strict_ccsf(uint32_t);
+
+uint32_t __m68k_strict_floatsisf_raw(uint32_t value, uint32_t mode) {
+  uint32_t result = convert(value, mode == 5 ? dynamic_mode() : mode, 1);
+  __m68k_strict_ccsf(result);
+  return result;
+}
+uint32_t __m68k_strict_floatunsisf_raw(uint32_t value, uint32_t mode) {
+  uint32_t result = convert(value, mode == 5 ? dynamic_mode() : mode, 0);
+  __m68k_strict_ccsf(result);
+  return result;
+}
 uint32_t __m68k_strict_floatsisf_dynamic_bits(uint32_t value) {
   return convert(value, dynamic_mode(), 1);
 }

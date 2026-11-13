@@ -130,3 +130,13 @@ define float @return_selected_results(i1 %c, float %a, float %b, ptr %out) stric
   store i32 %r, ptr %out
   ret float %z
 }
+declare float @llvm.experimental.constrained.uitofp.f32.i32(i32, metadata, metadata)
+
+define i32 @int_to_raw_chain(i32 %x) strictfp {
+; CHECK-LABEL: int_to_raw_chain:
+; CHECK: jsr __m68k_strict_floatunsisf_raw
+; CHECK: jsr __m68k_strict_fixsfsi_bits
+  %f = call float @llvm.experimental.constrained.uitofp.f32.i32(i32 %x, metadata !"round.upward", metadata !"fpexcept.strict")
+  %i = call i32 @llvm.experimental.constrained.fptosi.i32.f32(float %f, metadata !"fpexcept.strict")
+  ret i32 %i
+}

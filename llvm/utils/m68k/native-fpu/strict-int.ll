@@ -74,3 +74,27 @@ define void @strict_int_sequence(i32 %a, i32 %b, ptr %after_exact, ptr %after_in
   call void asm sideeffect "fmovel fps,$0", "=*imr,~{memory}"(ptr elementtype(i32) %after_inexact)
   ret void
 }
+declare i32 @llvm.experimental.constrained.fptosi.i32.f32(float, metadata)
+define void @strict_int_raw_signed(i32 %x, ptr %bits, ptr %status) noinline optnone strictfp {
+  %f = call float @llvm.experimental.constrained.sitofp.f32.i32(i32 %x, metadata !"round.dynamic", metadata !"fpexcept.strict")
+  %raw = bitcast float %f to i32
+  store i32 %raw, ptr %bits
+  call void asm sideeffect "fmovel fps,$0", "=*imr,~{memory}"(ptr elementtype(i32) %status)
+  %i = call i32 @llvm.experimental.constrained.fptosi.i32.f32(float %f, metadata !"fpexcept.strict")
+  ret void
+}
+define void @strict_int_raw_unsigned(i32 %x, ptr %bits, ptr %status) noinline optnone strictfp {
+  %f = call float @llvm.experimental.constrained.uitofp.f32.i32(i32 %x, metadata !"round.dynamic", metadata !"fpexcept.strict")
+  %raw = bitcast float %f to i32
+  store i32 %raw, ptr %bits
+  call void asm sideeffect "fmovel fps,$0", "=*imr,~{memory}"(ptr elementtype(i32) %status)
+  %i = call i32 @llvm.experimental.constrained.fptosi.i32.f32(float %f, metadata !"fpexcept.strict")
+  ret void
+}
+define float @strict_int_raw_return_up(i32 %x, ptr %converted, ptr %status) noinline optnone strictfp {
+  %f = call float @llvm.experimental.constrained.uitofp.f32.i32(i32 %x, metadata !"round.upward", metadata !"fpexcept.strict")
+  call void asm sideeffect "fmovel fps,$0", "=*imr,~{memory}"(ptr elementtype(i32) %status)
+  %i = call i32 @llvm.experimental.constrained.fptosi.i32.f32(float %f, metadata !"fpexcept.strict")
+  store i32 %i, ptr %converted
+  ret float %f
+}
