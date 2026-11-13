@@ -3448,7 +3448,23 @@ template <class ELFT> void Writer<ELFT>::writeSectionsMZ() {
     return;
   }
   hdr.minAlloc = static_cast<uint16_t>(minAlloc);
-  hdr.maxAlloc = 0xffff;
+  switch (ctx.arg.mzMaxAlloc.kind) {
+  case MZMaxAllocKind::Default:
+    hdr.maxAlloc = 0xffff;
+    break;
+  case MZMaxAllocKind::Minimum:
+    hdr.maxAlloc = hdr.minAlloc;
+    break;
+  case MZMaxAllocKind::Value:
+    if (ctx.arg.mzMaxAlloc.value < minAlloc) {
+      ErrAlways(ctx) << "--mz-maxalloc value " << ctx.arg.mzMaxAlloc.value
+                     << " is below the required minimum of " << minAlloc
+                     << " paragraphs";
+      return;
+    }
+    hdr.maxAlloc = ctx.arg.mzMaxAlloc.value;
+    break;
+  }
 
   // Write the 28-byte fixed header in little-endian.
   write16le(buf + 0, hdr.signature);

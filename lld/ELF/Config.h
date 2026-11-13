@@ -137,6 +137,13 @@ enum class ARMVFPArgKind { Default, Base, VFP, ToolChain };
 // For -z noseparate-code, -z separate-code and -z separate-loadable-segments.
 enum class SeparateSegmentKind { None, Code, Loadable };
 
+enum class MZMaxAllocKind : uint8_t { Default, Minimum, Value };
+
+struct MZMaxAlloc {
+  MZMaxAllocKind kind = MZMaxAllocKind::Default;
+  uint16_t value = 0xffff;
+};
+
 // For -z *stack
 enum class GnuStackKind { None, Exec, NoExec };
 
@@ -396,6 +403,7 @@ struct Config {
   bool oFormatBinary;
   bool oFormatELKS;
   bool oFormatMZ;
+  MZMaxAlloc mzMaxAlloc;
   bool oFormatNE;
   bool oFormatOMF;
   bool oFormatROM;

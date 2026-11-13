@@ -442,6 +442,15 @@ The only supported
 is
 .Cm binary ,
 which produces output with no ELF header.
+.It Fl -mz-maxalloc Ns = Ns Ar value
+Set the maximum additional paragraphs allocated by DOS for an MZ executable.
+The value may be
+.Cm minimum,
+which sets the maximum equal to the computed minimum allocation, or an integer
+from 0 through 65535. An integer smaller than the computed minimum allocation
+is rejected. This option is valid only with
+.Fl -oformat Ns = Ns Cm mz .
+When omitted, the maximum remains 65535 paragraphs.
 .It Fl -omagic , Fl N
 Set the text and data sections to be readable and writable, do not page align
 sections, link against static libraries.

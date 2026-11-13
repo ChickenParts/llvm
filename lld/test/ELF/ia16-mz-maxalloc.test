@@ -5,6 +5,8 @@
 # RUN: od -An -v -t x2 -j 10 -N 4 %t/default.exe | FileCheck %s --check-prefix=DEFAULT
 # RUN: ld.lld -m elf_ia16 --oformat=mz --mz-maxalloc=minimum -e _start %t/text-only.o -o %t/minimum.exe
 # RUN: od -An -v -t x2 -j 10 -N 4 %t/minimum.exe | FileCheck %s --check-prefix=MINIMUM
+# RUN: ld.lld -m elf_ia16 --mz-maxalloc=minimum --oformat=mz -e _start %t/text-only.o -o %t/minimum-before-format.exe
+# RUN: od -An -v -t x2 -j 10 -N 4 %t/minimum-before-format.exe | FileCheck %s --check-prefix=MINIMUM
 # RUN: ld.lld -m elf_ia16 --oformat=mz --mz-maxalloc=256 -e _start %t/text-only.o -o %t/exact.exe
 # RUN: od -An -v -t x2 -j 10 -N 4 %t/exact.exe | FileCheck %s --check-prefix=EXACT
 # RUN: ld.lld -m elf_ia16 --oformat=mz --mz-maxalloc=0x101 -e _start %t/text-only.o -o %t/larger.exe
@@ -15,7 +17,7 @@
 # RUN: od -An -v -t x2 -j 10 -N 4 %t/zero.exe | FileCheck %s --check-prefix=ZERO
 # RUN: not ld.lld -m elf_ia16 --oformat=mz --mz-maxalloc=255 -e _start %t/text-only.o -o /dev/null 2>&1 | FileCheck %s --check-prefix=BELOW
 # RUN: not ld.lld -m elf_ia16 --oformat=mz --mz-maxalloc=65536 -e _start %t/text-only.o -o /dev/null 2>&1 | FileCheck %s --check-prefix=RANGE
-# RUN: not ld.lld -m elf_ia16 --oformat=mz --mz-maxalloc=-1 -e _start %t/text-only.o -o /dev/null 2>&1 | FileCheck %s --check-prefix=RANGE
+# RUN: not ld.lld -m elf_ia16 --oformat=mz --mz-maxalloc=-1 -e _start %t/text-only.o -o /dev/null 2>&1 | FileCheck %s --check-prefix=INVALID-NEG
 # RUN: not ld.lld -m elf_ia16 --oformat=mz --mz-maxalloc=invalid -e _start %t/text-only.o -o /dev/null 2>&1 | FileCheck %s --check-prefix=INVALID
 # RUN: not ld.lld -m elf_ia16 --mz-maxalloc=minimum -e _start %t/text-only.o -o /dev/null 2>&1 | FileCheck %s --check-prefix=NON-MZ
 
@@ -28,6 +30,7 @@
 # BELOW: --mz-maxalloc value 255 is below the required minimum of 256 paragraphs
 # RANGE: --mz-maxalloc value must be an integer from 0 through 65535 paragraphs
 # INVALID: invalid --mz-maxalloc value: invalid
+# INVALID-NEG: invalid --mz-maxalloc value: -1
 # NON-MZ: --mz-maxalloc is only valid with --oformat=mz
 
 #--- text-only.s
