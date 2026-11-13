@@ -112,3 +112,52 @@ void __m68k_strict_extsfdf_words(uint32_t bits, uint32_t out[2]) {
     __m68k_strict_clear_current();
   }
 }
+
+/* Return one of less, equal, greater or unordered as bits 1, 2, 4 or 8.
+ * Inspect NaNs before any floating transfer can quiet a signaling input. */
+uint32_t __m68k_strict_cmpdf_bits(uint32_t ah, uint32_t al, uint32_t bh,
+                                  uint32_t bl, uint32_t signaling) {
+  uint32_t ae = ah & 0x7ff00000U, be = bh & 0x7ff00000U;
+  int an = ae == 0x7ff00000U && ((ah & 0xfffffU) || al);
+  int bn = be == 0x7ff00000U && ((bh & 0xfffffU) || bl);
+  int as = an && !(ah & 0x80000U), bs = bn && !(bh & 0x80000U);
+  uint32_t result;
+  if (an || bn) {
+    if (as || bs)
+      __m68k_strict_raise_snan(as ? ah : bh, as ? al : bl);
+    else if (signaling)
+      __m68k_strict_raise_invalid();
+    else
+      __m68k_strict_clear_current();
+    result = 8;
+  } else {
+    __m68k_strict_clear_current();
+    uint32_t am = ah & 0x7fffffffU, bm = bh & 0x7fffffffU;
+    if ((!am && !al && !bm && !bl) || (ah == bh && al == bl)) {
+      result = 2;
+    } else if ((ah ^ bh) & 0x80000000U) {
+      result = (ah & 0x80000000U) ? 1 : 4;
+    } else {
+      int magnitude_less = am < bm || (am == bm && al < bl);
+      int less = (ah & 0x80000000U) ? !magnitude_less : magnitude_less;
+      result = less ? 1 : 4;
+    }
+  }
+  uint32_t fpsr;
+  __asm__ volatile("fmove.l %%fpsr, %0" : "=d"(fpsr) : : "memory");
+  fpsr = (fpsr & 0xf0ffffffU) |
+         (result == 1 ? 0x08000000U
+          : result == 2 ? 0x04000000U
+          : result == 8 ? 0x01000000U
+                        : 0);
+  __asm__ volatile("fmove.l %0, %%fpsr" : : "d"(fpsr) : "memory");
+  return result;
+}
+
+uint32_t __m68k_strict_cmpsf_bits(uint32_t a, uint32_t b,
+                                  uint32_t signaling) {
+  uint32_t aw[2], bw[2];
+  widen_float(a, aw);
+  widen_float(b, bw);
+  return __m68k_strict_cmpdf_bits(aw[0], aw[1], bw[0], bw[1], signaling);
+}
