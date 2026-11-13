@@ -322,9 +322,9 @@ FPSP behavior remain unqualified; the checklist remains open.
 
 ### Integer-backed strict operation results
 
-The initial same-block binary32 add/sub producer path feeds supported strict
-consumers without a floating transfer; O0 guest checks cover an intervening FPSR
-observer and conflicting static rounding. Other producers and cross-block
+The same-block arithmetic, square-root and width-conversion producer paths feed
+supported strict consumers without a floating transfer; O0 guest checks cover an
+intervening FPSR observer and conflicting static rounding. Cross-block
 operation-result graphs are not yet covered.
 
 - [ ] Support a strict FP operation feeding another strict operation without

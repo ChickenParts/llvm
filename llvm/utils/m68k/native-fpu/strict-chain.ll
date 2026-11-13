@@ -21,3 +21,46 @@ define i32 @chain_round(float %a, float %b, ptr %bits, ptr %between) noinline op
   %r = zext i1 %c to i32
   ret i32 %r
 }
+declare double @llvm.experimental.constrained.fadd.f64(double, double, metadata, metadata)
+declare double @llvm.experimental.constrained.sqrt.f64(double, metadata, metadata)
+declare float @llvm.experimental.constrained.sqrt.f32(float, metadata, metadata)
+declare i32 @llvm.experimental.constrained.fptosi.i32.f64(double, metadata)
+declare double @llvm.experimental.constrained.fpext.f64.f32(float, metadata)
+declare float @llvm.experimental.constrained.fptrunc.f32.f64(double, metadata, metadata)
+declare float @llvm.experimental.constrained.fmul.f32(float, float, metadata, metadata)
+declare float @llvm.experimental.constrained.fdiv.f32(float, float, metadata, metadata)
+
+define i32 @chain_double_test(double %a, double %b, ptr %mid) noinline optnone strictfp {
+  %x = call double @llvm.experimental.constrained.fadd.f64(double %a, double %b, metadata !"round.upward", metadata !"fpexcept.strict")
+  call void asm sideeffect "fmovel fps,$0", "=*imr,~{memory}"(ptr elementtype(i32) %mid)
+  %y = call double @llvm.experimental.constrained.sqrt.f64(double %x, metadata !"round.downward", metadata !"fpexcept.strict")
+  %r = call i32 @llvm.experimental.constrained.fptosi.i32.f64(double %y, metadata !"fpexcept.strict")
+  ret i32 %r
+}
+define i32 @chain_width_test(float %a, ptr %mid) noinline optnone strictfp {
+  %x = call double @llvm.experimental.constrained.fpext.f64.f32(float %a, metadata !"fpexcept.strict")
+  call void asm sideeffect "fmovel fps,$0", "=*imr,~{memory}"(ptr elementtype(i32) %mid)
+  call void asm sideeffect "fmovel $0,fps", "d,~{memory}"(i32 0)
+  %y = call float @llvm.experimental.constrained.fptrunc.f32.f64(double %x, metadata !"round.upward", metadata !"fpexcept.strict")
+  %r = call i32 @llvm.experimental.constrained.fptosi.i32.f32(float %y, metadata !"fpexcept.strict")
+  ret i32 %r
+}
+define i32 @chain_muldiv_test(float %a, float %b) noinline optnone strictfp {
+  %x = call float @llvm.experimental.constrained.fmul.f32(float %a, float %b, metadata !"round.upward", metadata !"fpexcept.strict")
+  %y = call float @llvm.experimental.constrained.fdiv.f32(float %x, float %b, metadata !"round.downward", metadata !"fpexcept.strict")
+  %r = call i32 @llvm.experimental.constrained.fptosi.i32.f32(float %y, metadata !"fpexcept.strict")
+  ret i32 %r
+}
+define i32 @chain_sqrt_test(float %a) noinline optnone strictfp {
+  %x = call float @llvm.experimental.constrained.sqrt.f32(float %a, metadata !"round.upward", metadata !"fpexcept.strict")
+  %r = call i32 @llvm.experimental.constrained.fptosi.i32.f32(float %x, metadata !"fpexcept.strict")
+  ret i32 %r
+}
+declare double @llvm.experimental.constrained.fmul.f64(double, double, metadata, metadata)
+declare double @llvm.experimental.constrained.fdiv.f64(double, double, metadata, metadata)
+define i32 @chain_double_muldiv_test(double %a, double %b) noinline optnone strictfp {
+  %x = call double @llvm.experimental.constrained.fmul.f64(double %a, double %b, metadata !"round.upward", metadata !"fpexcept.strict")
+  %y = call double @llvm.experimental.constrained.fdiv.f64(double %x, double %b, metadata !"round.downward", metadata !"fpexcept.strict")
+  %r = call i32 @llvm.experimental.constrained.fptosi.i32.f64(double %y, metadata !"fpexcept.strict")
+  ret i32 %r
+}

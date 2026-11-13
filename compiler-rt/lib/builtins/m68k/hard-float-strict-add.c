@@ -205,20 +205,18 @@ void __m68k_strict_adddf_extended(uint32_t ah, uint32_t al, uint32_t bh,
   out[2] = (uint32_t)significand;
 }
 
-/* The raw-result entry point updates condition codes without an intervening FP
- * transfer, so a later strict operation can consume exactly the same bits. */
+extern void __m68k_strict_ccsf(uint32_t);
+extern void __m68k_strict_ccdf(uint64_t);
 uint32_t __m68k_strict_addsf_raw(uint32_t a, uint32_t b, uint32_t mode,
                                  uint32_t subtract) {
   uint32_t result = __m68k_strict_addsf_word(a, b, mode, subtract);
-  uint32_t cc = (result & 0x80000000U) ? 0x08000000U : 0;
-  uint32_t magnitude = result & 0x7fffffffU;
-  if (!magnitude)
-    cc |= 0x04000000U;
-  else if ((magnitude & 0x7f800000U) == 0x7f800000U)
-    cc |= (magnitude & 0x007fffffU) ? 0x01000000U : 0x02000000U;
-  uint32_t fpsr;
-  __asm__ volatile("fmove.l %%fpsr, %0" : "=d"(fpsr) : : "memory");
-  fpsr = (fpsr & 0xf0ffffffU) | cc;
-  __asm__ volatile("fmove.l %0, %%fpsr" : : "d"(fpsr) : "memory");
+  __m68k_strict_ccsf(result);
+  return result;
+}
+uint64_t __m68k_strict_adddf_raw(uint32_t ah, uint32_t al, uint32_t bh,
+                                 uint32_t bl, uint32_t mode, uint32_t subtract) {
+  uint64_t result = add_full(((uint64_t)ah << 32) | al,
+                             ((uint64_t)bh << 32) | bl, 64, mode, subtract);
+  __m68k_strict_ccdf(result);
   return result;
 }

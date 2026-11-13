@@ -225,3 +225,20 @@ void __m68k_strict_muldivdf_extended(uint32_t ah, uint32_t al, uint32_t bh,
                                 ((uint64_t)bh << 32) | bl, 64, mode, divide);
   __m68k_fp64_to_extended((uint32_t)(result >> 32), (uint32_t)result, out);
 }
+
+extern void __m68k_strict_ccsf(uint32_t);
+extern void __m68k_strict_ccdf(uint64_t);
+uint32_t __m68k_strict_muldivsf_raw(uint32_t a, uint32_t b, uint32_t mode,
+                                    uint32_t divide) {
+  uint32_t result = __m68k_strict_muldivsf_word(a, b, mode, divide);
+  __m68k_strict_ccsf(result);
+  return result;
+}
+uint64_t __m68k_strict_muldivdf_raw(uint32_t ah, uint32_t al, uint32_t bh,
+                                    uint32_t bl, uint32_t mode,
+                                    uint32_t divide) {
+  uint64_t result = muldiv_full(((uint64_t)ah << 32) | al,
+                                ((uint64_t)bh << 32) | bl, 64, mode, divide);
+  __m68k_strict_ccdf(result);
+  return result;
+}

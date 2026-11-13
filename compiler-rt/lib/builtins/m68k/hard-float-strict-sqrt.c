@@ -117,3 +117,16 @@ void __m68k_strict_sqrtdf_extended(uint32_t high, uint32_t low, uint32_t mode,
   uint64_t result = sqrt_full(((uint64_t)high << 32) | low, 64, mode);
   __m68k_fp64_to_extended((uint32_t)(result >> 32), (uint32_t)result, out);
 }
+
+extern void __m68k_strict_ccsf(uint32_t);
+extern void __m68k_strict_ccdf(uint64_t);
+uint32_t __m68k_strict_sqrtsf_raw(uint32_t bits, uint32_t mode) {
+  uint32_t result = __m68k_strict_sqrtsf_word(bits, mode);
+  __m68k_strict_ccsf(result);
+  return result;
+}
+uint64_t __m68k_strict_sqrtdf_raw(uint32_t high, uint32_t low, uint32_t mode) {
+  uint64_t result = sqrt_full(((uint64_t)high << 32) | low, 64, mode);
+  __m68k_strict_ccdf(result);
+  return result;
+}
