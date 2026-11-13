@@ -1,0 +1,38 @@
+# RUN: llc -O0 -mtriple=m68k-linux-gnu -mcpu=M68000 -relocation-model=pic -code-model=large -start-after=prolog-epilog -filetype=obj %s -o %t
+# RUN: llvm-objdump -dr %t | FileCheck %s
+# RUN: llvm-readobj --unwind %t 2>/dev/null | FileCheck %s --check-prefix=FRAME
+# The second conditional appears in layout after an earlier return epilogue.
+# CHECK: unlk %a6
+# CHECK: rts
+# CHECK: subq.l #4, %sp
+# CHECK: movem.l %a0, -(%sp)
+# FRAME: DW_CFA_restore_state:
+# FRAME: DW_CFA_def_cfa: reg15 +4
+# FRAME: DW_CFA_restore_state:
+# FRAME: DW_CFA_remember_state:
+# FRAME-NEXT: DW_CFA_def_cfa: reg14 +8
+--- |
+  target triple = "m68k-linux-gnu"
+  define void @multiple() uwtable { ret void }
+...
+---
+name: multiple
+tracksRegLiveness: false
+body: |
+  bb.0:
+    frame-setup LINK16 killed $wa6, 0, implicit-def $sp, implicit $sp
+    CFI_INSTRUCTION def_cfa $a6, 8
+    INLINEASM &"nop", sideeffect attdialect
+    Bne8 %bb.2, implicit $ccr
+  bb.1:
+    frame-destroy CFI_INSTRUCTION remember_state
+    frame-destroy UNLK killed $a6, implicit-def $sp, implicit $sp
+    CFI_INSTRUCTION def_cfa $sp, 4
+    RET 0
+  bb.2:
+    Bne8 %bb.4, implicit $ccr
+  bb.3:
+    INLINEASM &".space 40000", sideeffect attdialect
+  bb.4:
+    RET 0
+...

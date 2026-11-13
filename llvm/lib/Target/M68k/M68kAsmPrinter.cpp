@@ -168,6 +168,66 @@ static bool hasStableVeneerCFA(const MachineFunction &MF,
   return false;
 }
 
+// Prove that A6 still holds the address established by the ordinary LINK
+// prologue. This permits a temporary CFA rule around a veneer even when
+// inline assembly has changed the current CFI rule. A return ends an
+// epilogue in layout; subsequent blocks are reached with their entry frame.
+static bool hasPhysicalVeneerFrame(const MachineFunction &MF,
+                                   const MachineInstr &Branch) {
+  if (MF.hasBBSections() ||
+      MF.getInfo<M68kMachineFunctionInfo>()->getTCReturnAddrDelta() != 0)
+    return false;
+  const TargetRegisterInfo *TRI = MF.getSubtarget().getRegisterInfo();
+  // A layout-order scan alone cannot rule out a back edge from a block that
+  // changes A6. Require a single entry prologue and forbid other A6 writes
+  // except in return-block epilogues, regardless of their layout position.
+  unsigned Links = 0;
+  for (const MachineBasicBlock &MBB : MF) {
+    bool Returns = llvm::any_of(MBB, [](const MachineInstr &MI) {
+      return MI.isReturn();
+    });
+    for (const MachineInstr &MI : MBB) {
+      if (&MBB == &MF.front() && !Links && MI.isTerminator())
+        return false;
+      bool Link = MI.getOpcode() == M68k::LINK16 &&
+                  MI.getFlag(MachineInstr::FrameSetup) &&
+                  MI.getOperand(0).isReg() &&
+                  TRI->regsOverlap(MI.getOperand(0).getReg(), M68k::A6);
+      if (Link) {
+        if (&MBB != &MF.front() || ++Links != 1)
+          return false;
+      } else if (MI.modifiesRegister(M68k::A6, TRI) &&
+                 !(MI.getFlag(MachineInstr::FrameDestroy) && Returns &&
+                   MBB.succ_empty())) {
+        return false;
+      }
+    }
+  }
+  if (Links != 1)
+    return false;
+  bool Established = false;
+  for (const MachineBasicBlock &MBB : MF) {
+    bool Epilogue = false, BeforeEpilogue = false;
+    for (const MachineInstr &MI : MBB) {
+      if (&MI == &Branch)
+        return Established;
+      if (!Epilogue && MI.getFlag(MachineInstr::FrameDestroy)) {
+        Epilogue = true;
+        BeforeEpilogue = Established;
+      }
+      if (MI.getOpcode() == M68k::LINK16 &&
+          MI.getFlag(MachineInstr::FrameSetup) && MI.getOperand(0).isReg() &&
+          TRI->regsOverlap(MI.getOperand(0).getReg(), M68k::A6))
+        Established = true;
+      else if (MI.modifiesRegister(M68k::A6, TRI))
+        Established = false;
+      if (MI.isReturn() && Epilogue)
+        Established = BeforeEpilogue;
+    }
+  }
+  return false;
+}
+
 bool M68kAsmPrinter::runOnMachineFunction(MachineFunction &MF) {
   MMFI = MF.getInfo<M68kMachineFunctionInfo>();
   MCInstLowering = std::make_unique<M68kMCInstLower>(MF, *this);
@@ -359,11 +419,19 @@ void M68kAsmPrinter::emitInstruction(const MachineInstr *MI) {
   MCInstLowering->Lower(MI, TmpInst0);
   int Cond = farBranchCondition(MI->getOpcode());
   const auto &ST = MF->getSubtarget<M68kSubtarget>();
+  bool TemporaryCFA = false;
   if (Cond >= 0 && MI->getOperand(0).isMBB() && ST.isTargetELF() &&
       !ST.atLeastM68020() && TM.getCodeModel() == CodeModel::Large &&
       ST.isPositionIndependent() &&
       !MF->getFunction().hasFnAttribute(Attribute::Naked) &&
-      hasStableVeneerCFA(*MF, *MI)) {
+      (hasStableVeneerCFA(*MF, *MI) ||
+       (TemporaryCFA = hasPhysicalVeneerFrame(*MF, *MI)))) {
+    if (TemporaryCFA) {
+      OutStreamer->emitCFIRememberState({});
+      OutStreamer->emitCFIDefCfa(
+          MF->getSubtarget().getRegisterInfo()->getDwarfRegNum(M68k::A6, true),
+          8, {});
+    }
     if (!OutStreamer->hasRawTextSupport()) {
       // This extra operand is an internal marker. Only compiler-created
       // branches in ordinary functions may acquire the stack-using veneer.
@@ -403,10 +471,14 @@ void M68kAsmPrinter::emitInstruction(const MachineInstr *MI) {
       Emit(M68k::RTS, {});
       if (Cond)
         OutStreamer->emitLabel(Skip);
+      if (TemporaryCFA)
+        OutStreamer->emitCFIRestoreState({});
       return;
     }
   }
   OutStreamer->emitInstruction(TmpInst0, getSubtargetInfo());
+  if (TemporaryCFA)
+    OutStreamer->emitCFIRestoreState({});
   if (MI->isReturn() && getFunctionCFISectionType(*MF) != CFISection::None) {
     // MachineVerifier does not allow a CFI instruction after a terminator.
     // Close an epilogue's remembered state here, at the address after return,
