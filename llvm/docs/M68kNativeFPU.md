@@ -34,6 +34,9 @@ The private strict comparison helpers distinguish quiet and signaling NaNs.
 Strict floating-to-integer conversion remains unqualified in this checkpoint.
 Static rounding metadata remains unqualified in this checkpoint; the
 strict integer-to-floating helpers follow the current FPCR.
+Typed floating-point transfers can signal and quiet a signaling NaN before a
+constrained operation consumes it. Accrued-flag checks therefore do not prove
+precise enabled-trap order, even for strict operations with guest tests.
 Selecting the ABI does not by itself install matching runtime libraries.
 
 An unconditional forced-precision multiply followed by a typed store is not
