@@ -232,3 +232,10 @@ exit:
   %r = call i32 @llvm.experimental.constrained.fptosi.i32.f32(float %x, metadata !"fpexcept.strict")
   ret i32 %r
 }
+define i32 @strict_fptoi_atomic_copy(ptr %p, ptr %out, ptr %status) noinline optnone strictfp {
+  %x = load atomic float, ptr %p seq_cst, align 4
+  store atomic float %x, ptr %out seq_cst, align 4
+  call void asm sideeffect "fmovel fps,$0", "=*imr,~{memory}"(ptr elementtype(i32) %status)
+  %r = call i32 @llvm.experimental.constrained.fptosi.i32.f32(float %x, metadata !"fpexcept.strict")
+  ret i32 %r
+}
