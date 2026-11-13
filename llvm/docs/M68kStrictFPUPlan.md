@@ -81,8 +81,10 @@ when copying f32 bits to a call stack slot, including an intervening store.
 - [x] Preserve multiple uses when all uses are supported strict conversions.
   Guest controls clear FPSR between repeated sNaN conversions and overwrite a
   loaded value between conversions to verify that the raw value is retained.
+- [x] Preserve a select of two single-use stack arguments as an integer select.
+  Test that an unselected sNaN does not signal and a selected sNaN does.
 
-Extend raw-bit handling to f32 and f64 values with mixed uses, PHIs/selects,
+Extend raw-bit handling to f32 and f64 values with mixed uses, PHIs and general selects,
 spills, volatile and atomic loads, function arguments and return values, and
 calls. Preserve one memory access and its ordering; never reconstruct a value
 through an FP register merely to pass its bits. Add tests for each shape and

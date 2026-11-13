@@ -32,6 +32,28 @@ WRAP call_fptoi_double_multi, strict_fptoi_double_multi
 WRAP_FLOAT call_fptosi_float, strict_fptosi_float
 WRAP_FLOAT call_fptoui_float, strict_fptoui_float
 WRAP_FLOAT call_fptoi_float_multi, strict_fptoi_float_multi
+.globl call_fptoi_float_select
+.type call_fptoi_float_select,@function
+call_fptoi_float_select:
+  move.l 12(%sp), -(%sp)
+  move.l 12(%sp), -(%sp)
+  move.l 12(%sp), -(%sp)
+  jsr strict_fptoi_float_select
+  adda.l #12, %sp
+  rts
+.size call_fptoi_float_select, .-call_fptoi_float_select
+.globl call_fptoi_double_select
+.type call_fptoi_double_select,@function
+call_fptoi_double_select:
+  move.l 20(%sp), -(%sp)
+  move.l 20(%sp), -(%sp)
+  move.l 20(%sp), -(%sp)
+  move.l 20(%sp), -(%sp)
+  move.l 20(%sp), -(%sp)
+  jsr strict_fptoi_double_select
+  adda.l #20, %sp
+  rts
+.size call_fptoi_double_select, .-call_fptoi_double_select
 .globl clear_fpsr
 .type clear_fpsr,@function
 clear_fpsr:
