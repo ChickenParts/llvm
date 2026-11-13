@@ -95,6 +95,27 @@ for sNaNs across call boundaries. A single-use argument/load slice must not be
 presented as full strict support. Re-evaluate whether whole strict functions
 need integer-backed FP values; preserve non-strict ABI and existing #83 asm.
 
+### Integer-backed SSA graph slice
+
+For each candidate conversion, collect its transitive input graph consisting
+only of arguments, FP constants, ordinary non-atomic/nonvolatile loads,
+selects, and PHIs. Reject the graph if a nonconstant node has a user outside
+that graph or the supported strict conversions. Cache one integer shadow per
+original node so multiple conversions and loops retain the same raw value.
+Create argument bitcasts in the entry block, integer loads at the original
+load positions with the same alignment and applicable alias metadata, integer
+selects at the original select, and integer PHI placeholders before recursing
+through incoming values. This handles loop cycles without reloading a value
+after an intervening store. Remove only now-dead original nonvolatile loads
+and FP selection nodes. Continue to reject calls, arithmetic, freeze, mixed
+uses, volatile and atomic inputs until each has its own semantics and tests.
+
+Test a multi-block PHI fed by ordinary loads on both branches, a nested
+select/PHI graph, a loop-carried value, an intervening write, selected and
+unselected sNaNs, and a mixed-use negative control. Verify disassembly contains
+no FPU data transfers in accepted graphs; check one original memory access and
+its order. Run the same 155-test M68k suite and staged-runtime hard guest.
+
 ## Slice 3: static rounding and remaining operations
 
 Preserve each constrained operation's explicit rounding metadata in the IR
