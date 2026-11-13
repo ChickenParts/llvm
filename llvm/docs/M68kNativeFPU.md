@@ -32,6 +32,8 @@ hard-float compiler-rt builtins, which use the FPU and round their final result
 to the declared type.
 The private strict comparison helpers distinguish quiet and signaling NaNs.
 Strict floating-to-integer conversion remains unqualified in this checkpoint.
+Static rounding metadata remains unqualified in this checkpoint; the
+strict integer-to-floating helpers follow the current FPCR.
 Selecting the ABI does not by itself install matching runtime libraries.
 
 An unconditional forced-precision multiply followed by a typed store is not
