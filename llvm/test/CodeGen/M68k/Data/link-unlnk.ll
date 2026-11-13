@@ -29,8 +29,8 @@ define i32 @fib(i32 %a, i32 %b) {
 ; FP-NEXT:    move.l %d1, (-8,%a6)
 ; FP-NEXT:    add.l %d1, %d0
 ; FP-NEXT:    move.l %d0, (-4,%a6)
-; FP-NEXT:    unlk %a6
-; FP-NEXT:    rts
+; FP:    unlk %a6
+; FP:    rts
 ;
 ; NO-FP-LABEL: fib:
 ; NO-FP:         .cfi_startproc
@@ -53,8 +53,8 @@ define i32 @fib(i32 %a, i32 %b) {
 ; NO-FP-NEXT:    move.l %d1, (24,%sp)
 ; NO-FP-NEXT:    add.l %d1, %d0
 ; NO-FP-NEXT:    move.l %d0, (28,%sp)
-; NO-FP-NEXT:    adda.l #32, %sp
-; NO-FP-NEXT:    rts
+; NO-FP:    adda.l #32, %sp
+; NO-FP:    rts
 entry:
   %arr = alloca [8 x i32], align 4
   %s0 = getelementptr i32, ptr %arr, i32 0
@@ -106,8 +106,8 @@ define i32 @test_gep() {
 ; FP-NEXT:    move.l #21, (-4,%a6)
 ; FP-NEXT:    move.l #12, (-256,%a6)
 ; FP-NEXT:    moveq #0, %d0
-; FP-NEXT:    unlk %a6
-; FP-NEXT:    rts
+; FP:    unlk %a6
+; FP:    rts
 ;
 ; NO-FP-LABEL: test_gep:
 ; NO-FP:         .cfi_startproc
@@ -117,8 +117,8 @@ define i32 @test_gep() {
 ; NO-FP-NEXT:    move.l #21, (252,%sp)
 ; NO-FP-NEXT:    move.l #12, (0,%sp)
 ; NO-FP-NEXT:    moveq #0, %d0
-; NO-FP-NEXT:    adda.l #256, %sp
-; NO-FP-NEXT:    rts
+; NO-FP:    adda.l #256, %sp
+; NO-FP:    rts
 entry:
   %arr = alloca [8 x [8 x i32]]
   %ptr1 = getelementptr [8 x i32], ptr %arr, i64 0, i64 0

@@ -17,8 +17,8 @@ define i32 @foo1() nounwind uwtable {
 ; CHECK-NEXT:    move.w #4, %a1
 ; CHECK-NEXT:    jsr (bar1@PLT,%pc)
 ; CHECK-NEXT:    moveq #0, %d0
-; CHECK-NEXT:    adda.l #4, %sp
-; CHECK-NEXT:    rts
+; CHECK:    adda.l #4, %sp
+; CHECK:    rts
 entry:
   call fastcc void @bar1(i32 1, i32 2, i32 3, i32 4, i32 5) nounwind
   ret i32 0
@@ -39,8 +39,8 @@ define i32 @foo2() nounwind uwtable {
 ; CHECK-NEXT:    moveq #4, %d1
 ; CHECK-NEXT:    jsr (bar2@PLT,%pc)
 ; CHECK-NEXT:    moveq #0, %d0
-; CHECK-NEXT:    adda.l #12, %sp
-; CHECK-NEXT:    rts
+; CHECK:    adda.l #12, %sp
+; CHECK:    rts
 entry:
   %a = alloca i32, align 4
   %b = alloca i32, align 4

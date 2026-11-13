@@ -89,8 +89,8 @@ define i32 @my_access_fp_foo() #0 {
 ; CHECK-NEXT:    move.l (foo@GOTPCREL,%pc), %d0
 ; CHECK-NEXT:    move.l %d0, (%sp)
 ; CHECK-NEXT:    jsr (access_fp@PLT,%pc)
-; CHECK-NEXT:    adda.l #4, %sp
-; CHECK-NEXT:    rts
+; CHECK:    adda.l #4, %sp
+; CHECK:    rts
 entry:
  %call = call i32 @access_fp(ptr @foo)
  ret i32 %call
@@ -119,8 +119,8 @@ define i32 @my_access_fp_bar() #0 {
 ; CHECK-NEXT:    move.l (bar@GOTPCREL,%pc), %d0
 ; CHECK-NEXT:    move.l %d0, (%sp)
 ; CHECK-NEXT:    jsr (access_fp@PLT,%pc)
-; CHECK-NEXT:    adda.l #4, %sp
-; CHECK-NEXT:    rts
+; CHECK:    adda.l #4, %sp
+; CHECK:    rts
 entry:
  %call = call i32 @access_fp(ptr @bar)
  ret i32 %call

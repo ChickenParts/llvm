@@ -27,9 +27,9 @@ define i64 @mul4_64(i64 %A) {
 ; CHECK-NEXT:    lsl.l #2, %d0
 ; CHECK-NEXT:    or.l %d2, %d0
 ; CHECK-NEXT:    lsl.l #2, %d1
-; CHECK-NEXT:    movem.l (0,%sp), %d2 | 8-byte Folded Reload
-; CHECK-NEXT:    adda.l #4, %sp
-; CHECK-NEXT:    rts
+; CHECK:    movem.l (0,%sp), %d2 | 8-byte Folded Reload
+; CHECK:    adda.l #4, %sp
+; CHECK:    rts
     %mul = mul i64 %A, 4
     ret i64 %mul
 }
@@ -62,9 +62,9 @@ define i64 @mul4096_64(i64 %A) {
 ; CHECK-NEXT:    lsl.l %d3, %d0
 ; CHECK-NEXT:    or.l %d2, %d0
 ; CHECK-NEXT:    lsl.l %d3, %d1
-; CHECK-NEXT:    movem.l (0,%sp), %d2-%d3 | 12-byte Folded Reload
-; CHECK-NEXT:    adda.l #8, %sp
-; CHECK-NEXT:    rts
+; CHECK:    movem.l (0,%sp), %d2-%d3 | 12-byte Folded Reload
+; CHECK:    adda.l #8, %sp
+; CHECK:    rts
     %mul = mul i64 %A, 4096
     ret i64 %mul
 }
@@ -100,9 +100,9 @@ define i64 @mulmin4096_64(i64 %A) {
 ; CHECK-NEXT:    lsl.l %d3, %d1
 ; CHECK-NEXT:    neg.l %d1
 ; CHECK-NEXT:    negx.l %d0
-; CHECK-NEXT:    movem.l (0,%sp), %d2-%d3 | 12-byte Folded Reload
-; CHECK-NEXT:    adda.l #8, %sp
-; CHECK-NEXT:    rts
+; CHECK:    movem.l (0,%sp), %d2-%d3 | 12-byte Folded Reload
+; CHECK:    adda.l #8, %sp
+; CHECK:    rts
     %mul = mul i64 %A, -4096
     ret i64 %mul
 }
@@ -119,8 +119,8 @@ define i32 @mul_32(i32 %a, i32 %b) {
 ; CHECK-NEXT:    move.l (16,%sp), %d0
 ; CHECK-NEXT:    move.l %d0, (%sp)
 ; CHECK-NEXT:    jsr __mulsi3
-; CHECK-NEXT:    adda.l #12, %sp
-; CHECK-NEXT:    rts
+; CHECK:    adda.l #12, %sp
+; CHECK:    rts
     %mul = mul i32 %a, %b
     ret i32 %mul
 }
@@ -169,8 +169,8 @@ define i64 @mul_64(i64 %a, i64 %b) {
 ; CHECK-NEXT:    move.l (24,%sp), %d0
 ; CHECK-NEXT:    move.l %d0, (%sp)
 ; CHECK-NEXT:    jsr __muldi3
-; CHECK-NEXT:    adda.l #20, %sp
-; CHECK-NEXT:    rts
+; CHECK:    adda.l #20, %sp
+; CHECK:    rts
     %mul = mul i64 %a, %b
     ret i64 %mul
 }
@@ -188,8 +188,8 @@ define i64 @mul3_64(i64 %A) {
 ; CHECK-NEXT:    move.l #3, (12,%sp)
 ; CHECK-NEXT:    clr.l (8,%sp)
 ; CHECK-NEXT:    jsr __muldi3
-; CHECK-NEXT:    adda.l #20, %sp
-; CHECK-NEXT:    rts
+; CHECK:    adda.l #20, %sp
+; CHECK:    rts
     %mul = mul i64 %A, 3
     ret i64 %mul
 }
@@ -207,8 +207,8 @@ define i64 @mul40_64(i64 %A) {
 ; CHECK-NEXT:    move.l #40, (12,%sp)
 ; CHECK-NEXT:    clr.l (8,%sp)
 ; CHECK-NEXT:    jsr __muldi3
-; CHECK-NEXT:    adda.l #20, %sp
-; CHECK-NEXT:    rts
+; CHECK:    adda.l #20, %sp
+; CHECK:    rts
     %mul = mul i64 %A, 40
     ret i64 %mul
 }

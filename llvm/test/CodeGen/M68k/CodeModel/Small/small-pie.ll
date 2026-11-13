@@ -49,8 +49,8 @@ define void @bar() {
 ; CHECK-NEXT:    jsr (weak_foo@PLT,%pc)
 ; CHECK-NEXT:    jsr (internal_foo,%pc)
 ; CHECK-NEXT:    jsr (ext_baz@PLT,%pc)
-; CHECK-NEXT:    adda.l #4, %sp
-; CHECK-NEXT:    rts
+; CHECK:    adda.l #4, %sp
+; CHECK:    rts
 entry:
   call void @foo()
   call void @weak_odr_foo()

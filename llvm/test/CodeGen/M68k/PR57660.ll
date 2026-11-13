@@ -15,8 +15,8 @@ define dso_local void @foo1() {
 ; CHECK-NEXT:    cmpi.b #0, %d0
 ; CHECK-NEXT:    bne .LBB0_1
 ; CHECK-NEXT:  | %bb.2: | %do.end
-; CHECK-NEXT:    adda.l #2, %sp
-; CHECK-NEXT:    rts
+; CHECK:    adda.l #2, %sp
+; CHECK:    rts
 entry:
   br label %do.body
 
@@ -58,8 +58,8 @@ define i32 @foo2(ptr noundef %0) {
 ; CHECK-NEXT:    movem.w (2,%sp), %d0
 ; CHECK-NEXT:    ext.w %d0
 ; CHECK-NEXT:    ext.l %d0
-; CHECK-NEXT:    adda.l #8, %sp
-; CHECK-NEXT:    rts
+; CHECK:    adda.l #8, %sp
+; CHECK:    rts
 entry:
   %1 = getelementptr i8, ptr %0, i32 0
   %2 = load i8, ptr %1

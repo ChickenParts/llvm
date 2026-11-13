@@ -7,7 +7,10 @@
 ; CHECK: DW_CFA_def_cfa_offset: +8
 ; CHECK: DW_CFA_offset: reg14 -8
 ; CHECK: DW_CFA_def_cfa_register: reg14
+; CHECK: DW_CFA_def_cfa: reg15 +4
+; CHECK: DW_CFA_restore: reg14
 ; CHECK: DW_CFA_def_cfa_offset: +36
+; CHECK: DW_CFA_def_cfa_offset: +4
 ; NEXT: link.w %a6, #0
 ; NEXT: .cfi_def_cfa_offset 8
 ; NEXT: .cfi_offset %a6, -8

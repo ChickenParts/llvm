@@ -275,7 +275,8 @@ MachineBasicBlock::iterator M68kFrameLowering::eliminateCallFramePseudoInstr(
     // the amount the callee popped.
     if (IsDestroy && InternalAmt && DwarfCFI && !hasFP(MF))
       BuildCFI(MBB, I, DL,
-               MCCFIInstruction::createAdjustCfaOffset(nullptr, -InternalAmt));
+               MCCFIInstruction::createAdjustCfaOffset(
+                   nullptr, -static_cast<int64_t>(InternalAmt)));
 
     // Add Amount to SP to destroy a frame, or subtract to setup.
     int64_t StackAdjustment = IsDestroy ? Amount : -Amount;
@@ -324,7 +325,15 @@ MachineBasicBlock::iterator M68kFrameLowering::eliminateCallFramePseudoInstr(
     MachineBasicBlock::iterator B = MBB.begin();
     while (CI != B && !std::prev(CI)->isCall())
       --CI;
-    BuildStackAdjustment(MBB, CI, DL, -InternalAmt, /*InEpilogue=*/false);
+    if (MF.needsFrameMoves() && !hasFP(MF))
+      BuildCFI(MBB, CI, DL,
+               MCCFIInstruction::createAdjustCfaOffset(
+                   nullptr, -static_cast<int64_t>(InternalAmt)));
+    BuildStackAdjustment(MBB, CI, DL, -static_cast<int64_t>(InternalAmt),
+                         /*InEpilogue=*/false);
+    if (MF.needsFrameMoves() && !hasFP(MF))
+      BuildCFI(MBB, CI, DL,
+               MCCFIInstruction::createAdjustCfaOffset(nullptr, InternalAmt));
   }
 
   return I;
@@ -342,7 +351,7 @@ void M68kFrameLowering::emitSPUpdate(MachineBasicBlock &MBB,
   DebugLoc DL = MBB.findDebugLoc(MBBI);
 
   while (Offset) {
-    if (Offset > Chunk) {
+    if (Offset > Chunk && !(InEpilogue && MBB.getParent()->needsFrameMoves())) {
       // Rather than emit a long series of instructions for large offsets,
       // load the offset into a register and do one sub/add
       Register Reg;
@@ -765,6 +774,59 @@ void M68kFrameLowering::emitEpilogue(MachineFunction &MF,
       // Check for possible merge with preceding ADD instruction.
       Offset += mergeSPUpdates(MBB, MBBI, true);
       emitSPUpdate(MBB, MBBI, Offset, /*InEpilogue=*/true);
+    }
+  }
+
+  if (MF.needsFrameMoves()) {
+    // Each return block temporarily changes the frame state. Restore the
+    // original state after its terminator for subsequent blocks in layout.
+    auto First = llvm::find_if(MBB, [](const MachineInstr &MI) {
+      return MI.getFlag(MachineInstr::FrameDestroy);
+    });
+    if (First != MBB.end()) {
+      BuildCFI(MBB, First, DL, MCCFIInstruction::createRememberState(nullptr));
+      std::prev(First)->setFlag(MachineInstr::FrameDestroy);
+      bool CFAIsSP = !hasFP(MF);
+      const auto &CSI = MFI.getCalleeSavedInfo();
+      const MCRegisterInfo *MRI = MF.getContext().getRegisterInfo();
+      unsigned DwarfSP = MRI->getDwarfRegNum(StackPtr, true);
+      for (auto I = First; I != MBB.end(); ++I) {
+        if (!I->getFlag(MachineInstr::FrameDestroy))
+          continue;
+        auto Insert = std::next(I);
+        unsigned Opcode = I->getOpcode();
+        if (Opcode == M68k::MOVM32mp || Opcode == M68k::FMOVE80p_fp ||
+            Opcode == M68k::POP32r) {
+          for (const CalleeSavedInfo &CS : CSI) {
+            MCRegister Reg = CS.getReg();
+            if (I->modifiesRegister(Reg, TRI))
+              BuildCFI(MBB, Insert, DL,
+                       MCCFIInstruction::createRestore(
+                           nullptr, MRI->getDwarfRegNum(Reg, true)));
+          }
+          if (Opcode == M68k::POP32r && CFAIsSP)
+            BuildCFI(MBB, Insert, DL,
+                     MCCFIInstruction::createAdjustCfaOffset(
+                         nullptr, -static_cast<int64_t>(SlotSize)));
+        } else if (Opcode == M68k::UNLK) {
+          BuildCFI(MBB, Insert, DL,
+                   MCCFIInstruction::cfiDefCfa(nullptr, DwarfSP, SlotSize));
+          BuildCFI(MBB, Insert, DL,
+                   MCCFIInstruction::createRestore(
+                       nullptr, MRI->getDwarfRegNum(MachineFramePtr, true)));
+          CFAIsSP = true;
+        } else if (CFAIsSP &&
+                   (Opcode == M68k::ADD32ai || Opcode == M68k::SUB32ai) &&
+                   I->getOperand(0).isReg() &&
+                   I->getOperand(0).getReg() == StackPtr &&
+                   I->getOperand(2).isImm()) {
+          int64_t Delta = I->getOperand(2).getImm();
+          if (Opcode == M68k::ADD32ai)
+            Delta = -Delta;
+          BuildCFI(MBB, Insert, DL,
+                   MCCFIInstruction::createAdjustCfaOffset(nullptr, Delta));
+        }
+      }
     }
   }
 }

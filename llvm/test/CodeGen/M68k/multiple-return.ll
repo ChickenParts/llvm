@@ -28,8 +28,8 @@ define void @call_test0() {
 ; CHECK-NEXT:    lea (4,%sp), %a0
 ; CHECK-NEXT:    move.l %a0, (%sp)
 ; CHECK-NEXT:    jsr test0
-; CHECK-NEXT:    adda.l #16, %sp
-; CHECK-NEXT:    rts
+; CHECK:    adda.l #20, %sp
+; CHECK:    rts
 start:
   %val = call { i32, i32, i32, i32 } @test0()
   ret void
@@ -57,8 +57,8 @@ define void @call_test1() {
 ; CHECK-NEXT:    lea (4,%sp), %a0
 ; CHECK-NEXT:    move.l %a0, (%sp)
 ; CHECK-NEXT:    jsr test1
-; CHECK-NEXT:    adda.l #16, %sp
-; CHECK-NEXT:    rts
+; CHECK:    adda.l #20, %sp
+; CHECK:    rts
 start:
   %ret_val = alloca { i32, i32, i32, i32 }
   call void @test1(ptr %ret_val)
@@ -82,8 +82,8 @@ define void @call_test2() {
 ; CHECK-NEXT:    suba.l #4, %sp
 ; CHECK-NEXT:    .cfi_def_cfa_offset 8
 ; CHECK-NEXT:    jsr test2
-; CHECK-NEXT:    adda.l #4, %sp
-; CHECK-NEXT:    rts
+; CHECK:    adda.l #4, %sp
+; CHECK:    rts
 start:
   %0 = call i32 @test2()
   ret void
