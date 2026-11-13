@@ -381,29 +381,17 @@ static bool isRawBitCopy(Value *V, User *U) {
   return false;
 }
 
-static bool isExclusiveRawFPGraph(Value *Root,
-                                  const SmallPtrSetImpl<Value *> &Graph,
-                                  const ConstrainedFPIntrinsic *Operation) {
-  for (Value *V : Graph) {
-    if (isa<Constant>(V))
-      continue;
-    for (User *U : V->users())
-      if (!Graph.contains(U) && !isRawBitCopy(V, U) &&
-          !(V == Root &&
-            isStrictRawOperation(dyn_cast<ConstrainedFPIntrinsic>(U)) &&
-            (U == Operation ||
-             (!isa<ConstrainedFPCmpIntrinsic>(Operation) &&
-              !isa<ConstrainedFPCmpIntrinsic>(U)))))
-        return false;
-  }
-  return true;
-}
-
 // Loading an sNaN into an FPU register can signal and quiet it before the
 // conversion. Keep eligible values as integer bits from their original source.
 static bool prepareStrictRawOperations(Function &F, const M68kSubtarget &STI) {
   if (!STI.usesHardFloatABI())
     return false;
+  struct Candidate {
+    ConstrainedFPIntrinsic *Operation;
+    SmallVector<Value *, 16> Graph;
+    bool Active = true;
+  };
+  SmallVector<Candidate, 4> Candidates;
   SmallVector<ConstrainedFPIntrinsic *, 4> Work;
   SmallPtrSet<Instruction *, 16> OriginalNodes;
   SmallPtrSet<Instruction *, 16> Copies;
@@ -414,18 +402,54 @@ static bool prepareStrictRawOperations(Function &F, const M68kSubtarget &STI) {
         continue;
       Value *Input = FP->getArgOperand(0);
       SmallPtrSet<Value *, 16> Graph;
-      if (!collectRawFPGraph(Input, Graph) ||
-          !isExclusiveRawFPGraph(Input, Graph, FP))
+      if (!collectRawFPGraph(Input, Graph))
         continue;
       if (isa<ConstrainedFPCmpIntrinsic>(FP)) {
         Value *Right = FP->getArgOperand(1);
-        SmallPtrSet<Value *, 16> RightGraph;
-        if (!collectRawFPGraph(Right, RightGraph) ||
-            !isExclusiveRawFPGraph(Right, RightGraph, FP))
+        if (!collectRawFPGraph(Right, Graph))
           continue;
-        Graph.insert(RightGraph.begin(), RightGraph.end());
       }
-      for (Value *V : Graph) {
+      Candidate C{FP};
+      C.Graph.append(Graph.begin(), Graph.end());
+      Candidates.push_back(std::move(C));
+    }
+
+  // A shared graph is safe only if every strict operation that consumes it is
+  // also rewritten. Prune candidates to a fixpoint: rejecting one operation
+  // may make another operation's previously supported use unsafe.
+  bool Pruned;
+  do {
+    SmallPtrSet<Value *, 32> Nodes;
+    SmallPtrSet<Instruction *, 16> Operations;
+    for (const Candidate &C : Candidates)
+      if (C.Active) {
+        Nodes.insert(C.Graph.begin(), C.Graph.end());
+        Operations.insert(C.Operation);
+      }
+    Pruned = false;
+    for (Candidate &C : Candidates) {
+      if (!C.Active)
+        continue;
+      for (Value *V : C.Graph) {
+        if (isa<Constant>(V))
+          continue;
+        bool Unsafe = llvm::any_of(V->users(), [&](User *U) {
+          return !Nodes.contains(U) && !isRawBitCopy(V, U) &&
+                 !Operations.contains(dyn_cast<Instruction>(U));
+        });
+        if (Unsafe) {
+          C.Active = false;
+          Pruned = true;
+          break;
+        }
+      }
+    }
+  } while (Pruned);
+
+  for (const Candidate &C : Candidates) {
+    if (!C.Active)
+      continue;
+    for (Value *V : C.Graph) {
         if (auto *I = dyn_cast<Instruction>(V))
           OriginalNodes.insert(I);
         // Constants are module-uniqued and can have unrelated users in other
@@ -435,9 +459,9 @@ static bool prepareStrictRawOperations(Function &F, const M68kSubtarget &STI) {
         for (User *U : V->users())
           if (isRawBitCopy(V, U))
             Copies.insert(cast<Instruction>(U));
-      }
-      Work.push_back(FP);
     }
+    Work.push_back(C.Operation);
+  }
 
   DenseMap<Value *, Value *> RawValues;
   std::function<Value *(Value *)> RawBits = [&](Value *V) -> Value * {

@@ -42,8 +42,8 @@ integer-backed atomic stores retain their existing ordering. Graphs with other
 mixed uses retain the generic fallback. The raw path
 classifies the input with integer operations and raises invalid or inexact
 without changing FPCR; its enabled-trap delivery remains unqualified.
-Raw comparisons currently require each operand graph to be exclusive to that
-comparison; sharing with another strict operation retains the fallback.
+Raw comparisons can share input graphs with other supported strict operations.
+The IR pass rejects a connected group if any consumer cannot use the raw path.
 The same raw input graph supports strict float-to-double widening and
 double-to-float narrowing, including signaling-NaN handling and payload
 preservation. Narrowing uses integer rounding with the constrained static mode

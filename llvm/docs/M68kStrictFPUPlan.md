@@ -225,10 +225,10 @@ FPSR state. Qualify compiler-rt shared-library links and both runtime profiles.
 
 ### Strict comparisons from two raw inputs
 
-The first exclusive-graph implementation handles both widths and all valid
+The raw-graph implementation handles both widths and all valid
 constrained predicates. Guest tests cover both exception behaviors, NaNs,
-ordinary boundary values and a pre-comparison O0 observer. Graph sharing,
-enabled-trap behavior and physical FPSP qualification remain open below.
+ordinary boundary values, shared conversion inputs and a pre-comparison O0
+observer. Enabled-trap behavior and physical FPSP qualification remain open.
 
 - [ ] Extend graph ownership to both operands without accepting an unsupported
   mixed use of either graph. Pass their integer shadows to a runtime helper;

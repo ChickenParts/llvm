@@ -65,6 +65,7 @@ extern unsigned raw_f64_fcmps_13(unsigned, unsigned, unsigned, unsigned);
 extern unsigned raw_f64_fcmps_14(unsigned, unsigned, unsigned, unsigned);
 extern unsigned raw_f64_fcmps_15(unsigned, unsigned, unsigned, unsigned);
 extern unsigned raw_observe(unsigned,unsigned,unsigned,unsigned,unsigned *);
+extern unsigned raw_shared(unsigned,unsigned,unsigned,unsigned,unsigned *);
 static cmp32 f32_fcmp[] = {0,raw_f32_fcmp_1,raw_f32_fcmp_2,raw_f32_fcmp_3,raw_f32_fcmp_4,raw_f32_fcmp_5,raw_f32_fcmp_6,raw_f32_fcmp_7,raw_f32_fcmp_8,raw_f32_fcmp_9,raw_f32_fcmp_10,raw_f32_fcmp_11,raw_f32_fcmp_12,raw_f32_fcmp_13,raw_f32_fcmp_14,0};
 static cmp32 f32_fcmps[] = {0,raw_f32_fcmps_1,raw_f32_fcmps_2,raw_f32_fcmps_3,raw_f32_fcmps_4,raw_f32_fcmps_5,raw_f32_fcmps_6,raw_f32_fcmps_7,raw_f32_fcmps_8,raw_f32_fcmps_9,raw_f32_fcmps_10,raw_f32_fcmps_11,raw_f32_fcmps_12,raw_f32_fcmps_13,raw_f32_fcmps_14,0};
 static cmp64 f64_fcmp[] = {0,raw_f64_fcmp_1,raw_f64_fcmp_2,raw_f64_fcmp_3,raw_f64_fcmp_4,raw_f64_fcmp_5,raw_f64_fcmp_6,raw_f64_fcmp_7,raw_f64_fcmp_8,raw_f64_fcmp_9,raw_f64_fcmp_10,raw_f64_fcmp_11,raw_f64_fcmp_12,raw_f64_fcmp_13,raw_f64_fcmp_14,0};
@@ -94,5 +95,10 @@ int main(void) {
   unsigned got=raw_observe(0x7ff00000,1,0x3ff00000,0,&before);
   __asm__ volatile("fmove.l %%fpsr, %0" : "=d"(after) :: "memory");
   if (got!=1 || (before & 0xff80)!=0 || (after & 0xff80)!=0x4080) return 3;
+  unsigned between = 0;
+  __asm__ volatile("fmove.l %0, %%fpsr" :: "d"(initial) : "memory");
+  got=raw_shared(0x7ff00000,1,0x3ff00000,0,&between);
+  __asm__ volatile("fmove.l %%fpsr, %0" : "=d"(after) :: "memory");
+  if (got!=1 || (between & 0xff80)!=0x4080 || (after & 0xff80)!=0x4080) return 4;
   return 0;
 }
