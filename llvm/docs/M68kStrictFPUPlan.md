@@ -116,6 +116,18 @@ unselected sNaNs, and a mixed-use negative control. Verify disassembly contains
 no FPU data transfers in accepted graphs; check one original memory access and
 its order. Run the same 155-test M68k suite and staged-runtime hard guest.
 
+### Mixed bit-preserving uses
+
+- [x] Permit a graph node's additional uses when they are same-width integer
+bitcasts or ordinary non-atomic/nonvolatile stores. Replace bitcasts with the
+cached integer shadow and replace each store in place with an integer store of
+the same width, alignment and applicable alias metadata. Continue to reject
+volatile/atomic stores and any other mixed use. Test an sNaN copied to memory
+and viewed as integer before a strict conversion: the copy must retain the
+signaling bits and an FPSR read between copy and conversion must see no invalid.
+Check optimization-disabled and normal compilation, and run the complete M68k
+and staged-runtime guest suites before committing.
+
 ## Slice 3: static rounding and remaining operations
 
 Preserve each constrained operation's explicit rounding metadata in the IR

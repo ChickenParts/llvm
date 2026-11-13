@@ -174,3 +174,21 @@ define i32 @strict_fptoi_observe(float %x, ptr %status) noinline optnone strictf
   %r = call i32 @llvm.experimental.constrained.fptosi.i32.f32(float %x, metadata !"fpexcept.strict")
   ret i32 %r
 }
+define i32 @strict_fptoi_mixed_copy(ptr %p, ptr %out, ptr %raw, ptr %status) noinline optnone strictfp {
+  %x = load float, ptr %p, align 4
+  store float %x, ptr %out, align 4
+  %bits = bitcast float %x to i32
+  store i32 %bits, ptr %raw, align 4
+  call void asm sideeffect "fmovel fps,$0", "=*imr,~{memory}"(ptr elementtype(i32) %status)
+  %r = call i32 @llvm.experimental.constrained.fptosi.i32.f32(float %x, metadata !"fpexcept.strict")
+  ret i32 %r
+}
+define i32 @strict_fptoi_mixed_copy_double(ptr %p, ptr %out, ptr %raw, ptr %status) noinline strictfp {
+  %x = load double, ptr %p, align 8
+  store double %x, ptr %out, align 8
+  %bits = bitcast double %x to i64
+  store i64 %bits, ptr %raw, align 8
+  call void asm sideeffect "fmovel fps,$0", "=*imr,~{memory}"(ptr elementtype(i32) %status)
+  %r = call i32 @llvm.experimental.constrained.fptosi.i32.f64(double %x, metadata !"fpexcept.strict")
+  ret i32 %r
+}

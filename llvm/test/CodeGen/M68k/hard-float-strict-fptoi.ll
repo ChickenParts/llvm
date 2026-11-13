@@ -277,3 +277,36 @@ define i32 @volatile_fallback(ptr %p) strictfp {
   %r = call i32 @llvm.experimental.constrained.fptosi.i32.f32(float %x, metadata !"fpexcept.strict")
   ret i32 %r
 }
+
+define i32 @mixed_copy(ptr %p, ptr %out, ptr %raw) noinline optnone strictfp {
+; HARD-LABEL: mixed_copy:
+; HARD-NOT: fmove
+; HARD: jsr __m68k_strict_fixsfsi_bits
+  %x = load float, ptr %p, align 4
+  store float %x, ptr %out, align 4
+  %bits = bitcast float %x to i32
+  store i32 %bits, ptr %raw, align 4
+  %r = call i32 @llvm.experimental.constrained.fptosi.i32.f32(float %x, metadata !"fpexcept.strict")
+  ret i32 %r
+}
+
+define i32 @mixed_volatile_store(float %x, ptr %out) strictfp {
+; HARD-LABEL: mixed_volatile_store:
+; HARD-NOT: __m68k_strict_fixsfsi_bits
+; HARD: jsr __fixsfsi
+  store volatile float %x, ptr %out, align 4
+  %r = call i32 @llvm.experimental.constrained.fptosi.i32.f32(float %x, metadata !"fpexcept.strict")
+  ret i32 %r
+}
+
+define i32 @mixed_copy_double(ptr %p, ptr %out, ptr %raw) strictfp {
+; HARD-LABEL: mixed_copy_double:
+; HARD-NOT: fmove
+; HARD: jsr __m68k_strict_fixdfsi_bits
+  %x = load double, ptr %p, align 8
+  store double %x, ptr %out, align 8
+  %bits = bitcast double %x to i64
+  store i64 %bits, ptr %raw, align 8
+  %r = call i32 @llvm.experimental.constrained.fptosi.i32.f64(double %x, metadata !"fpexcept.strict")
+  ret i32 %r
+}
