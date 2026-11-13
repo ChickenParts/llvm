@@ -31,6 +31,33 @@ using namespace llvm::opt;
 
 using tools::addPathIfExists;
 
+static bool useM68kHardFloat(const llvm::Triple &Triple, const ArgList &Args) {
+  if (Triple.getArch() != llvm::Triple::m68k)
+    return false;
+  const Arg *A = Args.getLastArg(options::OPT_msoft_float,
+                                 options::OPT_mhard_float,
+                                 options::OPT_m68881);
+  return A && A->getOption().matches(options::OPT_mhard_float);
+}
+
+std::string Linux::getCompilerRT(const ArgList &Args, StringRef Component,
+                                 FileType Type, bool IsFortran) const {
+  if (Component == "builtins" && Type == FT_Static && !IsFortran &&
+      useM68kHardFloat(getTriple(), Args)) {
+    SmallString<128> Path(*getRuntimePath());
+    llvm::sys::path::append(Path, "hard-float", "libclang_rt.builtins.a");
+    if (!getVFS().exists(Path)) {
+      SmallString<128> Legacy(getCompilerRTPath());
+      llvm::sys::path::append(Legacy, "hard-float",
+                              "libclang_rt.builtins-m68k.a");
+      if (getVFS().exists(Legacy))
+        return std::string(Legacy);
+    }
+    return std::string(Path);
+  }
+  return Generic_ELF::getCompilerRT(Args, Component, Type, IsFortran);
+}
+
 /// Get our best guess at the multiarch triple for a target.
 ///
 /// Debian-based systems are starting to use a multiarch setup where they use
@@ -373,6 +400,8 @@ Linux::Linux(const Driver &D, const llvm::Triple &Triple, const ArgList &Args)
 
 ToolChain::RuntimeLibType Linux::GetDefaultRuntimeLibType() const {
   if (getTriple().isAndroid())
+    return ToolChain::RLT_CompilerRT;
+  if (useM68kHardFloat(getTriple(), getArgs()))
     return ToolChain::RLT_CompilerRT;
   return Generic_ELF::GetDefaultRuntimeLibType();
 }

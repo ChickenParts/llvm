@@ -24,8 +24,9 @@ precision addition, subtraction, square root (when math errno is not required),
 ordered and unordered comparisons and branches, 32-bit integer conversions,
 and float/double width conversion. The float-to-integer lowering applies to
 ordinary non-strict conversions; it does not implement strict exception
-semantics. Multiplication and division retain runtime helper calls. Selecting
-the ABI does not by itself supply matching runtime libraries.
+semantics. Multiplication and division call the matching hard-float compiler-rt
+builtins, which use the FPU and round their final result to the declared type.
+Selecting the ABI does not by itself install matching runtime libraries.
 
 An unconditional forced-precision multiply followed by a typed store is not
 enough to implement IEEE multiplication: a subnormal result can be rounded
@@ -33,6 +34,24 @@ twice. For example, multiplying the double bit patterns `1ff29bfd8fd21a01`
 and `2005128dab31988e` under round-to-nearest-even gives the correctly rounded
 subnormal `000c412887e67381`; rounding first to 53 significant bits with an
 extended exponent and then to double gives `000c412887e67382`.
+
+Build compiler-rt separately for the hard ABI with
+`COMPILER_RT_M68K_HARD_FLOAT_BUILTINS=ON` and a Linux M68k target. This option
+compiles the builtins with `-mhard-float` and installs the archive in a
+`hard-float` subdirectory of the normal runtime library directory. The Clang
+Linux driver selects this directory for `-mhard-float` and does not silently
+fall back to the soft-float compiler-rt archive if it is missing. The default
+runtime for this ABI is compiler-rt; an explicitly selected alternative must
+use the same FP0 result convention. Build and select mlibc and other libraries
+for the same ABI as well.
+
+The multiplication and division helpers temporarily change FPCR and FPSR for
+their extended-precision round-to-odd intermediate, then restore the caller's
+control mode and accrued flags before the final typed conversion. Their
+special-value path keeps the original control mode. The acceptance fixture
+checks rounding modes, special values and accrued flags in QEMU. Enabled trap
+delivery and observation from asynchronous signal handlers are not yet
+qualified; physical 68040 behavior and its OS handler require separate tests.
 
 On a physical 68040, denormalized operands to even implemented FPU operations
 raise an unsupported-data-type exception. General IEEE arithmetic therefore

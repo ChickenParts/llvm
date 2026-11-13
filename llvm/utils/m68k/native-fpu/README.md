@@ -16,6 +16,13 @@ startup object, libc directory, linker, and output directory:
 ruby llvm/utils/m68k/native-fpu/build.rb CLANG SYSROOT CRT1 LIBCDIR LLD OUTDIR
 ```
 
+Append a path to the hard-float compiler-rt archive to build `muldiv` and
+`muldiv-vectors`. The latter uses a Ruby exact-rational oracle to generate
+single- and double-precision vectors for all four rounding modes. Append the
+matching mlibc `options/ansi/include` directory as an eighth argument to build
+the `mlibc` fixture, which checks shared-library floating calls, formatting,
+parsing, and the `fenv_t` layout and rounding controls.
+
 The `convert` executable checks signed and unsigned i32 conversions and
 float/double width conversion, including directed rounding, a subnormal input,
 and overflow. The `compare` executable checks ordered and unordered
