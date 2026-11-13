@@ -1,0 +1,56 @@
+--- |
+  target triple = "m68k-linux-gnu"
+  define void @taken(ptr %p) { ret void }
+  define void @skipped(ptr %p) { ret void }
+  define void @backwards(ptr %p) { ret void }
+...
+---
+name: taken
+tracksRegLiveness: false
+body: |
+  bb.0:
+    INLINEASM &"movem.l %d2-%d7/%a2-%a6, -(%sp)\0Amove.l (48,%sp), %a1\0Amovem.l %sp, (60,%a1)\0Amove.l #286331152, %d0\0Amove.l #286331153, %d1\0Amove.l #286331154, %d2\0Amove.l #286331155, %d3\0Amove.l #286331156, %d4\0Amove.l #286331157, %d5\0Amove.l #286331158, %d6\0Amove.l #286331159, %d7\0Amove.l #572662304, %a0\0Amove.l #572662306, %a2\0Amove.l #572662307, %a3\0Amove.l #572662308, %a4\0Amove.l #572662309, %a5\0Amove.l #572662310, %a6\0Amove.w #31, %ccr", sideeffect attdialect
+    Beq8 %bb.3, implicit $ccr
+  bb.1:
+    INLINEASM &"movem.l %d0-%d7/%a0-%a6, (%a1)\0Amovem.l %sp, (64,%a1)\0Asmi (68,%a1)\0Aseq (69,%a1)\0Asvs (70,%a1)\0Ascs (71,%a1)\0Amoveq #0, %d0\0Aaddx.b %d0, %d0\0Amove.b %d0, (72,%a1)\0Amove.b #1, (73,%a1)\0Amovem.l (%sp)+, %d2-%d7/%a2-%a6", sideeffect attdialect
+    RET 0
+  bb.2:
+    INLINEASM &".space 40000", sideeffect attdialect
+  bb.3:
+    INLINEASM &"movem.l %d0-%d7/%a0-%a6, (%a1)\0Amovem.l %sp, (64,%a1)\0Asmi (68,%a1)\0Aseq (69,%a1)\0Asvs (70,%a1)\0Ascs (71,%a1)\0Amoveq #0, %d0\0Aaddx.b %d0, %d0\0Amove.b %d0, (72,%a1)\0Amove.b #2, (73,%a1)\0Amovem.l (%sp)+, %d2-%d7/%a2-%a6", sideeffect attdialect
+    RET 0
+...
+---
+name: skipped
+tracksRegLiveness: false
+body: |
+  bb.0:
+    INLINEASM &"movem.l %d2-%d7/%a2-%a6, -(%sp)\0Amove.l (48,%sp), %a1\0Amovem.l %sp, (60,%a1)\0Amove.l #286331152, %d0\0Amove.l #286331153, %d1\0Amove.l #286331154, %d2\0Amove.l #286331155, %d3\0Amove.l #286331156, %d4\0Amove.l #286331157, %d5\0Amove.l #286331158, %d6\0Amove.l #286331159, %d7\0Amove.l #572662304, %a0\0Amove.l #572662306, %a2\0Amove.l #572662307, %a3\0Amove.l #572662308, %a4\0Amove.l #572662309, %a5\0Amove.l #572662310, %a6\0Amove.w #27, %ccr", sideeffect attdialect
+    Beq8 %bb.3, implicit $ccr
+  bb.1:
+    INLINEASM &"movem.l %d0-%d7/%a0-%a6, (%a1)\0Amovem.l %sp, (64,%a1)\0Asmi (68,%a1)\0Aseq (69,%a1)\0Asvs (70,%a1)\0Ascs (71,%a1)\0Amoveq #0, %d0\0Aaddx.b %d0, %d0\0Amove.b %d0, (72,%a1)\0Amove.b #1, (73,%a1)\0Amovem.l (%sp)+, %d2-%d7/%a2-%a6", sideeffect attdialect
+    RET 0
+  bb.2:
+    INLINEASM &".space 40000", sideeffect attdialect
+  bb.3:
+    INLINEASM &"movem.l %d0-%d7/%a0-%a6, (%a1)\0Amovem.l %sp, (64,%a1)\0Asmi (68,%a1)\0Aseq (69,%a1)\0Asvs (70,%a1)\0Ascs (71,%a1)\0Amoveq #0, %d0\0Aaddx.b %d0, %d0\0Amove.b %d0, (72,%a1)\0Amove.b #2, (73,%a1)\0Amovem.l (%sp)+, %d2-%d7/%a2-%a6", sideeffect attdialect
+    RET 0
+...
+---
+name: backwards
+tracksRegLiveness: false
+body: |
+  bb.0:
+    INLINEASM &"movem.l %d2-%d7/%a2-%a6, -(%sp)\0Amove.l (48,%sp), %a1\0Amovem.l %sp, (60,%a1)\0Amove.l #286331152, %d0\0Amove.l #286331153, %d1\0Amove.l #286331154, %d2\0Amove.l #286331155, %d3\0Amove.l #286331156, %d4\0Amove.l #286331157, %d5\0Amove.l #286331158, %d6\0Amove.l #286331159, %d7\0Amove.l #572662304, %a0\0Amove.l #572662306, %a2\0Amove.l #572662307, %a3\0Amove.l #572662308, %a4\0Amove.l #572662309, %a5\0Amove.l #572662310, %a6\0Amove.w #31, %ccr", sideeffect attdialect
+    BRA8 %bb.3
+  bb.1:
+    INLINEASM &"movem.l %d0-%d7/%a0-%a6, (%a1)\0Amovem.l %sp, (64,%a1)\0Asmi (68,%a1)\0Aseq (69,%a1)\0Asvs (70,%a1)\0Ascs (71,%a1)\0Amoveq #0, %d0\0Aaddx.b %d0, %d0\0Amove.b %d0, (72,%a1)\0Amove.b #2, (73,%a1)\0Amovem.l (%sp)+, %d2-%d7/%a2-%a6", sideeffect attdialect
+    RET 0
+  bb.2:
+    INLINEASM &".space 40000", sideeffect attdialect
+  bb.3:
+    Beq8 %bb.1, implicit $ccr
+  bb.4:
+    INLINEASM &"movem.l %d0-%d7/%a0-%a6, (%a1)\0Amovem.l %sp, (64,%a1)\0Asmi (68,%a1)\0Aseq (69,%a1)\0Asvs (70,%a1)\0Ascs (71,%a1)\0Amoveq #0, %d0\0Aaddx.b %d0, %d0\0Amove.b %d0, (72,%a1)\0Amove.b #1, (73,%a1)\0Amovem.l (%sp)+, %d2-%d7/%a2-%a6", sideeffect attdialect
+    RET 0
+...

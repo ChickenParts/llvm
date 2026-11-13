@@ -513,6 +513,35 @@ void M68kMCCodeEmitter::encodeInstruction(const MCInst &MI,
                     << "(" << MI.getOpcode() << ")\n");
   (void)MCII;
 
+  if (MI.getOpcode() == M68k::FARBRANCH) {
+    // The veneer uses eight transient stack bytes. SUBQ on an address
+    // register, MOVEM, LEA and ADDA preserve CCR; RTS restores SP exactly.
+    // An asynchronous unwind sampled within this sequence does not have a
+    // separate CFI row for the temporary stack adjustment.
+    unsigned Cond = MI.getOperand(1).getImm();
+    if (Cond) {
+      CB.push_back(static_cast<char>(0x60 | Cond));
+      CB.push_back(28); // Skip the entire veneer when the inverse is true.
+    }
+    unsigned Base = CB.size();
+    static constexpr unsigned char Code[] = {
+        0x59, 0x8f,                         // subq.l #4,sp
+        0x48, 0xe7, 0x00, 0x80,             // movem.l a0,-(sp)
+        0x41, 0xfa, 0x00, 0x00,             // lea (0,pc),a0
+        0xd1, 0xfc, 0x00, 0x00, 0x00, 0x00, // adda.l #disp,a0
+        0x48, 0xef, 0x01, 0x00, 0x00, 0x04, // movem.l a0,(4,sp)
+        0x4c, 0xdf, 0x01, 0x00,             // movem.l (sp)+,a0
+        0x4e, 0x75};                        // rts
+    CB.append(reinterpret_cast<const char *>(Code),
+              reinterpret_cast<const char *>(Code) + sizeof(Code));
+    assert(MI.getOperand(0).isExpr() && "expected a branch target");
+    const MCExpr *Target = MCBinaryExpr::createAdd(
+        MI.getOperand(0).getExpr(), MCConstantExpr::create(4, Ctx), Ctx);
+    // The immediate's relocation field is four bytes after LEA's PC base.
+    addFixup(Fixups, Base + 12, Target, FK_Data_4, true);
+    return;
+  }
+
   // Try using the new method first.
   assert(ARIIBaseDispSites.empty() && "stale M68k full displacement site");
   APInt EncodedInst(16, 0U);

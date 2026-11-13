@@ -308,13 +308,54 @@ static bool hasWordPCRelativeDisp(unsigned Opcode) {
   }
 }
 
-bool M68kAsmBackend::mayNeedRelaxation(unsigned Opcode, ArrayRef<MCOperand>,
+// Condition code for the short branch which skips the veneer. Zero denotes
+// an unconditional branch. A missing entry is not a compiler branch.
+static int oldCPUFarBranchCondition(unsigned Opcode) {
+  switch (Opcode) {
+  default:
+    return -1;
+  case M68k::BRA16:
+    return 0;
+  case M68k::Bhi16:
+    return 3;
+  case M68k::Bls16:
+    return 2;
+  case M68k::Bcc16:
+    return 5;
+  case M68k::Bcs16:
+    return 4;
+  case M68k::Bne16:
+    return 7;
+  case M68k::Beq16:
+    return 6;
+  case M68k::Bvc16:
+    return 9;
+  case M68k::Bvs16:
+    return 8;
+  case M68k::Bpl16:
+    return 11;
+  case M68k::Bmi16:
+    return 10;
+  case M68k::Bge16:
+    return 13;
+  case M68k::Blt16:
+    return 12;
+  case M68k::Bgt16:
+    return 15;
+  case M68k::Ble16:
+    return 14;
+  }
+}
+
+bool M68kAsmBackend::mayNeedRelaxation(unsigned Opcode, ArrayRef<MCOperand> Ops,
                                        const MCSubtargetInfo &STI) const {
   // M68000/M68010 have no long PC-relative encoding. Keep unresolved
   // references at the largest supported width; resolved overflow is diagnosed
   // when applying the word fixup.
   if (!Allows32BitBranch && hasWordPCRelativeDisp(Opcode))
-    return false;
+    return Ops.size() == 2 && Ops[1].isImm() &&
+           Ops[1].getImm() == M68k::FarBranchRelaxMarker &&
+           oldCPUFarBranchCondition(Opcode) >= 0;
   // Branches, calls, and address calculations can grow on later CPUs.
   return getRelaxedOpcode(Opcode) != Opcode;
 }
@@ -333,7 +374,7 @@ bool M68kAsmBackend::fixupNeedsRelaxationAdvanced(const MCFragment &,
     return true;
   int64_t Value = static_cast<int64_t>(UnsignedValue);
 
-  if (!isInt<32>(Value) || (!Allows32BitBranch && !isInt<16>(Value))) {
+  if (!isInt<32>(Value)) {
     Asm->getContext().reportError(Fixup.getLoc(),
                                  "PC-relative displacement out of range");
     return false;
@@ -362,6 +403,14 @@ bool M68kAsmBackend::fixupNeedsRelaxationAdvanced(const MCFragment &,
 // we can relax?
 void M68kAsmBackend::relaxInstruction(MCInst &Inst,
                                       const MCSubtargetInfo &STI) const {
+  int Cond = oldCPUFarBranchCondition(Inst.getOpcode());
+  if (!Allows32BitBranch && Cond >= 0 && Inst.getNumOperands() == 2 &&
+      Inst.getOperand(1).isImm() &&
+      Inst.getOperand(1).getImm() == M68k::FarBranchRelaxMarker) {
+    Inst.setOpcode(M68k::FARBRANCH);
+    Inst.getOperand(1) = MCOperand::createImm(Cond);
+    return;
+  }
   unsigned RelaxedOp = getRelaxedOpcode(Inst.getOpcode());
   assert(RelaxedOp != Inst.getOpcode());
   if (Inst.getOpcode() == M68k::CALLq || Inst.getOpcode() == M68k::LEA32q) {
