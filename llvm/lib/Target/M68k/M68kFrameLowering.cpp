@@ -605,15 +605,22 @@ void M68kFrameLowering::emitPrologue(MachineFunction &MF,
   // will be allocated after this, so we can still use the base pointer
   // to reference locals.
   if (TRI->hasBasePointer(MF)) {
+    auto BaseInsert = MBBI;
+    if (TRI->hasStackRealignment(MF))
+      while (BaseInsert != MBB.end() &&
+             BaseInsert->getFlag(MachineInstr::FrameSetup) &&
+             (BaseInsert->getOpcode() == M68k::MOVM32pm ||
+              BaseInsert->getOpcode() == M68k::FMOVE80fp_p))
+        ++BaseInsert;
     // Update the base pointer with the current stack pointer.
-    BuildMI(MBB, MBBI, DL, TII.get(M68k::MOV32aa), BasePtr)
+    BuildMI(MBB, BaseInsert, DL, TII.get(M68k::MOV32aa), BasePtr)
         .addReg(SPOrEstablisher)
         .setMIFlag(MachineInstr::FrameSetup);
     if (MMFI->getRestoreBasePointer()) {
       // Stash value of base pointer.  Saving SP instead of FP shortens
       // dependence chain. Used by SjLj EH.
       unsigned Opm = M68k::MOV32ja;
-      M68k::addRegIndirectWithDisp(BuildMI(MBB, MBBI, DL, TII.get(Opm)),
+      M68k::addRegIndirectWithDisp(BuildMI(MBB, BaseInsert, DL, TII.get(Opm)),
                                    FramePtr, true,
                                    MMFI->getRestoreBasePointerOffset())
           .addReg(SPOrEstablisher)
@@ -900,6 +907,26 @@ bool M68kFrameLowering::assignCalleeSavedSpillSlots(
     }
   }
 
+  if (TRI->hasStackRealignment(MF)) {
+    // Keep saves above the dynamically aligned area, where their addresses
+    // are constant relative to A6. MOVEM stores in ascending register order.
+    for (CalleeSavedInfo &CS : llvm::reverse(CSI)) {
+      MCRegister Reg = CS.getReg();
+      if (CS.isSpilledToReg() || (Reg >= M68k::FP2 && Reg <= M68k::FP7))
+        continue;
+      SpillSlotOffset -= SlotSize;
+      CS.setFrameIdx(MFI.CreateFixedSpillStackObject(SlotSize, SpillSlotOffset));
+    }
+    for (CalleeSavedInfo &CS : CSI) {
+      MCRegister Reg = CS.getReg();
+      if (CS.isSpilledToReg() || Reg < M68k::FP2 || Reg > M68k::FP7)
+        continue;
+      SpillSlotOffset -= 12;
+      CS.setFrameIdx(MFI.CreateFixedSpillStackObject(12, SpillSlotOffset));
+    }
+    return true;
+  }
+
   if (MF.getSubtarget<M68kSubtarget>().usesNativeFPU()) {
     // The minimal class for an FPU register is FPDR32, whose typed-value
     // spill size is four bytes.  Callee-saved FPU registers must instead
@@ -938,6 +965,8 @@ bool M68kFrameLowering::spillCalleeSavedRegisters(
   auto DL = MBB.findDebugLoc(MI);
 
   int FI = 0;
+  bool HaveFI = false;
+  const MachineFrameInfo &MFI = MBB.getParent()->getFrameInfo();
   unsigned Mask = 0;
   SmallVector<const CalleeSavedInfo *, 6> FPSaves;
   for (const auto &Info : CSI) {
@@ -946,7 +975,12 @@ bool M68kFrameLowering::spillCalleeSavedRegisters(
       FPSaves.push_back(&Info);
       continue;
     }
-    FI = std::max(FI, Info.getFrameIdx());
+    int CurrentFI = Info.getFrameIdx();
+    if (!HaveFI || (MFI.isFixedObjectIndex(CurrentFI)
+                        ? MFI.getObjectOffset(CurrentFI) < MFI.getObjectOffset(FI)
+                        : CurrentFI > FI))
+      FI = CurrentFI;
+    HaveFI = true;
     unsigned Shift = MRI.getSpillRegisterOrder(Reg);
     Mask |= 1 << Shift;
   }
@@ -992,6 +1026,8 @@ bool M68kFrameLowering::restoreCalleeSavedRegisters(
   auto DL = MBB.findDebugLoc(MI);
 
   int FI = 0;
+  bool HaveFI = false;
+  const MachineFrameInfo &MFI = MBB.getParent()->getFrameInfo();
   unsigned Mask = 0;
   SmallVector<const CalleeSavedInfo *, 6> FPRestores;
   for (const auto &Info : CSI) {
@@ -1000,7 +1036,12 @@ bool M68kFrameLowering::restoreCalleeSavedRegisters(
       FPRestores.push_back(&Info);
       continue;
     }
-    FI = std::max(FI, Info.getFrameIdx());
+    int CurrentFI = Info.getFrameIdx();
+    if (!HaveFI || (MFI.isFixedObjectIndex(CurrentFI)
+                        ? MFI.getObjectOffset(CurrentFI) < MFI.getObjectOffset(FI)
+                        : CurrentFI > FI))
+      FI = CurrentFI;
+    HaveFI = true;
     unsigned Shift = MRI.getSpillRegisterOrder(Reg);
     Mask |= 1 << Shift;
   }
