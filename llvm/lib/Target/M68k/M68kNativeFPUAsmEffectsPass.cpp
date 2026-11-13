@@ -23,6 +23,7 @@
 #include "llvm/Pass.h"
 #include "llvm/Passes/PassBuilder.h"
 #include "llvm/PassRegistry.h"
+#include "llvm/Support/ErrorHandling.h"
 #include "llvm/Support/raw_ostream.h"
 #include <optional>
 #include <utility>
@@ -794,7 +795,27 @@ public:
     const M68kSubtarget &STI = *TM.getSubtargetImpl(F);
     bool Changed = processFunction(F, STI);
     Changed |= prepareStaticIntToFP(F, STI);
-    return prepareStrictRawOperations(F, STI) || Changed;
+    Changed |= prepareStrictRawOperations(F, STI);
+    if (STI.usesHardFloatABI())
+      for (BasicBlock &BB : F)
+        for (Instruction &I : BB)
+          if (auto *FP = dyn_cast<ConstrainedFPIntrinsic>(&I)) {
+            Intrinsic::ID ID = FP->getIntrinsicID();
+            bool IntToFP =
+                (ID == Intrinsic::experimental_constrained_sitofp ||
+                 ID == Intrinsic::experimental_constrained_uitofp) &&
+                FP->getArgOperand(0)->getType()->isIntegerTy(32) &&
+                FP->getExceptionBehavior() == fp::ExceptionBehavior::ebStrict;
+            auto Mode = FP->getRoundingMode();
+            if (IntToFP && Mode && *Mode != RoundingMode::Invalid &&
+                (FP->getType()->isDoubleTy() ||
+                 (FP->getType()->isFloatTy() && *Mode == RoundingMode::Dynamic)))
+              continue;
+            reportFatalUsageError(
+                Twine("M68k hard-float cannot safely lower constrained operation ") +
+                FP->getCalledFunction()->getName() + " in function " + F.getName());
+          }
+    return Changed;
   }
 };
 

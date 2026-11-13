@@ -179,7 +179,7 @@ Widen finite numbers and NaN payloads using integer operations; an sNaN raises
 one SNAN exception and becomes quiet, while finite values and qNaNs are exact.
 Return the resulting bits in FP0 with the result condition codes and the
 operation's current/accrued FPSR preserved across the transfer. Keep unsupported
-mixed producer graphs on the existing fallback. Test raw arguments, loads,
+mixed producer graphs outside the raw path. Test raw arguments, loads,
 unselected sNaNs, unused results, payloads and both optimization modes against
 an integer oracle; inspect FPSR before and after the operation. Physical trap
 delivery and handler visibility remain separate platform qualifications.
@@ -246,7 +246,7 @@ observer. Enabled-trap behavior and physical FPSP qualification remain open.
   load/argument/select/PHI graphs, observers before and after, unused results,
   and both optimization modes. Test enabled traps on a physical FPSP platform;
   synthetic operands and handler-visible instruction addresses need separate
-  acceptance. Keep unsupported input graphs on the existing fallback and do not
+  acceptance. Reject unsupported input graphs and do not
   enable FENV_ACCESS on the strength of this slice alone.
 
 ### Strict addition and subtraction
@@ -344,6 +344,12 @@ rounding, branch selection and a loop. ABI escapes remain unqualified.
   both optimization modes. Keep enabled-trap and physical FPSP acceptance open.
 
 ## Release gates
+
+The private validation lit site configuration must keep `llvm_obj_root` at
+`/mnt/build/llvm/issue292-validation/lit-exec`, so generated test `Output` files
+do not land in the shared compiler build or the source tree (the validation
+test directory links to source). Preserve this override when regenerating the
+site configuration.
 
 Enable Clang FENV_ACCESS only after every reachable constrained operation has
 correct sequencing, raw movement and rounding. Independently test a real

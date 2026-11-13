@@ -29,21 +29,27 @@ semantics. Multiplication and division call the matching hard-float compiler-rt
 builtins, which use the FPU and round their final result to the declared type.
 Constrained comparisons with eligible raw input graphs use integer bit
 classification to distinguish quiet and signaling NaNs without moving them
-through FP registers before the comparison. Other graphs retain the existing
-hard-float helper fallback. Strict floating-to-integer conversions remain
-unqualified in general: the generic fallback does not raise invalid for a
-quiet NaN. A raw-bit hard-runtime path covers strict float/double-to-i32/u32 when
+through FP registers before the comparison. Unsupported constrained operations
+and input graphs are rejected with a diagnostic rather than lowered by the
+generic path. A raw-bit hard-runtime path covers strict float/double-to-i32/u32 when
 the input is a bit-preserving graph of stack arguments, constants, ordinary
 non-atomic loads, selects, PHIs and freezes. Four-byte-aligned volatile float
 loads and integer-backed atomic float loads produced by AtomicExpand are also
 supported. Additional same-width integer bitcasts and ordinary
 non-atomic stores, including aligned volatile float stores, use integer copies;
 integer-backed atomic stores retain their existing ordering. Graphs with other
-mixed uses retain the generic fallback. The raw path
+mixed uses are rejected. The raw path
 classifies the input with integer operations and raises invalid or inexact
 without changing FPCR; its enabled-trap delivery remains unqualified.
 Raw comparisons can share input graphs with other supported strict operations.
 The IR pass rejects a connected group if any consumer cannot use the raw path.
+The diagnostic also covers volatile double or unaligned volatile float inputs,
+unsupported FP producers or mixed consumers, a result that both escapes as FP
+and feeds a strict operation, constrained remainder, integer conversions other
+than i32/u32, and constrained exception behaviors other than `fpexcept.strict`.
+Standalone strict i32/u32-to-f32/f64 conversions remain supported; a conversion
+result feeding another strict operation is rejected until it has a raw-result
+path. The diagnostic applies only to the Linux hard-float ABI.
 The same raw input graph supports strict float-to-double widening and
 double-to-float narrowing, including signaling-NaN handling and payload
 preservation. Narrowing uses integer rounding with the constrained static mode
@@ -52,7 +58,7 @@ changing FPCR. Its enabled-trap and handler-visible behavior is unqualified.
 Eligible binary input graphs also support strict float/double addition and
 subtraction with explicit or dynamic rounding. Binary64 results are loaded into
 FP0 from an exact extended representation so caller FPCR precision cannot
-round the result again. Unsupported graphs retain the existing fallback.
+round the result again. Unsupported graphs are rejected.
 Eligible unary input graphs likewise support strict square root in both
 widths, with explicit or dynamic rounding and integer-based result calculation.
 Strict multiplication and division on eligible binary graphs use integer
@@ -61,7 +67,7 @@ they do not use the ordinary round-to-odd helper's intermediate FP operations.
 Supported strict arithmetic, square-root and width-conversion results stay as
 integer bits when they feed supported strict operations and bit-preserving
 copies, including through branches and loop-carried PHIs. Unsupported uses
-retain the existing fallback pending the strict release guard.
+are rejected.
 SelectionDAG discards explicit constrained rounding metadata. The M68k IR
 preparation path preserves it for strict i32/u32-to-float and double-to-float
 conversions, eligible arithmetic and square root, whose hard-runtime helpers

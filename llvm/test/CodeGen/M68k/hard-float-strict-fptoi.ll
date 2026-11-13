@@ -110,15 +110,6 @@ define i32 @multi_use_double(double %x) strictfp {
   ret i32 %sum
 }
 
-define i32 @mixed_uses(float %x) strictfp {
-; HARD-LABEL: mixed_uses:
-; HARD-NOT: __m68k_strict_fixsfsi_bits
-; HARD: jsr __fixsfsi
-; HARD: jsr consume_float
-  %a = call i32 @llvm.experimental.constrained.fptosi.i32.f32(float %x, metadata !"fpexcept.strict")
-  call void @consume_float(float %x)
-  ret i32 %a
-}
 
 define i32 @selected_float(i1 %c, float %a, float %b) strictfp {
 ; HARD-LABEL: selected_float:
@@ -138,15 +129,6 @@ define i32 @selected_double(i1 %c, double %a, double %b) strictfp {
   ret i32 %r
 }
 
-define i32 @selected_mixed(i1 %c, float %a, float %b) strictfp {
-; HARD-LABEL: selected_mixed:
-; HARD-NOT: __m68k_strict_fixsfsi_bits
-; HARD: jsr __fixsfsi
-  %x = select i1 %c, float %a, float %b
-  %r = call i32 @llvm.experimental.constrained.fptosi.i32.f32(float %x, metadata !"fpexcept.strict")
-  call void @consume_float(float %a)
-  ret i32 %r
-}
 
 define i32 @phi_float(i1 %c, float %a, float %b) strictfp {
 ; HARD-LABEL: phi_float:
@@ -327,24 +309,7 @@ exit:
   ret i32 %r
 }
 
-define i32 @volatile_double_fallback(ptr %p) strictfp {
-; HARD-LABEL: volatile_double_fallback:
-; HARD-NOT: __m68k_strict_fixdfsi_bits
-; HARD: jsr __fixdfsi
-; MIR-LABEL: name: volatile_double_fallback
-  %x = load volatile double, ptr %p, align 8
-  %r = call i32 @llvm.experimental.constrained.fptosi.i32.f64(double %x, metadata !"fpexcept.strict")
-  ret i32 %r
-}
 
-define i32 @volatile_unaligned_fallback(ptr %p) strictfp {
-; HARD-LABEL: volatile_unaligned_fallback:
-; HARD-NOT: __m68k_strict_fixsfsi_bits
-; HARD: jsr __fixsfsi
-  %x = load volatile float, ptr %p, align 2
-  %r = call i32 @llvm.experimental.constrained.fptosi.i32.f32(float %x, metadata !"fpexcept.strict")
-  ret i32 %r
-}
 
 define i32 @atomic_float(ptr %p) strictfp {
 ; HARD-LABEL: atomic_float:
