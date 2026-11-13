@@ -202,3 +202,35 @@ commands should use the canonical paths above.
 Retired LLVM directories are grouped under `/mnt/build/llvm/legacy/` where safe
 to relocate, with compatibility aliases retained for existing consumers and Git
 worktree metadata. These historical trees are not the shared toolchain.
+
+## M68k Linux compiler-rt builtins
+
+`M68kLinuxBuiltins.cmake` appends Linux soft-float and 68040 hard-float
+instances to the existing builtins list. Reapply it to an existing canonical
+fourteen-target build using the same source and build path spellings recorded
+in its CMake cache. Reapplying an initial cache is necessary: Ninja's automatic
+CMake regeneration does not reload it.
+
+```sh
+cmake -G Ninja \
+  -C /mnt/build/llvm/metachicken-source/clang/cmake/caches/RoosterBuiltins.cmake \
+  -C /mnt/build/llvm/metachicken-source/clang/cmake/caches/NeXTSTEPBuiltins.cmake \
+  -C /mnt/build/llvm/metachicken-source/clang/cmake/caches/M68kLinuxBuiltins.cmake \
+  -S /mnt/build/llvm-rebase-validation-source-20260920/llvm \
+  -B /mnt/build/llvm-rebase-validation-build-20260920
+ninja -C /mnt/build/llvm/metachicken-llvm \
+  builtins-m68k-unknown-linux-gnu builtins-m68k-unknown-linux-gnu-hard-float
+```
+
+The instances install as `lib/clang/<version>/lib/m68k-unknown-linux-gnu/`
+`libclang_rt.builtins.a` and `hard-float/libclang_rt.builtins.a`, respectively.
+Build and stage them with the corresponding `install-builtins-...` targets.
+Use `--target=m68k-linux-gnu --rtlib=compiler-rt -print-libgcc-file-name`
+with `-msoft-float` or `-mcpu=68040 -mhard-float` to inspect driver selection.
+The hard archive and ABI require a 68040 or 68060 and a matching hard-float
+libc, libm, and loader. Real 68040 systems must provide an unsupported-data
+handler for denormal operands. The soft runtime uses the soft ABI and
+nearest-even arithmetic. Keep its libc and loader separate from the hard ABI.
+The compiler-rt instances build the freestanding builtins subset and do not
+require hosted target headers. The runtime and guest qualifications do not
+establish physical-hardware exception-trap or asynchronous signal behavior.
