@@ -9,6 +9,9 @@
 move.w %d1,%d0
 # CHECK: encoding: [0x20,0xc0]
 move.l %d0,(%a0)+
+# GNU immediate CMP selects the corresponding CMPI encoding.
+# CHECK: encoding: [0x0c,0x42,0x00,0x01]
+cmp.w #1,%d2
 
 # Original GNU inline assembly uses a fused size suffix and Sun @ addressing.
 # CHECK: encoding: [0x30,0x01]

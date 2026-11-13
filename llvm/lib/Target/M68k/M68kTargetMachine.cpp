@@ -24,6 +24,7 @@
 #include "llvm/CodeGen/Passes.h"
 #include "llvm/CodeGen/TargetPassConfig.h"
 #include "llvm/InitializePasses.h"
+#include "llvm/IR/IntrinsicInst.h"
 #include "llvm/MC/TargetRegistry.h"
 #include "llvm/Passes/PassBuilder.h"
 #include "llvm/PassRegistry.h"
@@ -114,6 +115,15 @@ M68kTargetMachine::getSubtargetImpl(const Function &F) const {
   auto &I = SubtargetMap[CPU + FS];
   if (!I)
     I = std::make_unique<M68kSubtarget>(TargetTriple, CPU, FS, *this);
+  // Native hard-float support is currently qualified only for ordinary FP.
+  // In particular, legalization of constrained operations can lose dynamic
+  // rounding and exception behavior. Refuse them until that path is complete.
+  if (I->usesHardFloatABI())
+    for (const BasicBlock &BB : F)
+      for (const Instruction &Inst : BB)
+        if (isa<ConstrainedFPIntrinsic>(Inst))
+          reportFatalUsageError("M68k hard-float ABI does not support "
+                                "constrained floating-point operations");
   return I.get();
 }
 

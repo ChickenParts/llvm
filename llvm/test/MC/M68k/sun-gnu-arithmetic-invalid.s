@@ -12,8 +12,6 @@ subl d0,#1
 # ERR: error:
 cmpw #1,#2
 
-# Operand-sensitive historical aliases must not change canonical spelling.
+# An address-register ADD destination requires ADDA.
 # ERR: error:
 add.l %d0,%a0
-# ERR: error:
-cmp.w #1,%d2

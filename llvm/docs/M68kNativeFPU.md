@@ -24,8 +24,11 @@ precision addition, subtraction, square root (when math errno is not required),
 ordered and unordered comparisons and branches, 32-bit integer conversions,
 and float/double width conversion. The float-to-integer lowering applies to
 ordinary non-strict conversions; it does not implement strict exception
-semantics. Multiplication and division call the matching hard-float compiler-rt
-builtins, which use the FPU and round their final result to the declared type.
+semantics. Hard-float functions containing constrained floating-point
+operations, including dynamic rounding, are rejected until their semantics are
+implemented and qualified. Multiplication and division call the matching
+hard-float compiler-rt builtins, which use the FPU and round their final result
+to the declared type.
 Selecting the ABI does not by itself install matching runtime libraries.
 
 An unconditional forced-precision multiply followed by a typed store is not
