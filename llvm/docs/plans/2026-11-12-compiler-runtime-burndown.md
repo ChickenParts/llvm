@@ -91,13 +91,17 @@ provides separate 68000/68010/68020 soft and 68040 hard runtime instances.
   source-built runtime tiers and matched hard/soft mlibc guest acceptance.
 - [x] Independently repair link-only CPU-floor bypasses with libgcc,
   `-nostdlib`, `-nodefaultlibs` and `-r`; validate the driver/query matrix.
-- [ ] Integrate the separately tested binary64 mul/div precision repair.
+- [x] Integrate the separately tested binary64 mul/div precision repair.
   The original helper returned minimum normal for maximum binary64 subnormal
   multiplied by 1.0 under single-precision FPCR. Qualify the staged-source
   runtime under all three precision settings and four rounding modes, retaining
   the original red result and avoiding precision-sensitive result reloads.
-- [ ] Review and validate the exact combined branch, then rebase it into
+- [x] Review and validate the exact combined branch, then rebase it into
   `metachicken` and push. Do not import unqualified strict-FP drafts.
+- [x] Configure the shared runtime graph using the recorded CMake executable
+  and source/build spellings; all fourteen previous instances remain and the
+  graph now contains eighteen. Executable deployment and guest checks remain
+  separate gates below.
 - [ ] Coordinate shared readers, update its clean source by rebase, and build
   incrementally with Ninja. Reapply `M68kLinuxBuiltins.cmake` using the recorded
   CMake source/build spellings documented in `SharedBuild.md`.

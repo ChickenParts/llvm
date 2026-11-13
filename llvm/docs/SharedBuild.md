@@ -25,6 +25,12 @@ clear its CMake cache. Report the actual source revision and validation performe
 when publishing an update. Consumers should avoid starting builds while the
 shared compiler is being relinked.
 
+When reapplying a runtime cache profile, use the native CMake executable recorded
+by `CMAKE_COMMAND:INTERNAL` in the existing `CMakeCache.txt`, as well as the
+recorded source/build path spellings. A different CMake found through `PATH`
+can change generated archive and dependency commands and invalidate otherwise
+reusable build steps. Inspect Ninja's dry run before starting the rebuild.
+
 The current configuration enables Clang and LLD, assertions, and the X86
 (including IA16), ARM, AArch64, LoongArch, Mips, RISCV and experimental M68k
 backends. This is not an all-target LLVM build; coordinate any target or project
