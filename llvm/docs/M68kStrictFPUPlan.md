@@ -273,6 +273,23 @@ hardware/FPSP behavior remain unqualified; the checklist remains open.
   guest suites. Track enabled-trap priority, trap-frame operands and physical
   FPSP behavior independently; do not infer these from QEMU accrued flags.
 
+### Strict square root
+
+- [ ] Preserve the input graph and rounding metadata before DAG lowering.
+  Build an integer-square-root reference from exact rationals and use it to
+  test all static modes, all dynamic FPCR modes, and all FPCR precisions. A
+  nonzero finite binary32 or binary64 input has a normal square root, including
+  the smallest input subnormal; prove the exponent bounds in the implementation.
+- [ ] Handle signed zero, positive infinity, negative finite/infinite invalid,
+  qNaN and sNaN separately without premature FP data movement. Preserve caller
+  FPCR and existing FPSR flags, and construct an exact FP0 result without a
+  precision-sensitive binary64 reload. Test O0 observers and unused results.
+- [ ] Independently verify correct rounding, inexact and invalid status, prior
+  flags, payload behavior and operation ordering. Test direct native controls,
+  the full guest and CodeGen suites, then separately qualify enabled traps and
+  physical FPSP behavior. Do not enable FENV_ACCESS until all strict operations
+  and producer/consumer graphs meet the release gates.
+
 ## Release gates
 
 Enable Clang FENV_ACCESS only after every reachable constrained operation has
