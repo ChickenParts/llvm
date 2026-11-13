@@ -13,6 +13,7 @@ def rounded_float(magnitude, negative, mode)
               when 0 then shift.positive? && (r * 2 > (1 << shift) || (r * 2 == (1 << shift) && q.odd?))
               when 0x20 then negative && !r.zero?
               when 0x30 then !negative && !r.zero?
+              when 0x40 then shift.positive? && r * 2 >= (1 << shift)
               else false
               end
   q += 1 if increment
@@ -40,6 +41,14 @@ File.open(ARGV.fetch(0), 'w') do |f|
     sb, si = rounded_float(s.abs, s.negative?, mode)
     ub, ui = rounded_float(v, false, mode)
     f.puts "  {0x%08xU, 0x%02xU, 0x%08xU, 0x%08xU, %d, %d, 0x%016xULL, 0x%016xULL}," % [v, mode, sb, ub, si ? 1 : 0, ui ? 1 : 0, exact_double(s.abs, s.negative?), exact_double(v, false)]
+  end
+  f.puts '};'
+  f.puts 'static const struct { unsigned input, signed_bits, unsigned_bits, signed_inexact, unsigned_inexact; } away_vectors[] = {'
+  values.each do |v|
+    s = v >= 0x80000000 ? v - (1 << 32) : v
+    sb, si = rounded_float(s.abs, s.negative?, 0x40)
+    ub, ui = rounded_float(v, false, 0x40)
+    f.puts "  {0x%08xU, 0x%08xU, 0x%08xU, %d, %d}," % [v, sb, ub, si ? 1 : 0, ui ? 1 : 0]
   end
   f.puts '};'
 end
