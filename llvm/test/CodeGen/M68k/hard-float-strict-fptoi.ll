@@ -188,3 +188,92 @@ define i32 @raw_load_before_store(ptr %p) {
   %bits = bitcast float %x to i32
   ret i32 %bits
 }
+
+define i32 @phi_loads(i1 %c, ptr %p, ptr %q) strictfp {
+; HARD-LABEL: phi_loads:
+; HARD-NOT: fmove
+; HARD: jsr __m68k_strict_fixsfsi_bits
+  br i1 %c, label %left, label %right
+left:
+  %a = load float, ptr %p, align 4
+  store i32 0, ptr %p, align 4
+  br label %join
+right:
+  %b = load float, ptr %q, align 4
+  br label %join
+join:
+  %x = phi float [ %a, %left ], [ %b, %right ]
+  %r = call i32 @llvm.experimental.constrained.fptosi.i32.f32(float %x, metadata !"fpexcept.strict")
+  ret i32 %r
+}
+
+define i32 @phi_loads_double(i1 %c, ptr %p, ptr %q) strictfp {
+; HARD-LABEL: phi_loads_double:
+; HARD-NOT: fmove
+; HARD: jsr __m68k_strict_fixdfsi_bits
+  br i1 %c, label %left, label %right
+left:
+  %a = load double, ptr %p, align 8
+  store i64 0, ptr %p, align 8
+  br label %join
+right:
+  %b = load double, ptr %q, align 8
+  br label %join
+join:
+  %x = phi double [ %a, %left ], [ %b, %right ]
+  %r = call i32 @llvm.experimental.constrained.fptosi.i32.f64(double %x, metadata !"fpexcept.strict")
+  ret i32 %r
+}
+
+define i32 @loop_phi(i1 %choose, float %a, float %b) noinline optnone strictfp {
+; HARD-LABEL: loop_phi:
+; HARD-NOT: fmove
+; HARD: jsr __m68k_strict_fixsfsi_bits
+  br label %loop
+loop:
+  %i = phi i32 [ 0, %0 ], [ %nexti, %loop ]
+  %x = phi float [ %a, %0 ], [ %next, %loop ]
+  %next = select i1 %choose, float %b, float %x
+  %nexti = add i32 %i, 1
+  %again = icmp ult i32 %nexti, 2
+  br i1 %again, label %loop, label %exit
+exit:
+  %r = call i32 @llvm.experimental.constrained.fptosi.i32.f32(float %x, metadata !"fpexcept.strict")
+  ret i32 %r
+}
+
+define i32 @loop_phi_double(i1 %choose, double %a, double %b) noinline optnone strictfp {
+; HARD-LABEL: loop_phi_double:
+; HARD-NOT: fmove
+; HARD: jsr __m68k_strict_fixunsdfsi_bits
+  br label %loop
+loop:
+  %i = phi i32 [ 0, %0 ], [ %nexti, %loop ]
+  %x = phi double [ %a, %0 ], [ %next, %loop ]
+  %next = select i1 %choose, double %b, double %x
+  %nexti = add i32 %i, 1
+  %again = icmp ult i32 %nexti, 2
+  br i1 %again, label %loop, label %exit
+exit:
+  %r = call i32 @llvm.experimental.constrained.fptoui.i32.f64(double %x, metadata !"fpexcept.strict")
+  ret i32 %r
+}
+
+define i32 @optnone_read_fpsr(float %a, ptr %status) noinline optnone strictfp {
+; HARD-LABEL: optnone_read_fpsr:
+; HARD-NOT: fmove.s
+; HARD: fmove.l %fpsr
+; HARD: jsr __m68k_strict_fixsfsi_bits
+  call void asm sideeffect "fmovel fps,$0", "=*imr,~{memory}"(ptr elementtype(i32) %status)
+  %r = call i32 @llvm.experimental.constrained.fptosi.i32.f32(float %a, metadata !"fpexcept.strict")
+  ret i32 %r
+}
+
+define i32 @volatile_fallback(ptr %p) strictfp {
+; HARD-LABEL: volatile_fallback:
+; HARD-NOT: __m68k_strict_fixsfsi_bits
+; HARD: jsr __fixsfsi
+  %x = load volatile float, ptr %p, align 4
+  %r = call i32 @llvm.experimental.constrained.fptosi.i32.f32(float %x, metadata !"fpexcept.strict")
+  ret i32 %r
+}

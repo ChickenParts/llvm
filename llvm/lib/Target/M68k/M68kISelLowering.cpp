@@ -619,6 +619,27 @@ M68kTargetLowering::LowerMemArgument(SDValue Chain, CallingConv::ID CallConv,
     // Adjust SP offset of interrupt parameter.
 
     SDValue FIN = DAG.getFrameIndex(FI, getPointerTy(DAG.getDataLayout()));
+    // A hard-ABI FP argument whose IR uses only integer bitcasts is a raw
+    // bit-pattern input. Load it as an integer so even unoptimized functions
+    // do not signal or quiet an sNaN before the strict operation.
+    const ISD::InputArg &Input = Ins[ArgIdx];
+    if (Subtarget.usesHardFloatABI() && Input.isOrigArg() &&
+        (ValVT == MVT::f32 || ValVT == MVT::f64) &&
+        Input.PartOffset == 0) {
+      const Argument *Arg = DAG.getMachineFunction().getFunction().getArg(
+          Input.getOrigArgIndex());
+      bool RawOnly = !Arg->use_empty() && llvm::all_of(Arg->users(), [&](const User *U) {
+        auto *Cast = dyn_cast<BitCastInst>(U);
+        return Cast && Cast->getType()->isIntegerTy(ValVT.getSizeInBits());
+      });
+      if (RawOnly) {
+        MVT RawVT = ValVT == MVT::f32 ? MVT::i32 : MVT::i64;
+        SDValue Bits = DAG.getLoad(
+            RawVT, DL, Chain, FIN,
+            MachinePointerInfo::getFixedStack(DAG.getMachineFunction(), FI));
+        return DAG.getBitcast(ValVT, Bits);
+      }
+    }
     SDValue Val = DAG.getLoad(
         ValVT, DL, Chain, FIN,
         MachinePointerInfo::getFixedStack(DAG.getMachineFunction(), FI));

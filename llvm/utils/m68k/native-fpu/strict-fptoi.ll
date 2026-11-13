@@ -120,3 +120,57 @@ define i32 @raw_float_bits_before_store(ptr %p) {
   %bits = bitcast float %x to i32
   ret i32 %bits
 }
+define i32 @strict_fptoi_graph_loads(i32 %c, ptr %p, ptr %q) noinline optnone strictfp {
+  %test = icmp ne i32 %c, 0
+  br i1 %test, label %left, label %right
+left:
+  %a = load float, ptr %p, align 4
+  store i32 0, ptr %p, align 4
+  call void @phi_left()
+  br label %join
+right:
+  %b = load float, ptr %q, align 4
+  call void @phi_right()
+  br label %join
+join:
+  %x = phi float [ %a, %left ], [ %b, %right ]
+  %r = call i32 @llvm.experimental.constrained.fptosi.i32.f32(float %x, metadata !"fpexcept.strict")
+  ret i32 %r
+}
+define i32 @strict_fptoi_graph_loads_double(i32 %c, ptr %p, ptr %q) noinline optnone strictfp {
+  %test = icmp ne i32 %c, 0
+  br i1 %test, label %left, label %right
+left:
+  %a = load double, ptr %p, align 8
+  store i64 0, ptr %p, align 8
+  call void @phi_left()
+  br label %join
+right:
+  %b = load double, ptr %q, align 8
+  call void @phi_right()
+  br label %join
+join:
+  %x = phi double [ %a, %left ], [ %b, %right ]
+  %r = call i32 @llvm.experimental.constrained.fptosi.i32.f64(double %x, metadata !"fpexcept.strict")
+  ret i32 %r
+}
+define i32 @strict_fptoi_graph_loop(i32 %choose, float %a, float %b) noinline optnone strictfp {
+  %test = icmp ne i32 %choose, 0
+  br label %loop
+loop:
+  %i = phi i32 [ 0, %0 ], [ %nexti, %loop ]
+  %x = phi float [ %a, %0 ], [ %next, %loop ]
+  %next = select i1 %test, float %b, float %x
+  call void @phi_left()
+  %nexti = add i32 %i, 1
+  %again = icmp ult i32 %nexti, 2
+  br i1 %again, label %loop, label %exit
+exit:
+  %r = call i32 @llvm.experimental.constrained.fptosi.i32.f32(float %x, metadata !"fpexcept.strict")
+  ret i32 %r
+}
+define i32 @strict_fptoi_observe(float %x, ptr %status) noinline optnone strictfp {
+  call void asm sideeffect "fmovel fps,$0", "=*imr,~{memory}"(ptr elementtype(i32) %status)
+  %r = call i32 @llvm.experimental.constrained.fptosi.i32.f32(float %x, metadata !"fpexcept.strict")
+  ret i32 %r
+}

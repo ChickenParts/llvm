@@ -9,6 +9,7 @@
 #include "M68k.h"
 #include "M68kSubtarget.h"
 #include "M68kTargetMachine.h"
+#include "llvm/ADT/DenseMap.h"
 #include "llvm/ADT/SmallVector.h"
 #include "llvm/ADT/STLExtras.h"
 #include "llvm/ADT/StringExtras.h"
@@ -19,10 +20,12 @@
 #include "llvm/IR/IRBuilder.h"
 #include "llvm/IR/IntrinsicInst.h"
 #include "llvm/IR/PassManager.h"
+#include "llvm/IR/ValueHandle.h"
 #include "llvm/Pass.h"
 #include "llvm/Passes/PassBuilder.h"
 #include "llvm/PassRegistry.h"
 #include "llvm/Support/raw_ostream.h"
+#include "llvm/Transforms/Utils/Local.h"
 #include <optional>
 #include <utility>
 
@@ -285,78 +288,117 @@ static bool isStrictFPToInt(const ConstrainedFPIntrinsic *FP) {
          FP->getExceptionBehavior() == fp::ExceptionBehavior::ebStrict;
 }
 
-// Keep the original bits of a stack argument, ordinary load or select of two
-// single-use arguments consumed only by supported strict conversions.
-// until the strict conversion. Loading an sNaN into an FPU register can raise
-// and quiet it before the conversion itself. More general SSA shapes require
-// a complete raw-bit dataflow and are deliberately left to existing lowering.
+// Collect only bit-preserving FP dataflow. A placeholder in Seen permits PHI
+// cycles; calls, arithmetic and memory accesses with observable read behavior
+// need separate treatment.
+static bool collectRawFPGraph(Value *V, SmallPtrSetImpl<Value *> &Seen) {
+  if (!Seen.insert(V).second)
+    return true;
+  if (isa<Argument, ConstantFP, UndefValue, PoisonValue>(V))
+    return true;
+  if (auto *Load = dyn_cast<LoadInst>(V))
+    return !Load->isVolatile() && !Load->isAtomic();
+  if (auto *Select = dyn_cast<SelectInst>(V))
+    return collectRawFPGraph(Select->getTrueValue(), Seen) &&
+           collectRawFPGraph(Select->getFalseValue(), Seen);
+  if (auto *Phi = dyn_cast<PHINode>(V))
+    return llvm::all_of(Phi->incoming_values(), [&](Value *Incoming) {
+      return collectRawFPGraph(Incoming, Seen);
+    });
+  return false;
+}
+
+static bool isExclusiveRawFPGraph(Value *Root,
+                                  const SmallPtrSetImpl<Value *> &Graph) {
+  for (Value *V : Graph) {
+    if (isa<Constant>(V))
+      continue;
+    for (User *U : V->users())
+      if (!Graph.contains(U) &&
+          !(V == Root && isStrictFPToInt(dyn_cast<ConstrainedFPIntrinsic>(U))))
+        return false;
+  }
+  return true;
+}
+
+// Loading an sNaN into an FPU register can signal and quiet it before the
+// conversion. Keep eligible values as integer bits from their original source.
 static bool prepareStrictFPToInt(Function &F, const M68kSubtarget &STI) {
   if (!STI.usesHardFloatABI())
     return false;
   SmallVector<ConstrainedFPIntrinsic *, 4> Work;
+  SmallPtrSet<Instruction *, 16> OriginalNodes;
   for (BasicBlock &BB : F)
     for (Instruction &I : BB) {
       auto *FP = dyn_cast<ConstrainedFPIntrinsic>(&I);
       if (!isStrictFPToInt(FP))
         continue;
       Value *Input = FP->getArgOperand(0);
-      auto *Load = dyn_cast<LoadInst>(Input);
-      auto *Select = dyn_cast<SelectInst>(Input);
-      auto *Phi = dyn_cast<PHINode>(Input);
-      bool RawSelect = Select && isa<Argument>(Select->getTrueValue()) &&
-                       isa<Argument>(Select->getFalseValue()) &&
-                       Select->getTrueValue()->hasOneUse() &&
-                       Select->getFalseValue()->hasOneUse();
-      bool RawPhi = Phi && llvm::all_of(Phi->incoming_values(), [](Value *V) {
-                      return isa<Argument>(V) && V->hasOneUse();
-                    });
-      if (!isa<Argument>(Input) &&
-          (!Load || Load->isVolatile() || Load->isAtomic()) && !RawSelect &&
-          !RawPhi)
+      SmallPtrSet<Value *, 16> Graph;
+      if (!collectRawFPGraph(Input, Graph) ||
+          !isExclusiveRawFPGraph(Input, Graph))
         continue;
-      if (!llvm::all_of(Input->users(), [](const User *U) {
-            return isStrictFPToInt(dyn_cast<ConstrainedFPIntrinsic>(U));
-          }))
-        continue;
+      for (Value *V : Graph)
+        if (auto *I = dyn_cast<Instruction>(V))
+          OriginalNodes.insert(I);
       Work.push_back(FP);
     }
+
+  DenseMap<Value *, Value *> RawValues;
+  std::function<Value *(Value *)> RawBits = [&](Value *V) -> Value * {
+    if (Value *Existing = RawValues.lookup(V))
+      return Existing;
+    Type *IntTy = V->getType()->isFloatTy() ? Type::getInt32Ty(F.getContext())
+                                            : Type::getInt64Ty(F.getContext());
+    if (auto *Phi = dyn_cast<PHINode>(V)) {
+      PHINode *Raw = PHINode::Create(IntTy, Phi->getNumIncomingValues(), "",
+                                     Phi->getIterator());
+      RawValues[V] = Raw;
+      for (unsigned I = 0; I < Phi->getNumIncomingValues(); ++I)
+        Raw->addIncoming(RawBits(Phi->getIncomingValue(I)),
+                         Phi->getIncomingBlock(I));
+      return Raw;
+    }
+    Value *Raw;
+    if (isa<Argument, Constant>(V)) {
+      IRBuilder<> B(&*F.getEntryBlock().getFirstInsertionPt());
+      Raw = B.CreateBitCast(V, IntTy);
+    } else if (auto *Load = dyn_cast<LoadInst>(V)) {
+      IRBuilder<> B(Load);
+      auto *RawLoad = B.CreateLoad(IntTy, Load->getPointerOperand());
+      RawLoad->setAlignment(Load->getAlign());
+      RawLoad->setDebugLoc(Load->getDebugLoc());
+      RawLoad->copyMetadata(
+          *Load, {LLVMContext::MD_tbaa, LLVMContext::MD_alias_scope,
+                  LLVMContext::MD_noalias, LLVMContext::MD_invariant_load,
+                  LLVMContext::MD_nontemporal, LLVMContext::MD_access_group});
+      Raw = RawLoad;
+    } else {
+      auto *Select = cast<SelectInst>(V);
+      Value *True = RawBits(Select->getTrueValue());
+      Value *False = RawBits(Select->getFalseValue());
+      IRBuilder<> B(Select);
+      Raw = B.CreateSelect(Select->getCondition(), True, False);
+    }
+    RawValues[V] = Raw;
+    return Raw;
+  };
 
   for (ConstrainedFPIntrinsic *FP : Work) {
     IRBuilder<> B(FP);
     Type *I32 = B.getInt32Ty();
     bool IsSigned =
         FP->getIntrinsicID() == Intrinsic::experimental_constrained_fptosi;
-    auto RawBits = [&](Type *IntTy) -> Value * {
-      Value *Input = FP->getArgOperand(0);
-      if (auto *Select = dyn_cast<SelectInst>(Input)) {
-        Value *True = B.CreateBitCast(Select->getTrueValue(), IntTy);
-        Value *False = B.CreateBitCast(Select->getFalseValue(), IntTy);
-        return B.CreateSelect(Select->getCondition(), True, False);
-      }
-      if (auto *Phi = dyn_cast<PHINode>(Input)) {
-        PHINode *Raw = PHINode::Create(IntTy, Phi->getNumIncomingValues(), "",
-                                       Phi->getIterator());
-        IRBuilder<> EntryBuilder(&*F.getEntryBlock().getFirstInsertionPt());
-        for (unsigned I = 0; I < Phi->getNumIncomingValues(); ++I) {
-          BasicBlock *Pred = Phi->getIncomingBlock(I);
-          Value *Bits =
-              EntryBuilder.CreateBitCast(Phi->getIncomingValue(I), IntTy);
-          Raw->addIncoming(Bits, Pred);
-        }
-        return Raw;
-      }
-      return B.CreateBitCast(Input, IntTy);
-    };
     CallInst *Call;
     if (FP->getArgOperand(0)->getType()->isFloatTy()) {
-      Value *Bits = RawBits(I32);
+      Value *Bits = RawBits(FP->getArgOperand(0));
       const char *Name = IsSigned ? "__m68k_strict_fixsfsi_bits"
                                   : "__m68k_strict_fixunssfsi_bits";
       FunctionCallee Callee =
           F.getParent()->getOrInsertFunction(Name, I32, I32);
       Call = B.CreateCall(Callee, {Bits});
     } else {
-      Value *Bits = RawBits(B.getInt64Ty());
+      Value *Bits = RawBits(FP->getArgOperand(0));
       Value *High = B.CreateTrunc(B.CreateLShr(Bits, 32), I32);
       Value *Low = B.CreateTrunc(Bits, I32);
       const char *Name = IsSigned ? "__m68k_strict_fixdfsi_bits"
@@ -368,6 +410,17 @@ static bool prepareStrictFPToInt(Function &F, const M68kSubtarget &STI) {
     FP->replaceAllUsesWith(Call);
     FP->eraseFromParent();
   }
+  SmallVector<WeakTrackingVH, 16> Old;
+  for (Instruction *I : OriginalNodes)
+    Old.emplace_back(I);
+  for (WeakTrackingVH &V : Old)
+    if (auto *Phi = dyn_cast_or_null<PHINode>(V))
+      RecursivelyDeleteDeadPHINode(Phi);
+  for (WeakTrackingVH &V : Old)
+    if (Value *Inst = V)
+      RecursivelyDeleteTriviallyDeadInstructions(Inst);
+  if (!Work.empty())
+    F.addFnAttr("m68k-raw-fp-bits");
   return !Work.empty();
 }
 
