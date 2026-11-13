@@ -30,7 +30,7 @@ builtins, which use the FPU and round their final result to the declared type.
 Constrained comparisons use matching hard-float helpers to distinguish quiet
 and signaling NaN comparisons. Strict floating-to-integer conversions remain
 unqualified in general: the generic fallback does not raise invalid for a
-quiet NaN. A raw-bit hard-runtime path covers strict double-to-i32/u32 when
+quiet NaN. A raw-bit hard-runtime path covers strict float/double-to-i32/u32 when
 the input is a single-use stack argument or ordinary non-atomic load. It
 classifies the input with integer operations and raises invalid or inexact
 without changing FPCR; its enabled-trap delivery remains unqualified.

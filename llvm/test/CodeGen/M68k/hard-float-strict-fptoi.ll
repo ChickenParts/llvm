@@ -3,6 +3,8 @@
 
 declare i32 @llvm.experimental.constrained.fptosi.i32.f64(double, metadata)
 declare i32 @llvm.experimental.constrained.fptoui.i32.f64(double, metadata)
+declare i32 @llvm.experimental.constrained.fptosi.i32.f32(float, metadata)
+declare i32 @llvm.experimental.constrained.fptoui.i32.f32(float, metadata)
 declare double @llvm.experimental.constrained.fadd.f64(double, double, metadata, metadata)
 declare double @llvm.experimental.constrained.sqrt.f64(double, metadata, metadata)
 
@@ -13,6 +15,34 @@ define i32 @argument(double %x) strictfp {
 ; NEXT-LABEL: _argument:
 ; NEXT: jsr ___fixdfsi
   %r = call i32 @llvm.experimental.constrained.fptosi.i32.f64(double %x, metadata !"fpexcept.strict")
+  ret i32 %r
+}
+
+define i32 @argument_float(float %x) strictfp {
+; HARD-LABEL: argument_float:
+; HARD-NOT: fmove
+; HARD: jsr __m68k_strict_fixsfsi_bits
+  %r = call i32 @llvm.experimental.constrained.fptosi.i32.f32(float %x, metadata !"fpexcept.strict")
+  ret i32 %r
+}
+
+define i32 @loaded_float(ptr %p) strictfp {
+; HARD-LABEL: loaded_float:
+; HARD-NOT: fmove
+; HARD: jsr __m68k_strict_fixunssfsi_bits
+  %x = load float, ptr %p, align 4
+  %r = call i32 @llvm.experimental.constrained.fptoui.i32.f32(float %x, metadata !"fpexcept.strict")
+  ret i32 %r
+}
+
+define i32 @loaded_before_store(ptr %p) strictfp {
+; HARD-LABEL: loaded_before_store:
+; HARD: move.l ({{.*}}), %d{{[0-7]}}
+; HARD: clr.l
+; HARD: jsr __m68k_strict_fixsfsi_bits
+  %x = load float, ptr %p, align 4
+  store i32 0, ptr %p, align 4
+  %r = call i32 @llvm.experimental.constrained.fptosi.i32.f32(float %x, metadata !"fpexcept.strict")
   ret i32 %r
 }
 

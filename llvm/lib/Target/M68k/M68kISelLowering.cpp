@@ -637,6 +637,29 @@ SDValue M68kTargetLowering::LowerMemOpCallTo(SDValue Chain, SDValue StackPtr,
   if (Flags.isByVal())
     return CreateCopyOfByValArgument(Arg, PtrOff, Chain, Flags, DAG, DL);
 
+  // A raw f32 bitcast passed as an integer must not materialize through an
+  // FPU register: an sNaN load would signal before the callee consumes it.
+  if (Subtarget.usesHardFloatABI() && Arg.getOpcode() == ISD::BITCAST &&
+      Arg.getValueType() == MVT::i32) {
+    SDValue Input = Arg.getOperand(0);
+    if (auto *Load = dyn_cast<LoadSDNode>(Input)) {
+      if (Input.getValueType() == MVT::f32 && !Load->isVolatile() &&
+          !Load->isAtomic() && Load->hasNUsesOfValue(1, 0)) {
+        SDValue Raw =
+            DAG.getLoad(MVT::i32, DL, Load->getChain(), Load->getBasePtr(),
+                        Load->getPointerInfo(), Load->getAlign(),
+                        Load->getMemOperand()->getFlags());
+        SDValue OldChain(Load, 1);
+        if (Chain == OldChain)
+          Chain = Raw.getValue(1);
+        DAG.ReplaceAllUsesOfValueWith(OldChain, Raw.getValue(1));
+        Chain = DAG.getNode(ISD::TokenFactor, DL, MVT::Other, Chain,
+                            Raw.getValue(1));
+        Arg = Raw;
+      }
+    }
+  }
+
   return DAG.getStore(
       Chain, DL, Arg, PtrOff,
       MachinePointerInfo::getStack(DAG.getMachineFunction(), LocMemOffset));

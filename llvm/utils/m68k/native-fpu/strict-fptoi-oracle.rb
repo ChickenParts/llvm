@@ -41,4 +41,30 @@ File.open(ARGV.fetch(0), 'w') do |f|
     f.puts '  {0x%08xU,0x%08xU,0x%08xU,0x%02xU,0x%08xU,0x%02xU,0x%04xU,0x%04xU},' % [v >> 32, v & 0xffffffff, si, sf, ui, uf, sc, uc]
   end
   f.puts '};'
+  values32 = [0, 0x80000000, 1, 0x80000001, 0x3f7fffff, 0xbf7fffff,
+              0x3f800000, 0x3fc00000, 0xbfc00000, 0x4effffff,
+              0x4f000000, 0xcf000000, 0xcf000001, 0x4f7fffff,
+              0x4f800000, 0x7f800000, 0xff800000, 0x7fc00001, 0x7f800001]
+  128.times { values32 << rng.rand(1 << 32) }
+  f.puts 'static const struct { unsigned bits, si, sf, ui, uf, sc, uc; } vectors32[] = {'
+  values32.each do |v|
+    sign = v >> 31 != 0
+    exp = (v >> 23) & 0xff
+    frac = v & 0x7fffff
+    if exp == 0xff
+      si = ui = 0; sf = uf = 0x80
+    else
+      sig = exp.zero? ? frac : (1 << 23) | frac
+      power = (exp.zero? ? -126 : exp - 127) - 23
+      mag, rem = power >= 0 ? [sig << power, 0] : sig.divmod(1 << -power)
+      value = (sign ? -mag : mag) & 0xffffffff
+      si, sf = mag > (sign ? 0x80000000 : 0x7fffffff) ? [0, 0x80] : [value, rem.zero? ? 0 : 8]
+      ui, uf = (sign && mag != 0) || mag > 0xffffffff ? [0, 0x80] : [value, rem.zero? ? 0 : 8]
+    end
+    snan = exp == 0xff && frac != 0 && (frac & 0x400000).zero?
+    sc = sf == 8 ? 0x200 : sf == 0x80 ? (snan ? 0x4000 : 0x2000) : 0
+    uc = uf == 8 ? 0x200 : uf == 0x80 ? (snan ? 0x4000 : 0x2000) : 0
+    f.puts '  {0x%08xU,0x%08xU,0x%02xU,0x%08xU,0x%02xU,0x%04xU,0x%04xU},' % [v, si, sf, ui, uf, sc, uc]
+  end
+  f.puts '};'
 end

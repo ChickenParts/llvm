@@ -75,7 +75,10 @@ Files: `llvm/lib/Target/M68k/M68kNativeFPUAsmEffectsPass.cpp`,
 
 ## Slice 2: complete raw dataflow and ABI boundaries
 
-Extend raw-bit handling to f32, f64 values with multiple uses, PHIs/selects,
+- [x] Extend the single-use argument/load slice to f32. Preserve the load chain
+when copying f32 bits to a call stack slot, including an intervening store.
+
+Extend raw-bit handling to f32 and f64 values with multiple uses, PHIs/selects,
 spills, volatile and atomic loads, function arguments and return values, and
 calls. Preserve one memory access and its ordering; never reconstruct a value
 through an FP register merely to pass its bits. Add tests for each shape and

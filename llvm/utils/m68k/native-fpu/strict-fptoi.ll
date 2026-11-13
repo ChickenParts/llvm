@@ -1,5 +1,7 @@
 declare i32 @llvm.experimental.constrained.fptosi.i32.f64(double, metadata)
 declare i32 @llvm.experimental.constrained.fptoui.i32.f64(double, metadata)
+declare i32 @llvm.experimental.constrained.fptosi.i32.f32(float, metadata)
+declare i32 @llvm.experimental.constrained.fptoui.i32.f32(float, metadata)
 define i32 @strict_fptosi(double %x) strictfp {
   %r = call i32 @llvm.experimental.constrained.fptosi.i32.f64(double %x, metadata !"fpexcept.strict")
   ret i32 %r
@@ -20,5 +22,29 @@ define i32 @strict_fptosi_loaded(ptr %p) strictfp {
 define i32 @strict_fptoui_loaded(ptr %p) strictfp {
   %x = load double, ptr %p, align 8
   %r = call i32 @llvm.experimental.constrained.fptoui.i32.f64(double %x, metadata !"fpexcept.strict")
+  ret i32 %r
+}
+define i32 @strict_fptosi_float(float %x) strictfp {
+  %r = call i32 @llvm.experimental.constrained.fptosi.i32.f32(float %x, metadata !"fpexcept.strict")
+  ret i32 %r
+}
+define i32 @strict_fptoui_float(float %x) strictfp {
+  %r = call i32 @llvm.experimental.constrained.fptoui.i32.f32(float %x, metadata !"fpexcept.strict")
+  ret i32 %r
+}
+define i32 @strict_fptosi_float_loaded(ptr %p) strictfp {
+  %x = load float, ptr %p, align 4
+  %r = call i32 @llvm.experimental.constrained.fptosi.i32.f32(float %x, metadata !"fpexcept.strict")
+  ret i32 %r
+}
+define i32 @strict_fptoui_float_loaded(ptr %p) strictfp {
+  %x = load float, ptr %p, align 4
+  %r = call i32 @llvm.experimental.constrained.fptoui.i32.f32(float %x, metadata !"fpexcept.strict")
+  ret i32 %r
+}
+define i32 @strict_fptosi_float_store(ptr %p) strictfp {
+  %x = load float, ptr %p, align 4
+  store i32 0, ptr %p, align 4
+  %r = call i32 @llvm.experimental.constrained.fptosi.i32.f32(float %x, metadata !"fpexcept.strict")
   ret i32 %r
 }
