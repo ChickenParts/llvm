@@ -288,3 +288,12 @@ define i32 @raw_observe(double %a, double %b, ptr %status) noinline optnone stri
  %z = zext i1 %r to i32
  ret i32 %z
 }
+declare i32 @llvm.experimental.constrained.fptosi.i32.f64(double, metadata)
+define i32 @raw_shared(double %a, double %b, ptr %between) noinline optnone strictfp {
+ %x = call i32 @llvm.experimental.constrained.fptosi.i32.f64(double %a, metadata !"fpexcept.strict")
+ call void asm sideeffect "fmovel fps,$0", "=*imr,~{memory}"(ptr elementtype(i32) %between)
+ call void asm sideeffect "fmovel $0,fps", "d,~{memory}"(i32 0)
+ %r = call i1 @llvm.experimental.constrained.fcmp.f64(double %a, double %b, metadata !"uno", metadata !"fpexcept.strict")
+ %z = zext i1 %r to i32
+ ret i32 %z
+}
