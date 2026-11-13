@@ -4,6 +4,7 @@ extern void strict_unsigned_unused(unsigned);
 extern float strict_unsigned(unsigned);
 extern float strict_signed(int);
 extern double strict_unsigned_double(unsigned);
+#include "strict-int-vectors.h"
 int main(void) {
   unsigned status, mode;
   F f; D d;
@@ -24,6 +25,18 @@ int main(void) {
   if (f.u != 0) return 5;
   f.f = strict_signed(-16777217);
   if (f.u != 0xcb800001U) return 6;
+  for (unsigned i = 0; i < sizeof(vectors) / sizeof(vectors[0]); ++i) {
+    mode = vectors[i].mode; status = 0;
+    __asm__ volatile("fmove.l %0, %%fpcr\n\tfmove.l %1, %%fpsr" :: "d"(mode), "d"(status) : "memory");
+    f.f = strict_signed((int)vectors[i].input);
+    __asm__ volatile("fmove.l %%fpsr, %0" : "=d"(status) :: "memory");
+    if (f.u != vectors[i].signed_bits || !!(status & 8) != vectors[i].signed_inexact) return 7;
+    status = 0;
+    __asm__ volatile("fmove.l %0, %%fpsr" :: "d"(status) : "memory");
+    f.f = strict_unsigned(vectors[i].input);
+    __asm__ volatile("fmove.l %%fpsr, %0" : "=d"(status) :: "memory");
+    if (f.u != vectors[i].unsigned_bits || !!(status & 8) != vectors[i].unsigned_inexact) return 8;
+  }
   mode = 0;
   __asm__ volatile("fmove.l %0, %%fpcr" :: "d"(mode) : "memory");
   return 0;
