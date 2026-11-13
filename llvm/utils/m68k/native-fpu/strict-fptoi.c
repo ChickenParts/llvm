@@ -28,6 +28,7 @@ extern unsigned call_fptoi_freeze_double(unsigned, unsigned, void *);
 extern unsigned strict_fptoi_volatile_copy(void *, void *, void *);
 extern unsigned strict_fptoi_volatile_loop(void *, unsigned);
 extern unsigned strict_fptoi_atomic_copy(void *, void *, void *);
+extern unsigned strict_fptosi_computed(unsigned);
 int main(void) {
   static const unsigned modes[] = {0, 0x10, 0x20, 0x30};
   for (unsigned m = 0; m < 4; ++m) {
@@ -63,6 +64,11 @@ int main(void) {
       unsigned result = call_fptosi_float(bits);
       __asm__ volatile("fmove.l %%fpsr, %0" : "=d"(status) :: "memory");
       if (result != vectors32[i].si || (status & 0xfffffff8) != (0x055a0010 | vectors32[i].sf | vectors32[i].sc)) return 6;
+      status = 0x055a5510;
+      __asm__ volatile("fmove.l %0, %%fpsr" :: "d"(status) : "memory");
+      result = strict_fptosi_computed(bits ^ 1);
+      __asm__ volatile("fmove.l %%fpsr, %0" : "=d"(status) :: "memory");
+      if (result != vectors32[i].si || (status & 0xfffffff8) != (0x055a0010 | vectors32[i].sf | vectors32[i].sc)) return 30;
       status = 0x055a5510;
       __asm__ volatile("fmove.l %0, %%fpsr" :: "d"(status) : "memory");
       result = call_fptoui_float(bits);
