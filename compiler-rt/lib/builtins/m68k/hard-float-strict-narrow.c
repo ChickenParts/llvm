@@ -7,6 +7,13 @@
 //===----------------------------------------------------------------------===//
 
 #include <stdint.h>
+
+extern void __m68k_strict_raise_snan(uint32_t, uint32_t);
+extern void __m68k_strict_raise_inexact(void);
+extern void __m68k_strict_raise_tiny_exact(void);
+extern void __m68k_strict_raise_tiny_inexact(void);
+extern void __m68k_strict_raise_overflow(void);
+extern void __m68k_strict_clear_current(void);
 /* Mode values follow LLVM's RoundingMode. flags: inexact, tiny, overflow, snan.
  */
 uint32_t __m68k_strict_truncdfsf_round(uint32_t high, uint32_t low,
@@ -55,4 +62,31 @@ overflow:
   if (mode == 1 || mode == 4 || (mode == 2 && !sign) || (mode == 3 && sign))
     return s | 0x7f800000;
   return s | 0x7f7fffff;
+}
+
+/* Mode 5 is dynamic; the other values match LLVM's RoundingMode. */
+uint32_t __m68k_strict_truncdfsf_word(uint32_t high, uint32_t low,
+                                      unsigned mode) {
+  if (mode == 5) {
+    uint32_t fpcr;
+    __asm__ volatile("fmove.l %%fpcr, %0" : "=d"(fpcr) : : "memory");
+    static const unsigned modes[] = {1, 0, 3, 2};
+    mode = modes[(fpcr >> 4) & 3];
+  }
+  unsigned flags;
+  uint32_t result = __m68k_strict_truncdfsf_round(high, low, mode, &flags);
+  if (flags & 8)
+    __m68k_strict_raise_snan(high, low);
+  else if (flags & 4)
+    __m68k_strict_raise_overflow();
+  else if (flags & 2) {
+    if (flags & 1)
+      __m68k_strict_raise_tiny_inexact();
+    else
+      __m68k_strict_raise_tiny_exact();
+  } else if (flags & 1)
+    __m68k_strict_raise_inexact();
+  else
+    __m68k_strict_clear_current();
+  return result;
 }
