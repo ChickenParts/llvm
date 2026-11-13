@@ -472,17 +472,8 @@ static bool prepareStrictRawOperations(Function &F, const M68kSubtarget &STI) {
       auto *FP = dyn_cast<ConstrainedFPIntrinsic>(&I);
       if (!isStrictRawOperation(FP))
         continue;
-      if (isStrictIntToRawFloat(FP)) {
-        if (!llvm::any_of(FP->users(), [](User *U) {
-              auto *Consumer = dyn_cast<ConstrainedFPIntrinsic>(U);
-              return Consumer && isStrictRawOperation(Consumer);
-            }))
-          continue;
-        Candidate C{FP};
-        C.Graph.push_back(FP);
-        Candidates.push_back(std::move(C));
+      if (isStrictIntToRawFloat(FP))
         continue;
-      }
       Value *Input = FP->getArgOperand(0);
       SmallPtrSet<Value *, 16> Graph;
       if (!collectRawFPGraph(Input, Graph))
@@ -496,6 +487,21 @@ static bool prepareStrictRawOperations(Function &F, const M68kSubtarget &STI) {
       C.Graph.append(Graph.begin(), Graph.end());
       Candidates.push_back(std::move(C));
     }
+
+  // Add integer conversions only when reached from a strict consumer. This
+  // includes paths through selects and PHIs while leaving standalone integer
+  // conversions to the existing FP-returning helper path.
+  SmallPtrSet<ConstrainedFPIntrinsic *, 4> IntProducers;
+  for (const Candidate &C : Candidates)
+    for (Value *V : C.Graph)
+      if (auto *FP = dyn_cast<ConstrainedFPIntrinsic>(V))
+        if (isStrictIntToRawFloat(FP))
+          IntProducers.insert(FP);
+  for (ConstrainedFPIntrinsic *FP : IntProducers) {
+    Candidate C{FP};
+    C.Graph.push_back(FP);
+    Candidates.push_back(std::move(C));
+  }
 
   // A shared graph is safe only if every strict operation that consumes it is
   // also rewritten. Prune candidates to a fixpoint: rejecting one operation
