@@ -16,9 +16,13 @@ startup object, libc directory, linker, and output directory:
 ruby llvm/utils/m68k/native-fpu/build.rb CLANG SYSROOT CRT1 LIBCDIR LLD OUTDIR
 ```
 
-Append a path to the hard-float compiler-rt archive to build `muldiv` and
-`muldiv-vectors`. The latter uses a Ruby exact-rational oracle to generate
-single- and double-precision vectors for all four rounding modes. Append the
+Append a path to the hard-float compiler-rt archive to build `muldiv`,
+`muldiv-vectors`, `muldiv-precision`, and `muldiv-shared`. The vector tests use
+a Ruby exact-rational oracle; the precision test passes raw binary64 operands
+through assembly and checks all four rounding modes under extended, single, and
+double FPCR precision. `muldiv-shared` runs the same matrix through a shared
+library; install `lib292mul.so` in the guest library path. These tests do not
+qualify enabled-trap delivery or a physical 68040 FPSP. Append the
 matching mlibc `options/ansi/include` directory as an eighth argument to build
 the `mlibc` fixture, which checks shared-library floating calls, formatting,
 parsing, and the `fenv_t` layout and rounding controls.

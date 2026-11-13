@@ -27,6 +27,8 @@ File.write(File.join(out, 'build.ninja'), <<~NINJA)
     command = $cc $flags -fPIC -I#{out} -c $in -o $out
   rule cc_mlibc
     command = $cc $flags -fPIC -fno-builtin #{mlibc_headers ? "-I#{mlibc_headers}" : ''} -c $in -o $out
+  rule shared
+    command = $cc $flags --ld-path=$ld -shared -fPIC -nostdlib -Wl,-m,m68kchickenos -Wl,-soname,lib292mul.so $in -o $out
   rule link
     command = $cc $flags --ld-path=$ld -Wl,-m,m68kchickenos -nostdlib -no-pie -Wl,--dynamic-linker,/lib/ld.so -Wl,-rpath,/usr/lib #{crt1} $in -L$libcdir -Wl,-rpath-link,$libcdir -lc -o $out
   build ops.o: cc #{src}/ops.c
@@ -39,8 +41,8 @@ File.write(File.join(out, 'build.ninja'), <<~NINJA)
   build sqrt: link sqrt.o
   build convert: link convert.o
   build compare: link compare.o
-  #{builtins ? "build muldiv.o: cc #{src}/muldiv.c\nbuild muldiv: link muldiv.o #{builtins}\nbuild muldiv-vectors.h: gen_vectors #{src}/muldiv-oracle.rb\nbuild muldiv-vectors.o: cc_vectors #{src}/muldiv-vectors.c | muldiv-vectors.h\nbuild muldiv-vectors: link muldiv-vectors.o #{builtins}" : ''}
+  #{builtins ? "build muldiv.o: cc #{src}/muldiv.c\nbuild muldiv: link muldiv.o #{builtins}\nbuild muldiv-vectors.h: gen_vectors #{src}/muldiv-oracle.rb\nbuild muldiv-vectors.o: cc_vectors #{src}/muldiv-vectors.c | muldiv-vectors.h\nbuild muldiv-vectors: link muldiv-vectors.o #{builtins}\nbuild muldiv-precision.o: cc_vectors #{src}/muldiv-precision.c | muldiv-vectors.h\nbuild muldiv-precision-call.o: cc #{src}/muldiv-precision.S\nbuild muldiv-precision: link muldiv-precision.o muldiv-precision-call.o #{builtins}\nbuild muldiv-shared.o: cc #{src}/muldiv-shared.S\nbuild lib292mul.so: shared muldiv-shared.o #{builtins}\nbuild muldiv-shared-call.o: cc #{src}/muldiv-shared-call.S\nbuild muldiv-shared: link muldiv-precision.o muldiv-shared-call.o lib292mul.so" : ''}
   #{mlibc_headers ? "build mlibc.o: cc_mlibc #{src}/mlibc.c\nbuild mlibc: link mlibc.o #{builtins}" : ''}
-  default abi-addsub sqrt convert compare#{builtins ? ' muldiv muldiv-vectors' : ''}#{mlibc_headers ? ' mlibc' : ''}
+  default abi-addsub sqrt convert compare#{builtins ? ' muldiv muldiv-vectors muldiv-precision muldiv-shared' : ''}#{mlibc_headers ? ' mlibc' : ''}
 NINJA
 abort 'Ninja build failed' unless system('ninja', '-C', out)
