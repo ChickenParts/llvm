@@ -6,6 +6,9 @@ extern void call_narrow_zero(unsigned, unsigned, unsigned *, unsigned *);
 extern void call_narrow_down(unsigned, unsigned, unsigned *, unsigned *);
 extern void call_narrow_up(unsigned, unsigned, unsigned *, unsigned *);
 extern void call_narrow_away(unsigned, unsigned, unsigned *, unsigned *);
+extern void call_narrow_loaded_observe(const void *, unsigned *, unsigned *,
+                                       unsigned *);
+extern void call_narrow_unused_snan(unsigned, unsigned);
 int main(void) {
   const narrow_fn fixed[] = {call_narrow_nearest, call_narrow_zero,
                              call_narrow_down, call_narrow_up, call_narrow_away};
@@ -39,5 +42,17 @@ int main(void) {
         (cases[i].cc | 0x005a0010 | cases[i].current | cases[i].accrued) || control != 0x70)
       return 20 + i;
   }
+  unsigned input[] = {0x7ff00000, 1}, before = 0, after = 0, out = 0;
+  unsigned initial = 0;
+  __asm__ volatile("fmove.l %0, %%fpsr" :: "d"(initial) : "memory");
+  call_narrow_loaded_observe(input, &before, &out, &after);
+  if ((before & 0xff80) != 0 || out != 0x7fc00000 ||
+      (after & 0xff80) != 0x4080)
+    return 30;
+  __asm__ volatile("fmove.l %0, %%fpsr" :: "d"(initial) : "memory");
+  call_narrow_unused_snan(input[0], input[1]);
+  __asm__ volatile("fmove.l %%fpsr, %0" : "=d"(after) :: "memory");
+  if ((after & 0xff80) != 0x4080)
+    return 31;
   return 0;
 }
