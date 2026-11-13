@@ -437,13 +437,16 @@ Enable string tail merging and branch-to-branch optimization.
 is the default.
 .It Fl -oformat Ns = Ns Ar format
 Specify the format for the output object file.
-The only supported
-.Ar format
-is
-.Cm binary ,
-which produces output with no ELF header.
+Supported formats are
+.Cm elf , binary , mz , ne , elks , rom ,
+and
+.Cm omf ,
+subject to the selected target's format restrictions.
+.Cm binary
+produces output with no ELF header.
 .It Fl -mz-maxalloc Ns = Ns Ar value
 Set the maximum additional paragraphs allocated by DOS for an MZ executable.
+Each paragraph contains 16 bytes.
 The value may be
 .Cm minimum,
 which sets the maximum equal to the computed minimum allocation, or an integer
