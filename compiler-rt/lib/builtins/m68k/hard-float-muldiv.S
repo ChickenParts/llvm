@@ -47,7 +47,12 @@
 .globl __muldf3
 .type __muldf3,@function
 __muldf3:
+  .cfi_startproc simple
+  .cfi_return_column 24
+  .cfi_def_cfa 15, 4
+  .cfi_offset 24, -4
   suba.l #64, %sp
+  .cfi_adjust_cfa_offset 64
   move.l 68(%sp), %d0
   andi.l #0x7ff00000, %d0
   cmpi.l #0x7ff00000, %d0
@@ -92,9 +97,11 @@ __muldf3:
   move.l %d0, 20(%sp)
   FP64_RETURN
   adda.l #64, %sp
+  .cfi_adjust_cfa_offset -64
   rts
 
 .Lmul_special:
+  .cfi_adjust_cfa_offset 64
   FP64_LOAD_SPECIAL
   fmul.x %fp1, %fp0
   fmove.l %fpsr, %d0
@@ -102,14 +109,21 @@ __muldf3:
   fmove.d %fp0, 24(%sp)
   FP64_RETURN
   adda.l #64, %sp
+  .cfi_adjust_cfa_offset -64
   rts
+  .cfi_endproc
 .size __muldf3, .-__muldf3
 
 .text
 .globl __divdf3
 .type __divdf3,@function
 __divdf3:
+  .cfi_startproc simple
+  .cfi_return_column 24
+  .cfi_def_cfa 15, 4
+  .cfi_offset 24, -4
   suba.l #64, %sp
+  .cfi_adjust_cfa_offset 64
   move.l 68(%sp), %d0
   andi.l #0x7ff00000, %d0
   cmpi.l #0x7ff00000, %d0
@@ -154,8 +168,10 @@ __divdf3:
   move.l %d0, 20(%sp)
   FP64_RETURN
   adda.l #64, %sp
+  .cfi_adjust_cfa_offset -64
   rts
 .Ldiv_special:
+  .cfi_adjust_cfa_offset 64
   FP64_LOAD_SPECIAL
   fdiv.x %fp1, %fp0
   fmove.l %fpsr, %d0
@@ -163,14 +179,21 @@ __divdf3:
   fmove.d %fp0, 24(%sp)
   FP64_RETURN
   adda.l #64, %sp
+  .cfi_adjust_cfa_offset -64
   rts
+  .cfi_endproc
 .size __divdf3, .-__divdf3
 
 .text
 .globl __mulsf3
 .type __mulsf3,@function
 __mulsf3:
+  .cfi_startproc simple
+  .cfi_return_column 24
+  .cfi_def_cfa 15, 4
+  .cfi_offset 24, -4
   suba.l #32, %sp
+  .cfi_adjust_cfa_offset 32
   move.l 36(%sp), %d0
   andi.l #0x7f800000, %d0
   cmpi.l #0x7f800000, %d0
@@ -213,9 +236,11 @@ __mulsf3:
   fmove.s 24(%sp), %fp0
   fmove.l %d0, %fpsr
   adda.l #32, %sp
+  .cfi_adjust_cfa_offset -32
   rts
 
 .Lmulf_special:
+  .cfi_adjust_cfa_offset 32
   fmove.s 36(%sp), %fp0
   fmove.s 40(%sp), %fp1
   fmul.x %fp1, %fp0
@@ -224,14 +249,21 @@ __mulsf3:
   fmove.s 24(%sp), %fp0
   fmove.l %d0, %fpsr
   adda.l #32, %sp
+  .cfi_adjust_cfa_offset -32
   rts
+  .cfi_endproc
 .size __mulsf3, .-__mulsf3
 
 .text
 .globl __divsf3
 .type __divsf3,@function
 __divsf3:
+  .cfi_startproc simple
+  .cfi_return_column 24
+  .cfi_def_cfa 15, 4
+  .cfi_offset 24, -4
   suba.l #32, %sp
+  .cfi_adjust_cfa_offset 32
   move.l 36(%sp), %d0
   andi.l #0x7f800000, %d0
   cmpi.l #0x7f800000, %d0
@@ -274,8 +306,10 @@ __divsf3:
   fmove.s 24(%sp), %fp0
   fmove.l %d0, %fpsr
   adda.l #32, %sp
+  .cfi_adjust_cfa_offset -32
   rts
 .Ldivf_special:
+  .cfi_adjust_cfa_offset 32
   fmove.s 36(%sp), %fp0
   fmove.s 40(%sp), %fp1
   fdiv.x %fp1, %fp0
@@ -284,7 +318,9 @@ __divsf3:
   fmove.s 24(%sp), %fp0
   fmove.l %d0, %fpsr
   adda.l #32, %sp
+  .cfi_adjust_cfa_offset -32
   rts
+  .cfi_endproc
 .size __divsf3, .-__divsf3
 
 .section .note.GNU-stack,"",@progbits
