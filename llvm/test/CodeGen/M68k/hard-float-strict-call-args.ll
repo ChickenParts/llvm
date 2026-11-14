@@ -1,5 +1,10 @@
 ; RUN: llc -O0 -mtriple=m68k-linux-gnu -mcpu=M68040 -mattr=+hard-float-abi < %s | FileCheck %s
 ; RUN: llc -O2 -mtriple=m68k-linux-gnu -mcpu=M68040 -mattr=+hard-float-abi < %s | FileCheck %s
+; RUN: llc -mtriple=m68k-next-nextstep -mcpu=M68040 -mattr=+native-fpu < %s | FileCheck %s --check-prefix=CONTROL
+; RUN: llc -mtriple=m68k-linux-gnu -mcpu=M68040 -mattr=-hard-float-abi < %s | FileCheck %s --check-prefix=CONTROL
+; CONTROL-NOT: __m68k_strict_
+; CONTROL-LABEL: {{_?}}strict_result_argument:
+; CONTROL-NOT: __m68k_strict_
 
 declare double @llvm.experimental.constrained.fadd.f64(double, double, metadata, metadata)
 declare i32 @llvm.experimental.constrained.fptosi.i32.f32(float, metadata)
