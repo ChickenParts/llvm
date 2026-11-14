@@ -519,6 +519,19 @@ static bool prepareStrictRawOperations(Function &F, const M68kSubtarget &STI) {
     for (Candidate &C : Candidates) {
       if (!C.Active)
         continue;
+      // A terminal floating result is not necessarily an input to another
+      // candidate, so validate its users as well as the input graph.
+      Value *Result = C.Operation;
+      if (Result->getType()->isFloatingPointTy() &&
+          llvm::any_of(Result->users(), [&](User *U) {
+            return !Nodes.contains(U) && !isRawBitCopy(Result, U) &&
+                   !isRawResultReturn(Result, U) &&
+                   !Operations.contains(dyn_cast<Instruction>(U));
+          })) {
+        C.Active = false;
+        Pruned = true;
+        continue;
+      }
       for (Value *V : C.Graph) {
         if (isa<Constant>(V))
           continue;

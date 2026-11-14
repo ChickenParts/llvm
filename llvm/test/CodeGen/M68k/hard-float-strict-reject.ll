@@ -1,4 +1,6 @@
 ; RUN: split-file %s %t
+; RUN: not llc -mtriple=m68k-linux-gnu -mcpu=M68040 -mattr=+hard-float-abi < %t/result_escape.ll 2>&1 | FileCheck %s --check-prefix=ERR
+; RUN: not llc -mtriple=m68k-linux-gnu -mcpu=M68040 -mattr=+hard-float-abi < %t/result_volatile.ll 2>&1 | FileCheck %s --check-prefix=ERR
 ; RUN: not llc -mtriple=m68k-linux-gnu -mcpu=M68040 -mattr=+hard-float-abi < %t/mixed_uses.ll 2>&1 | FileCheck %s --check-prefix=ERR
 ; RUN: not llc -mtriple=m68k-linux-gnu -mcpu=M68040 -mattr=+hard-float-abi < %t/selected_mixed.ll 2>&1 | FileCheck %s --check-prefix=ERR
 ; RUN: not llc -mtriple=m68k-linux-gnu -mcpu=M68040 -mattr=+hard-float-abi < %t/volatile_double_fallback.ll 2>&1 | FileCheck %s --check-prefix=ERR
@@ -143,4 +145,21 @@ define i32 @prune_shared_component(double %a, double %b, double %c, i1 %pick) st
   %sum = add i32 %x, %pz
   %result = add i32 %sum, %qz
   ret i32 %result
+}
+
+;--- result_escape.ll
+declare double @llvm.experimental.constrained.fadd.f64(double, double, metadata, metadata)
+declare void @consume_double(double)
+define void @result_escape(double %a, double %b) strictfp {
+  %r = call double @llvm.experimental.constrained.fadd.f64(double %a, double %b, metadata !"round.dynamic", metadata !"fpexcept.strict")
+  call void @consume_double(double %r)
+  ret void
+}
+
+;--- result_volatile.ll
+declare double @llvm.experimental.constrained.fadd.f64(double, double, metadata, metadata)
+define void @result_volatile(double %a, double %b, ptr %out) strictfp {
+  %r = call double @llvm.experimental.constrained.fadd.f64(double %a, double %b, metadata !"round.dynamic", metadata !"fpexcept.strict")
+  store volatile double %r, ptr %out
+  ret void
 }
