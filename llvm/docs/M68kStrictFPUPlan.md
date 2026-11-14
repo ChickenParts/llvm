@@ -447,7 +447,7 @@ about arbitrary invalid FP0 encodings or physical trap delivery.
   vectors, native undefined-behavior checks and source-built target runtime.
 - [x] Exercise raw sNaN/QNaN/finite returns, callee-side-effect counts, changing
   FPCR after the call, loops, pressure and intervening calls in headless guests.
-- [ ] Review and qualify privately before rebasing into metachicken and
+- [x] Review and qualify privately before rebasing into metachicken and
   incrementally rebuilding the shared compiler/runtime and deployed fixtures.
 
 Call-produced raw values remain outside the quiet-only direct-return guard.
@@ -469,3 +469,11 @@ explicit attribute intact. This scopes the fix to prepared native-FPU IR;
 unprepared raw bitcode still requires its own target configuration. Full and
 ThinLTO now link and execute the call-result fixtures without consumer flags
 that mask the lost configuration.
+
+Deployed qualification at `fc0c8d0309d9` passed 1,030 maintained regressions,
+the eighteen-instance Ninja runtime graph and eighteen driver runtime queries,
+and all 49 fresh shared-toolchain guest checks. Four guests were reaped. The
+source-built hard-float archive contains 79 function FDEs across fourteen
+relevant members, including the new integer-only result decoder. The broader
+FENV_ACCESS, unsupported call forms, enabled exception delivery and physical
+FPSP acceptance gates remain open; this slice does not enable them.
