@@ -1074,7 +1074,24 @@ static bool prepareStrictRawOperations(Function &F, const M68kSubtarget &STI) {
 }
 
 static bool prepareM68kFPFunction(Function &F, const M68kSubtarget &STI) {
-  bool Changed = processFunction(F, STI);
+  bool Changed = false;
+  // Clang's LLVM-IR input path can supply subtarget defaults only through the
+  // live target machine. Persist them before native-FPU preparation: its IR
+  // (including explicit FP register constraints) may next be lowered by LTO
+  // with a different target machine. Ordinary FP producers need the same ABI
+  // even when they have no operations for this pass to rewrite. Fill the two
+  // defaults independently; explicit per-function settings remain authoritative.
+  if (!F.isDeclaration() && STI.usesNativeFPU()) {
+    if (!F.hasFnAttribute("target-cpu")) {
+      F.addFnAttr("target-cpu", STI.getCPU());
+      Changed = true;
+    }
+    if (!F.hasFnAttribute("target-features")) {
+      F.addFnAttr("target-features", STI.getFeatureString());
+      Changed = true;
+    }
+  }
+  Changed |= processFunction(F, STI);
   Changed |= prepareStrictRawOperations(F, STI);
   Changed |= prepareIntToFP(F, STI);
   if (STI.usesHardFloatABI())
