@@ -24,13 +24,15 @@ On 68040 and later, Linux hard-float code uses native single- and double-
 precision addition, subtraction, square root (when math errno is not required),
 ordered and unordered comparisons and branches, 32-bit integer conversions,
 and float/double width conversion. The float-to-integer lowering applies to
-ordinary non-strict conversions. The private strict implementation supports
-raw-bit graphs for selected operations and rejects unsupported constrained
-operations and graphs. Its compiler and runtime require integrated validation;
-see `M68kStrictFPUPlan.md`. Frontend `FENV_ACCESS` remains disabled. Enabled
-traps, handler-visible exception details, and physical hardware remain
-unqualified. Selecting the ABI does not by itself install matching runtime
-libraries.
+ordinary non-strict conversions. The strict implementation supports raw-bit
+graphs for selected operations and rejects unsupported constrained operations
+and graphs. A private integrated compiler and source-built runtime were tested
+with the M68k CodeGen and MC suites, Linux hard- and soft-float guests, and
+full and thin LTO status controls. These tests cover disabled-trap behavior;
+they do not establish support for every constrained graph. See
+`M68kStrictFPUPlan.md`. Frontend `FENV_ACCESS` remains disabled. Enabled traps,
+handler-visible exception details, and physical hardware remain unqualified.
+Selecting the ABI does not by itself install matching runtime libraries.
 
 An unconditional forced-precision multiply followed by a typed store is not
 enough to implement IEEE multiplication: a subnormal result can be rounded

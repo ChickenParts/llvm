@@ -3,6 +3,11 @@
 > Execute each slice with a failing regression, independent guest controls,
 > a reviewable commit and a push. This plan tracks Linux hard-float only.
 
+The slice checklists below preserve the original development and release
+gates. Later paragraphs record implemented subsets and private integration
+checks; an unchecked item does not mean that none of its constituent tests
+has run. Enabled traps and physical FPSP qualification remain open.
+
 **Goal:** Preserve constrained rounding, accrued status and exception order
 for f32/f64 operations without changing the NeXT or soft ABI.
 
@@ -370,16 +375,16 @@ diagnosed.
 
 ## Release gates
 
-The private validation lit site configuration must keep `llvm_obj_root` at
-`/mnt/build/llvm/issue292-validation/lit-exec`, so generated test `Output` files
-do not land in the shared compiler build or the source tree (the validation
-test directory links to source). Preserve this override when regenerating the
-site configuration.
+Each private validation lit site configuration must keep `llvm_obj_root` in
+its own private lit-exec directory, so generated test `Output` files do not
+land in the shared compiler build or the source tree. Preserve this override
+when regenerating the site configuration.
 
 Enable Clang FENV_ACCESS only after every reachable constrained operation has
 correct sequencing, raw movement and rounding. Independently test a real
 68040 with an OS unsupported-data/FPSP handler and enabled exception delivery;
 QEMU accrued flags and a platform whose direct SIGFPE control fails do not
-qualify that behavior. Run the canonical fourteen-to-sixteen builtin target
-reconfiguration and Ninja build in a coordinated integration candidate, then
-validate staged hard and soft consumers before updating the shared toolchain.
+qualify that behavior. The canonical shared build has an eighteen-instance
+runtime graph. Validate that graph and staged hard and soft consumers in a
+coordinated integration candidate before updating the shared toolchain; the
+private strict qualification rebuilt the four Linux M68k tiers separately.
