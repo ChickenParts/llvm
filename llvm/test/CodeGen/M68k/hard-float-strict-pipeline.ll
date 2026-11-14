@@ -1,5 +1,6 @@
 ; RUN: clang -target m68k-linux-gnu -mcpu=M68040 -mhard-float -O2 -S -emit-llvm -x ir %s -o - | FileCheck %s
 ; RUN: clang -target m68k-linux-gnu -mcpu=M68040 -mhard-float -O2 -flto -S -emit-llvm -x ir %s -o - | FileCheck %s
+; RUN: clang -target m68k-linux-gnu -mcpu=M68040 -mhard-float -O2 -S -x ir %s -o - | FileCheck %s --check-prefix=ASM
 ; RUN: llvm-as %s -o %t.bc
 ; RUN: ld.lld -m m68kchickenos -r --lto-O2 --save-temps %t.bc -o %t.o
 ; RUN: llvm-dis %t.o.0.4.opt.bc -o - | FileCheck %s
@@ -28,5 +29,28 @@ define i32 @atomic_input(ptr %p, ptr %out) strictfp #0 {
   %x = load atomic float, ptr %p seq_cst, align 4
   store atomic float %x, ptr %out seq_cst, align 4
   %r = call i32 @llvm.experimental.constrained.fptosi.i32.f32(float %x, metadata !"fpexcept.strict")
+  ret i32 %r
+}
+
+define i32 @selected(i1 %cond, float %a, float %b) strictfp #0 {
+; ASM-LABEL: selected:
+; ASM-NOT: fmove
+; ASM: jsr {{.*}}__m68k_strict_fixsfsi_bits
+; ASM-NOT: fmove
+; ASM: rts
+  %x = select i1 %cond, float %a, float %b
+  %r = call i32 @llvm.experimental.constrained.fptosi.i32.f32(float %x, metadata !"fpexcept.strict")
+  ret i32 %r
+}
+
+declare i32 @llvm.experimental.constrained.fptosi.i32.f64(double, metadata)
+define i32 @selected_double(i1 %cond, double %a, double %b) strictfp #0 {
+; ASM-LABEL: selected_double:
+; ASM-NOT: fmove
+; ASM: jsr {{.*}}__m68k_strict_fixdfsi_bits
+; ASM-NOT: fmove
+; ASM: rts
+  %x = select i1 %cond, double %a, double %b
+  %r = call i32 @llvm.experimental.constrained.fptosi.i32.f64(double %x, metadata !"fpexcept.strict")
   ret i32 %r
 }

@@ -608,6 +608,26 @@ static bool prepareStrictRawOperations(Function &F, const M68kSubtarget &STI) {
     if (isa<Argument, Constant>(V)) {
       IRBuilder<> B(&*F.getEntryBlock().getFirstInsertionPt());
       Raw = B.CreateBitCast(V, IntTy);
+      if (isa<Argument>(V)) {
+        // Prevent the optimizer from folding integer selects back into FP
+        // selects. An FP transfer of a signaling NaN would signal early.
+        // Empty tied data-register asm keeps each word unchanged and makes
+        // its integer representation opaque to subsequent IR combines.
+        Type *I32 = B.getInt32Ty();
+        FunctionType *FT = FunctionType::get(I32, {I32}, false);
+        InlineAsm *Identity = InlineAsm::get(FT, "", "=d,0", true);
+        auto KeepInteger = [&](Value *Word) {
+          return B.CreateCall(Identity, {Word});
+        };
+        if (IntTy->isIntegerTy(32)) {
+          Raw = KeepInteger(Raw);
+        } else {
+          Value *High = KeepInteger(B.CreateTrunc(B.CreateLShr(Raw, 32), I32));
+          Value *Low = KeepInteger(B.CreateTrunc(Raw, I32));
+          Raw = B.CreateOr(B.CreateShl(B.CreateZExt(High, IntTy), 32),
+                           B.CreateZExt(Low, IntTy));
+        }
+      }
     } else if (auto *Cast = dyn_cast<BitCastInst>(V)) {
       Raw = Cast->getOperand(0);
     } else if (auto *Load = dyn_cast<LoadInst>(V)) {
