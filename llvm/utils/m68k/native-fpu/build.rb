@@ -31,7 +31,7 @@ File.write(File.join(out, 'build.ninja'), <<~NINJA)
     command = $cc $flags --ld-path=$ld -shared -fPIC -nostdlib -Wl,-m,m68kchickenos -Wl,-soname,lib292mul.so $in -o $out
   rule link
     command = $cc $flags --ld-path=$ld -Wl,-m,m68kchickenos -nostdlib -no-pie -Wl,--dynamic-linker,/lib/ld.so -Wl,-rpath,/usr/lib #{crt1} $in -L$libcdir -Wl,-rpath-link,$libcdir -lc -o $out
-#{builtins ? "build strict-int-double-vectors.h: gen_vectors #{src}/strict-int-double-oracle.rb\nbuild strict-int-double.o: cc_vectors #{src}/strict-int-double.c | strict-int-double-vectors.h\nbuild strict-int-double-ir.o: cc #{src}/strict-int-double.ll\nbuild strict-int-double-observe.o: cc #{src}/strict-int-double-observe.S\nbuild strict-int-double: link strict-int-double.o strict-int-double-ir.o strict-int-double-observe.o #{builtins}\ndefault strict-int-double" : ''}
+  #{builtins ? "build strict-int-double-vectors.h: gen_vectors #{src}/strict-int-double-oracle.rb\nbuild strict-int-double.o: cc_vectors #{src}/strict-int-double.c | strict-int-double-vectors.h\nbuild strict-int-double-ir.o: cc #{src}/strict-int-double.ll\nbuild strict-int-double-observe.o: cc #{src}/strict-int-double-observe.S\nbuild strict-int-double: link strict-int-double.o strict-int-double-ir.o strict-int-double-observe.o #{builtins}\ndefault strict-int-double" : ''}
   build ops.o: cc #{src}/ops.c
   build main.o: cc #{src}/main.c
   build oracle.o: cc #{src}/oracle.S
