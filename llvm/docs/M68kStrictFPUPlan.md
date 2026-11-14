@@ -408,7 +408,7 @@ strict preparation instead rejects the call user before reaching that path.
 - [x] Qualify result bits and FPSR at the callee entry, including selected and
   unselected signaling NaNs, two simultaneous FP arguments, repeated uses and
   ordinary FP return paths. Keep call-produced FP inputs outside this slice.
-- [ ] Run maintained compiler tests and fresh headless guest controls, review,
+- [x] Run maintained compiler tests and fresh headless guest controls, review,
   push and integrate by rebase, then rebuild shared tools incrementally and
   repeat deployed acceptance before publishing completion.
 
@@ -418,7 +418,9 @@ three soft controls and two programs each under full and thin LTO. Call graph
 ownership follows bitcast/select/PHI/freeze users as well as producers.
 Standalone i32/u32-to-f32 conversions use integer-returning helpers; the legacy
 ordinary-arithmetic fallback cannot bypass rejected call graphs. Call-produced
-FP values, unsupported call forms and the broader FENV/trap gates remain open.
+FP values were outside that slice; the following slice qualifies selected
+ordinary C call results. Unsupported call forms and broader FENV/trap gates
+remain open.
 
 ## Ordinary FP call results (2026-11-14)
 
@@ -438,15 +440,32 @@ preserves the callee's FPSR and does not add arithmetic exceptions. Correctly
 typed C ABI returns are the interoperability contract; this is not a promise
 about arbitrary invalid FP0 encodings or physical trap delivery.
 
-- [ ] Add failing direct/indirect/multiple-call/PHI result regressions.
-- [ ] Keep original producer calls and their attributes/side effects; replace
+- [x] Add failing direct/indirect/multiple-call/PHI result regressions.
+- [x] Keep original producer calls and their attributes/side effects; replace
   only supported FP uses. Never erase the producer with dead raw graph nodes.
-- [ ] Qualify the integer decoder with independent exact-integer/Rational
+- [x] Qualify the integer decoder with independent exact-integer/Rational
   vectors, native undefined-behavior checks and source-built target runtime.
-- [ ] Exercise raw sNaN/QNaN/finite returns, callee-side-effect counts, changing
+- [x] Exercise raw sNaN/QNaN/finite returns, callee-side-effect counts, changing
   FPCR after the call, loops, pressure and intervening calls in headless guests.
 - [ ] Review and qualify privately before rebasing into metachicken and
   incrementally rebuilding the shared compiler/runtime and deployed fixtures.
 
 Call-produced raw values remain outside the quiet-only direct-return guard.
 Invoke, musttail, operand bundles and other calling conventions are separate.
+
+Private qualification at `6ff80c09149a` passed 550 LLVM M68k CodeGen/MC and
+79 Clang CodeGen regressions, plus 49 headless guest checks: 34 maintained
+hard-float programs, four O0 controls, three soft-float controls and four each
+under full and ThinLTO. The decoder passed 3,280 independently computed exact
+vectors both under native undefined-behavior checks and in the guest. Source
+CFI verification covered 32 assembly functions, 703 reachable instruction PCs
+and 46 C helper functions. All four qualification guests were reaped.
+
+The LTO checks exposed #314: native-FPU preparation must retain effective
+per-function CPU/features when Clang processes LLVM IR whose settings exist
+only in its live target machine. Preserve missing attributes independently
+for native-FPU definitions, including ordinary producers, while leaving every
+explicit attribute intact. This scopes the fix to prepared native-FPU IR;
+unprepared raw bitcode still requires its own target configuration. Full and
+ThinLTO now link and execute the call-result fixtures without consumer flags
+that mask the lost configuration.
