@@ -8,7 +8,17 @@
 ; RUN: not llc -mtriple=m68k-linux-gnu -mcpu=M68040 -mattr=+hard-float-abi < %t/twice_result.ll 2>&1 | FileCheck %s
 ; RUN: not llc -mtriple=m68k-linux-gnu -mcpu=M68040 -mattr=+hard-float-abi < %t/bundled_result.ll 2>&1 | FileCheck %s
 ; RUN: not llc -mtriple=m68k-linux-gnu -mcpu=M68040 -mattr=+hard-float-abi < %t/vector_result.ll 2>&1 | FileCheck %s
+; RUN: not llc -mtriple=m68k-linux-gnu -mcpu=M68040 -mattr=+hard-float-abi < %t/double_fast_argument.ll 2>&1 | FileCheck %s
 ; CHECK: M68k hard-float cannot safely lower constrained operation
+
+;--- double_fast_argument.ll
+declare fastcc void @consumer(double)
+declare double @llvm.experimental.constrained.uitofp.f64.i32(i32, metadata, metadata)
+define void @double_fast_argument(i32 %x) strictfp {
+  %f = call double @llvm.experimental.constrained.uitofp.f64.i32(i32 %x, metadata !"round.dynamic", metadata !"fpexcept.strict")
+  call fastcc void @consumer(double %f)
+  ret void
+}
 
 ;--- extra_arithmetic.ll
 declare void @consumer(float, float)

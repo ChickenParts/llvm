@@ -477,3 +477,27 @@ source-built hard-float archive contains 79 function FDEs across fourteen
 relevant members, including the new integer-only result decoder. The broader
 FENV_ACCESS, unsupported call forms, enabled exception delivery and physical
 FPSP acceptance gates remain open; this slice does not enable them.
+
+## Integer-to-binary64 raw graphs (2026-11-14)
+
+Extend the existing integer-backed strict-conversion design to signed and
+unsigned i32-to-binary64 roots. Every input is exact in binary64 regardless
+of rounding mode or FPCR precision. Integer-returning runtime helpers construct
+the result bits, clear current exception status, preserve accrued flags and
+quotient, and set the result condition codes. Reuse the existing graph ownership,
+integer SSA transport, strict consumers and qualified quiet ABI return path.
+Keep the existing standalone fallback for ordinary arithmetic, but never use it
+to bypass rejection of an unsupported C call graph. No frontend mode, hard-float
+ABI change or archived consumer source change is required.
+
+- [ ] Add failing direct/store/call/select/PHI/strict-consumer compiler tests
+  and a rejected non-C double-call control.
+- [ ] Extend graph roots and integer helper emission to binary64; construct
+  exact bits without host FP math, keeping original operation sequencing.
+- [ ] Check signed/unsigned boundary and deterministic random inputs against
+  exact Ruby integer vectors and native undefined-behavior instrumentation.
+- [ ] Exercise graph result bits, before/after FPSR, FPCR precision/modes,
+  original call counts, loops, unused conversions and direct returns in guests
+  at O0/O2 and full/ThinLTO.
+- [ ] Review and privately qualify; push/rebase into metachicken, incrementally
+  update the eighteen-runtime shared toolchain and repeat deployed acceptance.

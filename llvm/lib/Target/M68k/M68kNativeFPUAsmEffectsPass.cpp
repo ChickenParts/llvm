@@ -279,7 +279,7 @@ static bool processFunction(Function &F, const M68kSubtarget &STI) {
 
 static bool isStrictIntToRawFloat(const ConstrainedFPIntrinsic *FP) {
   if (!FP || FP->getExceptionBehavior() != fp::ExceptionBehavior::ebStrict ||
-      !FP->getType()->isFloatTy() ||
+      !(FP->getType()->isFloatTy() || FP->getType()->isDoubleTy()) ||
       !FP->getArgOperand(0)->getType()->isIntegerTy(32))
     return false;
   Intrinsic::ID ID = FP->getIntrinsicID();
@@ -373,7 +373,7 @@ static bool prepareIntToFP(Function &F, const M68kSubtarget &STI) {
         continue;
       // A rejected raw call graph must diagnose instead of falling back to
       // an FP-returning conversion and typed argument stores.
-      if (FP->getType()->isFloatTy() && reachesOrdinaryFPCall(FP))
+      if (reachesOrdinaryFPCall(FP))
         continue;
       Work.push_back(FP);
     }
@@ -811,13 +811,21 @@ static bool prepareStrictRawOperations(Function &F, const M68kSubtarget &STI) {
     Type *I32 = B.getInt32Ty();
     Intrinsic::ID ID = FP->getIntrinsicID();
     if (isStrictIntToRawFloat(FP)) {
+      bool Signed = ID == Intrinsic::experimental_constrained_sitofp;
+      if (FP->getType()->isDoubleTy()) {
+        FunctionCallee Callee = F.getParent()->getOrInsertFunction(
+            Signed ? "__m68k_strict_floatsidf_raw"
+                   : "__m68k_strict_floatunsidf_raw",
+            B.getInt64Ty(), I32);
+        RawValues[FP] = B.CreateCall(Callee, {FP->getArgOperand(0)});
+        return RawValues[FP];
+      }
       RoundingMode Mode = *FP->getRoundingMode();
       Value *ModeValue = B.getInt32(
           Mode == RoundingMode::Dynamic ? 5 : static_cast<unsigned>(Mode));
       FunctionCallee Callee = F.getParent()->getOrInsertFunction(
-          ID == Intrinsic::experimental_constrained_sitofp
-              ? "__m68k_strict_floatsisf_raw"
-              : "__m68k_strict_floatunsisf_raw",
+          Signed ? "__m68k_strict_floatsisf_raw"
+                 : "__m68k_strict_floatunsisf_raw",
           I32, I32, I32);
       RawValues[FP] = B.CreateCall(Callee, {FP->getArgOperand(0), ModeValue});
       return RawValues[FP];
