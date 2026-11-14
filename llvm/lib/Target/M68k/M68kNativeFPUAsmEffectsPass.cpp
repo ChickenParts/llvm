@@ -9,6 +9,7 @@
 #include "M68k.h"
 #include "M68kSubtarget.h"
 #include "M68kTargetMachine.h"
+#include "llvm/ADT/DenseMap.h"
 #include "llvm/ADT/SmallVector.h"
 #include "llvm/ADT/STLExtras.h"
 #include "llvm/ADT/StringExtras.h"
@@ -16,10 +17,13 @@
 #include "llvm/IR/BasicBlock.h"
 #include "llvm/IR/Function.h"
 #include "llvm/IR/InlineAsm.h"
+#include "llvm/IR/IRBuilder.h"
+#include "llvm/IR/IntrinsicInst.h"
 #include "llvm/IR/PassManager.h"
 #include "llvm/Pass.h"
 #include "llvm/Passes/PassBuilder.h"
 #include "llvm/PassRegistry.h"
+#include "llvm/Support/ErrorHandling.h"
 #include "llvm/Support/raw_ostream.h"
 #include <optional>
 #include <utility>
@@ -273,6 +277,592 @@ static bool processFunction(Function &F, const M68kSubtarget &STI) {
   return Changed;
 }
 
+static bool isStrictIntToRawFloat(const ConstrainedFPIntrinsic *FP) {
+  if (!FP || FP->getExceptionBehavior() != fp::ExceptionBehavior::ebStrict ||
+      !FP->getType()->isFloatTy() ||
+      !FP->getArgOperand(0)->getType()->isIntegerTy(32))
+    return false;
+  Intrinsic::ID ID = FP->getIntrinsicID();
+  auto Mode = FP->getRoundingMode();
+  return (ID == Intrinsic::experimental_constrained_sitofp ||
+          ID == Intrinsic::experimental_constrained_uitofp) &&
+         Mode && *Mode != RoundingMode::Invalid;
+}
+
+static bool isStrictRawOperation(const ConstrainedFPIntrinsic *FP) {
+  if (!FP || FP->getExceptionBehavior() != fp::ExceptionBehavior::ebStrict)
+    return false;
+  if (isStrictIntToRawFloat(FP))
+    return true;
+  Intrinsic::ID ID = FP->getIntrinsicID();
+  Type *Input = FP->getArgOperand(0)->getType();
+  if (isa<ConstrainedFPCmpIntrinsic>(FP))
+    return Input->isFloatTy() || Input->isDoubleTy();
+  if (ID == Intrinsic::experimental_constrained_fadd ||
+      ID == Intrinsic::experimental_constrained_fsub ||
+      ID == Intrinsic::experimental_constrained_fmul ||
+      ID == Intrinsic::experimental_constrained_fdiv) {
+    auto Mode = FP->getRoundingMode();
+    return (Input->isFloatTy() || Input->isDoubleTy()) && Mode &&
+           *Mode != RoundingMode::Invalid;
+  }
+  if (ID == Intrinsic::experimental_constrained_sqrt) {
+    auto Mode = FP->getRoundingMode();
+    return (Input->isFloatTy() || Input->isDoubleTy()) && Mode &&
+           *Mode != RoundingMode::Invalid;
+  }
+  if (ID == Intrinsic::experimental_constrained_fpext)
+    return Input->isFloatTy() && FP->getType()->isDoubleTy();
+  if (ID == Intrinsic::experimental_constrained_fptrunc) {
+    auto Mode = FP->getRoundingMode();
+    return Input->isDoubleTy() && FP->getType()->isFloatTy() && Mode &&
+           *Mode != RoundingMode::Invalid;
+  }
+  return (ID == Intrinsic::experimental_constrained_fptosi ||
+          ID == Intrinsic::experimental_constrained_fptoui) &&
+         FP->getType()->isIntegerTy(32) &&
+         (Input->isFloatTy() || Input->isDoubleTy());
+}
+
+// Capture integer conversion rounding and sequencing before SelectionDAG.
+static bool prepareIntToFP(Function &F, const M68kSubtarget &STI) {
+  static_assert(static_cast<int>(RoundingMode::TowardZero) == 0 &&
+                    static_cast<int>(RoundingMode::NearestTiesToEven) == 1 &&
+                    static_cast<int>(RoundingMode::TowardPositive) == 2 &&
+                    static_cast<int>(RoundingMode::TowardNegative) == 3 &&
+                    static_cast<int>(RoundingMode::NearestTiesToAway) == 4,
+                "M68k static-rounding runtime mode values must match LLVM");
+  if (!STI.usesHardFloatABI())
+    return false;
+  SmallVector<ConstrainedFPIntrinsic *, 4> Work;
+  for (BasicBlock &BB : F)
+    for (Instruction &I : BB) {
+      auto *FP = dyn_cast<ConstrainedFPIntrinsic>(&I);
+      if (!FP ||
+          (FP->getIntrinsicID() != Intrinsic::experimental_constrained_sitofp &&
+           FP->getIntrinsicID() !=
+               Intrinsic::experimental_constrained_uitofp) ||
+          !(FP->getType()->isFloatTy() || FP->getType()->isDoubleTy()) ||
+          !FP->getArgOperand(0)->getType()->isIntegerTy(32) ||
+          FP->getExceptionBehavior() != fp::ExceptionBehavior::ebStrict)
+        continue;
+      auto Mode = FP->getRoundingMode();
+      if (!Mode || *Mode == RoundingMode::Invalid)
+        continue;
+      Work.push_back(FP);
+    }
+  for (ConstrainedFPIntrinsic *FP : Work) {
+    IRBuilder<> B(FP);
+    bool Signed = FP->getIntrinsicID() ==
+                  Intrinsic::experimental_constrained_sitofp;
+    bool Double = FP->getType()->isDoubleTy();
+    RoundingMode Mode = *FP->getRoundingMode();
+    bool StaticFloat = !Double && Mode != RoundingMode::Dynamic;
+    const char *Name = Double ? (Signed ? "__m68k_strict_floatsidf"
+                                       : "__m68k_strict_floatunsidf")
+                       : StaticFloat ? (Signed ? "__m68k_strict_floatsisf_mode"
+                                               : "__m68k_strict_floatunsisf_mode")
+                                     : (Signed ? "__m68k_strict_floatsisf"
+                                               : "__m68k_strict_floatunsisf");
+    SmallVector<Type *, 2> Types(StaticFloat ? 2 : 1, B.getInt32Ty());
+    FunctionType *FT = FunctionType::get(FP->getType(), Types, false);
+    FunctionCallee Callee = F.getParent()->getOrInsertFunction(Name, FT);
+    SmallVector<Value *, 2> Args{FP->getArgOperand(0)};
+    if (StaticFloat)
+      Args.push_back(B.getInt32(static_cast<int>(Mode)));
+    CallInst *Call = B.CreateCall(Callee, Args);
+    FP->replaceAllUsesWith(Call);
+    FP->eraseFromParent();
+  }
+  return !Work.empty();
+}
+
+// Collect only bit-preserving FP dataflow. A placeholder in Seen permits PHI
+// cycles; calls, arithmetic and memory accesses with observable read behavior
+// need separate treatment.
+static bool collectRawFPGraph(Value *V, SmallPtrSetImpl<Value *> &Seen) {
+  if (!Seen.insert(V).second)
+    return true;
+  if (isa<Argument, ConstantFP, UndefValue, PoisonValue>(V))
+    return true;
+  if (auto *FP = dyn_cast<ConstrainedFPIntrinsic>(V)) {
+    if (!isStrictRawOperation(FP) ||
+        !(FP->getType()->isFloatTy() || FP->getType()->isDoubleTy()))
+      return false;
+    if (isStrictIntToRawFloat(FP))
+      return true;
+    if (!collectRawFPGraph(FP->getArgOperand(0), Seen))
+      return false;
+    return FP->getNonMetadataArgCount() == 1 ||
+           (FP->getNonMetadataArgCount() == 2 &&
+            collectRawFPGraph(FP->getArgOperand(1), Seen));
+  }
+  if (auto *Cast = dyn_cast<BitCastInst>(V)) {
+    Value *Input = Cast->getOperand(0);
+    return Input->getType()->isIntegerTy();
+  }
+  if (auto *Load = dyn_cast<LoadInst>(V))
+    return !Load->isAtomic() &&
+           (!Load->isVolatile() ||
+            (Load->getType()->isFloatTy() && Load->getAlign() >= Align(4)));
+  if (auto *Select = dyn_cast<SelectInst>(V))
+    return collectRawFPGraph(Select->getTrueValue(), Seen) &&
+           collectRawFPGraph(Select->getFalseValue(), Seen);
+  if (auto *Freeze = dyn_cast<FreezeInst>(V))
+    return collectRawFPGraph(Freeze->getOperand(0), Seen);
+  if (auto *Phi = dyn_cast<PHINode>(V))
+    return llvm::all_of(Phi->incoming_values(), [&](Value *Incoming) {
+      return collectRawFPGraph(Incoming, Seen);
+    });
+  return false;
+}
+
+static bool isRawBitCopy(Value *V, User *U) {
+  if (auto *Cast = dyn_cast<BitCastInst>(U))
+    return Cast->getOperand(0) == V &&
+           Cast->getType()->isIntegerTy(V->getType()->getPrimitiveSizeInBits());
+  if (auto *Store = dyn_cast<StoreInst>(U))
+    return Store->getValueOperand() == V && !Store->isAtomic() &&
+           (!Store->isVolatile() ||
+            (V->getType()->isFloatTy() && Store->getAlign() >= Align(4)));
+  return false;
+}
+
+static bool isQuietRawResult(Value *V, SmallPtrSetImpl<Value *> &Seen) {
+  if (!Seen.insert(V).second)
+    return true;
+  if (auto *FP = dyn_cast<ConstrainedFPIntrinsic>(V))
+    return isStrictRawOperation(FP) &&
+           (FP->getType()->isFloatTy() || FP->getType()->isDoubleTy());
+  if (auto *Select = dyn_cast<SelectInst>(V))
+    return isQuietRawResult(Select->getTrueValue(), Seen) &&
+           isQuietRawResult(Select->getFalseValue(), Seen);
+  if (auto *Phi = dyn_cast<PHINode>(V))
+    return llvm::all_of(Phi->incoming_values(), [&](Value *Incoming) {
+      return isQuietRawResult(Incoming, Seen);
+    });
+  return false;
+}
+
+static bool isRawResultReturn(Value *V, User *U) {
+  auto *Ret = dyn_cast<ReturnInst>(U);
+  if (!Ret || Ret->getReturnValue() != V ||
+      !(V->getType()->isFloatTy() || V->getType()->isDoubleTy()))
+    return false;
+  SmallPtrSet<Value *, 8> Seen;
+  return isQuietRawResult(V, Seen);
+}
+
+// Loading an sNaN into an FPU register can signal and quiet it before the
+// conversion. Keep eligible values as integer bits from their original source.
+static bool prepareStrictRawOperations(Function &F, const M68kSubtarget &STI) {
+  if (!STI.usesHardFloatABI())
+    return false;
+  struct Candidate {
+    ConstrainedFPIntrinsic *Operation;
+    SmallVector<Value *, 16> Graph;
+    bool Active = true;
+  };
+  SmallVector<Candidate, 4> Candidates;
+  SmallVector<ConstrainedFPIntrinsic *, 4> Work;
+  SmallPtrSet<Instruction *, 16> OriginalNodes;
+  SmallPtrSet<Instruction *, 16> Copies;
+  for (BasicBlock &BB : F)
+    for (Instruction &I : BB) {
+      auto *FP = dyn_cast<ConstrainedFPIntrinsic>(&I);
+      if (!isStrictRawOperation(FP))
+        continue;
+      if (isStrictIntToRawFloat(FP))
+        continue;
+      Value *Input = FP->getArgOperand(0);
+      SmallPtrSet<Value *, 16> Graph;
+      if (!collectRawFPGraph(Input, Graph))
+        continue;
+      if (FP->getNonMetadataArgCount() == 2) {
+        Value *Right = FP->getArgOperand(1);
+        if (!collectRawFPGraph(Right, Graph))
+          continue;
+      }
+      Candidate C{FP};
+      C.Graph.append(Graph.begin(), Graph.end());
+      Candidates.push_back(std::move(C));
+    }
+
+  // Add integer conversions only when reached from a strict consumer. This
+  // includes paths through selects and PHIs while leaving standalone integer
+  // conversions to the existing FP-returning helper path.
+  SmallPtrSet<ConstrainedFPIntrinsic *, 4> IntProducers;
+  for (const Candidate &C : Candidates)
+    for (Value *V : C.Graph)
+      if (auto *FP = dyn_cast<ConstrainedFPIntrinsic>(V))
+        if (isStrictIntToRawFloat(FP))
+          IntProducers.insert(FP);
+  for (ConstrainedFPIntrinsic *FP : IntProducers) {
+    Candidate C{FP};
+    C.Graph.push_back(FP);
+    Candidates.push_back(std::move(C));
+  }
+
+  // A shared graph is safe only if every strict operation that consumes it is
+  // also rewritten. Prune candidates to a fixpoint: rejecting one operation
+  // may make another operation's previously supported use unsafe.
+  bool Pruned;
+  do {
+    SmallPtrSet<Value *, 32> Nodes;
+    SmallPtrSet<Instruction *, 16> Operations;
+    for (const Candidate &C : Candidates)
+      if (C.Active) {
+        Nodes.insert(C.Graph.begin(), C.Graph.end());
+        Operations.insert(C.Operation);
+      }
+    Pruned = false;
+    for (Candidate &C : Candidates) {
+      if (!C.Active)
+        continue;
+      for (Value *V : C.Graph) {
+        if (isa<Constant>(V))
+          continue;
+        if (auto *Producer = dyn_cast<ConstrainedFPIntrinsic>(V)) {
+          if (!Operations.contains(Producer)) {
+            C.Active = false;
+            Pruned = true;
+            break;
+          }
+        }
+        bool Unsafe = llvm::any_of(V->users(), [&](User *U) {
+          return !Nodes.contains(U) && !isRawBitCopy(V, U) &&
+                 !isRawResultReturn(V, U) &&
+                 !Operations.contains(dyn_cast<Instruction>(U));
+        });
+        if (Unsafe) {
+          C.Active = false;
+          Pruned = true;
+          break;
+        }
+      }
+    }
+  } while (Pruned);
+
+  for (const Candidate &C : Candidates) {
+    if (!C.Active)
+      continue;
+    for (Value *V : C.Graph) {
+      if (auto *I = dyn_cast<Instruction>(V))
+        OriginalNodes.insert(I);
+      // Constants are module-uniqued and can have unrelated users in other
+      // functions; the graph only owns their use as an incoming value.
+      if (isa<Constant>(V))
+        continue;
+      for (User *U : V->users())
+        if (isRawBitCopy(V, U) || isRawResultReturn(V, U))
+          Copies.insert(cast<Instruction>(U));
+    }
+    Work.push_back(C.Operation);
+  }
+
+  DenseMap<Value *, Value *> RawValues;
+  SmallVector<std::pair<PHINode *, PHINode *>, 4> PendingPhis;
+  std::function<Value *(Value *)> RawBits;
+  std::function<Value *(ConstrainedFPIntrinsic *)> EmitRawOperation;
+  RawBits = [&](Value *V) -> Value * {
+    if (Value *Existing = RawValues.lookup(V))
+      return Existing;
+    if (auto *FP = dyn_cast<ConstrainedFPIntrinsic>(V))
+      return EmitRawOperation(FP);
+    Type *IntTy = V->getType()->isFloatTy() ? Type::getInt32Ty(F.getContext())
+                                            : Type::getInt64Ty(F.getContext());
+    if (auto *Phi = dyn_cast<PHINode>(V)) {
+      PHINode *Raw = PHINode::Create(IntTy, Phi->getNumIncomingValues(), "",
+                                     Phi->getIterator());
+      RawValues[V] = Raw;
+      PendingPhis.emplace_back(Phi, Raw);
+      return Raw;
+    }
+    Value *Raw;
+    if (isa<Argument, Constant>(V)) {
+      IRBuilder<> B(&*F.getEntryBlock().getFirstInsertionPt());
+      Raw = B.CreateBitCast(V, IntTy);
+    } else if (auto *Cast = dyn_cast<BitCastInst>(V)) {
+      Raw = Cast->getOperand(0);
+    } else if (auto *Load = dyn_cast<LoadInst>(V)) {
+      IRBuilder<> B(Load);
+      auto *RawLoad = B.CreateLoad(IntTy, Load->getPointerOperand());
+      RawLoad->setAlignment(Load->getAlign());
+      RawLoad->setVolatile(Load->isVolatile());
+      RawLoad->setDebugLoc(Load->getDebugLoc());
+      RawLoad->copyMetadata(
+          *Load, {LLVMContext::MD_tbaa, LLVMContext::MD_alias_scope,
+                  LLVMContext::MD_noalias, LLVMContext::MD_invariant_load,
+                  LLVMContext::MD_nontemporal, LLVMContext::MD_access_group});
+      Raw = RawLoad;
+    } else if (auto *Freeze = dyn_cast<FreezeInst>(V)) {
+      Value *Input = RawBits(Freeze->getOperand(0));
+      IRBuilder<> B(Freeze);
+      Raw = B.CreateFreeze(Input);
+    } else {
+      auto *Select = cast<SelectInst>(V);
+      Value *True = RawBits(Select->getTrueValue());
+      Value *False = RawBits(Select->getFalseValue());
+      IRBuilder<> B(Select);
+      Raw = B.CreateSelect(Select->getCondition(), True, False);
+    }
+    RawValues[V] = Raw;
+    return Raw;
+  };
+
+  EmitRawOperation = [&](ConstrainedFPIntrinsic *FP) -> Value * {
+    if (Value *Existing = RawValues.lookup(FP))
+      return Existing;
+    IRBuilder<> B(FP);
+    Type *I32 = B.getInt32Ty();
+    Intrinsic::ID ID = FP->getIntrinsicID();
+    if (isStrictIntToRawFloat(FP)) {
+      RoundingMode Mode = *FP->getRoundingMode();
+      Value *ModeValue = B.getInt32(
+          Mode == RoundingMode::Dynamic ? 5 : static_cast<unsigned>(Mode));
+      FunctionCallee Callee = F.getParent()->getOrInsertFunction(
+          ID == Intrinsic::experimental_constrained_sitofp
+              ? "__m68k_strict_floatsisf_raw"
+              : "__m68k_strict_floatunsisf_raw",
+          I32, I32, I32);
+      RawValues[FP] = B.CreateCall(Callee, {FP->getArgOperand(0), ModeValue});
+      return RawValues[FP];
+    }
+    Value *Left = RawBits(FP->getArgOperand(0));
+    if (ID == Intrinsic::experimental_constrained_fpext) {
+      FunctionCallee Callee = F.getParent()->getOrInsertFunction(
+          "__m68k_strict_extsfdf_raw", B.getInt64Ty(), I32);
+      RawValues[FP] = B.CreateCall(Callee, {Left});
+      return RawValues[FP];
+    }
+    RoundingMode Mode = *FP->getRoundingMode();
+    Value *ModeValue = B.getInt32(
+        Mode == RoundingMode::Dynamic ? 5 : static_cast<unsigned>(Mode));
+    bool IsDoubleInput = FP->getArgOperand(0)->getType()->isDoubleTy();
+    SmallVector<Value *, 6> Args;
+    auto AppendBits = [&](Value *Bits) {
+      if (IsDoubleInput) {
+        Args.push_back(B.CreateTrunc(B.CreateLShr(Bits, 32), I32));
+        Args.push_back(B.CreateTrunc(Bits, I32));
+      } else {
+        Args.push_back(Bits);
+      }
+    };
+    AppendBits(Left);
+    bool Binary = FP->getNonMetadataArgCount() == 2;
+    if (Binary)
+      AppendBits(RawBits(FP->getArgOperand(1)));
+    Args.push_back(ModeValue);
+    bool MulDiv = ID == Intrinsic::experimental_constrained_fmul ||
+                  ID == Intrinsic::experimental_constrained_fdiv;
+    if (Binary)
+      Args.push_back(
+          B.getInt32(ID == Intrinsic::experimental_constrained_fsub ||
+                     ID == Intrinsic::experimental_constrained_fdiv));
+    const char *Name = ID == Intrinsic::experimental_constrained_fptrunc
+                           ? "__m68k_strict_truncdfsf_raw"
+                       : ID == Intrinsic::experimental_constrained_sqrt
+                           ? (IsDoubleInput ? "__m68k_strict_sqrtdf_raw"
+                                            : "__m68k_strict_sqrtsf_raw")
+                       : MulDiv ? (IsDoubleInput ? "__m68k_strict_muldivdf_raw"
+                                                 : "__m68k_strict_muldivsf_raw")
+                                : (IsDoubleInput ? "__m68k_strict_adddf_raw"
+                                                 : "__m68k_strict_addsf_raw");
+    SmallVector<Type *, 6> ParamTypes(Args.size(), I32);
+    Type *ResultType = FP->getType()->isFloatTy() ? I32 : B.getInt64Ty();
+    FunctionType *FT = FunctionType::get(ResultType, ParamTypes, false);
+    FunctionCallee Callee = F.getParent()->getOrInsertFunction(Name, FT);
+    RawValues[FP] = B.CreateCall(Callee, Args);
+    return RawValues[FP];
+  };
+
+  for (ConstrainedFPIntrinsic *FP : Work) {
+    IRBuilder<> B(FP);
+    Type *I32 = B.getInt32Ty();
+    if (OriginalNodes.contains(FP)) {
+      RawBits(FP);
+      continue;
+    }
+    bool IsSigned =
+        FP->getIntrinsicID() == Intrinsic::experimental_constrained_fptosi;
+    Value *Replacement;
+    if (auto *Cmp = dyn_cast<ConstrainedFPCmpIntrinsic>(FP)) {
+      Value *Left = RawBits(Cmp->getArgOperand(0));
+      Value *Right = RawBits(Cmp->getArgOperand(1));
+      Value *Signaling = B.getInt32(Cmp->isSignaling());
+      CallInst *Call;
+      if (Cmp->getArgOperand(0)->getType()->isFloatTy()) {
+        FunctionCallee Callee = F.getParent()->getOrInsertFunction(
+            "__m68k_strict_cmpsf_bits", I32, I32, I32, I32);
+        Call = B.CreateCall(Callee, {Left, Right, Signaling});
+      } else {
+        Value *LH = B.CreateTrunc(B.CreateLShr(Left, 32), I32);
+        Value *LL = B.CreateTrunc(Left, I32);
+        Value *RH = B.CreateTrunc(B.CreateLShr(Right, 32), I32);
+        Value *RL = B.CreateTrunc(Right, I32);
+        FunctionCallee Callee = F.getParent()->getOrInsertFunction(
+            "__m68k_strict_cmpdf_bits", I32, I32, I32, I32, I32, I32);
+        Call = B.CreateCall(Callee, {LH, LL, RH, RL, Signaling});
+      }
+      static constexpr unsigned Masks[] = {0, 2, 4, 6, 1, 3, 5, 7,
+                                           8, 10, 12, 14, 9, 11, 13, 15};
+      Value *Match = B.CreateAnd(Call, B.getInt32(Masks[Cmp->getPredicate()]));
+      Replacement = B.CreateICmpNE(Match, B.getInt32(0));
+    } else if (FP->getIntrinsicID() == Intrinsic::experimental_constrained_fadd ||
+               FP->getIntrinsicID() == Intrinsic::experimental_constrained_fsub ||
+               FP->getIntrinsicID() == Intrinsic::experimental_constrained_fmul ||
+               FP->getIntrinsicID() == Intrinsic::experimental_constrained_fdiv) {
+      Value *Left = RawBits(FP->getArgOperand(0));
+      Value *Right = RawBits(FP->getArgOperand(1));
+      RoundingMode Mode = *FP->getRoundingMode();
+      unsigned ModeValue = Mode == RoundingMode::Dynamic
+                               ? 5
+                               : static_cast<unsigned>(Mode);
+      bool MulDiv = FP->getIntrinsicID() == Intrinsic::experimental_constrained_fmul ||
+                    FP->getIntrinsicID() == Intrinsic::experimental_constrained_fdiv;
+      Value *Operation = B.getInt32(
+          FP->getIntrinsicID() == Intrinsic::experimental_constrained_fsub ||
+          FP->getIntrinsicID() == Intrinsic::experimental_constrained_fdiv);
+      if (FP->getType()->isFloatTy()) {
+        FunctionCallee Callee = F.getParent()->getOrInsertFunction(
+            MulDiv ? "__m68k_strict_muldivsf_bits" : "__m68k_strict_addsf_bits",
+            B.getFloatTy(), I32, I32, I32, I32);
+        Replacement = B.CreateCall(Callee,
+                                   {Left, Right, B.getInt32(ModeValue), Operation});
+      } else {
+        Value *LH = B.CreateTrunc(B.CreateLShr(Left, 32), I32);
+        Value *LL = B.CreateTrunc(Left, I32);
+        Value *RH = B.CreateTrunc(B.CreateLShr(Right, 32), I32);
+        Value *RL = B.CreateTrunc(Right, I32);
+        FunctionCallee Callee = F.getParent()->getOrInsertFunction(
+            MulDiv ? "__m68k_strict_muldivdf_bits" : "__m68k_strict_adddf_bits",
+            B.getDoubleTy(), I32, I32, I32, I32,
+            I32, I32);
+        Replacement = B.CreateCall(
+            Callee, {LH, LL, RH, RL, B.getInt32(ModeValue), Operation});
+      }
+    } else if (FP->getIntrinsicID() == Intrinsic::experimental_constrained_sqrt) {
+      Value *Bits = RawBits(FP->getArgOperand(0));
+      RoundingMode Mode = *FP->getRoundingMode();
+      unsigned ModeValue = Mode == RoundingMode::Dynamic
+                               ? 5
+                               : static_cast<unsigned>(Mode);
+      if (FP->getType()->isFloatTy()) {
+        FunctionCallee Callee = F.getParent()->getOrInsertFunction(
+            "__m68k_strict_sqrtsf_bits", B.getFloatTy(), I32, I32);
+        Replacement = B.CreateCall(Callee, {Bits, B.getInt32(ModeValue)});
+      } else {
+        Value *High = B.CreateTrunc(B.CreateLShr(Bits, 32), I32);
+        Value *Low = B.CreateTrunc(Bits, I32);
+        FunctionCallee Callee = F.getParent()->getOrInsertFunction(
+            "__m68k_strict_sqrtdf_bits", B.getDoubleTy(), I32, I32, I32);
+        Replacement = B.CreateCall(Callee, {High, Low, B.getInt32(ModeValue)});
+      }
+    } else if (FP->getIntrinsicID() == Intrinsic::experimental_constrained_fpext) {
+      Value *Bits = RawBits(FP->getArgOperand(0));
+      FunctionCallee Callee = F.getParent()->getOrInsertFunction(
+          "__m68k_strict_extsfdf_bits", B.getDoubleTy(), I32);
+      Replacement = B.CreateCall(Callee, {Bits});
+    } else if (FP->getIntrinsicID() ==
+               Intrinsic::experimental_constrained_fptrunc) {
+      Value *Bits = RawBits(FP->getArgOperand(0));
+      Value *High = B.CreateTrunc(B.CreateLShr(Bits, 32), I32);
+      Value *Low = B.CreateTrunc(Bits, I32);
+      RoundingMode Mode = *FP->getRoundingMode();
+      unsigned ModeValue = Mode == RoundingMode::Dynamic
+                               ? 5
+                               : static_cast<unsigned>(Mode);
+      FunctionCallee Callee = F.getParent()->getOrInsertFunction(
+          "__m68k_strict_truncdfsf_bits", B.getFloatTy(), I32, I32, I32);
+      Replacement = B.CreateCall(Callee, {High, Low, B.getInt32(ModeValue)});
+    } else if (FP->getArgOperand(0)->getType()->isFloatTy()) {
+      Value *Bits = RawBits(FP->getArgOperand(0));
+      const char *Name = IsSigned ? "__m68k_strict_fixsfsi_bits"
+                                  : "__m68k_strict_fixunssfsi_bits";
+      FunctionCallee Callee =
+          F.getParent()->getOrInsertFunction(Name, I32, I32);
+      Replacement = B.CreateCall(Callee, {Bits});
+    } else {
+      Value *Bits = RawBits(FP->getArgOperand(0));
+      Value *High = B.CreateTrunc(B.CreateLShr(Bits, 32), I32);
+      Value *Low = B.CreateTrunc(Bits, I32);
+      const char *Name = IsSigned ? "__m68k_strict_fixdfsi_bits"
+                                  : "__m68k_strict_fixunsdfsi_bits";
+      FunctionCallee Callee =
+          F.getParent()->getOrInsertFunction(Name, I32, I32, I32);
+      Replacement = B.CreateCall(Callee, {High, Low});
+    }
+    FP->replaceAllUsesWith(Replacement);
+    FP->eraseFromParent();
+  }
+  // Fill PHIs after operation calls have been materialized. Delaying the
+  // incoming edges permits a raw operation to feed its own loop-carried PHI.
+  for (size_t I = 0; I < PendingPhis.size(); ++I) {
+    PHINode *Old = PendingPhis[I].first;
+    PHINode *Raw = PendingPhis[I].second;
+    for (unsigned J = 0; J < Old->getNumIncomingValues(); ++J)
+      Raw->addIncoming(RawBits(Old->getIncomingValue(J)),
+                       Old->getIncomingBlock(J));
+  }
+  for (Instruction *I : Copies) {
+    if (auto *Ret = dyn_cast<ReturnInst>(I)) {
+      Value *Old = Ret->getReturnValue();
+      Value *Bits = RawBits(Old);
+      IRBuilder<> B(Ret);
+      FunctionCallee Callee;
+      CallInst *Result;
+      if (Old->getType()->isFloatTy()) {
+        Callee = F.getParent()->getOrInsertFunction(
+            "__m68k_strict_rawsf_to_fp", B.getFloatTy(), B.getInt32Ty());
+        Result = B.CreateCall(Callee, {Bits});
+      } else {
+        Value *High = B.CreateTrunc(B.CreateLShr(Bits, 32), B.getInt32Ty());
+        Value *Low = B.CreateTrunc(Bits, B.getInt32Ty());
+        Callee = F.getParent()->getOrInsertFunction(
+            "__m68k_strict_rawdf_to_fp", B.getDoubleTy(), B.getInt32Ty(),
+            B.getInt32Ty());
+        Result = B.CreateCall(Callee, {High, Low});
+      }
+      Ret->setOperand(0, Result);
+      continue;
+    }
+    if (auto *Cast = dyn_cast<BitCastInst>(I)) {
+      Cast->replaceAllUsesWith(RawBits(Cast->getOperand(0)));
+      Cast->eraseFromParent();
+      continue;
+    }
+    auto *Store = cast<StoreInst>(I);
+    Value *Bits = RawBits(Store->getValueOperand());
+    IRBuilder<> B(Store);
+    StoreInst *RawStore = B.CreateAlignedStore(Bits, Store->getPointerOperand(),
+                                               Store->getAlign());
+    RawStore->setVolatile(Store->isVolatile());
+    RawStore->setDebugLoc(Store->getDebugLoc());
+    RawStore->copyMetadata(
+        *Store, {LLVMContext::MD_tbaa, LLVMContext::MD_alias_scope,
+                 LLVMContext::MD_noalias, LLVMContext::MD_nontemporal,
+                 LLVMContext::MD_access_group});
+    Store->eraseFromParent();
+  }
+  // Every remaining use of the old graph is internal to that graph. Drop all
+  // edges first so loop cycles can be erased, including replaced volatile
+  // loads that generic dead-instruction cleanup must otherwise retain.
+  for (Instruction *I : OriginalNodes) {
+    assert(llvm::all_of(I->users(),
+                        [&](User *U) {
+                          return OriginalNodes.contains(
+                              dyn_cast<Instruction>(U));
+                        }) &&
+           "raw FP graph has an unexpected external use");
+    I->dropAllReferences();
+  }
+  for (Instruction *I : OriginalNodes)
+    I->eraseFromParent();
+  if (!Work.empty())
+    F.addFnAttr("m68k-raw-fp-bits");
+  return !Work.empty();
+}
+
 class M68kNativeFPUAsmEffectsPass
     : public RequiredPassInfoMixin<M68kNativeFPUAsmEffectsPass> {
   M68kTargetMachine &TM;
@@ -301,7 +891,19 @@ public:
   }
 
   bool runOnFunction(Function &F) override {
-    return processFunction(F, *TM.getSubtargetImpl(F));
+    const M68kSubtarget &STI = *TM.getSubtargetImpl(F);
+    bool Changed = processFunction(F, STI);
+    Changed |= prepareStrictRawOperations(F, STI);
+    Changed |= prepareIntToFP(F, STI);
+    if (STI.usesHardFloatABI())
+      for (BasicBlock &BB : F)
+        for (Instruction &I : BB)
+          if (auto *FP = dyn_cast<ConstrainedFPIntrinsic>(&I)) {
+            reportFatalUsageError(
+                Twine("M68k hard-float cannot safely lower constrained operation ") +
+                FP->getCalledFunction()->getName() + " in function " + F.getName());
+          }
+    return Changed;
   }
 };
 

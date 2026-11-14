@@ -15,6 +15,7 @@
 #include "llvm/CodeGen/MachineRegisterInfo.h"
 #include "llvm/CodeGen/TargetOpcodes.h"
 #include "llvm/ADT/SmallVector.h"
+#include "llvm/ADT/STLExtras.h"
 #include "llvm/ADT/StringExtras.h"
 #include "llvm/IR/InlineAsm.h"
 #include "llvm/IR/Instructions.h"
@@ -182,6 +183,36 @@ bool M68kNativeFPUAsm::runOnMachineFunction(MachineFunction &MF) {
         // pre-incremented iterator that may have been erased.
         I = std::next(MI.getIterator());
       } else {
+        // At -O0, stack expansion of raw argument bitcasts may leave an
+        // unused FP reload from a compiler temporary. Such a reload can
+        // incorrectly signal and quiet an sNaN even though its value and
+        // FPSR result are dead. Remove only nonvolatile temporary reloads in
+        // functions whose strict inputs were explicitly prepared as raw bits.
+        if (STI.usesHardFloatABI() &&
+            MF.getFunction().hasFnAttribute("m68k-raw-fp-bits") &&
+            (MI.getOpcode() == M68k::FMOVE32pfp ||
+             MI.getOpcode() == M68k::FMOVE64pfp) &&
+            MI.getOperand(0).isReg() &&
+            MI.getOperand(0).getReg().isVirtual() &&
+            MF.getRegInfo().use_nodbg_empty(MI.getOperand(0).getReg()) &&
+            !MI.memoperands_empty() &&
+            llvm::all_of(MI.memoperands(), [](const MachineMemOperand *MMO) {
+              return !MMO->isVolatile() && !MMO->isAtomic();
+            })) {
+          bool Temporary = false, DeadFPS = false;
+          for (const MachineOperand &MO : MI.operands()) {
+            if (MO.isFI() && !MF.getFrameInfo().isFixedObjectIndex(MO.getIndex()))
+              Temporary = true;
+            if (MO.isReg() && MO.isDef() && MO.getReg() == M68k::FPS &&
+                MO.isDead())
+              DeadFPS = true;
+          }
+          if (Temporary && DeadFPS) {
+            I = MI.eraseFromParent();
+            Changed = true;
+            continue;
+          }
+        }
         if (MI.getOpcode() == M68k::FPROUND64to32) {
           MachineRegisterInfo &MRI = MF.getRegInfo();
           const TargetInstrInfo &TII = *STI.getInstrInfo();
@@ -221,12 +252,18 @@ bool M68kNativeFPUAsm::materializeArithmetic(MachineInstr &MI,
   case M68k::FSADD32fp_fp:
   case M68k::FSSUB32fp_fp:
   case M68k::FSSQRT32fp_fp:
+  case M68k::STRICT_FSADD32:
+  case M68k::STRICT_FSSUB32:
+  case M68k::STRICT_FSSQRT32:
   case M68k::FMOVE_SI32_TO_F32:
     IsDouble = false;
     break;
   case M68k::FDADD64fp_fp:
   case M68k::FDSUB64fp_fp:
   case M68k::FDSQRT64fp_fp:
+  case M68k::STRICT_FDADD64:
+  case M68k::STRICT_FDSUB64:
+  case M68k::STRICT_FDSQRT64:
   case M68k::FMOVE_SI32_TO_F64:
     IsDouble = true;
     break;

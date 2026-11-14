@@ -1,13 +1,13 @@
 ; RUN: split-file %s %t
-; RUN: not llc -mtriple=m68k-linux-gnu -mcpu=M68040 -mattr=+hard-float-abi %t/add.ll -o /dev/null 2>&1 | FileCheck %s --check-prefix=ERR
-; RUN: not llc -mtriple=m68k-linux-gnu -mcpu=M68040 -mattr=+hard-float-abi %t/convert.ll -o /dev/null 2>&1 | FileCheck %s --check-prefix=ERR
-; RUN: not llc -mtriple=m68k-linux-gnu -mcpu=M68040 -mattr=+hard-float-abi %t/compare.ll -o /dev/null 2>&1 | FileCheck %s --check-prefix=ERR
+; RUN: llc -mtriple=m68k-linux-gnu -mcpu=M68040 -mattr=+hard-float-abi %t/add.ll -o /dev/null
+; RUN: llc -mtriple=m68k-linux-gnu -mcpu=M68040 -mattr=+hard-float-abi %t/convert.ll -o /dev/null
+; RUN: llc -mtriple=m68k-linux-gnu -mcpu=M68040 -mattr=+hard-float-abi %t/compare.ll -o /dev/null
 ; RUN: not llc -mtriple=m68k-linux-gnu -mcpu=M68040 -mattr=+hard-float-abi %t/dynamic.ll -o /dev/null 2>&1 | FileCheck %s --check-prefix=ERR
-; RUN: not llc -mtriple=m68k-linux-gnu -mcpu=M68040 %t/function-hard.ll -o /dev/null 2>&1 | FileCheck %s --check-prefix=ERR
+; RUN: llc -mtriple=m68k-linux-gnu -mcpu=M68040 %t/function-hard.ll -o /dev/null
 ; RUN: llc -mtriple=m68k-linux-gnu -mcpu=M68040 -mattr=+native-fpu %t/add.ll -o /dev/null
 ; RUN: llc -mtriple=m68k-apple-nextstep -mcpu=M68040 -mattr=+native-fpu %t/add.ll -o /dev/null
 ; RUN: llc -mtriple=m68k-linux-gnu -mcpu=M68040 -mattr=+hard-float-abi %t/ordinary.ll -o /dev/null
-; ERR: M68k hard-float ABI does not support constrained floating-point operations
+; ERR: M68k hard-float cannot safely lower constrained operation
 ; ERR-NOT: PLEASE submit a bug report
 ; ERR-NOT: Stack dump
 

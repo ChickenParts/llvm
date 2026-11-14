@@ -1,0 +1,380 @@
+# M68k strict FPU implementation plan
+
+> Execute each slice with a failing regression, independent guest controls,
+> a reviewable commit and a push. This plan tracks Linux hard-float only.
+
+**Goal:** Preserve constrained rounding, accrued status and exception order
+for f32/f64 operations without changing the NeXT or soft ABI.
+
+**Architecture:** Before SelectionDAG loses rounding metadata, M68k IR
+preparation replaces supported constrained operations with effectful calls
+whose inputs and outputs are integer bit patterns. A hard-ABI runtime computes
+integer classifications and results and invokes one native exception raiser
+when needed. Raw bits cross load and stack argument boundaries without an FPU
+transfer; native arithmetic and FP0 are used only where their behavior is
+proved. The transformation is initially limited to inputs whose bits can be
+preserved end to end, then extended systematically to complete functions.
+
+**Tech stack:** LLVM IR target passes and SelectionDAG, compiler-rt C and M68k
+assembly, Ninja, llvm-lit, Ruby exact-integer oracles and headless M68k guests.
+
+## Existing hooks and evidence
+
+`M68kTargetMachine.cpp` registers `M68kNativeFPUAsmEffectsPass.cpp` both at the
+optimizer pipeline start and in `M68kPassConfig::addIRPasses`, before DAG
+construction. `visitConstrainedFPIntrinsic` in `SelectionDAGBuilder.cpp`
+currently discards rounding metadata. An isolated llc probe bitcasting a
+single-use f64 stack argument or ordinary f64 load to i64, splitting it into
+two i32 arguments and calling an integer helper produced only integer moves;
+no FPU instruction appeared. This is evidence for those specific shapes, not
+for arbitrary SSA values, calls, PHIs, volatile loads or return paths.
+QEMU independently shows a typed load/store quiets an sNaN and that native
+integer FMOVE raises invalid for qNaN. The kernel's enabled-SIGFPE control
+fails even for direct assembly; it cannot establish hardware trap delivery.
+
+## Slice 1: strict f64 to i32 from raw stack arguments and ordinary loads
+
+Files: `llvm/lib/Target/M68k/M68kNativeFPUAsmEffectsPass.cpp`,
+`compiler-rt/lib/builtins/m68k/hard-float-strict-convert.c`,
+`compiler-rt/lib/builtins/m68k/hard-float-raise.S`,
+`compiler-rt/lib/builtins/CMakeLists.txt`,
+`llvm/test/CodeGen/M68k/hard-float-strict-fptoi.ll`, and
+`llvm/utils/m68k/native-fpu/strict-fptoi.{c,ll}` plus its Ruby oracle.
+
+- [x] Add a codegen regression for a single-use f64 argument and a single-use,
+  nonvolatile, nonatomic f64 load consumed by constrained signed/unsigned
+  fptoi. Require integer loads and a hard-runtime call; forbid FPU input
+  transfers. Keep a separate test proving unrelated NeXT and soft lowering is
+  unchanged. Run the test against the current candidate and record its failure.
+- [x] At the M68k IR preparation hook, gate on Linux hard ABI and strict
+  exception behavior. Rewrite only those exact inputs: bitcast f64 to i64,
+  split high and low words, and call `__m68k_strict_fixdfsi_bits` or
+  `__m68k_strict_fixunsdfsi_bits` with the two i32 words. Give the call normal
+  side effects; retain it even if the result is unused. Do not rewrite volatile
+  or atomic loads, multi-use inputs, other widths or non-strict conversions.
+- [x] Implement helpers using integer sign, exponent and significand. Truncate
+  toward zero; classify NaNs, infinities and signed/unsigned bounds before
+  arithmetic. Sub-unit nonzero inputs yield zero and inexact. Out-of-range
+  inputs raise invalid, without a preceding inexact. Use unsigned integer
+  arithmetic for shifts and bounds, avoiding C signed overflow.
+- [x] Implement separate native raisers for sNaN, other invalid and inexact.
+  Each must preserve FPCR and accrued status and execute only one matching
+  exception-producing operation. sNaN uses a single transfer of the original
+  raw value; other invalid uses an integer FMOVE of a quiet NaN; inexact uses
+  an integer FMOVE of an exactly represented fractional value. Record the
+  hardware vector/status distinction and the exact assumptions about a signal
+  handler inspecting synthetic operands; do not claim physical trap delivery.
+- [x] Compare f64 signed and unsigned conversion against an integer oracle at
+  zero, subnormal, both signs, fractional values, signed limits, unsigned
+  limits, infinities, qNaNs and sNaNs under all four caller rounding modes.
+  Assert result when defined, accrued invalid/inexact, pre-existing flags,
+  unchanged FPCR, and survival of unused strict operations. Test raw sNaN
+  movement and direct hardware raisers independently in the guest.
+- [x] Run the M68k CodeGen suite and the full hard guest. Repeat the same guest
+  with staged profile builtins. Commit only after all promised cases pass.
+
+## Slice 2: complete raw dataflow and ABI boundaries
+
+- [x] Extend the single-use argument/load slice to f32. Preserve the load chain
+when copying f32 bits to a call stack slot, including an intervening store.
+
+- [x] Preserve multiple uses when all uses are supported strict conversions.
+  Guest controls clear FPSR between repeated sNaN conversions and overwrite a
+  loaded value between conversions to verify that the raw value is retained.
+- [x] Preserve a select of two single-use stack arguments as an integer select.
+  Test that an unselected sNaN does not signal and a selected sNaN does.
+- [x] Preserve PHIs of single-use stack arguments as integer PHIs, including
+  actual branch calls in the guest. A hard-ABI f32 bitcast of an ordinary load
+  uses an integer load with the same chain; test an intervening aliasing store.
+
+Extend raw-bit handling to f32 and f64 values with mixed uses,
+spills, volatile and atomic loads, function arguments and return values, and
+calls. Preserve one memory access and its ordering; never reconstruct a value
+through an FP register merely to pass its bits. Add tests for each shape and
+for sNaNs across call boundaries. A single-use argument/load slice must not be
+presented as full strict support. Re-evaluate whether whole strict functions
+need integer-backed FP values; preserve non-strict ABI and existing #83 asm.
+
+### Integer-backed SSA graph slice
+
+- [x] For each candidate conversion, collect its transitive input graph consisting
+only of arguments, FP constants, ordinary non-atomic/nonvolatile loads,
+selects, PHIs and freezes. Reject the graph if a nonconstant node has a user outside
+that graph or the supported strict conversions. Cache one integer shadow per
+original node so multiple conversions and loops retain the same raw value.
+Create argument bitcasts in the entry block, integer loads at the original
+load positions with the same alignment and applicable alias metadata, integer
+selects at the original select, and integer PHI placeholders before recursing
+through incoming values. This handles loop cycles without reloading a value
+after an intervening store. Remove only now-dead original nonvolatile loads
+and FP selection nodes. Continue to reject calls, arithmetic, unsupported mixed
+uses, volatile and atomic inputs until each has its own semantics and tests.
+
+- [x] Test a multi-block PHI fed by ordinary loads on both branches, a nested
+select/PHI graph, a loop-carried value, an intervening write, selected and
+unselected sNaNs, and a mixed-use negative control. Verify disassembly contains
+no FPU data transfers in accepted graphs; check one original memory access and
+its order. Run the same 155-test M68k suite and staged-runtime hard guest.
+
+### Mixed bit-preserving uses
+
+- [x] Permit a graph node's additional uses when they are same-width integer
+bitcasts or ordinary non-atomic/nonvolatile stores. Replace bitcasts with the
+cached integer shadow and replace each store in place with an integer store of
+the same width, alignment and applicable alias metadata. Continue to reject
+volatile/atomic stores and any other mixed use. Test an sNaN copied to memory
+and viewed as integer before a strict conversion: the copy must retain the
+signaling bits and an FPSR read between copy and conversion must see no invalid.
+Check optimization-disabled and normal compilation, and run the complete M68k
+and staged-runtime guest suites before committing.
+
+### Freeze nodes
+
+- [x] Mirror an FP `freeze` with an integer freeze of the same bits: for an ordinary
+value this preserves its representation, and for poison or undef both forms
+choose one arbitrary bit pattern. Cache that integer freeze so all uses observe
+the same choice. Test f32/f64 sNaNs, multiple uses and an FPSR read before
+conversion; keep unsupported producers and mixed uses outside the graph.
+
+### Volatile binary32 copies
+
+- [x] Permit 4-byte-aligned volatile f32 loads and stores in the raw graph only when
+replacing each with one volatile i32 access at the same IR position and alignment. Remove the
+original volatile instruction only after all its FP graph uses are gone; never
+duplicate or drop an access. Continue to reject volatile f64 and direct FP atomic
+accesses because splitting or changing target atomic lowering needs a separate
+contract. Test access count/order in generated code, signaling-NaN payloads,
+and FPSR before and after conversion in both optimized and unoptimized code.
+
+### Existing integer-backed atomic inputs
+
+- [x] AtomicExpand represents an atomic f32 load as the original ordered i32 load
+followed by an i32-to-f32 bitcast. Accept that bitcast as a raw graph leaf when
+its integer input is an integer value; reuse that value without rewriting or
+duplicating its computation or any atomic operation. Computed and call-produced
+integer bit patterns can feed strict operations without an FPU transfer.
+Accept an atomic store only when AtomicExpand already exposes it through an
+ordinary integer bitcast user. Check original ordering and exact access count
+in MIR and test sNaN data without an early FPU transfer. Do not claim new
+target atomic widths or operating-system atomic services.
+
+## Slice 3: static rounding and remaining operations
+
+### i32/u32 to binary32 and binary64
+
+- [x] Before SelectionDAG, rewrite strict i32/u32-to-f32 operations with an explicit
+rounding mode into a hard-runtime call carrying that mode as an integer. The
+runtime constructs binary32 bits using integer shifts, remainder and tie
+classification, raises one inexact exception when needed, then returns the
+exact result in FP0. Preserve FPCR, prior accrued flags and the conversion's
+FPSR; the final result load cannot add rounding. Dynamic binary32 conversions
+and exact binary64 conversions also become side-effecting runtime calls before
+SelectionDAG, preserving their order with other prepared operations and status
+observers without changing generic SelectionDAG sequencing. Test every supported static mode with a deliberately different
+current FPCR, signed and unsigned boundaries, ties, zero, prior accrued flags,
+unused results and the full guest. A mixed exact/inexact dynamic sequence checks
+the current and accrued FPSR fields across all FPCR precisions and rounding
+modes. This slice does not imply that static
+rounding is supported for other operations.
+
+### Strict binary32-to-binary64 widening
+
+- [x] Reuse the raw input graph to pass binary32 bits to a hard-runtime helper.
+Widen finite numbers and NaN payloads using integer operations; an sNaN raises
+one SNAN exception and becomes quiet, while finite values and qNaNs are exact.
+Return the resulting bits in FP0 with the result condition codes and the
+operation's current/accrued FPSR preserved across the transfer. Keep unsupported
+mixed producer graphs outside the raw path. Test raw arguments, loads,
+unselected sNaNs, unused results, payloads and both optimization modes against
+an integer oracle; inspect FPSR before and after the operation. Physical trap
+delivery and handler visibility remain separate platform qualifications.
+
+### Strict binary64-to-binary32 narrowing
+
+The first raw-input lowering and runtime path is implemented. Guest tests cover
+all five static modes, all four dynamic modes and disabled-trap boundary
+status. The unchecked items below retain the remaining qualification work.
+
+- [ ] Capture the constrained operation's rounding metadata before DAG
+  lowering, and pass the raw binary64 bits and rounding mode to a hard-runtime
+  helper. Resolve dynamic rounding from FPCR without changing FPCR. Construct
+  the binary32 result with integer arithmetic, including all five LLVM static
+  modes, signed zeros, infinities, NaN payloads, and signaling NaNs. Round using
+  guard, remainder and tie information even when the shift exceeds the
+  significand width. Test static modes with conflicting caller FPCR modes.
+- [ ] Match the MC68040 exception sequence, including cases where the rounded
+  result crosses a normal/subnormal or finite/infinite boundary. The MC68040
+  User's Manual sections 9.7.4 and 9.7.5 specify underflow detection before
+  rounding and overflow detection after rounding. An exact tiny result can
+  cause an enabled underflow exception even though accrued underflow requires
+  both tininess and inexactness. Preserve existing accrued flags and generate
+  the correct current exception conditions; do not infer enabled-trap behavior
+  solely from the accrued flags. Synthetic raisers must also be reviewed for
+  exception priority, the number of traps, and handler-visible state.
+- [ ] Compare independently generated exact-rational boundary and random cases
+  in every rounding mode against guest results and direct native controls,
+  including tiny exact values, the largest subnormal, the smallest normal,
+  the largest finite value, halfway cases, NaNs, and existing FPSR flags. Test
+  unused results and operations separated by FPSR observers. Inspect emitted
+  accesses for premature signaling. Run both optimization modes, the complete
+  M68k suite and the staged hard-runtime guest. Physical FPSP and enabled
+  trap-handler qualification remain separate release gates.
+
+Preserve each constrained operation's explicit rounding metadata in the IR
+helper interface before SelectionDAG discards it. Test each static mode against
+an intentionally different current FPCR and test `round.dynamic` against all
+four FPCR modes. Apply the raw-bit/exception contract to comparisons, width
+conversions, add/sub/sqrt and multiply/divide. Prove exactly one correct trap
+per source operation, including sNaN and boundary cases, and preserve prior
+FPSR state. Qualify compiler-rt shared-library links and both runtime profiles.
+
+### Strict comparisons from two raw inputs
+
+The raw-graph implementation handles both widths and all valid
+constrained predicates. Guest tests cover both exception behaviors, NaNs,
+ordinary boundary values, shared conversion inputs and a pre-comparison O0
+observer. Enabled-trap behavior and physical FPSP qualification remain open.
+
+- [ ] Extend graph ownership to both operands without accepting an unsupported
+  mixed use of either graph. Pass their integer shadows to a runtime helper;
+  never load a signaling NaN into an FP register before the source comparison.
+  Preserve one execution of the helper even for a constant predicate or unused
+  result. Map all ordered and unordered LLVM predicates from the helper result.
+- [ ] Classify both operands in integer code. A quiet comparison raises SNAN for
+  a signaling NaN; a signaling comparison also raises invalid for a quiet NaN.
+  Check both operand orders, both NaNs and exception priority. Compare signed
+  zeros equal, order finite values and infinities correctly, and handle all NaN
+  payloads without premature signaling. Preserve FPCR and accumulated flags.
+- [ ] Characterize the architecture's comparison condition codes, including
+  infinities, signed zeros and NaNs, with direct assembly controls before
+  changing FPSR. Test both widths, all predicates, both exception behaviors,
+  load/argument/select/PHI graphs, observers before and after, unused results,
+  and both optimization modes. Test enabled traps on a physical FPSP platform;
+  synthetic operands and handler-visible instruction addresses need separate
+  acceptance. Reject unsupported input graphs and do not
+  enable FENV_ACCESS on the strength of this slice alone.
+
+### Strict addition and subtraction
+
+An initial raw-input path implements both widths and all static and dynamic
+rounding modes. Rational vector and disabled-trap guest tests include caller
+FPCR precision modes, NaNs and O0 observation. Enabled-trap delivery and
+hardware/FPSP behavior remain unqualified; the checklist remains open.
+
+- [ ] Preserve both operand graphs and static rounding metadata before DAG
+  lowering. Use a bit-level result algorithm or prove an equivalent native
+  sequence that does not change the caller's FPCR or expose intermediate
+  exceptions. Do not load a signaling NaN before the source operation.
+- [ ] Independently verify signed zero rules, cancellation, subnormals,
+  exponent alignment and sticky bits, every rounding mode, overflow and
+  inexact flags, infinities, and NaN selection. Exact subnormal sums of same
+  width operands need particular care: their mathematical values are integer
+  multiples of the smallest subnormal, but enabled underflow exception behavior
+  still needs architectural qualification. Check every operand ordering.
+- [ ] Build exact-rational f32/f64 oracles with edge and random vectors. Test
+  static modes against conflicting FPCR modes, dynamic modes, existing FPSR
+  flags, O0 input observers, unused results, and shared raw graphs. Compare
+  direct native controls where applicable, then run the full CodeGen and hard
+  guest suites. Track enabled-trap priority, trap-frame operands and physical
+  FPSP behavior independently; do not infer these from QEMU accrued flags.
+
+### Strict square root
+
+An initial raw-input path handles both widths, all static and dynamic rounding
+modes, and special values. Rational and guest controls include caller FPCR
+precision modes and an O0 signaling-NaN observer. Enabled-trap and physical
+FPSP qualifications remain open.
+
+- [ ] Preserve the input graph and rounding metadata before DAG lowering.
+  Build an integer-square-root reference from exact rationals and use it to
+  test all static modes, all dynamic FPCR modes, and all FPCR precisions. A
+  nonzero finite binary32 or binary64 input has a normal square root, including
+  the smallest input subnormal; prove the exponent bounds in the implementation.
+- [ ] Handle signed zero, positive infinity, negative finite/infinite invalid,
+  qNaN and sNaN separately without premature FP data movement. Preserve caller
+  FPCR and existing FPSR flags, and construct an exact FP0 result without a
+  precision-sensitive binary64 reload. Test O0 observers and unused results.
+- [ ] Independently verify correct rounding, inexact and invalid status, prior
+  flags, payload behavior and operation ordering. Test direct native controls,
+  the full guest and CodeGen suites, then separately qualify enabled traps and
+  physical FPSP behavior. Do not enable FENV_ACCESS until all strict operations
+  and producer/consumer graphs meet the release gates.
+
+### Strict multiplication and division
+
+An initial raw-input path implements both widths, all static and dynamic
+rounding modes and special values. Independent rational and guest controls
+cover the result and disabled-trap status. Enabled-trap delivery and physical
+FPSP behavior remain unqualified; the checklist remains open.
+
+- [ ] Preserve both input graphs and static rounding metadata before DAG
+  lowering. Compute the binary32/binary64 result without changing FPCR or
+  executing intermediate FP operations that can trap. Use an exact integer
+  product or restoring quotient and retain guard, remainder and sticky data
+  through subnormal rounding; prove overflow after rounding and tininess before
+  rounding separately.
+- [ ] Classify zeros, infinities, qNaNs and sNaNs before FP data movement.
+  Handle 0/0, infinity/infinity, zero times infinity and division by zero with
+  the appropriate single operation's exception. Preserve prior status and FPCR;
+  return exact binary64 via extended bits. A synthetic exception's trap frame
+  and enabled-trap delivery require their own qualification.
+- [ ] Test both widths, operations, signs and all static/dynamic modes against
+  an independent exact-rational oracle with extreme exponents and subnormals.
+  Include cancellation-independent boundary and tie cases, FPCR precision
+  settings, existing status, O0 pre-operation sNaN observers, unused results,
+  shared input graphs and direct native controls. Run the full CodeGen and
+  hard-runtime guest suites; physical 040/FPSP acceptance stays a release gate.
+
+### Integer-backed strict operation results
+
+Strict i32/u32-to-binary32 results with a direct supported strict consumer can
+join these graphs. Lower each conversion to an integer-result helper at the original operation,
+using its explicit or dynamic rounding mode and updating FPSR condition codes
+as well as exception status. Reuse existing raw-result materialization only at
+qualified ABI returns. Components with other FP uses must retain the standalone
+conversion path or fail the constrained-operation guard; do not transfer an
+intermediate value through FP registers. Guest checks cover signed and unsigned
+ties and boundaries in every dynamic FPCR mode and precision, status observers,
+an upward static mode and direct return. Integer-to-binary64 producers and
+integer-to-binary32 producers connected only through select or PHI remain
+outside this slice and their unsupported constrained consumers are diagnosed.
+
+Arithmetic, square-root and width-conversion producers can feed supported strict
+consumers across branches and loop-carried PHIs without a floating transfer.
+O0 guest checks cover an intervening FPSR observer, conflicting static
+rounding, branch selection and a loop. Direct operation results and select/PHI
+trees containing only strict-operation results can be returned from integer bits
+with status preserved. Returns that may include an unprocessed input remain
+diagnosed.
+
+- [ ] Support a strict FP operation feeding another strict operation without
+  transporting its result through FP registers between the operations. The
+  producer must execute exactly once at its original location and return raw
+  result bits; preserve its current/accrued status and update condition codes
+  before any intervening observer. The consumer then reuses those bits and its
+  own rounding metadata. Cache shadows across selects, PHIs and cycles.
+- [ ] Initially accept only connected components whose producer results are
+  consumed by supported strict operations or bit-preserving copies; reject an
+  entire component when a result escapes to an unsupported FP use or ABI return.
+  Later qualify raw-result materialization at ABI boundaries independently.
+  Do not duplicate calls or replace an observable volatile/atomic access.
+- [ ] Test f32 and f64 arithmetic-to-conversion, arithmetic-to-comparison,
+  nested operations, signaling NaNs, an FPSR observer between source operations,
+  mixed rounding metadata, unused results and unsupported escape controls in
+  both optimization modes. Keep enabled-trap and physical FPSP acceptance open.
+
+## Release gates
+
+The private validation lit site configuration must keep `llvm_obj_root` at
+`/mnt/build/llvm/issue292-validation/lit-exec`, so generated test `Output` files
+do not land in the shared compiler build or the source tree (the validation
+test directory links to source). Preserve this override when regenerating the
+site configuration.
+
+Enable Clang FENV_ACCESS only after every reachable constrained operation has
+correct sequencing, raw movement and rounding. Independently test a real
+68040 with an OS unsupported-data/FPSP handler and enabled exception delivery;
+QEMU accrued flags and a platform whose direct SIGFPE control fails do not
+qualify that behavior. Run the canonical fourteen-to-sixteen builtin target
+reconfiguration and Ninja build in a coordinated integration candidate, then
+validate staged hard and soft consumers before updating the shared toolchain.

@@ -45,6 +45,26 @@ using namespace llvm;
 
 STATISTIC(NumTailCalls, "Number of tail calls");
 
+static unsigned getFPCondition(ISD::CondCode CC) {
+  switch (CC) {
+  case ISD::SETOEQ: case ISD::SETEQ: return 1;
+  case ISD::SETOGT: case ISD::SETGT: return 2;
+  case ISD::SETOGE: case ISD::SETGE: return 3;
+  case ISD::SETOLT: case ISD::SETLT: return 4;
+  case ISD::SETOLE: case ISD::SETLE: return 5;
+  case ISD::SETONE: case ISD::SETNE: return 6;
+  case ISD::SETO: return 7;
+  case ISD::SETUO: return 8;
+  case ISD::SETUEQ: return 9;
+  case ISD::SETUGT: return 10;
+  case ISD::SETUGE: return 11;
+  case ISD::SETULT: return 12;
+  case ISD::SETULE: return 13;
+  case ISD::SETUNE: return 14;
+  default: llvm_unreachable("unexpected floating-point comparison");
+  }
+}
+
 M68kTargetLowering::M68kTargetLowering(const M68kTargetMachine &TM,
                                        const M68kSubtarget &STI)
     : TargetLowering(TM, STI), Subtarget(STI), TM(TM) {
@@ -75,8 +95,16 @@ M68kTargetLowering::M68kTargetLowering(const M68kTargetMachine &TM,
                           ISD::FREM, ISD::FMA},
                          VT, LibCall);
     if (Subtarget.usesHardFloatABI() && Subtarget.atLeastM68040())
-      for (MVT VT : {MVT::f32, MVT::f64})
+      for (MVT VT : {MVT::f32, MVT::f64}) {
         setOperationAction({ISD::FADD, ISD::FSUB}, VT, Legal);
+        setOperationAction({ISD::STRICT_FADD, ISD::STRICT_FSUB,
+                            ISD::STRICT_FSQRT}, VT, Legal);
+        setOperationAction({ISD::STRICT_FSETCC, ISD::STRICT_FSETCCS}, VT,
+                           Custom);
+      }
+    if (Subtarget.usesHardFloatABI() && Subtarget.atLeastM68040())
+      setOperationAction({ISD::STRICT_SINT_TO_FP, ISD::STRICT_UINT_TO_FP},
+                         MVT::i32, Custom);
     // Native register allocation is needed by legacy inline assembly, while
     // ordinary C conversions remain on the established soft-float ABI path.
     // SelectionDAG keys FP_TO_* actions by their integer result type and
@@ -93,6 +121,8 @@ M68kTargetLowering::M68kTargetLowering(const M68kTargetMachine &TM,
     }
     for (MVT VT : {MVT::i32, MVT::f32, MVT::i64, MVT::f64})
       setOperationAction(ISD::BITCAST, VT, Expand);
+    if (Subtarget.usesHardFloatABI())
+      setOperationAction(ISD::BITCAST, MVT::i32, Custom);
     setOperationAction(ISD::FP_EXTEND, MVT::f64, LibCall);
     setOperationAction(ISD::FP_ROUND, MVT::f32, Legal);
     setTruncStoreAction(MVT::f64, MVT::f32, Expand);
@@ -589,6 +619,27 @@ M68kTargetLowering::LowerMemArgument(SDValue Chain, CallingConv::ID CallConv,
     // Adjust SP offset of interrupt parameter.
 
     SDValue FIN = DAG.getFrameIndex(FI, getPointerTy(DAG.getDataLayout()));
+    // A hard-ABI FP argument whose IR uses only integer bitcasts is a raw
+    // bit-pattern input. Load it as an integer so even unoptimized functions
+    // do not signal or quiet an sNaN before the strict operation.
+    const ISD::InputArg &Input = Ins[ArgIdx];
+    if (Subtarget.usesHardFloatABI() && Input.isOrigArg() &&
+        (ValVT == MVT::f32 || ValVT == MVT::f64) &&
+        Input.PartOffset == 0) {
+      const Argument *Arg = DAG.getMachineFunction().getFunction().getArg(
+          Input.getOrigArgIndex());
+      bool RawOnly = !Arg->use_empty() && llvm::all_of(Arg->users(), [&](const User *U) {
+        auto *Cast = dyn_cast<BitCastInst>(U);
+        return Cast && Cast->getType()->isIntegerTy(ValVT.getSizeInBits());
+      });
+      if (RawOnly) {
+        MVT RawVT = ValVT == MVT::f32 ? MVT::i32 : MVT::i64;
+        SDValue Bits = DAG.getLoad(
+            RawVT, DL, Chain, FIN,
+            MachinePointerInfo::getFixedStack(DAG.getMachineFunction(), FI));
+        return DAG.getBitcast(ValVT, Bits);
+      }
+    }
     SDValue Val = DAG.getLoad(
         ValVT, DL, Chain, FIN,
         MachinePointerInfo::getFixedStack(DAG.getMachineFunction(), FI));
@@ -608,6 +659,29 @@ SDValue M68kTargetLowering::LowerMemOpCallTo(SDValue Chain, SDValue StackPtr,
                        StackPtr, PtrOff);
   if (Flags.isByVal())
     return CreateCopyOfByValArgument(Arg, PtrOff, Chain, Flags, DAG, DL);
+
+  // A raw f32 bitcast passed as an integer must not materialize through an
+  // FPU register: an sNaN load would signal before the callee consumes it.
+  if (Subtarget.usesHardFloatABI() && Arg.getOpcode() == ISD::BITCAST &&
+      Arg.getValueType() == MVT::i32) {
+    SDValue Input = Arg.getOperand(0);
+    if (auto *Load = dyn_cast<LoadSDNode>(Input)) {
+      if (Input.getValueType() == MVT::f32 && !Load->isVolatile() &&
+          !Load->isAtomic() && Load->hasNUsesOfValue(1, 0)) {
+        SDValue Raw =
+            DAG.getLoad(MVT::i32, DL, Load->getChain(), Load->getBasePtr(),
+                        Load->getPointerInfo(), Load->getAlign(),
+                        Load->getMemOperand()->getFlags());
+        SDValue OldChain(Load, 1);
+        if (Chain == OldChain)
+          Chain = Raw.getValue(1);
+        DAG.ReplaceAllUsesOfValueWith(OldChain, Raw.getValue(1));
+        Chain = DAG.getNode(ISD::TokenFactor, DL, MVT::Other, Chain,
+                            Raw.getValue(1));
+        Arg = Raw;
+      }
+    }
+  }
 
   return DAG.getStore(
       Chain, DL, Arg, PtrOff,
@@ -1620,6 +1694,82 @@ SDValue M68kTargetLowering::LowerOperation(SDValue Op,
   switch (Op.getOpcode()) {
   default:
     llvm_unreachable("Should not custom lower this!");
+  case ISD::BITCAST: {
+    SDLoc DL(Op);
+    SDValue Input = Op.getOperand(0);
+    if (auto *Load = dyn_cast<LoadSDNode>(Input)) {
+      if (Input.getValueType() == MVT::f32 && !Load->isVolatile() &&
+          !Load->isAtomic() && Load->hasNUsesOfValue(1, 0)) {
+        SDValue Raw =
+            DAG.getLoad(MVT::i32, DL, Load->getChain(), Load->getBasePtr(),
+                        Load->getPointerInfo(), Load->getAlign(),
+                        Load->getMemOperand()->getFlags());
+        DAG.ReplaceAllUsesOfValueWith(SDValue(Load, 1), Raw.getValue(1));
+        return Raw;
+      }
+    }
+    SDValue Slot = DAG.CreateStackTemporary(Input.getValueType());
+    int FI = cast<FrameIndexSDNode>(Slot)->getIndex();
+    MachinePointerInfo MPI =
+        MachinePointerInfo::getFixedStack(DAG.getMachineFunction(), FI);
+    SDValue Chain = DAG.getStore(DAG.getEntryNode(), DL, Input, Slot, MPI);
+    return DAG.getLoad(MVT::i32, DL, Chain, Slot, MPI);
+  }
+  case ISD::STRICT_SINT_TO_FP:
+  case ISD::STRICT_UINT_TO_FP: {
+    SDLoc DL(Op);
+    SDValue X = Op.getOperand(1);
+    bool IsSigned = Op.getOpcode() == ISD::STRICT_SINT_TO_FP;
+    bool IsDouble = Op.getValueType() == MVT::f64;
+    const char *Name = IsSigned
+                           ? (IsDouble ? "__m68k_strict_floatsidf"
+                                       : "__m68k_strict_floatsisf")
+                           : (IsDouble ? "__m68k_strict_floatunsidf"
+                                       : "__m68k_strict_floatunsisf");
+    Type *ArgTy = Type::getInt32Ty(*DAG.getContext());
+    Type *RetTy = Op.getValueType().getTypeForEVT(*DAG.getContext());
+    ArgListTy Args;
+    Args.emplace_back(nullptr, X, ArgTy);
+    CallLoweringInfo CLI(DAG);
+    CLI.setDebugLoc(DL).setChain(Op.getOperand(0)).setLibCallee(
+        CallingConv::C, RetTy,
+        DAG.getExternalSymbol(Name, getPointerTy(DAG.getDataLayout())),
+        std::move(Args));
+    auto Call = LowerCallTo(CLI);
+    return DAG.getMergeValues({Call.first, Call.second}, DL);
+  }
+  case ISD::STRICT_FSETCC:
+  case ISD::STRICT_FSETCCS: {
+    SDLoc DL(Op);
+    SDValue Chain = Op.getOperand(0);
+    SDValue Left = Op.getOperand(1), Right = Op.getOperand(2);
+    ISD::CondCode CC = cast<CondCodeSDNode>(Op.getOperand(3))->get();
+    // FCMP itself raises invalid for a quiet NaN. The hard-float runtime
+    // distinguishes quiet and signaling comparisons before using FCMP.
+    const bool Signaling = Op.getOpcode() == ISD::STRICT_FSETCCS;
+    const bool IsDouble = Left.getValueType() == MVT::f64;
+    const char *Name = Signaling ? (IsDouble ? "__m68k_cmpsdf2" : "__m68k_cmpssf2")
+                                 : (IsDouble ? "__m68k_cmpdf2" : "__m68k_cmpsf2");
+    Type *ArgTy = Left.getValueType().getTypeForEVT(*DAG.getContext());
+    ArgListTy Args;
+    Args.emplace_back(nullptr, Left, ArgTy);
+    Args.emplace_back(nullptr, Right, ArgTy);
+    CallLoweringInfo CLI(DAG);
+    CLI.setDebugLoc(DL).setChain(Chain).setLibCallee(
+        CallingConv::C, Type::getInt32Ty(*DAG.getContext()),
+        DAG.getExternalSymbol(Name, getPointerTy(DAG.getDataLayout())),
+        std::move(Args));
+    auto Call = LowerCallTo(CLI);
+    // The helper returns one bit for less, equal, greater or unordered.
+    static constexpr unsigned Masks[] = {0, 2, 4, 6, 1, 3, 5, 7,
+                                         8, 10, 12, 14, 9, 11, 13};
+    SDValue Bits = DAG.getNode(ISD::AND, DL, MVT::i32, Call.first,
+                               DAG.getConstant(Masks[getFPCondition(CC)], DL,
+                                               MVT::i32));
+    SDValue Result = DAG.getSetCC(DL, MVT::i8, Bits,
+                                  DAG.getConstant(0, DL, MVT::i32), ISD::SETNE);
+    return DAG.getMergeValues({Result, Call.second}, DL);
+  }
   case ISD::FP_TO_SINT:
   case ISD::FP_TO_UINT: {
     // Ordinary FP_TO_* is undefined for an out-of-range result. For the
@@ -2418,24 +2568,7 @@ SDValue M68kTargetLowering::LowerSETCC(SDValue Op, SelectionDAG &DAG) const {
 
   if (Op0.getValueType().isFloatingPoint()) {
     if (Subtarget.usesHardFloatABI() && Subtarget.atLeastM68040()) {
-      unsigned FPCC;
-      switch (CC) {
-      case ISD::SETOEQ: case ISD::SETEQ: FPCC = 1; break;
-      case ISD::SETOGT: case ISD::SETGT: FPCC = 2; break;
-      case ISD::SETOGE: case ISD::SETGE: FPCC = 3; break;
-      case ISD::SETOLT: case ISD::SETLT: FPCC = 4; break;
-      case ISD::SETOLE: case ISD::SETLE: FPCC = 5; break;
-      case ISD::SETONE: case ISD::SETNE: FPCC = 6; break;
-      case ISD::SETO: FPCC = 7; break;
-      case ISD::SETUO: FPCC = 8; break;
-      case ISD::SETUEQ: FPCC = 9; break;
-      case ISD::SETUGT: FPCC = 10; break;
-      case ISD::SETUGE: FPCC = 11; break;
-      case ISD::SETULT: FPCC = 12; break;
-      case ISD::SETULE: FPCC = 13; break;
-      case ISD::SETUNE: FPCC = 14; break;
-      default: llvm_unreachable("unexpected floating-point comparison");
-      }
+      unsigned FPCC = getFPCondition(CC);
       // FCMP subtracts the source from the destination for its condition
       // codes, so place the IR left operand in the destination position.
       SDValue FPSR = DAG.getNode(M68kISD::FCMP, DL, MVT::i32, Op1, Op0);
