@@ -150,7 +150,10 @@ and FPSR before and after conversion in both optimized and unoptimized code.
 
 ### Existing integer-backed atomic inputs
 
-- [x] AtomicExpand represents an atomic f32 load as the original ordered i32 load
+- [x] Before AtomicExpand, preserve an aligned atomic f32 load or store as a
+single i32 access with the same ordering, synchronization scope, alignment,
+and volatility; the ordinary target atomic lowering still runs later.
+AtomicExpand can also represent an atomic f32 load as an ordered i32 load
 followed by an i32-to-f32 bitcast. Accept that bitcast as a raw graph leaf when
 its integer input is an integer value; reuse that value without rewriting or
 duplicating its computation or any atomic operation. Computed and call-produced

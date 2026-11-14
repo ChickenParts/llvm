@@ -402,7 +402,8 @@ static bool collectRawFPGraph(Value *V, SmallPtrSetImpl<Value *> &Seen) {
     return Input->getType()->isIntegerTy();
   }
   if (auto *Load = dyn_cast<LoadInst>(V))
-    return !Load->isAtomic() &&
+    return (!Load->isAtomic() ||
+            (Load->getType()->isFloatTy() && Load->getAlign() >= Align(4))) &&
            (!Load->isVolatile() ||
             (Load->getType()->isFloatTy() && Load->getAlign() >= Align(4)));
   if (auto *Select = dyn_cast<SelectInst>(V))
@@ -422,7 +423,9 @@ static bool isRawBitCopy(Value *V, User *U) {
     return Cast->getOperand(0) == V &&
            Cast->getType()->isIntegerTy(V->getType()->getPrimitiveSizeInBits());
   if (auto *Store = dyn_cast<StoreInst>(U))
-    return Store->getValueOperand() == V && !Store->isAtomic() &&
+    return Store->getValueOperand() == V &&
+           (!Store->isAtomic() ||
+            (V->getType()->isFloatTy() && Store->getAlign() >= Align(4))) &&
            (!Store->isVolatile() ||
             (V->getType()->isFloatTy() && Store->getAlign() >= Align(4)));
   return false;
@@ -612,6 +615,7 @@ static bool prepareStrictRawOperations(Function &F, const M68kSubtarget &STI) {
       auto *RawLoad = B.CreateLoad(IntTy, Load->getPointerOperand());
       RawLoad->setAlignment(Load->getAlign());
       RawLoad->setVolatile(Load->isVolatile());
+      RawLoad->setAtomic(Load->getOrdering(), Load->getSyncScopeID());
       RawLoad->setDebugLoc(Load->getDebugLoc());
       RawLoad->copyMetadata(
           *Load, {LLVMContext::MD_tbaa, LLVMContext::MD_alias_scope,
@@ -860,6 +864,7 @@ static bool prepareStrictRawOperations(Function &F, const M68kSubtarget &STI) {
     StoreInst *RawStore = B.CreateAlignedStore(Bits, Store->getPointerOperand(),
                                                Store->getAlign());
     RawStore->setVolatile(Store->isVolatile());
+    RawStore->setAtomic(Store->getOrdering(), Store->getSyncScopeID());
     RawStore->setDebugLoc(Store->getDebugLoc());
     RawStore->copyMetadata(
         *Store, {LLVMContext::MD_tbaa, LLVMContext::MD_alias_scope,

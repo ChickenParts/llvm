@@ -18,3 +18,15 @@ define float @ordered(float %a, float %b) strictfp #0 {
 }
 
 attributes #0 = { "target-cpu"="M68040" "target-features"="+hard-float-abi" }
+
+declare i32 @llvm.experimental.constrained.fptosi.i32.f32(float, metadata)
+define i32 @atomic_input(ptr %p, ptr %out) strictfp #0 {
+; CHECK-LABEL: define{{.*}} @atomic_input
+; CHECK: load atomic i32
+; CHECK: store atomic i32
+; CHECK: call{{.*}} @__m68k_strict_fixsfsi_bits
+  %x = load atomic float, ptr %p seq_cst, align 4
+  store atomic float %x, ptr %out seq_cst, align 4
+  %r = call i32 @llvm.experimental.constrained.fptosi.i32.f32(float %x, metadata !"fpexcept.strict")
+  ret i32 %r
+}
