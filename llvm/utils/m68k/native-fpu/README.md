@@ -69,3 +69,12 @@ sources with `-O3` and asynchronous unwind tables, then checks their function
 records. GNU `readelf` performs the frame decoding because the current
 `llvm-dwarfdump` cannot resolve `R_68K_PC32` relocations in these relocatable
 M68k objects.
+
+The `strict-call-args` fixture checks ordinary C call boundaries with direct,
+indirect and variadic callees. Assembly observers read the incoming argument
+bits and FPSR before any FP data transfer. The cases cover selected/unselected
+signaling NaNs, prior accrued flags, integer-conversion inexact status,
+bitcast/select round trips, all four FPCR rounding modes and an FP0 result
+returned after the observer call. Repeat this executable at O0 and with full
+and thin LTO in addition to the normal O2 build. These are disabled-trap
+checks; they do not establish physical hardware or enabled-trap behavior.

@@ -34,6 +34,14 @@ they do not establish support for every constrained graph. See
 handler-visible exception details, and physical hardware remain unqualified.
 Selecting the ABI does not by itself install matching runtime libraries.
 
+Supported raw graphs can pass f32/f64 arguments to ordinary direct, indirect
+and variadic C calls without routing those arguments through FPU registers.
+This preserves signaling-NaN bits and the preceding operation's FPSR during
+argument setup. All floating arguments of such a call must have supported raw
+producers. Call-produced FP inputs, musttail, operand-bundle and other calling
+convention cases are not included in this raw-call qualification.
+
+
 An unconditional forced-precision multiply followed by a typed store is not
 enough to implement IEEE multiplication: a subnormal result can be rounded
 twice. For example, multiplying the double bit patterns `1ff29bfd8fd21a01`

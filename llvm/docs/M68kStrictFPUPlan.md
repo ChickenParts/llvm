@@ -396,18 +396,26 @@ existing stack ABI. An unchanged-backend probe of integer-to-f32/f64 bitcasts
 already emits integer-only argument stores at both O0 and O2. The current
 strict preparation instead rejects the call user before reaching that path.
 
-- [ ] Add failing direct, indirect and variadic call tests, including mixed
+- [x] Add failing direct, indirect and variadic call tests, including mixed
   strict results, original arguments, selects and repeated arguments.
-- [ ] Close each accepted graph over every f32/f64 argument of its C calls.
+- [x] Close each accepted graph over every f32/f64 argument of its C calls.
   Require the existing supported producers and users for all of those values.
   Exclude intrinsic/inline-asm calls, operand bundles, musttail and other
   calling conventions. Preserve the original call instruction and attributes.
-- [ ] Use cached integer shadows for the arguments and bitcast them back only
+- [x] Use cached integer shadows for the arguments and bitcast them back only
   at the call boundary, leaving the backend's integer stack stores available.
   Prove no FP moves are introduced at O0/O2 or optimizer/LTO entry.
-- [ ] Qualify result bits and FPSR at the callee entry, including selected and
+- [x] Qualify result bits and FPSR at the callee entry, including selected and
   unselected signaling NaNs, two simultaneous FP arguments, repeated uses and
   ordinary FP return paths. Keep call-produced FP inputs outside this slice.
 - [ ] Run maintained compiler tests and fresh headless guest controls, review,
   push and integrate by rebase, then rebuild shared tools incrementally and
   repeat deployed acceptance before publishing completion.
+
+Private qualification passed 549 M68k CodeGen/MC tests and 41 headless guest
+checks: 32 maintained hard programs plus O0 call/integer-conversion controls,
+three soft controls and two programs each under full and thin LTO. Call graph
+ownership follows bitcast/select/PHI/freeze users as well as producers.
+Standalone i32/u32-to-f32 conversions use integer-returning helpers; the legacy
+ordinary-arithmetic fallback cannot bypass rejected call graphs. Call-produced
+FP values, unsupported call forms and the broader FENV/trap gates remain open.
