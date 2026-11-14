@@ -570,6 +570,16 @@ static bool prepareStrictRawOperations(Function &F, const M68kSubtarget &STI) {
         if (isRawBitCopy(V, U) || isRawResultReturn(V, U))
           Copies.insert(cast<Instruction>(U));
     }
+    // Terminal bit-preserving consumers need the integer shadow too.
+    Value *Result = C.Operation;
+    if (Result->getType()->isFloatingPointTy() &&
+        llvm::any_of(Result->users(),
+                     [&](User *U) { return isRawBitCopy(Result, U); })) {
+      OriginalNodes.insert(C.Operation);
+      for (User *U : Result->users())
+        if (isRawBitCopy(Result, U) || isRawResultReturn(Result, U))
+          Copies.insert(cast<Instruction>(U));
+    }
     Work.push_back(C.Operation);
   }
 
