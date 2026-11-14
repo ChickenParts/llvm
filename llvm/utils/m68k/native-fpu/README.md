@@ -49,3 +49,23 @@ not qualify enabled traps. The fixture
 calls into libc startup only with integer/pointer ABI
 values, so it
 cannot establish a complete hard-float libc or compiler-rt build.
+
+To verify the Linux hard-float compiler-rt unwind data, run:
+
+```
+ruby llvm/utils/m68k/native-fpu/verify-runtime-cfi.rb \
+  --llvm-mc /path/to/llvm-mc \
+  --llvm-nm /path/to/llvm-nm \
+  --llvm-objdump /path/to/llvm-objdump \
+  --clang /path/to/clang \
+  --readelf /path/to/readelf
+```
+
+The check assembles the comparison, integer-conversion, width-conversion,
+exception-raiser and multiply/divide helpers. It decodes each function's FDE
+and checks the CFA and return-address row at every reachable instruction using
+the disassembled stack changes. It also compiles the seven hard-float C helper
+sources with `-O3` and asynchronous unwind tables, then checks their function
+records. GNU `readelf` performs the frame decoding because the current
+`llvm-dwarfdump` cannot resolve `R_68K_PC32` relocations in these relocatable
+M68k objects.

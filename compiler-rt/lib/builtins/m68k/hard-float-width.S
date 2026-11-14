@@ -11,7 +11,12 @@
 .globl __m68k_strict_extsfdf_bits
 .type __m68k_strict_extsfdf_bits,@function
 __m68k_strict_extsfdf_bits:
+  .cfi_startproc simple
+  .cfi_return_column 24
+  .cfi_def_cfa 15, 4
+  .cfi_offset 24, -4
   suba.l #16, %sp
+  .cfi_adjust_cfa_offset 16
   move.l 20(%sp), %d0
   move.l %d0, 0(%sp)
   lea 8(%sp), %a0
@@ -25,7 +30,9 @@ __m68k_strict_extsfdf_bits:
   or.l %d0, %d1
   fmove.l %d1, %fpsr
   adda.l #16, %sp
+  .cfi_adjust_cfa_offset -16
   rts
+  .cfi_endproc
 .size __m68k_strict_extsfdf_bits, .-__m68k_strict_extsfdf_bits
 
 /* Return the rounded, quiet binary32 result in FP0, retaining the operation's
@@ -33,7 +40,12 @@ __m68k_strict_extsfdf_bits:
 .globl __m68k_strict_truncdfsf_bits
 .type __m68k_strict_truncdfsf_bits,@function
 __m68k_strict_truncdfsf_bits:
+  .cfi_startproc simple
+  .cfi_return_column 24
+  .cfi_def_cfa 15, 4
+  .cfi_offset 24, -4
   suba.l #16, %sp
+  .cfi_adjust_cfa_offset 16
   move.l 20(%sp), 0(%sp)
   move.l 24(%sp), 4(%sp)
   move.l 28(%sp), 8(%sp)
@@ -47,13 +59,20 @@ __m68k_strict_truncdfsf_bits:
   or.l %d0, %d1
   fmove.l %d1, %fpsr
   adda.l #16, %sp
+  .cfi_adjust_cfa_offset -16
   rts
+  .cfi_endproc
 .size __m68k_strict_truncdfsf_bits, .-__m68k_strict_truncdfsf_bits
 
 .globl __m68k_strict_addsf_bits
 .type __m68k_strict_addsf_bits,@function
 __m68k_strict_addsf_bits:
+  .cfi_startproc simple
+  .cfi_return_column 24
+  .cfi_def_cfa 15, 4
+  .cfi_offset 24, -4
   suba.l #16, %sp
+  .cfi_adjust_cfa_offset 16
   move.l 20(%sp), 0(%sp)
   move.l 24(%sp), 4(%sp)
   move.l 28(%sp), 8(%sp)
@@ -68,13 +87,20 @@ __m68k_strict_addsf_bits:
   or.l %d0, %d1
   fmove.l %d1, %fpsr
   adda.l #16, %sp
+  .cfi_adjust_cfa_offset -16
   rts
+  .cfi_endproc
 .size __m68k_strict_addsf_bits, .-__m68k_strict_addsf_bits
 
 .globl __m68k_strict_adddf_bits
 .type __m68k_strict_adddf_bits,@function
 __m68k_strict_adddf_bits:
+  .cfi_startproc simple
+  .cfi_return_column 24
+  .cfi_def_cfa 15, 4
+  .cfi_offset 24, -4
   suba.l #40, %sp
+  .cfi_adjust_cfa_offset 40
   move.l 44(%sp), 0(%sp)
   move.l 48(%sp), 4(%sp)
   move.l 52(%sp), 8(%sp)
@@ -92,13 +118,20 @@ __m68k_strict_adddf_bits:
   or.l %d0, %d1
   fmove.l %d1, %fpsr
   adda.l #40, %sp
+  .cfi_adjust_cfa_offset -40
   rts
+  .cfi_endproc
 .size __m68k_strict_adddf_bits, .-__m68k_strict_adddf_bits
 
 .globl __m68k_strict_muldivsf_bits
 .type __m68k_strict_muldivsf_bits,@function
 __m68k_strict_muldivsf_bits:
+  .cfi_startproc simple
+  .cfi_return_column 24
+  .cfi_def_cfa 15, 4
+  .cfi_offset 24, -4
   suba.l #16, %sp
+  .cfi_adjust_cfa_offset 16
   move.l 20(%sp), 0(%sp)
   move.l 24(%sp), 4(%sp)
   move.l 28(%sp), 8(%sp)
@@ -113,13 +146,20 @@ __m68k_strict_muldivsf_bits:
   or.l %d0, %d1
   fmove.l %d1, %fpsr
   adda.l #16, %sp
+  .cfi_adjust_cfa_offset -16
   rts
+  .cfi_endproc
 .size __m68k_strict_muldivsf_bits, .-__m68k_strict_muldivsf_bits
 
 .globl __m68k_strict_muldivdf_bits
 .type __m68k_strict_muldivdf_bits,@function
 __m68k_strict_muldivdf_bits:
+  .cfi_startproc simple
+  .cfi_return_column 24
+  .cfi_def_cfa 15, 4
+  .cfi_offset 24, -4
   suba.l #40, %sp
+  .cfi_adjust_cfa_offset 40
   move.l 44(%sp), 0(%sp)
   move.l 48(%sp), 4(%sp)
   move.l 52(%sp), 8(%sp)
@@ -137,13 +177,20 @@ __m68k_strict_muldivdf_bits:
   or.l %d0, %d1
   fmove.l %d1, %fpsr
   adda.l #40, %sp
+  .cfi_adjust_cfa_offset -40
   rts
+  .cfi_endproc
 .size __m68k_strict_muldivdf_bits, .-__m68k_strict_muldivdf_bits
 
 .globl __m68k_strict_sqrtsf_bits
 .type __m68k_strict_sqrtsf_bits,@function
 __m68k_strict_sqrtsf_bits:
+  .cfi_startproc simple
+  .cfi_return_column 24
+  .cfi_def_cfa 15, 4
+  .cfi_offset 24, -4
   suba.l #12, %sp
+  .cfi_adjust_cfa_offset 12
   move.l 16(%sp), 0(%sp)
   move.l 20(%sp), 4(%sp)
   jsr (__m68k_strict_sqrtsf_word@PLT,%pc)
@@ -156,13 +203,20 @@ __m68k_strict_sqrtsf_bits:
   or.l %d0, %d1
   fmove.l %d1, %fpsr
   adda.l #12, %sp
+  .cfi_adjust_cfa_offset -12
   rts
+  .cfi_endproc
 .size __m68k_strict_sqrtsf_bits, .-__m68k_strict_sqrtsf_bits
 
 .globl __m68k_strict_sqrtdf_bits
 .type __m68k_strict_sqrtdf_bits,@function
 __m68k_strict_sqrtdf_bits:
+  .cfi_startproc simple
+  .cfi_return_column 24
+  .cfi_def_cfa 15, 4
+  .cfi_offset 24, -4
   suba.l #28, %sp
+  .cfi_adjust_cfa_offset 28
   move.l 32(%sp), 0(%sp)
   move.l 36(%sp), 4(%sp)
   move.l 40(%sp), 8(%sp)
@@ -177,23 +231,35 @@ __m68k_strict_sqrtdf_bits:
   or.l %d0, %d1
   fmove.l %d1, %fpsr
   adda.l #28, %sp
+  .cfi_adjust_cfa_offset -28
   rts
+  .cfi_endproc
 .size __m68k_strict_sqrtdf_bits, .-__m68k_strict_sqrtdf_bits
 
 /* Materialize an already-computed, quiet result without changing its status. */
 .globl __m68k_strict_rawsf_to_fp
 .type __m68k_strict_rawsf_to_fp,@function
 __m68k_strict_rawsf_to_fp:
+  .cfi_startproc simple
+  .cfi_return_column 24
+  .cfi_def_cfa 15, 4
+  .cfi_offset 24, -4
   fmove.l %fpsr, %d0
   fmove.s 4(%sp), %fp0
   fmove.l %d0, %fpsr
   rts
+  .cfi_endproc
 .size __m68k_strict_rawsf_to_fp, .-__m68k_strict_rawsf_to_fp
 
 .globl __m68k_strict_rawdf_to_fp
 .type __m68k_strict_rawdf_to_fp,@function
 __m68k_strict_rawdf_to_fp:
+  .cfi_startproc simple
+  .cfi_return_column 24
+  .cfi_def_cfa 15, 4
+  .cfi_offset 24, -4
   suba.l #28, %sp
+  .cfi_adjust_cfa_offset 28
   fmove.l %fpsr, %d0
   move.l %d0, 24(%sp)
   move.l 32(%sp), 0(%sp)
@@ -205,6 +271,8 @@ __m68k_strict_rawdf_to_fp:
   move.l 24(%sp), %d0
   fmove.l %d0, %fpsr
   adda.l #28, %sp
+  .cfi_adjust_cfa_offset -28
   rts
+  .cfi_endproc
 .size __m68k_strict_rawdf_to_fp, .-__m68k_strict_rawdf_to_fp
 .section .note.GNU-stack,"",@progbits

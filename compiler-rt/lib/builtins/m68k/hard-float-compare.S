@@ -12,6 +12,10 @@
 .globl __m68k_cmpdf2
 .type __m68k_cmpdf2,@function
 __m68k_cmpdf2:
+  .cfi_startproc simple
+  .cfi_return_column 24
+  .cfi_def_cfa 15, 4
+  .cfi_offset 24, -4
   fmove.d 4(%sp), %fp0
   fmove.d 12(%sp), %fp1
   ftst.x %fp0
@@ -39,12 +43,17 @@ __m68k_cmpdf2:
 
   moveq #8, %d0
   rts
+  .cfi_endproc
 .size __m68k_cmpdf2, .-__m68k_cmpdf2
 
 .text
 .globl __m68k_cmpsdf2
 .type __m68k_cmpsdf2,@function
 __m68k_cmpsdf2:
+  .cfi_startproc simple
+  .cfi_return_column 24
+  .cfi_def_cfa 15, 4
+  .cfi_offset 24, -4
   fmove.d 4(%sp), %fp0
   fmove.d 12(%sp), %fp1
   ftst.x %fp0
@@ -72,12 +81,17 @@ __m68k_cmpsdf2:
   fcmp.x %fp1, %fp0
   moveq #8, %d0
   rts
+  .cfi_endproc
 .size __m68k_cmpsdf2, .-__m68k_cmpsdf2
 
 .text
 .globl __m68k_cmpsf2
 .type __m68k_cmpsf2,@function
 __m68k_cmpsf2:
+  .cfi_startproc simple
+  .cfi_return_column 24
+  .cfi_def_cfa 15, 4
+  .cfi_offset 24, -4
   fmove.s 4(%sp), %fp0
   fmove.s 8(%sp), %fp1
   ftst.x %fp0
@@ -105,12 +119,17 @@ __m68k_cmpsf2:
 
   moveq #8, %d0
   rts
+  .cfi_endproc
 .size __m68k_cmpsf2, .-__m68k_cmpsf2
 
 .text
 .globl __m68k_cmpssf2
 .type __m68k_cmpssf2,@function
 __m68k_cmpssf2:
+  .cfi_startproc simple
+  .cfi_return_column 24
+  .cfi_def_cfa 15, 4
+  .cfi_offset 24, -4
   fmove.s 4(%sp), %fp0
   fmove.s 8(%sp), %fp1
   ftst.x %fp0
@@ -138,6 +157,7 @@ __m68k_cmpssf2:
   fcmp.x %fp1, %fp0
   moveq #8, %d0
   rts
+  .cfi_endproc
 .size __m68k_cmpssf2, .-__m68k_cmpssf2
 
 .section .note.GNU-stack,"",@progbits

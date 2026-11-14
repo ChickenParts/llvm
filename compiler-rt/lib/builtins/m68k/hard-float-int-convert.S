@@ -8,7 +8,12 @@
 .globl \name
 .type \name,@function
 \name:
+  .cfi_startproc simple
+  .cfi_return_column 24
+  .cfi_def_cfa 15, 4
+  .cfi_offset 24, -4
   suba.l #8, %sp
+  .cfi_adjust_cfa_offset 8
   move.l 12(%sp), %d0
   move.l %d0, 0(%sp)
   jsr (\helper@PLT,%pc)
@@ -21,7 +26,9 @@
   or.l %d0, %d1
   fmove.l %d1, %fpsr
   adda.l #8, %sp
+  .cfi_adjust_cfa_offset -8
   rts
+  .cfi_endproc
 .size \name, .-\name
 .endm
 DYNAMIC_INT_TO_FLOAT __m68k_strict_floatsisf, __m68k_strict_floatsisf_dynamic_bits
@@ -31,7 +38,12 @@ DYNAMIC_INT_TO_FLOAT __m68k_strict_floatunsisf, __m68k_strict_floatunsisf_dynami
 .globl \name
 .type \name,@function
 \name:
+  .cfi_startproc simple
+  .cfi_return_column 24
+  .cfi_def_cfa 15, 4
+  .cfi_offset 24, -4
   suba.l #20, %sp
+  .cfi_adjust_cfa_offset 20
   move.l 24(%sp), 0(%sp)
   lea 8(%sp), %a0
   move.l %a0, 4(%sp)
@@ -44,7 +56,9 @@ DYNAMIC_INT_TO_FLOAT __m68k_strict_floatunsisf, __m68k_strict_floatunsisf_dynami
   or.l %d0, %d1
   fmove.l %d1, %fpsr
   adda.l #20, %sp
+  .cfi_adjust_cfa_offset -20
   rts
+  .cfi_endproc
 .size \name, .-\name
 .endm
 INT_TO_DOUBLE __m68k_strict_floatsidf, __m68k_strict_floatsidf_extended
@@ -58,7 +72,12 @@ INT_TO_DOUBLE __m68k_strict_floatunsidf, __m68k_strict_floatunsidf_extended
 .globl \name
 .type \name,@function
 \name:
+  .cfi_startproc simple
+  .cfi_return_column 24
+  .cfi_def_cfa 15, 4
+  .cfi_offset 24, -4
   suba.l #12, %sp
+  .cfi_adjust_cfa_offset 12
   move.l 16(%sp), %d0
   move.l %d0, 0(%sp)
   move.l 20(%sp), %d0
@@ -73,7 +92,9 @@ INT_TO_DOUBLE __m68k_strict_floatunsidf, __m68k_strict_floatunsidf_extended
   or.l %d0, %d1
   fmove.l %d1, %fpsr
   adda.l #12, %sp
+  .cfi_adjust_cfa_offset -12
   rts
+  .cfi_endproc
 .size \name, .-\name
 .endm
 STATIC_INT_TO_FLOAT __m68k_strict_floatsisf_mode, __m68k_strict_floatsisf_mode_bits
