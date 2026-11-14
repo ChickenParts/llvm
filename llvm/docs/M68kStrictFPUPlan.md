@@ -388,3 +388,26 @@ qualify that behavior. The canonical shared build has an eighteen-instance
 runtime graph. Validate that graph and staged hard and soft consumers in a
 coordinated integration candidate before updating the shared toolchain; the
 private strict qualification rebuilt the four Linux M68k tiers separately.
+
+## C call argument boundaries (2026-11-14)
+
+The next raw-graph extension preserves ordinary C call arguments using the
+existing stack ABI. An unchanged-backend probe of integer-to-f32/f64 bitcasts
+already emits integer-only argument stores at both O0 and O2. The current
+strict preparation instead rejects the call user before reaching that path.
+
+- [ ] Add failing direct, indirect and variadic call tests, including mixed
+  strict results, original arguments, selects and repeated arguments.
+- [ ] Close each accepted graph over every f32/f64 argument of its C calls.
+  Require the existing supported producers and users for all of those values.
+  Exclude intrinsic/inline-asm calls, operand bundles, musttail and other
+  calling conventions. Preserve the original call instruction and attributes.
+- [ ] Use cached integer shadows for the arguments and bitcast them back only
+  at the call boundary, leaving the backend's integer stack stores available.
+  Prove no FP moves are introduced at O0/O2 or optimizer/LTO entry.
+- [ ] Qualify result bits and FPSR at the callee entry, including selected and
+  unselected signaling NaNs, two simultaneous FP arguments, repeated uses and
+  ordinary FP return paths. Keep call-produced FP inputs outside this slice.
+- [ ] Run maintained compiler tests and fresh headless guest controls, review,
+  push and integrate by rebase, then rebuild shared tools incrementally and
+  repeat deployed acceptance before publishing completion.

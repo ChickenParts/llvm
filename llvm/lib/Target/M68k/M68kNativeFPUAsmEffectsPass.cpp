@@ -418,6 +418,59 @@ static bool collectRawFPGraph(Value *V, SmallPtrSetImpl<Value *> &Seen) {
   return false;
 }
 
+static bool isRawCallArgument(Value *V, User *U) {
+  auto *Call = dyn_cast<CallInst>(U);
+  if (!Call || Call->isInlineAsm() || Call->isMustTailCall() ||
+      Call->hasOperandBundles() || Call->getCallingConv() != CallingConv::C ||
+      !(V->getType()->isFloatTy() || V->getType()->isDoubleTy()))
+    return false;
+  if (Function *Callee = Call->getCalledFunction())
+    if (Callee->isIntrinsic())
+      return false;
+  return llvm::any_of(Call->args(), [V](const Use &Arg) {
+    return Arg.get() == V;
+  });
+}
+
+// A call is an indivisible ABI boundary. Preserve every floating argument,
+// including those unrelated to the first constrained operation, so argument
+// setup cannot accidentally materialize another signaling NaN through the FPU.
+static bool collectRawCallArguments(SmallPtrSetImpl<Value *> &Graph,
+                                    Value *Result) {
+  SmallVector<Value *, 16> Pending(Graph.begin(), Graph.end());
+  Pending.push_back(Result);
+  SmallPtrSet<CallInst *, 8> Calls;
+  while (!Pending.empty()) {
+    Value *V = Pending.pop_back_val();
+    // Constants are module-uniqued; their other users may belong to entirely
+    // unrelated functions. Own the incoming constant value, not its users.
+    if (isa<Constant>(V))
+      continue;
+    for (User *U : V->users()) {
+      if (!isRawCallArgument(V, U))
+        continue;
+      auto *Call = cast<CallInst>(U);
+      if (!Calls.insert(Call).second)
+        continue;
+      for (Value *Arg : Call->args()) {
+        if (!Arg->getType()->isFloatingPointTy())
+          continue;
+        if (!(Arg->getType()->isFloatTy() || Arg->getType()->isDoubleTy()))
+          return false;
+        if (Graph.contains(Arg))
+          continue;
+        SmallPtrSet<Value *, 16> Extra;
+        if (!collectRawFPGraph(Arg, Extra))
+          return false;
+        for (Value *Node : Extra)
+          if (Graph.insert(Node).second)
+            Pending.push_back(Node);
+      }
+    }
+  }
+  return true;
+}
+
 static bool isRawBitCopy(Value *V, User *U) {
   if (auto *Cast = dyn_cast<BitCastInst>(U))
     return Cast->getOperand(0) == V &&
@@ -428,7 +481,7 @@ static bool isRawBitCopy(Value *V, User *U) {
             (V->getType()->isFloatTy() && Store->getAlign() >= Align(4))) &&
            (!Store->isVolatile() ||
             (V->getType()->isFloatTy() && Store->getAlign() >= Align(4)));
-  return false;
+  return isRawCallArgument(V, U);
 }
 
 static bool isQuietRawResult(Value *V, SmallPtrSetImpl<Value *> &Seen) {
@@ -486,6 +539,8 @@ static bool prepareStrictRawOperations(Function &F, const M68kSubtarget &STI) {
         if (!collectRawFPGraph(Right, Graph))
           continue;
       }
+      if (!collectRawCallArguments(Graph, FP))
+        continue;
       Candidate C{FP};
       C.Graph.append(Graph.begin(), Graph.end());
       Candidates.push_back(std::move(C));
@@ -845,6 +900,19 @@ static bool prepareStrictRawOperations(Function &F, const M68kSubtarget &STI) {
     FP->replaceAllUsesWith(Replacement);
     FP->eraseFromParent();
   }
+  // Materialize call-only arguments before filling PHIs: those values need
+  // not be inputs to any constrained operation in Work.
+  for (Instruction *I : Copies)
+    if (auto *Call = dyn_cast<CallInst>(I))
+      for (Use &Arg : Call->args()) {
+        Value *Old = Arg.get();
+        if (!(Old->getType()->isFloatTy() || Old->getType()->isDoubleTy()))
+          continue;
+        Value *Bits = RawBits(Old);
+        IRBuilder<> B(Call);
+        Arg.set(B.CreateBitCast(Bits, Old->getType()));
+      }
+
   // Fill PHIs after operation calls have been materialized. Delaying the
   // incoming edges permits a raw operation to feed its own loop-carried PHI.
   for (size_t I = 0; I < PendingPhis.size(); ++I) {
@@ -855,6 +923,8 @@ static bool prepareStrictRawOperations(Function &F, const M68kSubtarget &STI) {
                        Old->getIncomingBlock(J));
   }
   for (Instruction *I : Copies) {
+    if (isa<CallInst>(I))
+      continue;
     if (auto *Ret = dyn_cast<ReturnInst>(I)) {
       Value *Old = Ret->getReturnValue();
       Value *Bits = RawBits(Old);
