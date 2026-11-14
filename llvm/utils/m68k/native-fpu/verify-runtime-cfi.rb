@@ -22,6 +22,7 @@ C_HELPERS = %w[
   m68k/hard-float-strict-add.c
   m68k/hard-float-strict-sqrt.c
   m68k/hard-float-strict-muldiv.c
+  m68k/hard-float-call-result.c
 ].freeze
 
 options = {

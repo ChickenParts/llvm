@@ -1098,7 +1098,7 @@ if(COMPILER_RT_M68K_HARD_FLOAT_BUILTINS)
   if(NOT COMPILER_RT_DEFAULT_TARGET_TRIPLE MATCHES "^m68k.*linux")
     message(FATAL_ERROR "M68k hard-float builtins require a Linux M68k target")
   endif()
-  list(APPEND m68k_SOURCES m68k/hard-float-muldiv.S m68k/hard-float-extended.c m68k/hard-float-compare.S m68k/hard-float-int-convert.S m68k/hard-float-raise.S m68k/hard-float-static-int.c m68k/hard-float-strict-convert.c m68k/hard-float-width.S m68k/hard-float-strict-narrow.c m68k/hard-float-strict-add.c m68k/hard-float-strict-sqrt.c m68k/hard-float-strict-muldiv.c)
+  list(APPEND m68k_SOURCES m68k/hard-float-muldiv.S m68k/hard-float-extended.c m68k/hard-float-compare.S m68k/hard-float-int-convert.S m68k/hard-float-raise.S m68k/hard-float-static-int.c m68k/hard-float-strict-convert.c m68k/hard-float-width.S m68k/hard-float-strict-narrow.c m68k/hard-float-strict-add.c m68k/hard-float-strict-sqrt.c m68k/hard-float-strict-muldiv.c m68k/hard-float-call-result.c)
   set_special_properties(m68k/hard-float-muldiv.S
     SUPERSEDES mulsf3.c muldf3.c divsf3.c divdf3.c
     PROVIDES mulsf3 muldf3 divsf3 divdf3)

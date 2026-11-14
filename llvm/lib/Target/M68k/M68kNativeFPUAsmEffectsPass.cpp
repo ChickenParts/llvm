@@ -403,6 +403,20 @@ static bool prepareIntToFP(Function &F, const M68kSubtarget &STI) {
   return !Work.empty();
 }
 
+static bool isRawCallABI(const CallInst *Call) {
+  if (!Call || Call->isInlineAsm() || Call->isMustTailCall() ||
+      Call->hasOperandBundles() || Call->getCallingConv() != CallingConv::C)
+    return false;
+  Function *Callee = Call->getCalledFunction();
+  return !Callee || !Callee->isIntrinsic();
+}
+
+static bool isRawCallResult(Value *V) {
+  auto *Call = dyn_cast<CallInst>(V);
+  return isRawCallABI(Call) && !Call->hasFnAttr(Attribute::ReturnsTwice) &&
+         (V->getType()->isFloatTy() || V->getType()->isDoubleTy());
+}
+
 // Collect only bit-preserving FP dataflow. A placeholder in Seen permits PHI
 // cycles; calls, arithmetic and memory accesses with observable read behavior
 // need separate treatment.
@@ -422,6 +436,15 @@ static bool collectRawFPGraph(Value *V, SmallPtrSetImpl<Value *> &Seen) {
     return FP->getNonMetadataArgCount() == 1 ||
            (FP->getNonMetadataArgCount() == 2 &&
             collectRawFPGraph(FP->getArgOperand(1), Seen));
+  }
+  if (isRawCallResult(V)) {
+    auto *Call = cast<CallInst>(V);
+    for (Value *Arg : Call->args())
+      if (Arg->getType()->isFPOrFPVectorTy() &&
+          (!(Arg->getType()->isFloatTy() || Arg->getType()->isDoubleTy()) ||
+           !collectRawFPGraph(Arg, Seen)))
+        return false;
+    return true;
   }
   if (auto *Cast = dyn_cast<BitCastInst>(V)) {
     Value *Input = Cast->getOperand(0);
@@ -446,13 +469,9 @@ static bool collectRawFPGraph(Value *V, SmallPtrSetImpl<Value *> &Seen) {
 
 static bool isRawCallArgument(Value *V, User *U) {
   auto *Call = dyn_cast<CallInst>(U);
-  if (!Call || Call->isInlineAsm() || Call->isMustTailCall() ||
-      Call->hasOperandBundles() || Call->getCallingConv() != CallingConv::C ||
+  if (!isRawCallABI(Call) ||
       !(V->getType()->isFloatTy() || V->getType()->isDoubleTy()))
     return false;
-  if (Function *Callee = Call->getCalledFunction())
-    if (Callee->isIntrinsic())
-      return false;
   return llvm::any_of(Call->args(), [V](const Use &Arg) {
     return Arg.get() == V;
   });
@@ -504,7 +523,7 @@ static bool collectRawCallArguments(SmallPtrSetImpl<Value *> &Graph,
       if (!Calls.insert(Call).second)
         continue;
       for (Value *Arg : Call->args()) {
-        if (!Arg->getType()->isFloatingPointTy())
+        if (!Arg->getType()->isFPOrFPVectorTy())
           continue;
         if (!(Arg->getType()->isFloatTy() || Arg->getType()->isDoubleTy()))
           return false;
@@ -654,7 +673,8 @@ static bool prepareStrictRawOperations(Function &F, const M68kSubtarget &STI) {
       continue;
     for (Value *V : C.Graph) {
       if (auto *I = dyn_cast<Instruction>(V))
-        OriginalNodes.insert(I);
+        if (!isRawCallResult(I))
+          OriginalNodes.insert(I);
       // Constants are module-uniqued and can have unrelated users in other
       // functions; the graph only owns their use as an incoming value.
       if (isa<Constant>(V))
@@ -720,6 +740,40 @@ static bool prepareStrictRawOperations(Function &F, const M68kSubtarget &STI) {
         // its integer representation opaque to subsequent IR combines.
         Raw = KeepIntegerBits(B, Raw);
       }
+    } else if (isRawCallResult(V)) {
+      auto *Call = cast<CallInst>(V);
+      IRBuilder<> Entry(&*F.getEntryBlock().getFirstInsertionPt());
+      auto *StorageTy = ArrayType::get(Entry.getInt32Ty(), 4);
+      AllocaInst *Slot = Entry.CreateAlloca(StorageTy, nullptr,
+                                           "m68k.call.result");
+      Slot->setAlignment(Align(4));
+      IRBuilder<> B(Call->getNextNode());
+      B.SetCurrentDebugLocation(Call->getDebugLoc());
+      FunctionType *CaptureTy = FunctionType::get(
+          B.getVoidTy(), {Slot->getType(), Call->getType()}, false);
+      InlineAsm *Capture = InlineAsm::get(
+          CaptureTy, "fmovem.x %fp0, ($0)\n\tfmove.l %fpcr, 12($0)",
+          "a,{fp0},~{memory}", true);
+      B.CreateCall(Capture, {Slot, Call});
+      SmallVector<Value *, 4> Words;
+      for (unsigned I = 0; I != 4; ++I) {
+        Value *Ptr = B.CreateInBoundsGEP(
+            StorageTy, Slot, {B.getInt32(0), B.getInt32(I)});
+        if (I == 0) {
+          // Extended memory format has an unused 16-bit padding field. Do
+          // not read padding that the processor need not initialize.
+          Value *SE = B.CreateAlignedLoad(B.getInt16Ty(), Ptr, Align(4));
+          Words.push_back(B.CreateShl(B.CreateZExt(SE, B.getInt32Ty()), 16));
+        } else {
+          Words.push_back(B.CreateAlignedLoad(B.getInt32Ty(), Ptr, Align(4)));
+        }
+      }
+      FunctionCallee Decode = F.getParent()->getOrInsertFunction(
+          V->getType()->isFloatTy() ? "__m68k_fp80_to_sf_bits"
+                                    : "__m68k_fp80_to_df_bits",
+          IntTy, B.getInt32Ty(), B.getInt32Ty(), B.getInt32Ty(),
+          B.getInt32Ty());
+      Raw = B.CreateCall(Decode, Words);
     } else if (auto *Cast = dyn_cast<BitCastInst>(V)) {
       IRBuilder<> B(Cast->getNextNode());
       Raw = KeepIntegerBits(B, Cast->getOperand(0));

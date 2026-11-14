@@ -419,3 +419,34 @@ ownership follows bitcast/select/PHI/freeze users as well as producers.
 Standalone i32/u32-to-f32 conversions use integer-returning helpers; the legacy
 ordinary-arithmetic fallback cannot bypass rejected call graphs. Call-produced
 FP values, unsupported call forms and the broader FENV/trap gates remain open.
+
+## Ordinary FP call results (2026-11-14)
+
+Preserve the existing C FP0 result ABI. Capture each supported ordinary C call
+with a side-effecting `FMOVEM.X` into a distinct, 4-byte-aligned entry-block
+slot immediately after the call. Capture FPCR in the fourth word of that
+16-byte slot, then load/decode all words into SSA integers before any later
+instruction or loop iteration can reuse the slot. The 12-byte extended image
+is copied without data conversion or FPSR changes (M68000 Programmer's
+Reference Manual, FMOVEM: https://www.nxp.com/docs/en/reference-manual/M68000PRM.pdf).
+
+The integer-only runtime decoder preserves NaN sign, signaling/quiet class and
+available payload bits, retaining a nonzero payload when truncation would
+produce infinity. Finite values are rounded to the declared IEEE type using
+the captured FPCR mode, including subnormal and overflow boundaries; extraction
+preserves the callee's FPSR and does not add arithmetic exceptions. Correctly
+typed C ABI returns are the interoperability contract; this is not a promise
+about arbitrary invalid FP0 encodings or physical trap delivery.
+
+- [ ] Add failing direct/indirect/multiple-call/PHI result regressions.
+- [ ] Keep original producer calls and their attributes/side effects; replace
+  only supported FP uses. Never erase the producer with dead raw graph nodes.
+- [ ] Qualify the integer decoder with independent exact-integer/Rational
+  vectors, native undefined-behavior checks and source-built target runtime.
+- [ ] Exercise raw sNaN/QNaN/finite returns, callee-side-effect counts, changing
+  FPCR after the call, loops, pressure and intervening calls in headless guests.
+- [ ] Review and qualify privately before rebasing into metachicken and
+  incrementally rebuilding the shared compiler/runtime and deployed fixtures.
+
+Call-produced raw values remain outside the quiet-only direct-return guard.
+Invoke, musttail, operand bundles and other calling conventions are separate.

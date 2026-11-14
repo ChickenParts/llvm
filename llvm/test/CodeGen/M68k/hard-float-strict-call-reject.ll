@@ -1,33 +1,14 @@
 ; RUN: split-file %s %t
-; RUN: not llc -mtriple=m68k-linux-gnu -mcpu=M68040 -mattr=+hard-float-abi < %t/call_result.ll 2>&1 | FileCheck %s
-; RUN: not llc -mtriple=m68k-linux-gnu -mcpu=M68040 -mattr=+hard-float-abi < %t/extra_call_result.ll 2>&1 | FileCheck %s
 ; RUN: not llc -mtriple=m68k-linux-gnu -mcpu=M68040 -mattr=+hard-float-abi < %t/extra_arithmetic.ll 2>&1 | FileCheck %s
 ; RUN: not llc -mtriple=m68k-linux-gnu -mcpu=M68040 -mattr=+hard-float-abi < %t/fast.ll 2>&1 | FileCheck %s
 ; RUN: not llc -mtriple=m68k-linux-gnu -mcpu=M68040 -mattr=+hard-float-abi < %t/bundle.ll 2>&1 | FileCheck %s
 ; RUN: not llc -mtriple=m68k-linux-gnu -mcpu=M68040 -mattr=+hard-float-abi < %t/musttail.ll 2>&1 | FileCheck %s
-; RUN: not llc -mtriple=m68k-linux-gnu -mcpu=M68040 -mattr=+hard-float-abi < %t/int_extra_call_result.ll 2>&1 | FileCheck %s
-; RUN: not llc -mtriple=m68k-linux-gnu -mcpu=M68040 -mattr=+hard-float-abi < %t/roundtrip_extra_call_result.ll 2>&1 | FileCheck %s
+; RUN: not llc -mtriple=m68k-linux-gnu -mcpu=M68040 -mattr=+hard-float-abi < %t/raw_return.ll 2>&1 | FileCheck %s
+; RUN: not llc -mtriple=m68k-linux-gnu -mcpu=M68040 -mattr=+hard-float-abi < %t/fast_result.ll 2>&1 | FileCheck %s
+; RUN: not llc -mtriple=m68k-linux-gnu -mcpu=M68040 -mattr=+hard-float-abi < %t/twice_result.ll 2>&1 | FileCheck %s
+; RUN: not llc -mtriple=m68k-linux-gnu -mcpu=M68040 -mattr=+hard-float-abi < %t/bundled_result.ll 2>&1 | FileCheck %s
+; RUN: not llc -mtriple=m68k-linux-gnu -mcpu=M68040 -mattr=+hard-float-abi < %t/vector_result.ll 2>&1 | FileCheck %s
 ; CHECK: M68k hard-float cannot safely lower constrained operation
-
-;--- call_result.ll
-declare float @producer()
-declare i32 @llvm.experimental.constrained.fptosi.i32.f32(float, metadata)
-define i32 @call_result() strictfp {
-  %f = call float @producer()
-  %i = call i32 @llvm.experimental.constrained.fptosi.i32.f32(float %f, metadata !"fpexcept.strict")
-  ret i32 %i
-}
-
-;--- extra_call_result.ll
-declare float @producer()
-declare void @consumer(float, float)
-declare i32 @llvm.experimental.constrained.fptosi.i32.f32(float, metadata)
-define i32 @extra_call_result(float %a) strictfp {
-  %f = call float @producer()
-  call void @consumer(float %a, float %f)
-  %i = call i32 @llvm.experimental.constrained.fptosi.i32.f32(float %a, metadata !"fpexcept.strict")
-  ret i32 %i
-}
 
 ;--- extra_arithmetic.ll
 declare void @consumer(float, float)
@@ -66,27 +47,45 @@ define i32 @musttail(float %a) strictfp {
   ret i32 %r
 }
 
-;--- int_extra_call_result.ll
+
+;--- raw_return.ll
 declare float @producer()
-declare void @consumer(float, float)
-declare float @llvm.experimental.constrained.uitofp.f32.i32(i32, metadata, metadata)
-define void @int_extra_call_result(i32 %a) strictfp {
-  %f = call float @llvm.experimental.constrained.uitofp.f32.i32(i32 %a, metadata !"round.dynamic", metadata !"fpexcept.strict")
-  %other = call float @producer()
-  call void @consumer(float %f, float %other)
-  ret void
+declare i32 @llvm.experimental.constrained.fptosi.i32.f32(float, metadata)
+define float @raw_return() strictfp {
+  %f = call float @producer()
+  %i = call i32 @llvm.experimental.constrained.fptosi.i32.f32(float %f, metadata !"fpexcept.strict")
+  ret float %f
+}
+;--- fast_result.ll
+declare fastcc float @producer()
+declare i32 @llvm.experimental.constrained.fptosi.i32.f32(float, metadata)
+define i32 @fast_result() strictfp {
+  %f = call fastcc float @producer()
+  %i = call i32 @llvm.experimental.constrained.fptosi.i32.f32(float %f, metadata !"fpexcept.strict")
+  ret i32 %i
+}
+;--- twice_result.ll
+declare float @producer() returns_twice
+declare i32 @llvm.experimental.constrained.fptosi.i32.f32(float, metadata)
+define i32 @twice_result() strictfp {
+  %f = call float @producer()
+  %i = call i32 @llvm.experimental.constrained.fptosi.i32.f32(float %f, metadata !"fpexcept.strict")
+  ret i32 %i
+}
+;--- bundled_result.ll
+declare float @producer()
+declare i32 @llvm.experimental.constrained.fptosi.i32.f32(float, metadata)
+define i32 @bundled_result() strictfp {
+  %f = call float @producer() ["deopt"(i32 0)]
+  %i = call i32 @llvm.experimental.constrained.fptosi.i32.f32(float %f, metadata !"fpexcept.strict")
+  ret i32 %i
 }
 
-;--- roundtrip_extra_call_result.ll
-declare float @producer()
-declare void @consumer(float, float)
-declare float @llvm.experimental.constrained.uitofp.f32.i32(i32, metadata, metadata)
-define void @roundtrip_extra_call_result(i32 %a, float %alt, i1 %pick) strictfp {
-  %f = call float @llvm.experimental.constrained.uitofp.f32.i32(i32 %a, metadata !"round.dynamic", metadata !"fpexcept.strict")
-  %i = bitcast float %f to i32
-  %g = bitcast i32 %i to float
-  %selected = select i1 %pick, float %g, float %alt
-  %other = call float @producer()
-  call void @consumer(float %selected, float %other)
-  ret void
+;--- vector_result.ll
+declare float @producer(<2 x float>)
+declare i32 @llvm.experimental.constrained.fptosi.i32.f32(float, metadata)
+define i32 @vector_result(<2 x float> %x) strictfp {
+  %f = call float @producer(<2 x float> %x)
+  %i = call i32 @llvm.experimental.constrained.fptosi.i32.f32(float %f, metadata !"fpexcept.strict")
+  ret i32 %i
 }
