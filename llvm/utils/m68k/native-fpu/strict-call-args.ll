@@ -5,6 +5,24 @@ declare i32 @observe_call_varargs(i32, ...)
 declare i32 @llvm.experimental.constrained.fptosi.i32.f32(float, metadata)
 declare i32 @llvm.experimental.constrained.fptosi.i32.f64(double, metadata)
 declare double @llvm.experimental.constrained.fadd.f64(double, double, metadata, metadata)
+declare float @llvm.experimental.constrained.uitofp.f32.i32(i32, metadata, metadata)
+
+define i32 @raw_int_call32(i32 %a) strictfp {
+  %f = call float @llvm.experimental.constrained.uitofp.f32.i32(i32 %a, metadata !"round.dynamic", metadata !"fpexcept.strict")
+  %seen = notail call i32 @observe_call32(float %f, float %f)
+  ret i32 %seen
+}
+
+define i32 @raw_roundtrip_call32(i32 %a, i32 %other, i32 %pick) strictfp {
+  %f = call float @llvm.experimental.constrained.uitofp.f32.i32(i32 %a, metadata !"round.dynamic", metadata !"fpexcept.strict")
+  %i = bitcast float %f to i32
+  %g = bitcast i32 %i to float
+  %alt = bitcast i32 %other to float
+  %c = icmp ne i32 %pick, 0
+  %s = select i1 %c, float %g, float %alt
+  %seen = notail call i32 @observe_call32(float %s, float %alt)
+  ret i32 %seen
+}
 
 define i32 @raw_call32(i32 %a, i32 %b, i32 %pick) strictfp {
   %x = bitcast i32 %a to float

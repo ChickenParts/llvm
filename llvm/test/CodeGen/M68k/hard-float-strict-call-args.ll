@@ -8,6 +8,7 @@ declare i32 @consume_float(float, float)
 declare i32 @consume_varargs(i32, ...)
 declare double @unqualified_producer()
 declare float @llvm.experimental.constrained.uitofp.f32.i32(i32, metadata, metadata)
+declare float @llvm.experimental.constrained.sitofp.f32.i32(i32, metadata, metadata)
 
 define i32 @strict_result_argument(double %a, double %b) strictfp {
 ; CHECK-LABEL: strict_result_argument:
@@ -136,4 +137,44 @@ define double @call_and_return(double %a, double %b) strictfp {
   %f = call double @llvm.experimental.constrained.fadd.f64(double %a, double %b, metadata !"round.dynamic", metadata !"fpexcept.strict")
   %seen = notail call i32 @consume_double(double %f, double %a)
   ret double %f
+}
+
+define i32 @terminal_integer_conversion(i32 %a) strictfp {
+; CHECK-LABEL: terminal_integer_conversion:
+; CHECK-NOT: fmove
+; CHECK: jsr {{.*}}__m68k_strict_floatunsisf_raw
+; CHECK-NOT: fmove
+; CHECK: jsr {{.*}}consume_float
+; CHECK-NOT: fmove
+; CHECK: rts
+  %f = call float @llvm.experimental.constrained.uitofp.f32.i32(i32 %a, metadata !"round.dynamic", metadata !"fpexcept.strict")
+  %seen = notail call i32 @consume_float(float %f, float %f)
+  ret i32 %seen
+}
+
+; Explicit ordinary arithmetic remains supported by the existing conversion
+; helper when the raw graph cannot own that use. It is not a raw call boundary.
+define float @legacy_ordinary_arithmetic(i32 %x, float %y) strictfp {
+; CHECK-LABEL: legacy_ordinary_arithmetic:
+; CHECK: jsr {{.*}}__m68k_strict_floatsisf
+; CHECK: rts
+  %a = call float @llvm.experimental.constrained.sitofp.f32.i32(i32 %x, metadata !"round.dynamic", metadata !"fpexcept.strict")
+  %b = fadd float %a, %y
+  ret float %b
+}
+
+define void @integer_roundtrip_select(i32 %x, i1 %pick, float %other) strictfp {
+; CHECK-LABEL: integer_roundtrip_select:
+; CHECK-NOT: fmove
+; CHECK: jsr {{.*}}__m68k_strict_floatunsisf_raw
+; CHECK-NOT: fmove
+; CHECK: jsr {{.*}}consume_float
+; CHECK-NOT: fmove
+; CHECK: rts
+  %f = call float @llvm.experimental.constrained.uitofp.f32.i32(i32 %x, metadata !"round.dynamic", metadata !"fpexcept.strict")
+  %i = bitcast float %f to i32
+  %g = bitcast i32 %i to float
+  %s = select i1 %pick, float %g, float %other
+  %seen = notail call i32 @consume_float(float %s, float %other)
+  ret void
 }

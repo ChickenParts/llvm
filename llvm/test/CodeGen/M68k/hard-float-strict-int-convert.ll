@@ -33,7 +33,7 @@ define double @signed_double(i32 %x) strictfp {
 }
 define float @fixed_nearest(i32 %x) strictfp {
 ; CHECK-LABEL: fixed_nearest:
-; CHECK: jsr __m68k_strict_floatsisf_mode
+; CHECK: jsr __m68k_strict_floatsisf_raw
 ; NEXT-LABEL: _fixed_nearest:
 ; NEXT-NOT: __m68k_strict_
 ; NEXT: rts
@@ -42,7 +42,7 @@ define float @fixed_nearest(i32 %x) strictfp {
 }
 define void @fixed_up_unused(i32 %x) strictfp {
 ; CHECK-LABEL: fixed_up_unused:
-; CHECK: jsr __m68k_strict_floatunsisf_mode
+; CHECK: jsr __m68k_strict_floatunsisf_raw
 ; NEXT-LABEL: _fixed_up_unused:
 ; NEXT-NOT: __m68k_strict_
 ; NEXT: rts

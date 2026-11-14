@@ -324,6 +324,28 @@ static bool isStrictRawOperation(const ConstrainedFPIntrinsic *FP) {
          (Input->isFloatTy() || Input->isDoubleTy());
 }
 
+// Retain legacy lowering for explicit ordinary arithmetic users, but never
+// use that fallback to bypass a rejected raw call-boundary graph.
+static bool reachesOrdinaryFPCall(Value *V) {
+  SmallVector<Value *, 8> Pending{V};
+  SmallPtrSet<Value *, 8> Seen;
+  while (!Pending.empty()) {
+    Value *Current = Pending.pop_back_val();
+    if (!Seen.insert(Current).second)
+      continue;
+    for (User *U : Current->users()) {
+      if (auto *Call = dyn_cast<CallBase>(U)) {
+        Function *Callee = Call->getCalledFunction();
+        if (!Callee || !Callee->isIntrinsic())
+          return true;
+      }
+      if (isa<BitCastInst, SelectInst, PHINode, FreezeInst>(U))
+        Pending.push_back(U);
+    }
+  }
+  return false;
+}
+
 // Capture integer conversion rounding and sequencing before SelectionDAG.
 static bool prepareIntToFP(Function &F, const M68kSubtarget &STI) {
   static_assert(static_cast<int>(RoundingMode::TowardZero) == 0 &&
@@ -348,6 +370,10 @@ static bool prepareIntToFP(Function &F, const M68kSubtarget &STI) {
         continue;
       auto Mode = FP->getRoundingMode();
       if (!Mode || *Mode == RoundingMode::Invalid)
+        continue;
+      // A rejected raw call graph must diagnose instead of falling back to
+      // an FP-returning conversion and typed argument stores.
+      if (FP->getType()->isFloatTy() && reachesOrdinaryFPCall(FP))
         continue;
       Work.push_back(FP);
     }
@@ -440,13 +466,38 @@ static bool collectRawCallArguments(SmallPtrSetImpl<Value *> &Graph,
   SmallVector<Value *, 16> Pending(Graph.begin(), Graph.end());
   Pending.push_back(Result);
   SmallPtrSet<CallInst *, 8> Calls;
+  SmallPtrSet<Value *, 16> Visited;
+  auto AddGraph = [&](Value *Root) {
+    if (Graph.contains(Root))
+      return true;
+    SmallPtrSet<Value *, 16> Extra;
+    if (!collectRawFPGraph(Root, Extra))
+      return false;
+    for (Value *Node : Extra)
+      if (Graph.insert(Node).second)
+        Pending.push_back(Node);
+    return true;
+  };
   while (!Pending.empty()) {
     Value *V = Pending.pop_back_val();
     // Constants are module-uniqued; their other users may belong to entirely
     // unrelated functions. Own the incoming constant value, not its users.
-    if (isa<Constant>(V))
+    if (isa<Constant>(V) || !Visited.insert(V).second)
       continue;
     for (User *U : V->users()) {
+      // Follow bit-preserving users as well as producers. A float/int/float
+      // round trip followed by a select must not escape raw ownership and
+      // reintroduce FPU argument transfers after the original cast is erased.
+      if (isa<BitCastInst, SelectInst, PHINode, FreezeInst>(U)) {
+        Type *Ty = U->getType();
+        if (Ty->isFloatTy() || Ty->isDoubleTy()) {
+          if (!AddGraph(U))
+            return false;
+        } else if (Ty->isIntegerTy(32) || Ty->isIntegerTy(64)) {
+          Pending.push_back(U);
+        }
+        continue;
+      }
       if (!isRawCallArgument(V, U))
         continue;
       auto *Call = cast<CallInst>(U);
@@ -457,14 +508,8 @@ static bool collectRawCallArguments(SmallPtrSetImpl<Value *> &Graph,
           continue;
         if (!(Arg->getType()->isFloatTy() || Arg->getType()->isDoubleTy()))
           return false;
-        if (Graph.contains(Arg))
-          continue;
-        SmallPtrSet<Value *, 16> Extra;
-        if (!collectRawFPGraph(Arg, Extra))
+        if (!AddGraph(Arg))
           return false;
-        for (Value *Node : Extra)
-          if (Graph.insert(Node).second)
-            Pending.push_back(Node);
       }
     }
   }
@@ -528,16 +573,21 @@ static bool prepareStrictRawOperations(Function &F, const M68kSubtarget &STI) {
       auto *FP = dyn_cast<ConstrainedFPIntrinsic>(&I);
       if (!isStrictRawOperation(FP))
         continue;
-      if (isStrictIntToRawFloat(FP))
-        continue;
-      Value *Input = FP->getArgOperand(0);
       SmallPtrSet<Value *, 16> Graph;
-      if (!collectRawFPGraph(Input, Graph))
-        continue;
-      if (FP->getNonMetadataArgCount() == 2) {
-        Value *Right = FP->getArgOperand(1);
-        if (!collectRawFPGraph(Right, Graph))
+      if (isStrictIntToRawFloat(FP)) {
+        // Integer inputs already have the required representation. Make the
+        // conversion a graph root even without a later strict consumer, so a
+        // call or store does not rematerialize its result through the FPU.
+        Graph.insert(FP);
+      } else {
+        Value *Input = FP->getArgOperand(0);
+        if (!collectRawFPGraph(Input, Graph))
           continue;
+        if (FP->getNonMetadataArgCount() == 2) {
+          Value *Right = FP->getArgOperand(1);
+          if (!collectRawFPGraph(Right, Graph))
+            continue;
+        }
       }
       if (!collectRawCallArguments(Graph, FP))
         continue;
@@ -545,21 +595,6 @@ static bool prepareStrictRawOperations(Function &F, const M68kSubtarget &STI) {
       C.Graph.append(Graph.begin(), Graph.end());
       Candidates.push_back(std::move(C));
     }
-
-  // Add integer conversions only when reached from a strict consumer. This
-  // includes paths through selects and PHIs while leaving standalone integer
-  // conversions to the existing FP-returning helper path.
-  SmallPtrSet<ConstrainedFPIntrinsic *, 4> IntProducers;
-  for (const Candidate &C : Candidates)
-    for (Value *V : C.Graph)
-      if (auto *FP = dyn_cast<ConstrainedFPIntrinsic>(V))
-        if (isStrictIntToRawFloat(FP))
-          IntProducers.insert(FP);
-  for (ConstrainedFPIntrinsic *FP : IntProducers) {
-    Candidate C{FP};
-    C.Graph.push_back(FP);
-    Candidates.push_back(std::move(C));
-  }
 
   // A shared graph is safe only if every strict operation that consumes it is
   // also rewritten. Prune candidates to a fixpoint: rejecting one operation

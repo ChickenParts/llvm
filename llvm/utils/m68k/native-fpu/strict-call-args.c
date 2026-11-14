@@ -1,5 +1,7 @@
 volatile unsigned call_seen_bits[4], call_seen_status, call_seen_count;
 extern int raw_call32(unsigned, unsigned, unsigned);
+extern int raw_int_call32(unsigned);
+extern int raw_roundtrip_call32(unsigned, unsigned, unsigned);
 extern int raw_indirect_call32(unsigned, unsigned, unsigned,
                                int (*)(float, float));
 extern int observe_call32(float, float);
@@ -23,7 +25,21 @@ int main(void) {
   unsigned snan64[2] = {0x7ff00000, 1}, one64[2] = {0x3ff00000, 0};
   unsigned modes[4] = {0, 0x10, 0x20, 0x30};
   for (unsigned mode = 0; mode != 4; ++mode) {
+    reset(modes[mode]);
+    unsigned rounded = mode == 3 ? 0x4b800001 : 0x4b800000;
+    if (raw_int_call32(16777217) || call_seen_bits[0] != rounded ||
+        call_seen_bits[1] != rounded ||
+        (call_seen_status & 0xfff8) != 0x228)
+      return 8;
+    if ((status() & 0xfff8) != 0x228)
+      return 9;
     for (unsigned pick = 0; pick != 2; ++pick) {
+      reset(modes[mode]);
+      if (raw_roundtrip_call32(16777217, 0x7f800001, pick) ||
+          call_seen_bits[0] != (pick ? rounded : 0x7f800001u) ||
+          call_seen_bits[1] != 0x7f800001u ||
+          (call_seen_status & 0xfff8) != 0x228)
+        return 10;
       for (unsigned indirect = 0; indirect != 2; ++indirect) {
         reset(modes[mode]);
         int result = indirect

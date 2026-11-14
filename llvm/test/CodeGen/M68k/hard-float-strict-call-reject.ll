@@ -5,6 +5,8 @@
 ; RUN: not llc -mtriple=m68k-linux-gnu -mcpu=M68040 -mattr=+hard-float-abi < %t/fast.ll 2>&1 | FileCheck %s
 ; RUN: not llc -mtriple=m68k-linux-gnu -mcpu=M68040 -mattr=+hard-float-abi < %t/bundle.ll 2>&1 | FileCheck %s
 ; RUN: not llc -mtriple=m68k-linux-gnu -mcpu=M68040 -mattr=+hard-float-abi < %t/musttail.ll 2>&1 | FileCheck %s
+; RUN: not llc -mtriple=m68k-linux-gnu -mcpu=M68040 -mattr=+hard-float-abi < %t/int_extra_call_result.ll 2>&1 | FileCheck %s
+; RUN: not llc -mtriple=m68k-linux-gnu -mcpu=M68040 -mattr=+hard-float-abi < %t/roundtrip_extra_call_result.ll 2>&1 | FileCheck %s
 ; CHECK: M68k hard-float cannot safely lower constrained operation
 
 ;--- call_result.ll
@@ -62,4 +64,29 @@ define i32 @musttail(float %a) strictfp {
   %i = call i32 @llvm.experimental.constrained.fptosi.i32.f32(float %a, metadata !"fpexcept.strict")
   %r = musttail call i32 @consumer(float %a)
   ret i32 %r
+}
+
+;--- int_extra_call_result.ll
+declare float @producer()
+declare void @consumer(float, float)
+declare float @llvm.experimental.constrained.uitofp.f32.i32(i32, metadata, metadata)
+define void @int_extra_call_result(i32 %a) strictfp {
+  %f = call float @llvm.experimental.constrained.uitofp.f32.i32(i32 %a, metadata !"round.dynamic", metadata !"fpexcept.strict")
+  %other = call float @producer()
+  call void @consumer(float %f, float %other)
+  ret void
+}
+
+;--- roundtrip_extra_call_result.ll
+declare float @producer()
+declare void @consumer(float, float)
+declare float @llvm.experimental.constrained.uitofp.f32.i32(i32, metadata, metadata)
+define void @roundtrip_extra_call_result(i32 %a, float %alt, i1 %pick) strictfp {
+  %f = call float @llvm.experimental.constrained.uitofp.f32.i32(i32 %a, metadata !"round.dynamic", metadata !"fpexcept.strict")
+  %i = bitcast float %f to i32
+  %g = bitcast i32 %i to float
+  %selected = select i1 %pick, float %g, float %alt
+  %other = call float @producer()
+  call void @consumer(float %selected, float %other)
+  ret void
 }
