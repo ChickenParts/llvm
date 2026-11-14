@@ -20,9 +20,11 @@ assembly, Ninja, llvm-lit, Ruby exact-integer oracles and headless M68k guests.
 
 ## Existing hooks and evidence
 
-`M68kTargetMachine.cpp` registers `M68kNativeFPUAsmEffectsPass.cpp` both at the
-optimizer pipeline start and in `M68kPassConfig::addIRPasses`, before DAG
-construction. `visitConstrainedFPIntrinsic` in `SelectionDAGBuilder.cpp`
+`M68kTargetMachine.cpp` registers strict preparation and the fail-closed guard
+at the new pass manager optimizer pipeline start and the full-LTO pipeline
+start. The legacy `M68kPassConfig::addIRPasses` repeats preparation and the
+guard immediately before DAG construction, including for direct llc input;
+repeating the pass leaves already prepared calls unchanged. `visitConstrainedFPIntrinsic` in `SelectionDAGBuilder.cpp`
 currently discards rounding metadata. An isolated llc probe bitcasting a
 single-use f64 stack argument or ordinary f64 load to i64, splitting it into
 two i32 arguments and calling an integer helper produced only integer moves;

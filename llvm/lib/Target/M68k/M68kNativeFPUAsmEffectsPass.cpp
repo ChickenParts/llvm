@@ -876,6 +876,20 @@ static bool prepareStrictRawOperations(Function &F, const M68kSubtarget &STI) {
   return !Work.empty();
 }
 
+static bool prepareM68kFPFunction(Function &F, const M68kSubtarget &STI) {
+  bool Changed = processFunction(F, STI);
+  Changed |= prepareStrictRawOperations(F, STI);
+  Changed |= prepareIntToFP(F, STI);
+  if (STI.usesHardFloatABI())
+    for (BasicBlock &BB : F)
+      for (Instruction &I : BB)
+        if (auto *FP = dyn_cast<ConstrainedFPIntrinsic>(&I))
+          reportFatalUsageError(
+              Twine("M68k hard-float cannot safely lower constrained operation ") +
+              FP->getCalledFunction()->getName() + " in function " + F.getName());
+  return Changed;
+}
+
 class M68kNativeFPUAsmEffectsPass
     : public RequiredPassInfoMixin<M68kNativeFPUAsmEffectsPass> {
   M68kTargetMachine &TM;
@@ -884,7 +898,7 @@ public:
   explicit M68kNativeFPUAsmEffectsPass(M68kTargetMachine &TM) : TM(TM) {}
 
   PreservedAnalyses run(Function &F, FunctionAnalysisManager &) {
-    if (!processFunction(F, *TM.getSubtargetImpl(F)))
+    if (!prepareM68kFPFunction(F, *TM.getSubtargetImpl(F)))
       return PreservedAnalyses::all();
     return PreservedAnalyses::none();
   }
@@ -905,17 +919,7 @@ public:
 
   bool runOnFunction(Function &F) override {
     const M68kSubtarget &STI = *TM.getSubtargetImpl(F);
-    bool Changed = processFunction(F, STI);
-    Changed |= prepareStrictRawOperations(F, STI);
-    Changed |= prepareIntToFP(F, STI);
-    if (STI.usesHardFloatABI())
-      for (BasicBlock &BB : F)
-        for (Instruction &I : BB)
-          if (auto *FP = dyn_cast<ConstrainedFPIntrinsic>(&I)) {
-            reportFatalUsageError(
-                Twine("M68k hard-float cannot safely lower constrained operation ") +
-                FP->getCalledFunction()->getName() + " in function " + F.getName());
-          }
+    bool Changed = prepareM68kFPFunction(F, STI);
     return Changed;
   }
 };
@@ -930,10 +934,11 @@ FunctionPass *llvm::createM68kNativeFPUAsmEffectsPass(M68kTargetMachine &TM) {
 
 void llvm::registerM68kNativeFPUAsmEffectsPass(PassBuilder &PB,
                                                M68kTargetMachine &TM) {
-  PB.registerPipelineStartEPCallback(
-      [&TM](ModulePassManager &MPM, OptimizationLevel) {
-        FunctionPassManager FPM;
-        FPM.addPass(M68kNativeFPUAsmEffectsPass(TM));
-        MPM.addPass(createModuleToFunctionPassAdaptor(std::move(FPM)));
-      });
+  auto AddPreparation = [&TM](ModulePassManager &MPM, OptimizationLevel) {
+    FunctionPassManager FPM;
+    FPM.addPass(M68kNativeFPUAsmEffectsPass(TM));
+    MPM.addPass(createModuleToFunctionPassAdaptor(std::move(FPM)));
+  };
+  PB.registerPipelineStartEPCallback(AddPreparation);
+  PB.registerFullLinkTimeOptimizationEarlyEPCallback(AddPreparation);
 }

@@ -1,0 +1,20 @@
+; RUN: clang -target m68k-linux-gnu -mcpu=M68040 -mhard-float -O2 -S -emit-llvm -x ir %s -o - | FileCheck %s
+; RUN: clang -target m68k-linux-gnu -mcpu=M68040 -mhard-float -O2 -flto -S -emit-llvm -x ir %s -o - | FileCheck %s
+; RUN: llvm-as %s -o %t.bc
+; RUN: ld.lld -m m68kchickenos -r --lto-O2 --save-temps %t.bc -o %t.o
+; RUN: llvm-dis %t.o.0.4.opt.bc -o - | FileCheck %s
+
+target datalayout = "E-m:e-p:32:16:32-i8:8:8-i16:16:16-i32:16:32-i64:16:32-i128:16:32-f32:16:32-f64:16:32-a:0:16-n8:16:32-S16"
+target triple = "m68k-unknown-linux-gnu"
+declare float @llvm.experimental.constrained.fadd.f32(float, float, metadata, metadata)
+declare void @observer()
+define float @ordered(float %a, float %b) strictfp #0 {
+; CHECK-LABEL: define{{.*}} @ordered
+; CHECK: call{{.*}} @__m68k_strict_addsf_bits
+; CHECK: call{{.*}} @observer
+  %r = call float @llvm.experimental.constrained.fadd.f32(float %a, float %b, metadata !"round.dynamic", metadata !"fpexcept.strict")
+  call void @observer()
+  ret float %r
+}
+
+attributes #0 = { "target-cpu"="M68040" "target-features"="+hard-float-abi" }
