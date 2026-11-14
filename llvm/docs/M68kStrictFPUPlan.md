@@ -21,8 +21,8 @@ assembly, Ninja, llvm-lit, Ruby exact-integer oracles and headless M68k guests.
 ## Existing hooks and evidence
 
 `M68kTargetMachine.cpp` registers strict preparation and the fail-closed guard
-at the new pass manager optimizer pipeline start and the full-LTO pipeline
-start. The legacy `M68kPassConfig::addIRPasses` repeats preparation and the
+at the new pass manager optimizer pipeline start and the full and thin LTO
+pipeline starts. The legacy `M68kPassConfig::addIRPasses` repeats preparation and the
 guard immediately before DAG construction, including for direct llc input;
 repeating the pass leaves already prepared calls unchanged. `visitConstrainedFPIntrinsic` in `SelectionDAGBuilder.cpp`
 currently discards rounding metadata. An isolated llc probe bitcasting a

@@ -4,6 +4,9 @@
 ; RUN: llvm-as %s -o %t.bc
 ; RUN: ld.lld -m m68kchickenos -r --lto-O2 --save-temps %t.bc -o %t.o
 ; RUN: llvm-dis %t.o.0.4.opt.bc -o - | FileCheck %s
+; RUN: opt -thinlto-bc -unified-lto %s -o %t.thin.bc
+; RUN: ld.lld -m m68kchickenos -r --lto=thin --lto-O2 --save-temps %t.thin.bc -o %t.thin.o
+; RUN: llvm-dis %t.thin.bc.4.opt.bc -o - | FileCheck %s
 
 target datalayout = "E-m:e-p:32:16:32-i8:8:8-i16:16:16-i32:16:32-i64:16:32-i128:16:32-f32:16:32-f64:16:32-a:0:16-n8:16:32-S16"
 target triple = "m68k-unknown-linux-gnu"

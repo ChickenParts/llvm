@@ -979,4 +979,5 @@ void llvm::registerM68kNativeFPUAsmEffectsPass(PassBuilder &PB,
   };
   PB.registerPipelineStartEPCallback(AddPreparation);
   PB.registerFullLinkTimeOptimizationEarlyEPCallback(AddPreparation);
+  PB.registerThinLinkTimeOptimizationEarlyEPCallback(AddPreparation);
 }
