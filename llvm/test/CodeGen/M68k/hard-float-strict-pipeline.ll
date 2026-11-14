@@ -54,3 +54,18 @@ define i32 @selected_double(i1 %cond, double %a, double %b) strictfp #0 {
   %r = call i32 @llvm.experimental.constrained.fptosi.i32.f64(double %x, metadata !"fpexcept.strict")
   ret i32 %r
 }
+
+define i32 @selected_bitcast_leaf(i1 %cond, float %a, float %b) strictfp #0 {
+; ASM-LABEL: selected_bitcast_leaf:
+; ASM-NOT: fmove
+; ASM: jsr {{.*}}__m68k_strict_fixsfsi_bits
+; ASM-NOT: fmove
+; ASM: rts
+  %ai = bitcast float %a to i32
+  %bi = bitcast float %b to i32
+  %as = bitcast i32 %ai to float
+  %bs = bitcast i32 %bi to float
+  %x = select i1 %cond, float %as, float %bs
+  %r = call i32 @llvm.experimental.constrained.fptosi.i32.f32(float %x, metadata !"fpexcept.strict")
+  ret i32 %r
+}
