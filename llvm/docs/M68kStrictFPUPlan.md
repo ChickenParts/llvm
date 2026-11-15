@@ -546,7 +546,7 @@ unsupported widths and unsupported uses instead of dropping semantics.
 - [x] Run headless O0/O2/full/ThinLTO fixtures with signed zeros, subnormals,
   infinities, quiet/signaling NaN payloads and unchanged status before strict
   consumption, including branches, PHIs, C calls and quiet-result returns.
-- [ ] Review, push/rebase, update the shared eighteen-runtime toolchain and
+- [x] Review, push/rebase, update the shared eighteen-runtime toolchain and
   repeat maintained regressions and deployed acceptance.
 
 Private qualification at `477f44994cbf` passed 554 M68k CodeGen/MC tests,
@@ -558,3 +558,10 @@ observers check exact incoming bits and FPSR before FP transfers. The return
 checks cover exact finite and quiet-NaN magnitudes, both original NaN classes,
 raw signaling-NaN sign sources, extended FP0 images and precise status. All
 four guests were reaped. Runtime sources and ABI remain unchanged.
+
+Deployed qualification at `2a5d0d2154d2` passed 1,034 maintained regressions,
+all eighteen runtime targets and discovery queries, and 57 fresh shared guest
+checks. All four guests were reaped. Remaining strict-IR limits include
+conversions outside i32, constrained FMA/remainder, unsupported call forms,
+unproven-quiet returns and observable f64/underaligned f32 memory accesses.
+Frontend FENV_ACCESS and physical exception/FPSP acceptance remain separate.
