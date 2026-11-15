@@ -1,4 +1,5 @@
 target triple = "m68k-unknown-linux-gnu"
+declare double @llvm.experimental.constrained.fpext.f64.f32(float, metadata)
 declare i32 @llvm.experimental.constrained.fptosi.i32.f32(float, metadata)
 declare float @llvm.experimental.constrained.uitofp.f32.i32(i32, metadata, metadata)
 declare float @llvm.fabs.f32(float)
@@ -138,4 +139,12 @@ join:
   store i32 %status, ptr %before, align 4
   %unused = call i32 @llvm.experimental.constrained.fptosi.i32.f64(double %r, metadata !"fpexcept.strict")
   ret void
+}
+
+define double @sign_quiet_nan64(ptr %magnitude, ptr %sign) strictfp {
+  %v = load float, ptr %magnitude, align 4
+  %q = call double @llvm.experimental.constrained.fpext.f64.f32(float %v, metadata !"fpexcept.strict")
+  %s = load double, ptr %sign, align 4
+  %r = call double @llvm.copysign.f64(double %q, double %s)
+  ret double %r
 }

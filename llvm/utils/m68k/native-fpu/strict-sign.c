@@ -8,6 +8,7 @@ extern void sign_abs64(const void *, const void *, void *, unsigned *, unsigned 
 extern void sign_copy64(const void *, const void *, void *, unsigned *, unsigned *);
 extern void observe_quiet32(unsigned, const void *, unsigned *, unsigned *);
 extern void observe_quiet64(unsigned, const void *, unsigned *, unsigned *);
+extern void observe_quiet_nan64(const void *, const void *, unsigned *, unsigned *);
 extern void sign_loop32(const unsigned *, unsigned *);
 extern void sign_phi64(unsigned, const void *, const void *, void *, unsigned *);
 volatile unsigned sign_calls, sign_seen_status;
@@ -74,6 +75,12 @@ int main(void) {
     environment(0x70, seed);
     observe_quiet64(1, &signs64[sign], image, &status);
     if ((image[0] >> 16) != ((sign & 1) ? 0xbfff : 0x3fff) || image[1] != 0x80000000 || image[2] || status != 0x005a00a0) return 6;
+    for (unsigned quiet = 0; quiet < 2; ++quiet) {
+      unsigned magnitude = quiet ? 0x7fc00001 : 0x7f800001;
+      environment(0x70, seed);
+      observe_quiet_nan64(&magnitude, &signs64[sign], image, &status);
+      if ((image[0] >> 16) != ((sign & 1) ? 0xffff : 0x7fff) || image[1] != 0xc0000100 || image[2] || status != (quiet ? 0x015a00a0 : 0x015a40a0)) return 9;
+    }
   }
   unsigned values[3] = {0x7f800001, 0xffc01234, 0x80000000}, outputs[3];
   environment(0x70, seed);

@@ -55,4 +55,5 @@ sign_take64:
 .endm
 OBSERVE observe_quiet32, sign_quiet_return32
 OBSERVE observe_quiet64, sign_quiet_return64
+OBSERVE observe_quiet_nan64, sign_quiet_nan64
 .section .note.GNU-stack,"",@progbits
