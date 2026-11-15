@@ -669,3 +669,35 @@ widths 1 through 32 and exactly 64 are covered by the supported conversion
 paths; other wider/vector types still diagnose. Constrained FMA/remainder,
 unsupported call/return graphs and observable f64/underaligned f32 accesses,
 frontend FENV_ACCESS and physical trap/FPSP acceptance remain separate gates.
+
+## Strict scalar remainder (2026-11-15)
+
+Extend the approved integer-backed raw architecture to f32/f64 constrained
+`frem` with strict exception behavior. LangRef defines truncating-quotient
+remainder with the dividend's sign; its rounding metadata has no effect because
+the result is exact. Do not substitute a nearest-quotient remainder or use
+unsupported 68040 FMOD/FREM instructions.
+
+Use a pure integer bit kernel plus separate status wrappers. Normalize finite
+significands, compute their modulus with bounded shift/subtract steps across
+the exponent difference, and encode the exact normal/subnormal result or
+signed zero. No host FP operation, division helper recursion, or unbounded
+shift is allowed. Handle finite dividend/infinite divisor and zero dividend
+exactly. Propagate/quiet NaNs using the existing sNaN-left, sNaN-right,
+qNaN-left, qNaN-right priority; raise SNAN once when needed. Infinite dividend
+or zero divisor without a NaN yields canonical quiet NaN and invalid, without
+divide-by-zero. Exact finite results clear current status without introducing
+inexact/underflow, preserve accrued flags and FPCR, and set result condition
+codes through maintained helpers. Physical enabled-trap behavior remains
+unqualified, as in the existing arithmetic paths.
+
+- [ ] Add failing compiler tests for both widths, terminal/call/quiet return,
+  shared/select/PHI graphs and unsupported strictness/type/escape controls.
+- [ ] Implement and independently test the pure kernel and status wrappers;
+  extend maintained compiler-rt targets and source unwind verification.
+- [ ] Extend only the supported raw pass paths, retaining all existing gates.
+- [ ] Compare exact Ruby Rational vectors and native UBSan results; build the
+  runtime from source and run O0/O2/full/ThinLTO status/ABI guests including
+  signed zeros, subnormals, exponent extremes, NaN classes and invalid cases.
+- [ ] Review core and fixtures, push every commit, rebase integrate and qualify
+  the shared eighteen-runtime toolchain before publishing completion.
