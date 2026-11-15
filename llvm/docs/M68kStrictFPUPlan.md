@@ -691,13 +691,33 @@ inexact/underflow, preserve accrued flags and FPCR, and set result condition
 codes through maintained helpers. Physical enabled-trap behavior remains
 unqualified, as in the existing arithmetic paths.
 
-- [ ] Add failing compiler tests for both widths, terminal/call/quiet return,
+- [x] Add failing compiler tests for both widths, terminal/call/quiet return,
   shared/select/PHI graphs and unsupported strictness/type/escape controls.
-- [ ] Implement and independently test the pure kernel and status wrappers;
+- [x] Implement and independently test the pure kernel and status wrappers;
   extend maintained compiler-rt targets and source unwind verification.
-- [ ] Extend only the supported raw pass paths, retaining all existing gates.
-- [ ] Compare exact Ruby Rational vectors and native UBSan results; build the
+- [x] Extend only the supported raw pass paths, retaining all existing gates.
+- [x] Compare exact Ruby Rational vectors and native UBSan results; build the
   runtime from source and run O0/O2/full/ThinLTO status/ABI guests including
   signed zeros, subnormals, exponent extremes, NaN classes and invalid cases.
 - [ ] Review core and fixtures, push every commit, rebase integrate and qualify
   the shared eighteen-runtime toolchain before publishing completion.
+
+Private qualification at `0232eff7f51b` passed 560 M68k CodeGen/MC and
+79 Clang regressions. An independent Ruby Rational oracle generated 3,072
+operand records; their forward and reversed results (6,144 cases) passed
+both GCC and Clang UBSan and the source-built target kernel. The maintained
+source-built runtime and all 41 hard programs compiled/linked; 77 headless
+guest checks passed: 52 hard including eleven O0 controls, three soft and
+eleven each under full/ThinLTO. The fixture checks every vector in one baseline
+environment and a bounded sample across all six metadata modes, four FPCR modes,
+three precision settings and empty/preset accrued flags. It also verifies
+unused operations, C arguments, quiet FP0 return/call-result consumption and
+distinct reversed-operand PHI/select paths. All four guests were reaped and
+tool/runtime input hashes were stable. Independent core and compiler/fixture
+specification and quality reviews passed. The pure target kernel has no
+undefined helper references. Source CFI checks cover 32 assembly functions,
+703 reachable instruction PCs and 61 C functions; the installed private archive
+has 94 function FDEs in nineteen relevant members. Its integer runtime sources
+were compiled with the prior qualified compiler, through maintained Ninja
+build/install targets, into the private resource prefix; no archive was copied
+from an older toolchain. Coherent relink inputs were frozen before promotion.
