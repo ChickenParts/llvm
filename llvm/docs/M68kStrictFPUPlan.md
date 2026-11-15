@@ -500,7 +500,7 @@ ABI change or archived consumer source change is required.
 - [x] Exercise graph result bits, before/after FPSR, FPCR precision/modes,
   original call counts, loops, unused conversions and direct returns in guests
   at O0/O2 and full/ThinLTO.
-- [ ] Review and privately qualify; push/rebase into metachicken, incrementally
+- [x] Review and privately qualify; push/rebase into metachicken, incrementally
   update the eighteen-runtime shared toolchain and repeat deployed acceptance.
 
 Private qualification at `d7b80024523a` passed 552 LLVM M68k CodeGen/MC
@@ -520,3 +520,9 @@ Verifier-backed O0/O2 tests cover both widths and cyclic raw graphs; the
 binary64 guest includes a loop-carried terminal PHI. Source CFI checks cover
 32 assembly functions/703 instruction PCs and 48 C helpers. The independently
 inspected installed archive has 81 function FDEs in fifteen relevant members.
+
+Shared qualification at `e339f8e5fa00` passed 1,032 maintained regressions,
+all eighteen runtime targets and driver queries, and the same 53 fresh guest
+checks with all four guests reaped. Source-built archive CFI checks passed.
+Broader FENV_ACCESS, unsupported graph/call forms and physical trap/FPSP
+acceptance remain separate gates.
