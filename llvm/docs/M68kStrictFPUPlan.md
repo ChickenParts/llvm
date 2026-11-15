@@ -638,12 +638,25 @@ undefined; do not invent a new narrow-width invalid-status kernel or promise
 portable integer results outside the destination range. Preserve strict
 sequencing, metadata, raw ownership and unsupported escape diagnostics.
 
-- [ ] Add failing O0/O2 compiler tests covering i1/i7/i8/i16/i24/i31, both
+- [x] Add failing O0/O2 compiler tests covering i1/i7/i8/i16/i24/i31, both
   signednesses, both FP widths and both directions; retain wider/vector and
   unsupported graph rejection controls.
-- [ ] Implement the minimal input extension/result truncation in the raw pass,
+- [x] Implement the minimal input extension/result truncation in the raw pass,
   with existing i32/i64 behavior and the runtime ABI unchanged.
-- [ ] Qualify exact defined-range bits, rounding, current/accrued status,
+- [x] Qualify exact defined-range bits, rounding, current/accrued status,
   condition codes and FPCR through integer-interface O0/O2/full/ThinLTO guests.
 - [ ] Review specification and code quality; push/rebase, incrementally update
   the shared tools and repeat maintained regression/runtime/guest acceptance.
+
+Private qualification at `649a19fd0220` passed 558 M68k CodeGen/MC tests,
+79 Clang tests and 69 headless guest checks: 48 hard including nine O0 controls,
+three soft and nine each under full/ThinLTO. The integer-interface fixture
+covers i1/i7/i8/i16/i24/i31 in both directions, both signednesses and FP formats,
+six metadata modes, four FPCR modes and three precision settings. It verifies
+exact defined-range bits, current/accrued status, condition codes, FPCR,
+unused operations and connected select/PHI/roundtrip graphs. Directed O0/O2
+assembly checks distinguish sign/zero extension and narrowing; isolated
+assembly mutations fail those checks. Separate core and fixture specification
+and quality reviews passed. All four guests were reaped, source was clean and
+compiler/runtime input hashes were stable. Existing runtime sources and ABI
+are unchanged; coherent private link inputs were preserved before promotion.
