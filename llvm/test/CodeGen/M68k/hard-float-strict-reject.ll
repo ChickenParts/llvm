@@ -29,9 +29,9 @@ define double @remainder(double %a, double %b) strictfp {
 }
 
 ;--- wide_integer.ll
-declare double @llvm.experimental.constrained.sitofp.f64.i64(i64, metadata, metadata)
-define double @wide_integer(i64 %a) strictfp {
-  %r = call double @llvm.experimental.constrained.sitofp.f64.i64(i64 %a, metadata !"round.dynamic", metadata !"fpexcept.strict")
+declare double @llvm.experimental.constrained.sitofp.f64.i128(i128, metadata, metadata)
+define double @wide_integer(i128 %a) strictfp {
+  %r = call double @llvm.experimental.constrained.sitofp.f64.i128(i128 %a, metadata !"round.dynamic", metadata !"fpexcept.strict")
   ret double %r
 }
 

@@ -24,6 +24,8 @@ C_HELPERS = %w[
   m68k/hard-float-strict-muldiv.c
   m68k/hard-float-call-result.c
   m68k/hard-float-int-double.c
+  m68k/hard-float-int64.c
+  m68k/hard-float-int64-runtime.c
 ].freeze
 
 options = {

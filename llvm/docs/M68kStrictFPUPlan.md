@@ -565,3 +565,38 @@ checks. All four guests were reaped. Remaining strict-IR limits include
 conversions outside i32, constrained FMA/remainder, unsupported call forms,
 unproven-quiet returns and observable f64/underaligned f32 memory accesses.
 Frontend FENV_ACCESS and physical exception/FPSP acceptance remain separate.
+
+## Signed/unsigned 64-bit integer conversions (2026-11-15)
+
+Extend the existing raw ABI to all eight i64/u64-to-f32/f64 and f32/f64-to-i64/u64
+strict conversions. Keep source values and results in integer SSA and reuse
+existing graph ownership, sign transforms and quiet-result returns. Integer
+inputs arrive as two i32 words; integer outputs use the existing i64 D0/D1 ABI.
+
+The independently testable integer kernels return result bits plus status:
+`__m68k_i64_to_fp_bits(value, width, mode, is_signed, &inexact)` and
+`__m68k_fp_to_i64_bits(bits, width, is_unsigned, &flags)`. Width is 32 or 64;
+rounding modes are zero=0, nearest-even=1, positive=2, negative=3, nearest-away=4.
+The first kernel rounds directly once to the requested precision, never via
+double. The second truncates toward zero and checks bounds on that integer,
+including signed minimum and negative fractions truncating to unsigned zero.
+Its flags are exact=0, inexact=1, invalid=2 or signaling-NaN=4; invalid returns
+zero, matching the existing runtime convention. Avoid shifts by 64, signed
+overflow, host FP operations and runtime-helper recursion.
+
+Runtime wrappers read dynamic FPCR mode when needed, raise/clear current status
+with maintained helpers, preserve accrued flags/quotient and FPCR, and set FP
+result condition codes for integer-to-FP operations. Kernels have no FP state
+access; wrappers are kept separate for native UBSan verification. Enabled traps
+and physical FPSP remain unqualified, and frontend FENV_ACCESS remains disabled.
+
+- [ ] Write failing compiler tests for all eight conversions and unsupported
+  escape controls. Keep rejecting widths outside the explicitly supported set.
+- [ ] Implement/test the pure kernels and header in `hard-float-int64.c/.h`
+  with a Luna xhigh agent; root owns LLVM integration and runtime wrappers.
+- [ ] Independently verify boundaries, ties, random inputs, NaN classes and
+  overflow with exact Ruby integer/Rational vectors and native UBSan tests.
+- [ ] Build/install the runtime from source and qualify O0/O2/full/ThinLTO
+  status, FPCR modes/precision, calls, stores and quiet returns in guests.
+- [ ] Review specification and code quality, push/rebase, incrementally update
+  the shared eighteen-runtime toolchain and repeat deployed acceptance.

@@ -280,7 +280,8 @@ static bool processFunction(Function &F, const M68kSubtarget &STI) {
 static bool isStrictIntToRawFloat(const ConstrainedFPIntrinsic *FP) {
   if (!FP || FP->getExceptionBehavior() != fp::ExceptionBehavior::ebStrict ||
       !(FP->getType()->isFloatTy() || FP->getType()->isDoubleTy()) ||
-      !FP->getArgOperand(0)->getType()->isIntegerTy(32))
+      !(FP->getArgOperand(0)->getType()->isIntegerTy(32) ||
+        FP->getArgOperand(0)->getType()->isIntegerTy(64)))
     return false;
   Intrinsic::ID ID = FP->getIntrinsicID();
   auto Mode = FP->getRoundingMode();
@@ -320,7 +321,7 @@ static bool isStrictRawOperation(const ConstrainedFPIntrinsic *FP) {
   }
   return (ID == Intrinsic::experimental_constrained_fptosi ||
           ID == Intrinsic::experimental_constrained_fptoui) &&
-         FP->getType()->isIntegerTy(32) &&
+         (FP->getType()->isIntegerTy(32) || FP->getType()->isIntegerTy(64)) &&
          (Input->isFloatTy() || Input->isDoubleTy());
 }
 
@@ -857,6 +858,23 @@ static bool prepareStrictRawOperations(Function &F, const M68kSubtarget &STI) {
     Intrinsic::ID ID = FP->getIntrinsicID();
     if (isStrictIntToRawFloat(FP)) {
       bool Signed = ID == Intrinsic::experimental_constrained_sitofp;
+      if (FP->getArgOperand(0)->getType()->isIntegerTy(64)) {
+        Value *Input = FP->getArgOperand(0);
+        Value *High = B.CreateTrunc(B.CreateLShr(Input, 32), I32);
+        Value *Low = B.CreateTrunc(Input, I32);
+        RoundingMode Mode = *FP->getRoundingMode();
+        Value *ModeValue = B.getInt32(
+            Mode == RoundingMode::Dynamic ? 5 : static_cast<unsigned>(Mode));
+        bool Double = FP->getType()->isDoubleTy();
+        const char *Name = Double ? (Signed ? "__m68k_strict_floatdidf_raw"
+                                            : "__m68k_strict_floatundidf_raw")
+                                  : (Signed ? "__m68k_strict_floatdisf_raw"
+                                            : "__m68k_strict_floatundisf_raw");
+        FunctionCallee Callee = F.getParent()->getOrInsertFunction(
+            Name, Double ? B.getInt64Ty() : I32, I32, I32, I32);
+        RawValues[FP] = B.CreateCall(Callee, {High, Low, ModeValue});
+        return RawValues[FP];
+      }
       if (FP->getType()->isDoubleTy()) {
         FunctionCallee Callee = F.getParent()->getOrInsertFunction(
             Signed ? "__m68k_strict_floatsidf_raw"
@@ -1022,6 +1040,23 @@ static bool prepareStrictRawOperations(Function &F, const M68kSubtarget &STI) {
       FunctionCallee Callee = F.getParent()->getOrInsertFunction(
           "__m68k_strict_truncdfsf_bits", B.getFloatTy(), I32, I32, I32);
       Replacement = B.CreateCall(Callee, {High, Low, B.getInt32(ModeValue)});
+    } else if (FP->getType()->isIntegerTy(64)) {
+      Value *Bits = RawBits(FP->getArgOperand(0));
+      if (FP->getArgOperand(0)->getType()->isFloatTy()) {
+        FunctionCallee Callee = F.getParent()->getOrInsertFunction(
+            IsSigned ? "__m68k_strict_fixsfdi_bits"
+                     : "__m68k_strict_fixunssfdi_bits",
+            B.getInt64Ty(), I32);
+        Replacement = B.CreateCall(Callee, {Bits});
+      } else {
+        Value *High = B.CreateTrunc(B.CreateLShr(Bits, 32), I32);
+        Value *Low = B.CreateTrunc(Bits, I32);
+        FunctionCallee Callee = F.getParent()->getOrInsertFunction(
+            IsSigned ? "__m68k_strict_fixdfdi_bits"
+                     : "__m68k_strict_fixunsdfdi_bits",
+            B.getInt64Ty(), I32, I32);
+        Replacement = B.CreateCall(Callee, {High, Low});
+      }
     } else if (FP->getArgOperand(0)->getType()->isFloatTy()) {
       Value *Bits = RawBits(FP->getArgOperand(0));
       const char *Name = IsSigned ? "__m68k_strict_fixsfsi_bits"
