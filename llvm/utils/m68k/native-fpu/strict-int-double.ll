@@ -200,3 +200,22 @@ define double @raw_double_return(i32 %v) strictfp {
   %f = call double @llvm.experimental.constrained.uitofp.f64.i32(i32 %v, metadata !"round.dynamic", metadata !"fpexcept.strict")
   ret double %f
 }
+define void @raw_double_loop_phi(ptr %values, ptr %out) strictfp {
+entry:
+  %initial = call double @llvm.experimental.constrained.uitofp.f64.i32(i32 0, metadata !"round.dynamic", metadata !"fpexcept.strict")
+  br label %loop
+loop:
+  %i = phi i32 [0, %entry], [%next, %loop]
+  %previous = phi double [%initial, %entry], [%current, %loop]
+  %p = getelementptr i32, ptr %values, i32 %i
+  %v = load i32, ptr %p, align 4
+  %current = call double @llvm.experimental.constrained.uitofp.f64.i32(i32 %v, metadata !"round.dynamic", metadata !"fpexcept.strict")
+  %bits = bitcast double %previous to i64
+  %dest = getelementptr i64, ptr %out, i32 %i
+  store i64 %bits, ptr %dest, align 4
+  %next = add i32 %i, 1
+  %done = icmp eq i32 %next, 3
+  br i1 %done, label %exit, label %loop
+exit:
+  ret void
+}

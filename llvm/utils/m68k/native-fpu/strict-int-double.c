@@ -28,6 +28,7 @@ static operation unsigned_ops[] = {raw_unsigned_dynamic, raw_unsigned_nearest, r
 extern uint64_t raw_double_phi(unsigned, unsigned);
 extern uint64_t raw_double_select(unsigned, unsigned);
 extern void raw_double_loop(unsigned *, uint64_t *);
+extern void raw_double_loop_phi(unsigned *, uint64_t *);
 extern void raw_double_call(unsigned);
 extern void raw_double_unused(unsigned);
 extern double raw_double_return(unsigned);
@@ -89,6 +90,8 @@ int main(void) {
   environment(0x70, seed);
   raw_double_loop(values, results);
   if (results[0] != 0 || results[1] != UINT64_C(0x41efffffffe00000) || results[2] != UINT64_C(0x41e0000000000000)) return 9;
+  raw_double_loop_phi(values, results);
+  if (results[0] != 0 || results[1] != 0 || results[2] != UINT64_C(0x41efffffffe00000)) return 11;
   environment(0x70, seed);
   raw_double_unused(1);
   unsigned status;

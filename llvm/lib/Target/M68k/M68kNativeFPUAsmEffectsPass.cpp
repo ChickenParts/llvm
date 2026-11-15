@@ -997,10 +997,12 @@ static bool prepareStrictRawOperations(Function &F, const M68kSubtarget &STI) {
     FP->replaceAllUsesWith(Replacement);
     FP->eraseFromParent();
   }
-  // Materialize call-only arguments before filling PHIs: those values need
-  // not be inputs to any constrained operation in Work.
-  for (Instruction *I : Copies)
-    if (auto *Call = dyn_cast<CallInst>(I))
+  // Materialize all terminal-copy shadows before filling PHIs. A PHI used
+  // only by a bitcast, store, return or C argument need not be an input to any
+  // constrained operation in Work; first creating it during copy replacement
+  // would otherwise leave its incoming edges unresolved.
+  for (Instruction *I : Copies) {
+    if (auto *Call = dyn_cast<CallInst>(I)) {
       for (Use &Arg : Call->args()) {
         Value *Old = Arg.get();
         if (!(Old->getType()->isFloatTy() || Old->getType()->isDoubleTy()))
@@ -1009,6 +1011,14 @@ static bool prepareStrictRawOperations(Function &F, const M68kSubtarget &STI) {
         IRBuilder<> B(Call);
         Arg.set(B.CreateBitCast(Bits, Old->getType()));
       }
+    } else if (auto *Ret = dyn_cast<ReturnInst>(I)) {
+      RawBits(Ret->getReturnValue());
+    } else if (auto *Cast = dyn_cast<BitCastInst>(I)) {
+      RawBits(Cast->getOperand(0));
+    } else {
+      RawBits(cast<StoreInst>(I)->getValueOperand());
+    }
+  }
 
   // Fill PHIs after operation calls have been materialized. Delaying the
   // incoming edges permits a raw operation to feed its own loop-carried PHI.
