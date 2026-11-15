@@ -1,5 +1,5 @@
-; RUN: llc -O0 -verify-machineinstrs -mtriple=m68k-linux-gnu -mcpu=M68040 -mattr=+hard-float-abi < %s | FileCheck %s
-; RUN: llc -O2 -verify-machineinstrs -mtriple=m68k-linux-gnu -mcpu=M68040 -mattr=+hard-float-abi < %s | FileCheck %s
+; RUN: llc -O0 -verify-machineinstrs -mtriple=m68k-linux-gnu -mcpu=M68040 -mattr=+hard-float-abi < %s | FileCheck %s --check-prefixes=CHECK,O0
+; RUN: llc -O2 -verify-machineinstrs -mtriple=m68k-linux-gnu -mcpu=M68040 -mattr=+hard-float-abi < %s | FileCheck %s --check-prefixes=CHECK,O2
 ;
 ; Narrow scalar inputs use the existing i32 conversion helpers. The return
 ; extensions below make the low-width result semantics observable in codegen.
@@ -55,6 +55,10 @@ declare i31 @llvm.experimental.constrained.fptoui.i31.f64(double, metadata)
 
 define i32 @si1_to_f32(i1 %value) strictfp {
 ; CHECK-LABEL: si1_to_f32:
+; O0: and.l #1, [[O0_SI1_DREG:%d[0-7]]]
+; O0: neg.l [[O0_SI1_DREG]]
+; O2: and.l #1, [[O2_SI1_DREG:%d[0-7]]]
+; O2: neg.l [[O2_SI1_DREG]]
 ; CHECK-NOT: fmove.
 ; CHECK: jsr {{.*}}__m68k_strict_floatsisf_raw
 ; CHECK-NOT: fmove.
@@ -77,6 +81,10 @@ define i64 @si1_to_f64(i1 %value) strictfp {
 
 define i32 @ui1_to_f32(i1 %value) strictfp {
 ; CHECK-LABEL: ui1_to_f32:
+; O0: and.l #1, [[O0_UI1_DREG:%d[0-7]]]
+; O0-NOT: neg.l
+; O2: and.l #1, [[O2_UI1_DREG:%d[0-7]]]
+; O2-NOT: neg.l
 ; CHECK-NOT: fmove.
 ; CHECK: jsr {{.*}}__m68k_strict_floatunsisf_raw
 ; CHECK-NOT: fmove.
@@ -99,6 +107,12 @@ define i64 @ui1_to_f64(i1 %value) strictfp {
 
 define i32 @si7_to_f32(i7 %value) strictfp {
 ; CHECK-LABEL: si7_to_f32:
+; O0: moveq #25, [[O0_SI7_COUNT:%d[0-7]]]
+; O0: lsl.l [[O0_SI7_COUNT]], [[O0_SI7_VALUE:%d[0-7]]]
+; O0: asr.l [[O0_SI7_COUNT]], [[O0_SI7_VALUE]]
+; O2: moveq #25, [[O2_SI7_COUNT:%d[0-7]]]
+; O2: lsl.l [[O2_SI7_COUNT]], [[O2_SI7_VALUE:%d[0-7]]]
+; O2: asr.l [[O2_SI7_COUNT]], [[O2_SI7_VALUE]]
 ; CHECK-NOT: fmove.
 ; CHECK: jsr {{.*}}__m68k_strict_floatsisf_raw
 ; CHECK-NOT: fmove.
@@ -121,6 +135,8 @@ define i64 @si7_to_f64(i7 %value) strictfp {
 
 define i32 @ui7_to_f32(i7 %value) strictfp {
 ; CHECK-LABEL: ui7_to_f32:
+; O0: and.l #127, [[O0_UI7_DREG:%d[0-7]]]
+; O2: and.l #127, [[O2_UI7_DREG:%d[0-7]]]
 ; CHECK-NOT: fmove.
 ; CHECK: jsr {{.*}}__m68k_strict_floatunsisf_raw
 ; CHECK-NOT: fmove.
@@ -365,6 +381,12 @@ define i32 @from_si7_f32(float %value) strictfp {
 ; CHECK-LABEL: from_si7_f32:
 ; CHECK-NOT: fmove.
 ; CHECK: jsr {{.*}}__m68k_strict_fixsfsi_bits
+; O0: moveq #25, [[O0_FPTOSI_I7_COUNT:%d[0-7]]]
+; O0: lsl.l [[O0_FPTOSI_I7_COUNT]], [[O0_FPTOSI_I7_VALUE:%d[0-7]]]
+; O0: asr.l [[O0_FPTOSI_I7_COUNT]], [[O0_FPTOSI_I7_VALUE]]
+; O2: moveq #25, [[O2_FPTOSI_I7_COUNT:%d[0-7]]]
+; O2: lsl.l [[O2_FPTOSI_I7_COUNT]], [[O2_FPTOSI_I7_VALUE:%d[0-7]]]
+; O2: asr.l [[O2_FPTOSI_I7_COUNT]], [[O2_FPTOSI_I7_VALUE]]
 ; CHECK-NOT: fmove.
 ; CHECK: rts
   %narrow = call i7 @llvm.experimental.constrained.fptosi.i7.f32(float %value, metadata !"fpexcept.strict")
@@ -387,6 +409,8 @@ define i32 @from_ui7_f32(float %value) strictfp {
 ; CHECK-LABEL: from_ui7_f32:
 ; CHECK-NOT: fmove.
 ; CHECK: jsr {{.*}}__m68k_strict_fixunssfsi_bits
+; O0: and.l #127, [[O0_FPTOUI_I7_DREG:%d[0-7]]]
+; O2: and.l #127, [[O2_FPTOUI_I7_DREG:%d[0-7]]]
 ; CHECK-NOT: fmove.
 ; CHECK: rts
   %narrow = call i7 @llvm.experimental.constrained.fptoui.i7.f32(float %value, metadata !"fpexcept.strict")
