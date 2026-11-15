@@ -539,12 +539,22 @@ for the existing quiet-only return path only when its magnitude is already
 proven quiet; a copysign sign source need not be quiet. Reject operand bundles,
 unsupported widths and unsupported uses instead of dropping semantics.
 
-- [ ] Add failing negation/absolute/copy-sign compiler tests at both widths,
+- [x] Add failing negation/absolute/copy-sign compiler tests at both widths,
   plus forward-closure, mixed-graph and rejected raw-return controls.
-- [ ] Extend raw graph collection, integer emission and quiet classification;
+- [x] Extend raw graph collection, integer emission and quiet classification;
   preserve existing soft/NeXT/default paths without a runtime ABI change.
-- [ ] Run headless O0/O2/full/ThinLTO fixtures with signed zeros, subnormals,
+- [x] Run headless O0/O2/full/ThinLTO fixtures with signed zeros, subnormals,
   infinities, quiet/signaling NaN payloads and unchanged status before strict
   consumption, including branches, PHIs, C calls and quiet-result returns.
 - [ ] Review, push/rebase, update the shared eighteen-runtime toolchain and
   repeat maintained regressions and deployed acceptance.
+
+Private qualification at `477f44994cbf` passed 554 M68k CodeGen/MC tests,
+79 Clang CodeGen tests and 57 headless guest checks: 42 hard including six O0
+controls, three soft and six each under full/ThinLTO. The sign fixture covers
+literal positive/negative representations of eleven value classes, six sign
+sources, all four FPCR rounding modes and three precision settings. Assembly
+observers check exact incoming bits and FPSR before FP transfers. The return
+checks cover exact finite and quiet-NaN magnitudes, both original NaN classes,
+raw signaling-NaN sign sources, extended FP0 images and precise status. All
+four guests were reaped. Runtime sources and ABI remain unchanged.
