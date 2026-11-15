@@ -699,7 +699,7 @@ unqualified, as in the existing arithmetic paths.
 - [x] Compare exact Ruby Rational vectors and native UBSan results; build the
   runtime from source and run O0/O2/full/ThinLTO status/ABI guests including
   signed zeros, subnormals, exponent extremes, NaN classes and invalid cases.
-- [ ] Review core and fixtures, push every commit, rebase integrate and qualify
+- [x] Review core and fixtures, push every commit, rebase integrate and qualify
   the shared eighteen-runtime toolchain before publishing completion.
 
 Private qualification at `0232eff7f51b` passed 560 M68k CodeGen/MC and
@@ -721,3 +721,11 @@ has 94 function FDEs in nineteen relevant members. Its integer runtime sources
 were compiled with the prior qualified compiler, through maintained Ninja
 build/install targets, into the private resource prefix; no archive was copied
 from an older toolchain. Coherent relink inputs were frozen before promotion.
+
+Deployed qualification at `0a0d4601ffd4` passed 1,040 maintained regressions,
+all eighteen runtime targets/discovery queries and 77 fresh shared guest checks.
+All four guests were reaped. The source-built runtime passed the same
+nineteen-member/94-function-FDE check. Helpers were built into the shared
+resource archive before updating the compiler. Constrained FMA, unsupported
+call/return/memory graphs, frontend FENV_ACCESS and enabled-exception/physical
+FPSP acceptance remain open; this remainder work does not enable those gates.
