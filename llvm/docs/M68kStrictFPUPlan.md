@@ -590,13 +590,28 @@ result condition codes for integer-to-FP operations. Kernels have no FP state
 access; wrappers are kept separate for native UBSan verification. Enabled traps
 and physical FPSP remain unqualified, and frontend FENV_ACCESS remains disabled.
 
-- [ ] Write failing compiler tests for all eight conversions and unsupported
+- [x] Write failing compiler tests for all eight conversions and unsupported
   escape controls. Keep rejecting widths outside the explicitly supported set.
-- [ ] Implement/test the pure kernels and header in `hard-float-int64.c/.h`
+- [x] Implement/test the pure kernels and header in `hard-float-int64.c/.h`
   with a Luna xhigh agent; root owns LLVM integration and runtime wrappers.
-- [ ] Independently verify boundaries, ties, random inputs, NaN classes and
+- [x] Independently verify boundaries, ties, random inputs, NaN classes and
   overflow with exact Ruby integer/Rational vectors and native UBSan tests.
-- [ ] Build/install the runtime from source and qualify O0/O2/full/ThinLTO
+- [x] Build/install the runtime from source and qualify O0/O2/full/ThinLTO
   status, FPCR modes/precision, calls, stores and quiet returns in guests.
 - [ ] Review specification and code quality, push/rebase, incrementally update
   the shared eighteen-runtime toolchain and repeat deployed acceptance.
+
+Private qualification at `fdbc52552632` passed 556 M68k CodeGen/MC and
+79 Clang CodeGen tests, plus 6,000 integer-to-FP and 1,512 FP-to-integer exact
+vectors under GCC and Clang UBSan and through the source-built runtime in a
+headless M68k guest. The maintained conversion/status/ABI fixtures passed
+65 further guest checks: 46 hard including eight O0 controls, three soft and
+eight each under full/ThinLTO. They cover all eight casts, six rounding
+metadata choices, four FPCR modes, three precision settings, current/accrued
+status and condition codes, raw inputs, FP arguments and quiet FP0 return
+images, unused operations, connected conversions, selects and PHIs. Both
+kernel and fixture specification/code-quality reviews passed. All owned
+guests were reaped; generated smoke media were retired with hashes retained.
+Source CFI verification covered 32 assembly functions/703 instruction PCs
+and 58 C helpers; the installed archive has 91 function FDEs in seventeen
+relevant members. Wider unsupported types and graph escapes still diagnose.
