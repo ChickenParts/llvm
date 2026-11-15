@@ -598,7 +598,7 @@ and physical FPSP remain unqualified, and frontend FENV_ACCESS remains disabled.
   overflow with exact Ruby integer/Rational vectors and native UBSan tests.
 - [x] Build/install the runtime from source and qualify O0/O2/full/ThinLTO
   status, FPCR modes/precision, calls, stores and quiet returns in guests.
-- [ ] Review specification and code quality, push/rebase, incrementally update
+- [x] Review specification and code quality, push/rebase, incrementally update
   the shared eighteen-runtime toolchain and repeat deployed acceptance.
 
 Private qualification at `fdbc52552632` passed 556 M68k CodeGen/MC and
@@ -615,3 +615,12 @@ guests were reaped; generated smoke media were retired with hashes retained.
 Source CFI verification covered 32 assembly functions/703 instruction PCs
 and 58 C helpers; the installed archive has 91 function FDEs in seventeen
 relevant members. Wider unsupported types and graph escapes still diagnose.
+
+Deployed qualification at `36cd153d6913` passed 1,036 maintained regressions,
+all eighteen runtime targets and discovery queries, and 65 fresh shared guest
+checks. All four guests were reaped. The source-built installed hard runtime
+contains the new helpers and passes the same seventeen-member/91-FDE check.
+Remaining conversion gaps include narrow i8/i16 forms and unsupported wider
+types. Constrained FMA/remainder, unsupported call/return graphs, observable
+f64 or underaligned f32 memory, frontend FENV_ACCESS and physical trap/FPSP
+acceptance remain separate gates.
