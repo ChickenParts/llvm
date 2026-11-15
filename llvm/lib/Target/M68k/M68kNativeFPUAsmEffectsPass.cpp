@@ -39,6 +39,13 @@ struct FPSRFPCRAccess {
   bool FPCR = false;
 };
 
+static bool isSupportedStrictIntType(Type *Ty) {
+  if (!Ty->isIntegerTy())
+    return false;
+  unsigned Width = Ty->getIntegerBitWidth();
+  return Width <= 32 || Width == 64;
+}
+
 static bool containsRegister(StringRef Asm, StringRef RegName) {
   for (size_t Pos = Asm.find(RegName); Pos != StringRef::npos;
        Pos = Asm.find(RegName, Pos + RegName.size())) {
@@ -280,8 +287,7 @@ static bool processFunction(Function &F, const M68kSubtarget &STI) {
 static bool isStrictIntToRawFloat(const ConstrainedFPIntrinsic *FP) {
   if (!FP || FP->getExceptionBehavior() != fp::ExceptionBehavior::ebStrict ||
       !(FP->getType()->isFloatTy() || FP->getType()->isDoubleTy()) ||
-      !(FP->getArgOperand(0)->getType()->isIntegerTy(32) ||
-        FP->getArgOperand(0)->getType()->isIntegerTy(64)))
+      !isSupportedStrictIntType(FP->getArgOperand(0)->getType()))
     return false;
   Intrinsic::ID ID = FP->getIntrinsicID();
   auto Mode = FP->getRoundingMode();
@@ -321,7 +327,7 @@ static bool isStrictRawOperation(const ConstrainedFPIntrinsic *FP) {
   }
   return (ID == Intrinsic::experimental_constrained_fptosi ||
           ID == Intrinsic::experimental_constrained_fptoui) &&
-         (FP->getType()->isIntegerTy(32) || FP->getType()->isIntegerTy(64)) &&
+         isSupportedStrictIntType(FP->getType()) &&
          (Input->isFloatTy() || Input->isDoubleTy());
 }
 
@@ -383,7 +389,8 @@ static bool prepareIntToFP(Function &F, const M68kSubtarget &STI) {
            FP->getIntrinsicID() !=
                Intrinsic::experimental_constrained_uitofp) ||
           !(FP->getType()->isFloatTy() || FP->getType()->isDoubleTy()) ||
-          !FP->getArgOperand(0)->getType()->isIntegerTy(32) ||
+          !FP->getArgOperand(0)->getType()->isIntegerTy() ||
+          FP->getArgOperand(0)->getType()->getIntegerBitWidth() > 32 ||
           FP->getExceptionBehavior() != fp::ExceptionBehavior::ebStrict)
         continue;
       auto Mode = FP->getRoundingMode();
@@ -411,7 +418,11 @@ static bool prepareIntToFP(Function &F, const M68kSubtarget &STI) {
     SmallVector<Type *, 2> Types(StaticFloat ? 2 : 1, B.getInt32Ty());
     FunctionType *FT = FunctionType::get(FP->getType(), Types, false);
     FunctionCallee Callee = F.getParent()->getOrInsertFunction(Name, FT);
-    SmallVector<Value *, 2> Args{FP->getArgOperand(0)};
+    Value *Input = FP->getArgOperand(0);
+    if (!Input->getType()->isIntegerTy(32))
+      Input = Signed ? B.CreateSExt(Input, B.getInt32Ty())
+                     : B.CreateZExt(Input, B.getInt32Ty());
+    SmallVector<Value *, 2> Args{Input};
     if (StaticFloat)
       Args.push_back(B.getInt32(static_cast<int>(Mode)));
     CallInst *Call = B.CreateCall(Callee, Args);
@@ -858,8 +869,9 @@ static bool prepareStrictRawOperations(Function &F, const M68kSubtarget &STI) {
     Intrinsic::ID ID = FP->getIntrinsicID();
     if (isStrictIntToRawFloat(FP)) {
       bool Signed = ID == Intrinsic::experimental_constrained_sitofp;
-      if (FP->getArgOperand(0)->getType()->isIntegerTy(64)) {
-        Value *Input = FP->getArgOperand(0);
+      Value *Input = FP->getArgOperand(0);
+      unsigned InputWidth = Input->getType()->getIntegerBitWidth();
+      if (InputWidth == 64) {
         Value *High = B.CreateTrunc(B.CreateLShr(Input, 32), I32);
         Value *Low = B.CreateTrunc(Input, I32);
         RoundingMode Mode = *FP->getRoundingMode();
@@ -875,12 +887,14 @@ static bool prepareStrictRawOperations(Function &F, const M68kSubtarget &STI) {
         RawValues[FP] = B.CreateCall(Callee, {High, Low, ModeValue});
         return RawValues[FP];
       }
+      if (InputWidth < 32)
+        Input = Signed ? B.CreateSExt(Input, I32) : B.CreateZExt(Input, I32);
       if (FP->getType()->isDoubleTy()) {
         FunctionCallee Callee = F.getParent()->getOrInsertFunction(
             Signed ? "__m68k_strict_floatsidf_raw"
                    : "__m68k_strict_floatunsidf_raw",
             B.getInt64Ty(), I32);
-        RawValues[FP] = B.CreateCall(Callee, {FP->getArgOperand(0)});
+        RawValues[FP] = B.CreateCall(Callee, {Input});
         return RawValues[FP];
       }
       RoundingMode Mode = *FP->getRoundingMode();
@@ -890,7 +904,7 @@ static bool prepareStrictRawOperations(Function &F, const M68kSubtarget &STI) {
           Signed ? "__m68k_strict_floatsisf_raw"
                  : "__m68k_strict_floatunsisf_raw",
           I32, I32, I32);
-      RawValues[FP] = B.CreateCall(Callee, {FP->getArgOperand(0), ModeValue});
+      RawValues[FP] = B.CreateCall(Callee, {Input, ModeValue});
       return RawValues[FP];
     }
     Value *Left = RawBits(FP->getArgOperand(0));
@@ -1064,6 +1078,8 @@ static bool prepareStrictRawOperations(Function &F, const M68kSubtarget &STI) {
       FunctionCallee Callee =
           F.getParent()->getOrInsertFunction(Name, I32, I32);
       Replacement = B.CreateCall(Callee, {Bits});
+      if (FP->getType()->getIntegerBitWidth() < 32)
+        Replacement = B.CreateTrunc(Replacement, FP->getType());
     } else {
       Value *Bits = RawBits(FP->getArgOperand(0));
       Value *High = B.CreateTrunc(B.CreateLShr(Bits, 32), I32);
@@ -1073,6 +1089,8 @@ static bool prepareStrictRawOperations(Function &F, const M68kSubtarget &STI) {
       FunctionCallee Callee =
           F.getParent()->getOrInsertFunction(Name, I32, I32, I32);
       Replacement = B.CreateCall(Callee, {High, Low});
+      if (FP->getType()->getIntegerBitWidth() < 32)
+        Replacement = B.CreateTrunc(Replacement, FP->getType());
     }
     FP->replaceAllUsesWith(Replacement);
     FP->eraseFromParent();
