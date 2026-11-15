@@ -346,8 +346,9 @@ conversion path or fail the constrained-operation guard; do not transfer an
 intermediate value through FP registers. Guest checks cover signed and unsigned
 ties and boundaries in every dynamic FPCR mode and precision, status observers,
 an upward static mode and direct return. Integer-to-binary64 producers and
-integer-to-binary32 producers connected only through select or PHI remain
-outside this slice and their unsupported constrained consumers are diagnosed.
+integer-to-binary32 producers connected only through select or PHI were outside
+the initial slice. The later raw-root extensions cover those producers and
+integer-to-binary64 while retaining rejection of unsupported graph escapes.
 
 Arithmetic, square-root and width-conversion producers can feed supported strict
 consumers across branches and loop-carried PHIs without a floating transfer.
@@ -490,14 +491,32 @@ Keep the existing standalone fallback for ordinary arithmetic, but never use it
 to bypass rejection of an unsupported C call graph. No frontend mode, hard-float
 ABI change or archived consumer source change is required.
 
-- [ ] Add failing direct/store/call/select/PHI/strict-consumer compiler tests
+- [x] Add failing direct/store/call/select/PHI/strict-consumer compiler tests
   and a rejected non-C double-call control.
-- [ ] Extend graph roots and integer helper emission to binary64; construct
+- [x] Extend graph roots and integer helper emission to binary64; construct
   exact bits without host FP math, keeping original operation sequencing.
-- [ ] Check signed/unsigned boundary and deterministic random inputs against
+- [x] Check signed/unsigned boundary and deterministic random inputs against
   exact Ruby integer vectors and native undefined-behavior instrumentation.
-- [ ] Exercise graph result bits, before/after FPSR, FPCR precision/modes,
+- [x] Exercise graph result bits, before/after FPSR, FPCR precision/modes,
   original call counts, loops, unused conversions and direct returns in guests
   at O0/O2 and full/ThinLTO.
 - [ ] Review and privately qualify; push/rebase into metachicken, incrementally
   update the eighteen-runtime shared toolchain and repeat deployed acceptance.
+
+Private qualification at `d7b80024523a` passed 552 LLVM M68k CodeGen/MC
+and 79 Clang CodeGen tests, a GCC UBSan harness for 279 exact signed/unsigned
+input pairs, and 53 headless guest checks (40 hard including five O0 controls,
+three soft, five full-LTO and five ThinLTO). The new guest exercises all six
+static/dynamic rounding metadata values under four FPCR modes and three
+precision settings. It checks exact result bits, conversion status and
+condition codes, FPCR preservation, calls, PHIs/selects, loop-carried values,
+unused conversions and raw FP0 return images. All four guests were reaped.
+
+This exposed #315 in the already-shipped binary32 path: a PHI used only by a
+terminal bitcast/store/return could first acquire an integer shadow after the
+deferred-PHI fill phase. Materialize every terminal-copy shadow before filling
+those edges, preserving the existing cache, sequencing and later erasure.
+Verifier-backed O0/O2 tests cover both widths and cyclic raw graphs; the
+binary64 guest includes a loop-carried terminal PHI. Source CFI checks cover
+32 assembly functions/703 instruction PCs and 48 C helpers. The independently
+inspected installed archive has 81 function FDEs in fifteen relevant members.
