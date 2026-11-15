@@ -645,7 +645,7 @@ sequencing, metadata, raw ownership and unsupported escape diagnostics.
   with existing i32/i64 behavior and the runtime ABI unchanged.
 - [x] Qualify exact defined-range bits, rounding, current/accrued status,
   condition codes and FPCR through integer-interface O0/O2/full/ThinLTO guests.
-- [ ] Review specification and code quality; push/rebase, incrementally update
+- [x] Review specification and code quality; push/rebase, incrementally update
   the shared tools and repeat maintained regression/runtime/guest acceptance.
 
 Private qualification at `649a19fd0220` passed 558 M68k CodeGen/MC tests,
@@ -660,3 +660,12 @@ assembly mutations fail those checks. Separate core and fixture specification
 and quality reviews passed. All four guests were reaped, source was clean and
 compiler/runtime input hashes were stable. Existing runtime sources and ABI
 are unchanged; coherent private link inputs were preserved before promotion.
+
+Deployed qualification at `f58f01141e46` passed 1,038 maintained regressions,
+all eighteen runtime targets/discovery queries and 69 fresh shared guest
+checks. All four guests were reaped. The unchanged source-built hard-float
+runtime passed the seventeen-member/91-function-FDE check. Scalar integer
+widths 1 through 32 and exactly 64 are covered by the supported conversion
+paths; other wider/vector types still diagnose. Constrained FMA/remainder,
+unsupported call/return graphs and observable f64/underaligned f32 accesses,
+frontend FENV_ACCESS and physical trap/FPSP acceptance remain separate gates.
