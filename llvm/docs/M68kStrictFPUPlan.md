@@ -624,3 +624,26 @@ Remaining conversion gaps include narrow i8/i16 forms and unsupported wider
 types. Constrained FMA/remainder, unsupported call/return graphs, observable
 f64 or underaligned f32 memory, frontend FENV_ACCESS and physical trap/FPSP
 acceptance remain separate gates.
+
+## Narrow integer conversions (2026-11-15)
+
+Continue the existing raw conversion ABI for scalar integer widths 1 through
+32; retain the separately qualified i64 path and reject other wider types.
+Sign-extend signed inputs and zero-extend unsigned inputs to i32 before using
+the existing f32/f64 helpers. In particular, signed i1 true represents -1.
+For FP-to-narrow casts, perform the existing i32 signed/unsigned conversion
+then truncate the integer result. SelectionDAG's strict `PromoteIntRes_FP_TO_XINT`
+uses this promotion pattern and considers out-of-range original results
+undefined; do not invent a new narrow-width invalid-status kernel or promise
+portable integer results outside the destination range. Preserve strict
+sequencing, metadata, raw ownership and unsupported escape diagnostics.
+
+- [ ] Add failing O0/O2 compiler tests covering i1/i7/i8/i16/i24/i31, both
+  signednesses, both FP widths and both directions; retain wider/vector and
+  unsupported graph rejection controls.
+- [ ] Implement the minimal input extension/result truncation in the raw pass,
+  with existing i32/i64 behavior and the runtime ABI unchanged.
+- [ ] Qualify exact defined-range bits, rounding, current/accrued status,
+  condition codes and FPCR through integer-interface O0/O2/full/ThinLTO guests.
+- [ ] Review specification and code quality; push/rebase, incrementally update
+  the shared tools and repeat maintained regression/runtime/guest acceptance.
