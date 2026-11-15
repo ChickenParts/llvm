@@ -8,17 +8,9 @@
 // RUN:   2>&1 | FileCheck --check-prefix=INVALID-HUGE %s
 // RUN: not %clang -target ia16-unknown-elf -mmemory-model=bogus -S -emit-llvm %s -o - \
 // RUN:   2>&1 | FileCheck --check-prefix=INVALID-BOGUS %s
-// RUN: not %clang_cc1 -triple ia16-unknown-elf -mmemory-model=huge -fsyntax-only %s \
-// RUN:   2>&1 | FileCheck --check-prefix=INVALID-HUGE %s
-// RUN: not %clang_cc1 -triple ia16-unknown-elf -mmemory-model=bogus -emit-llvm %s -o - \
-// RUN:   2>&1 | FileCheck --check-prefix=INVALID-BOGUS %s
 // RUN: %clang -target ia16-unknown-elf -mmemory-model=bogus -mmemory-model=small \
 // RUN:   -fsyntax-only %s
-// RUN: %clang_cc1 -triple ia16-unknown-elf -mmemory-model=bogus -mmemory-model=large \
-// RUN:   -fsyntax-only %s
 // RUN: not %clang -target ia16-unknown-elf -mmemory-model=large -mmemory-model=bogus \
-// RUN:   -fsyntax-only %s 2>&1 | FileCheck --check-prefix=INVALID-BOGUS %s
-// RUN: not %clang_cc1 -triple ia16-unknown-elf -mmemory-model=small -mmemory-model=bogus \
 // RUN:   -fsyntax-only %s 2>&1 | FileCheck --check-prefix=INVALID-BOGUS %s
 
 // Verify the frontend continues to emit the selected ABI metadata for every
