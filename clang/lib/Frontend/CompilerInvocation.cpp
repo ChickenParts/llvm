@@ -5152,6 +5152,17 @@ static bool ParseTargetArgs(TargetOptions &Opts, ArgList &Args,
 #include "clang/Options/Options.inc"
 #undef TARGET_OPTION_WITH_MARSHALLING
 
+  if (llvm::Triple(Opts.Triple).getArch() == llvm::Triple::ia16) {
+    if (const Arg *A = Args.getLastArg(options::OPT_mmemory_model_EQ)) {
+      StringRef Model = A->getValue();
+      if (Model != "tiny" && Model != "small" && Model != "medium" &&
+          Model != "compact" && Model != "large")
+        Diags.Report(diag::err_drv_invalid_value_with_suggestion)
+            << A->getAsString(Args) << Model
+            << "tiny, small, medium, compact, large";
+    }
+  }
+
   if (Arg *A = Args.getLastArg(options::OPT_target_sdk_version_EQ)) {
     llvm::VersionTuple Version;
     if (Version.tryParse(A->getValue()))
