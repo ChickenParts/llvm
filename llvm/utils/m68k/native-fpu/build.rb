@@ -32,6 +32,7 @@ File.write(File.join(out, 'build.ninja'), <<~NINJA)
   rule link
     command = $cc $flags --ld-path=$ld -Wl,-m,m68kchickenos -nostdlib -no-pie -Wl,--dynamic-linker,/lib/ld.so -Wl,-rpath,/usr/lib #{crt1} $in -L$libcdir -Wl,-rpath-link,$libcdir -lc -o $out
   #{builtins ? "build strict-int-double-vectors.h: gen_vectors #{src}/strict-int-double-oracle.rb\nbuild strict-int-double.o: cc_vectors #{src}/strict-int-double.c | strict-int-double-vectors.h\nbuild strict-int-double-ir.o: cc #{src}/strict-int-double.ll\nbuild strict-int-double-observe.o: cc #{src}/strict-int-double-observe.S\nbuild strict-int-double: link strict-int-double.o strict-int-double-ir.o strict-int-double-observe.o #{builtins}\ndefault strict-int-double" : ''}
+  #{builtins ? "build strict-sign.o: cc #{src}/strict-sign.c\nbuild strict-sign-ir.o: cc #{src}/strict-sign.ll\nbuild strict-sign-observe.o: cc #{src}/strict-sign-observe.S\nbuild strict-sign: link strict-sign.o strict-sign-ir.o strict-sign-observe.o #{builtins}\ndefault strict-sign" : ''}
   build ops.o: cc #{src}/ops.c
   build main.o: cc #{src}/main.c
   build oracle.o: cc #{src}/oracle.S

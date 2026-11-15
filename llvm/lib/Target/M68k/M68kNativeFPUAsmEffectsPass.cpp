@@ -324,6 +324,22 @@ static bool isStrictRawOperation(const ConstrainedFPIntrinsic *FP) {
          (Input->isFloatTy() || Input->isDoubleTy());
 }
 
+// These operations are representation changes in the LangRef: neither the
+// NaN class/payload nor the floating environment may change. Bundle semantics
+// and nonstandard intrinsic call forms are outside this raw graph.
+static bool isRawSignOperation(Value *V) {
+  auto *I = dyn_cast<Instruction>(V);
+  if (!I || !(I->getType()->isFloatTy() || I->getType()->isDoubleTy()))
+    return false;
+  if (I->getOpcode() == Instruction::FNeg)
+    return true;
+  auto *II = dyn_cast<IntrinsicInst>(I);
+  return II && !II->hasOperandBundles() && !II->isMustTailCall() &&
+         II->getCallingConv() == CallingConv::C &&
+         (II->getIntrinsicID() == Intrinsic::fabs ||
+          II->getIntrinsicID() == Intrinsic::copysign);
+}
+
 // Retain legacy lowering for explicit ordinary arithmetic users, but never
 // use that fallback to bypass a rejected raw call-boundary graph.
 static bool reachesOrdinaryFPCall(Value *V) {
@@ -339,7 +355,8 @@ static bool reachesOrdinaryFPCall(Value *V) {
         if (!Callee || !Callee->isIntrinsic())
           return true;
       }
-      if (isa<BitCastInst, SelectInst, PHINode, FreezeInst>(U))
+      if (isa<BitCastInst, SelectInst, PHINode, FreezeInst>(U) ||
+          isRawSignOperation(cast<Value>(U)))
         Pending.push_back(U);
     }
   }
@@ -446,6 +463,14 @@ static bool collectRawFPGraph(Value *V, SmallPtrSetImpl<Value *> &Seen) {
         return false;
     return true;
   }
+  if (isRawSignOperation(V)) {
+    auto *I = cast<Instruction>(V);
+    if (!collectRawFPGraph(I->getOperand(0), Seen))
+      return false;
+    auto *II = dyn_cast<IntrinsicInst>(I);
+    return !II || II->getIntrinsicID() != Intrinsic::copysign ||
+           collectRawFPGraph(II->getArgOperand(1), Seen);
+  }
   if (auto *Cast = dyn_cast<BitCastInst>(V)) {
     Value *Input = Cast->getOperand(0);
     return Input->getType()->isIntegerTy();
@@ -507,7 +532,8 @@ static bool collectRawCallArguments(SmallPtrSetImpl<Value *> &Graph,
       // Follow bit-preserving users as well as producers. A float/int/float
       // round trip followed by a select must not escape raw ownership and
       // reintroduce FPU argument transfers after the original cast is erased.
-      if (isa<BitCastInst, SelectInst, PHINode, FreezeInst>(U)) {
+      if (isa<BitCastInst, SelectInst, PHINode, FreezeInst>(U) ||
+          isRawSignOperation(cast<Value>(U))) {
         Type *Ty = U->getType();
         if (Ty->isFloatTy() || Ty->isDoubleTy()) {
           if (!AddGraph(U))
@@ -554,6 +580,8 @@ static bool isQuietRawResult(Value *V, SmallPtrSetImpl<Value *> &Seen) {
   if (auto *FP = dyn_cast<ConstrainedFPIntrinsic>(V))
     return isStrictRawOperation(FP) &&
            (FP->getType()->isFloatTy() || FP->getType()->isDoubleTy());
+  if (isRawSignOperation(V))
+    return isQuietRawResult(cast<Instruction>(V)->getOperand(0), Seen);
   if (auto *Select = dyn_cast<SelectInst>(V))
     return isQuietRawResult(Select->getTrueValue(), Seen) &&
            isQuietRawResult(Select->getFalseValue(), Seen);
@@ -774,6 +802,23 @@ static bool prepareStrictRawOperations(Function &F, const M68kSubtarget &STI) {
           IntTy, B.getInt32Ty(), B.getInt32Ty(), B.getInt32Ty(),
           B.getInt32Ty());
       Raw = B.CreateCall(Decode, Words);
+    } else if (isRawSignOperation(V)) {
+      auto *I = cast<Instruction>(V);
+      Value *Magnitude = RawBits(I->getOperand(0));
+      IRBuilder<> B(I);
+      B.SetCurrentDebugLocation(I->getDebugLoc());
+      unsigned Width = IntTy->getIntegerBitWidth();
+      Value *SignMask = ConstantInt::get(IntTy, APInt::getSignMask(Width));
+      Value *MagnitudeMask = ConstantInt::get(IntTy, ~APInt::getSignMask(Width));
+      if (I->getOpcode() == Instruction::FNeg) {
+        Raw = B.CreateXor(Magnitude, SignMask);
+      } else {
+        auto *II = cast<IntrinsicInst>(I);
+        Raw = B.CreateAnd(Magnitude, MagnitudeMask);
+        if (II->getIntrinsicID() == Intrinsic::copysign)
+          Raw = B.CreateOr(Raw,
+                           B.CreateAnd(RawBits(II->getArgOperand(1)), SignMask));
+      }
     } else if (auto *Cast = dyn_cast<BitCastInst>(V)) {
       IRBuilder<> B(Cast->getNextNode());
       Raw = KeepIntegerBits(B, Cast->getOperand(0));

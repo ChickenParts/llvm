@@ -526,3 +526,25 @@ all eighteen runtime targets and driver queries, and the same 53 fresh guest
 checks with all four guests reaped. Source-built archive CFI checks passed.
 Broader FENV_ACCESS, unsupported graph/call forms and physical trap/FPSP
 acceptance remain separate gates.
+
+## Raw sign operations (2026-11-15)
+
+Extend the existing integer SSA graph to scalar f32/f64 `fneg`, `llvm.fabs`
+and `llvm.copysign`. LangRef's NaN representation rules define these as bit
+operations preserving quiet/signaling class and payload. Use integer XOR,
+AND and OR on the sign bit, with no FP transfer or FPSR/FPCR change. Own both
+copysign operands, follow these operations through forward call closure, and
+retain the unsupported-call fallback guard. A transformed value is eligible
+for the existing quiet-only return path only when its magnitude is already
+proven quiet; a copysign sign source need not be quiet. Reject operand bundles,
+unsupported widths and unsupported uses instead of dropping semantics.
+
+- [ ] Add failing negation/absolute/copy-sign compiler tests at both widths,
+  plus forward-closure, mixed-graph and rejected raw-return controls.
+- [ ] Extend raw graph collection, integer emission and quiet classification;
+  preserve existing soft/NeXT/default paths without a runtime ABI change.
+- [ ] Run headless O0/O2/full/ThinLTO fixtures with signed zeros, subnormals,
+  infinities, quiet/signaling NaN payloads and unchanged status before strict
+  consumption, including branches, PHIs, C calls and quiet-result returns.
+- [ ] Review, push/rebase, update the shared eighteen-runtime toolchain and
+  repeat maintained regressions and deployed acceptance.
