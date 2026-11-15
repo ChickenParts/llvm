@@ -4,7 +4,7 @@
 ; RUN: not llc -mtriple=m68k-linux-gnu -mcpu=M68040 -mattr=+hard-float-abi < %t/volatile_unaligned_fallback.ll 2>&1 | FileCheck %s --check-prefix=ERR
 ; RUN: not llc -mtriple=m68k-linux-gnu -mcpu=M68040 -mattr=+hard-float-abi < %t/shared_unsupported_user.ll 2>&1 | FileCheck %s --check-prefix=ERR
 ; RUN: not llc -mtriple=m68k-linux-gnu -mcpu=M68040 -mattr=+hard-float-abi < %t/prune_shared_component.ll 2>&1 | FileCheck %s --check-prefix=ERR
-; RUN: not llc -mtriple=m68k-linux-gnu -mcpu=M68040 -mattr=+hard-float-abi < %t/remainder.ll 2>&1 | FileCheck %s --check-prefix=ERR
+; RUN: not llc -mtriple=m68k-linux-gnu -mcpu=M68040 -mattr=+hard-float-abi < %t/fma.ll 2>&1 | FileCheck %s --check-prefix=ERR
 ; RUN: not llc -mtriple=m68k-linux-gnu -mcpu=M68040 -mattr=+hard-float-abi < %t/wide_integer.ll 2>&1 | FileCheck %s --check-prefix=ERR
 ; RUN: not llc -mtriple=m68k-linux-gnu -mcpu=M68040 -mattr=+hard-float-abi < %t/maytrap.ll 2>&1 | FileCheck %s --check-prefix=ERR
 ; RUN: not llc -O0 -mtriple=m68k-linux-gnu -mcpu=M68040 -mattr=+hard-float-abi < %t/selected_return.ll 2>&1 | FileCheck %s --check-prefix=ERR
@@ -21,10 +21,10 @@ define float @selected_return(i1 %c, float %a, float %b, ptr %out) strictfp {
   ret float %y
 }
 
-;--- remainder.ll
-declare double @llvm.experimental.constrained.frem.f64(double, double, metadata, metadata)
-define double @remainder(double %a, double %b) strictfp {
-  %r = call double @llvm.experimental.constrained.frem.f64(double %a, double %b, metadata !"round.dynamic", metadata !"fpexcept.strict")
+;--- fma.ll
+declare double @llvm.experimental.constrained.fma.f64(double, double, double, metadata, metadata)
+define double @fma(double %a, double %b, double %c) strictfp {
+  %r = call double @llvm.experimental.constrained.fma.f64(double %a, double %b, double %c, metadata !"round.dynamic", metadata !"fpexcept.strict")
   ret double %r
 }
 

@@ -305,6 +305,12 @@ static bool isStrictRawOperation(const ConstrainedFPIntrinsic *FP) {
   Type *Input = FP->getArgOperand(0)->getType();
   if (isa<ConstrainedFPCmpIntrinsic>(FP))
     return Input->isFloatTy() || Input->isDoubleTy();
+  if (ID == Intrinsic::experimental_constrained_frem) {
+    auto Mode = FP->getRoundingMode();
+    return FP->getType() == Input &&
+           (Input->isFloatTy() || Input->isDoubleTy()) && Mode &&
+           *Mode != RoundingMode::Invalid;
+  }
   if (ID == Intrinsic::experimental_constrained_fadd ||
       ID == Intrinsic::experimental_constrained_fsub ||
       ID == Intrinsic::experimental_constrained_fmul ||
@@ -914,6 +920,24 @@ static bool prepareStrictRawOperations(Function &F, const M68kSubtarget &STI) {
       RawValues[FP] = B.CreateCall(Callee, {Left});
       return RawValues[FP];
     }
+    if (ID == Intrinsic::experimental_constrained_frem) {
+      Value *Right = RawBits(FP->getArgOperand(1));
+      if (FP->getType()->isFloatTy()) {
+        FunctionCallee Callee = F.getParent()->getOrInsertFunction(
+            "__m68k_strict_remsf_raw", I32, I32, I32);
+        RawValues[FP] = B.CreateCall(Callee, {Left, Right});
+      } else {
+        Value *LeftHigh = B.CreateTrunc(B.CreateLShr(Left, 32), I32);
+        Value *LeftLow = B.CreateTrunc(Left, I32);
+        Value *RightHigh = B.CreateTrunc(B.CreateLShr(Right, 32), I32);
+        Value *RightLow = B.CreateTrunc(Right, I32);
+        FunctionCallee Callee = F.getParent()->getOrInsertFunction(
+            "__m68k_strict_remdf_raw", B.getInt64Ty(), I32, I32, I32, I32);
+        RawValues[FP] = B.CreateCall(
+            Callee, {LeftHigh, LeftLow, RightHigh, RightLow});
+      }
+      return RawValues[FP];
+    }
     RoundingMode Mode = *FP->getRoundingMode();
     Value *ModeValue = B.getInt32(
         Mode == RoundingMode::Dynamic ? 5 : static_cast<unsigned>(Mode));
@@ -965,7 +989,26 @@ static bool prepareStrictRawOperations(Function &F, const M68kSubtarget &STI) {
     bool IsSigned =
         FP->getIntrinsicID() == Intrinsic::experimental_constrained_fptosi;
     Value *Replacement;
-    if (auto *Cmp = dyn_cast<ConstrainedFPCmpIntrinsic>(FP)) {
+    if (FP->getIntrinsicID() == Intrinsic::experimental_constrained_frem) {
+      Value *Bits = EmitRawOperation(FP);
+      if (FP->use_empty()) {
+        // The helper call carries the strict exception effect. An unused
+        // result needs no typed FP return bridge.
+        FP->eraseFromParent();
+        continue;
+      }
+      if (FP->getType()->isFloatTy()) {
+        FunctionCallee Callee = F.getParent()->getOrInsertFunction(
+            "__m68k_strict_rawsf_to_fp", B.getFloatTy(), I32);
+        Replacement = B.CreateCall(Callee, {Bits});
+      } else {
+        Value *High = B.CreateTrunc(B.CreateLShr(Bits, 32), I32);
+        Value *Low = B.CreateTrunc(Bits, I32);
+        FunctionCallee Callee = F.getParent()->getOrInsertFunction(
+            "__m68k_strict_rawdf_to_fp", B.getDoubleTy(), I32, I32);
+        Replacement = B.CreateCall(Callee, {High, Low});
+      }
+    } else if (auto *Cmp = dyn_cast<ConstrainedFPCmpIntrinsic>(FP)) {
       Value *Left = RawBits(Cmp->getArgOperand(0));
       Value *Right = RawBits(Cmp->getArgOperand(1));
       Value *Signaling = B.getInt32(Cmp->isSignaling());
