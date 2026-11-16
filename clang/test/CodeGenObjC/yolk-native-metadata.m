@@ -8,8 +8,8 @@
 // YOLK-DAG: section ".yolk.objc.ivars"
 // YOLK-DAG: section ".yolk.objc.class"
 // YOLK-DAG: section ".yolk.objc.classrefs"
-// YOLK: section ".yolk.objc.module"
 // YOLK: i32 1263292249
+// YOLK-SAME: section ".yolk.objc.module"
 // YOLK-NOT: __objc_exec_class
 // YOLK-NOT: objc_msg_lookup
 // YOLK-NOT: objc_msgSend
