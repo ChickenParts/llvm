@@ -22,7 +22,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
-#define YOLK_OBJC_ABI_V1_MAGIC UINT32_C(0x594f4c4b) /* YOLK */
+#define YOLK_OBJC_ABI_V1_MAGIC UINT32_C(0x4b4c4f59) /* YOLK */
 #define YOLK_OBJC_ABI_V1_MAJOR UINT16_C(1)
 #define YOLK_OBJC_ABI_V1_MINOR UINT16_C(0)
 
