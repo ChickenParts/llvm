@@ -311,6 +311,10 @@ public:
       unsupported("untyped method dispatch");
       return RValue::get(nullptr);
     }
+    if (D->getSelector() != Sel) {
+      unsupported("selector/method signature mismatch", D->getLocation());
+      return RValue::get(nullptr);
+    }
     if (D->isDirectMethod() || D->hasParamDestroyedInCallee()) {
       unsupported("direct or consumed-argument dispatch", D->getLocation());
       return RValue::get(nullptr);
