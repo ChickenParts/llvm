@@ -15,6 +15,7 @@ on:
       - 'clang/lib/CodeGen/CodeGenAction.cpp'
       - 'clang/lib/CodeGen/CMakeLists.txt'
       - 'clang/test/CodeGenObjC/yolk-native-metadata.m'
+      - 'clang/test/CodeGenObjC/yolk-native-typed-dispatch.m'
       - 'clang/test/Frontend/yolk-objc-abi-layout.c'
       - 'clang/test/Frontend/yolk-runtime-selection.m'
   workflow_dispatch:
@@ -109,6 +110,41 @@ jobs:
           fi
           echo "[yolk-metadata] PASS native compiler-emitted Yolk IR and object sections"
 
+      - name: Check native typed dispatch, class super and nil lowering
+        shell: bash
+        run: |
+          set -euo pipefail
+          CC=build-yolk-emitter/bin/clang
+          SRC=clang/test/CodeGenObjC/yolk-native-typed-dispatch.m
+          "$CC" -cc1 -triple x86_64-unknown-none -x objective-c \
+            -std=c23 -ffreestanding -fobjc-runtime=yolk-1.0 \
+            -emit-llvm -o yolk-typed.ll "$SRC"
+          for name in \
+            yolk_objc_get_class_v1 \
+            yolk_objc_get_metaclass_v1 \
+            yolk_objc_resolve_v1 \
+            yolk_objc_resolve_super_v1; do
+            grep -F "$name" yolk-typed.ll
+          done
+          grep -F 'yolk.nil' yolk-typed.ll
+          grep -F 'phi i64' yolk-typed.ll
+          if grep -E '__objc_exec_class|objc_msg_lookup|objc_msgSend' yolk-typed.ll; then
+            echo "FAIL: foreign ObjC runtime entered typed Yolk dispatch" >&2
+            exit 1
+          fi
+          "$CC" -cc1 -triple x86_64-unknown-none -x objective-c \
+            -std=c23 -ffreestanding -fobjc-runtime=yolk-1.0 \
+            -emit-obj -o yolk-typed.o "$SRC"
+          build-yolk-emitter/bin/llvm-nm --undefined-only yolk-typed.o |
+            tee yolk-typed-undefined.txt
+          grep -F 'yolk_objc_resolve_v1' yolk-typed-undefined.txt
+          grep -F 'yolk_objc_resolve_super_v1' yolk-typed-undefined.txt
+          if grep -E '__objc_exec_class|objc_msg_lookup|objc_msgSend' yolk-typed-undefined.txt; then
+            echo "FAIL: foreign dispatch symbol leaked into typed kernel object" >&2
+            exit 1
+          fi
+          echo "[yolk-typed] PASS: compiler-typed native sends/super/nil IR and ELF"
+
       - name: Preserve exact-head diagnostics and evidence
         if: always()
         uses: actions/upload-artifact@v4
@@ -117,6 +153,9 @@ jobs:
           path: |
             yolk-native.ll
             yolk-native.o
+            yolk-typed.ll
+            yolk-typed.o
+            yolk-typed-undefined.txt
             yolk-sections.txt
             yolk-symbols.txt
           if-no-files-found: ignore
