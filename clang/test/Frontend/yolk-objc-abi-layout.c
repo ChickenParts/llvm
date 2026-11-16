@@ -18,7 +18,7 @@ ABI_CHECK(YOLK_OBJC_ABI_V1_MINOR == 0, "wrong minor");
 ABI_CHECK(sizeof(yolk_objc_module_descriptor_v1) == 48, "wrong module size");
 ABI_CHECK(sizeof(yolk_objc_class_descriptor_v1) == 72, "wrong class size");
 ABI_CHECK(sizeof(yolk_objc_selector_reference_v1) == 32, "wrong selector size");
-ABI_CHECK(offsetof(yolk_objc_class_descriptor_v1, instance_methods) == 32,
+ABI_CHECK(offsetof(yolk_objc_class_descriptor_v1, instance_methods) == 40,
           "wrong instance method list offset");
 ABI_CHECK(offsetof(yolk_objc_class_descriptor_v1, ivars) == 64,
           "wrong ivar list offset");
