@@ -1,0 +1,123 @@
+# SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+name: Yolk native Objective-C C23 metadata IRGen
+
+on:
+  push:
+    branches:
+      - 'wip/yolk-native-objc-*'
+    paths:
+      - '.github/workflows/yolk-native-objc-emitter.yml'
+      - 'clang/include/clang/Basic/YolkObjCABI.h'
+      - 'clang/include/clang/Basic/ObjCRuntime.h'
+      - 'clang/lib/CodeGen/CGObjCYolk.cpp'
+      - 'clang/lib/CodeGen/CGObjCRuntime.h'
+      - 'clang/lib/CodeGen/CodeGenModule.cpp'
+      - 'clang/lib/CodeGen/CodeGenAction.cpp'
+      - 'clang/lib/CodeGen/CMakeLists.txt'
+      - 'clang/test/CodeGenObjC/yolk-native-metadata.m'
+      - 'clang/test/Frontend/yolk-objc-abi-layout.c'
+      - 'clang/test/Frontend/yolk-runtime-selection.m'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: yolk-objc-metadata-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  native-metadata:
+    runs-on: [self-hosted, Linux, X64, foghorn]
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+          clean: true
+
+      - name: Confirm exact source and compiler
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          for command in clang clang++ cmake ninja; do
+            type "$command"
+          done
+          echo "head=$GITHUB_SHA runner=$RUNNER_NAME"
+          clang --version | head -n1
+
+      - name: Compile the changed Clang from the selected source tree
+        shell: bash
+        run: |
+          set -euo pipefail
+          cmake -S llvm -B build-yolk-emitter -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DLLVM_ENABLE_PROJECTS=clang \
+            -DLLVM_TARGETS_TO_BUILD=X86 \
+            -DLLVM_ENABLE_ASSERTIONS=ON \
+            -DLLVM_INCLUDE_TESTS=OFF
+          cmake --build build-yolk-emitter --target clang llvm-nm llvm-readelf --parallel 4
+          test -x build-yolk-emitter/bin/clang
+
+      - name: Check C23 ABI and C++ compiler-side struct layouts
+        shell: bash
+        run: |
+          set -euo pipefail
+          CC=build-yolk-emitter/bin/clang
+          ABI=clang/test/Frontend/yolk-objc-abi-layout.c
+          "$CC" -x c -std=c23 -pedantic-errors -Wall -Wextra -Werror \
+            -Iclang/include -fsyntax-only "$ABI"
+          "$CC" -x c++ -std=c++17 -pedantic-errors -Wall -Wextra -Werror \
+            -Iclang/include -fsyntax-only "$ABI"
+          # Existing C11 users may consume the ABI header, but new runtime
+          # implementation files are C23, never silently compiled as C11.
+          "$CC" -x c -std=c11 -pedantic-errors -Wall -Wextra -Werror \
+            -Iclang/include -fsyntax-only "$ABI"
+          echo "[yolk-metadata] PASS C23/C++ layout, plus C11 header consumer"
+
+      - name: Emit and inspect Yolk-only class and ivar metadata
+        shell: bash
+        run: |
+          set -euo pipefail
+          CC=build-yolk-emitter/bin/clang
+          TEST=clang/test/CodeGenObjC/yolk-native-metadata.m
+          "$CC" -cc1 -triple x86_64-unknown-none -x objective-c \
+            -std=c23 -ffreestanding -fobjc-runtime=yolk-1.0 \
+            -emit-llvm -o yolk-native.ll "$TEST"
+          grep -F '.yolk.objc.module' yolk-native.ll
+          grep -F '.yolk.objc.class' yolk-native.ll
+          grep -F '.yolk.objc.methods' yolk-native.ll
+          grep -F '.yolk.objc.ivars' yolk-native.ll
+          grep -F '1263292249' yolk-native.ll
+          if grep -E '__objc_exec_class|objc_msg_lookup|objc_msgSend' yolk-native.ll; then
+            echo "FAIL: foreign GNU/Apple Objective-C ABI leaked into native IR" >&2
+            exit 1
+          fi
+          "$CC" -cc1 -triple x86_64-unknown-none -x objective-c \
+            -std=c23 -ffreestanding -fobjc-runtime=yolk-1.0 \
+            -emit-obj -o yolk-native.o "$TEST"
+          build-yolk-emitter/bin/llvm-readelf -S yolk-native.o |
+            tee yolk-sections.txt
+          grep -F '.yolk.objc' yolk-sections.txt
+          build-yolk-emitter/bin/llvm-nm yolk-native.o |
+            tee yolk-symbols.txt
+          if grep -E '__objc_exec_class|objc_msg_lookup|objc_msgSend' yolk-symbols.txt; then
+            echo "FAIL: foreign runtime symbol in native ELF" >&2
+            exit 1
+          fi
+          echo "[yolk-metadata] PASS native compiler-emitted Yolk IR and object sections"
+
+      - name: Preserve exact-head diagnostics and evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: yolk-native-metadata-${{ github.run_id }}
+          path: |
+            yolk-native.ll
+            yolk-native.o
+            yolk-sections.txt
+            yolk-symbols.txt
+          if-no-files-found: ignore
+          retention-days: 14
