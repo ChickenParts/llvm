@@ -38,6 +38,7 @@ raw_ostream &clang::operator<<(raw_ostream &out, const ObjCRuntime &value) {
   case ObjCRuntime::GNUstep: out << "gnustep"; break;
   case ObjCRuntime::GCC: out << "gcc"; break;
   case ObjCRuntime::ObjFW: out << "objfw"; break;
+  case ObjCRuntime::Yolk: out << "yolk"; break;
   }
   if (value.getVersion() > VersionTuple(0)) {
     out << '-' << value.getVersion();
@@ -87,6 +88,11 @@ bool ObjCRuntime::tryParse(StringRef input) {
   } else if (runtimeName == "objfw") {
     kind = ObjCRuntime::ObjFW;
     Version = VersionTuple(0, 8);
+  } else if (runtimeName == "yolk") {
+    // Yolk's ABI is independently versioned, not GCC/Apple/GNUstep. Do not
+    // rewrite this to Kind::GCC even during the compiler bootstrap.
+    kind = ObjCRuntime::Yolk;
+    Version = VersionTuple(1, 0);
   } else {
     return true;
   }
@@ -100,6 +106,11 @@ bool ObjCRuntime::tryParse(StringRef input) {
 
   if (kind == ObjCRuntime::ObjFW && Version > VersionTuple(0, 8))
     Version = VersionTuple(0, 8);
+
+  // No silent acceptance of unimplemented ABI revisions. The default
+  // selection is yolk-1.0 and only that exact version is reserved.
+  if (kind == ObjCRuntime::Yolk && Version != VersionTuple(1, 0))
+    return true;
 
   return false;
 }
