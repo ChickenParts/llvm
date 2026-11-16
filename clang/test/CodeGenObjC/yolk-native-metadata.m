@@ -8,6 +8,8 @@
 // YOLK-DAG: section ".yolk.objc.ivars"
 // YOLK-DAG: section ".yolk.objc.class"
 // YOLK-DAG: section ".yolk.objc.classrefs"
+// YOLK-DAG: section ".yolk.objc.selref"
+// YOLK-DAG: section ".yolk.objc.selectorrefs"
 // YOLK: i32 1263292249
 // YOLK-SAME: section ".yolk.objc.module"
 // YOLK-NOT: __objc_exec_class
@@ -29,3 +31,22 @@ __attribute__((objc_root_class))
 - (void)setSeed:(unsigned long)value { seed = value; }
 - (unsigned long)seed { return seed; }
 @end
+
+/* The module contains both a root and a subclass, with real class methods.
+ * Inheritance metadata references the lexical superclass name without
+ * embedding foreign Objective-C metaclass structures. */
+@interface YolkNativeDerived : YolkNativeRoot
++ (unsigned long)identifier;
+@end
+
+@implementation YolkNativeDerived
++ (unsigned long)identifier { return 0x594f4c4bUL; }
+@end
+
+/* Compiler-generated @selector references are writable native cells in
+ * .yolk.objc.selref and linked through the module's pointer table. */
+typedef struct YolkNativeSelector *SEL;
+
+SEL yolk_native_selector_reference(void) {
+  return @selector(setSeed:);
+}
