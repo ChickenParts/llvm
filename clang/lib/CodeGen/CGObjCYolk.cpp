@@ -157,8 +157,9 @@ public:
     // These type sizes/offsets are independently checked in
     // clang/Basic/YolkObjCABI.h, consumed under C23 and C++.
     const llvm::DataLayout &DL = M.getDataLayout();
-    if (DL.getPointerSize() != 8 || !DL.isLittleEndian())
-      unsupported("non-x86-64 LP64 little-endian metadata target");
+    if (CGM.getTriple().getArch() != llvm::Triple::x86_64 ||
+        DL.getPointerSize() != 8 || !DL.isLittleEndian())
+      unsupported("targets other than x86-64 little-endian LP64");
   }
 
   llvm::Function *ModuleInitFunction() override {
