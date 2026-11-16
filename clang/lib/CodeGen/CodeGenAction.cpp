@@ -985,16 +985,6 @@ CodeGenerator *CodeGenAction::getCodeGenerator() const {
 }
 
 bool CodeGenAction::BeginSourceFileAction(CompilerInstance &CI) {
-  // A native Yolk code emitter must be selected explicitly. Until it exists,
-  // reject backend production before CodeGenModule can construct a different
-  // runtime. Syntax-only parsing remains available for front-end work.
-  // Do NOT implement this by mapping Yolk to the GCC or Apple emitters.
-  if (CI.getLangOpts().ObjC &&
-      CI.getLangOpts().ObjCRuntime.getKind() == ObjCRuntime::Yolk) {
-    CI.getDiagnostics().Report(diag::err_fe_yolk_objc_codegen_unavailable);
-    return false;
-  }
-
   if (CI.getFrontendOpts().GenReducedBMI)
     CI.getLangOpts().setCompilingModule(LangOptions::CMK_ModuleInterface);
   return ASTFrontendAction::BeginSourceFileAction(CI);
