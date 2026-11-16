@@ -10,6 +10,10 @@ class BackendInfo : CatBackend, ShowInSystemHeader;
 
 let Component = "Frontend" in {
 
+def err_fe_yolk_objc_codegen_unavailable : Error<
+  "native Yolk Objective-C ABI v1 code generation is not implemented; "
+  "refusing to emit GNU or Apple runtime metadata as a fallback">;
+
 def err_fe_error_opening : Error<"error opening '%0': %1">;
 def err_fe_error_reading : Error<"error reading '%0': %1">;
 def err_fe_error_reading_stdin : Error<"error reading stdin: %0">;
