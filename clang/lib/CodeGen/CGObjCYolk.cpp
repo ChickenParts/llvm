@@ -27,6 +27,7 @@
 #include "llvm/ADT/SmallVector.h"
 #include "llvm/IR/Constants.h"
 #include "llvm/IR/GlobalVariable.h"
+#include "llvm/ADT/Twine.h"
 #include "llvm/IR/Module.h"
 #include <cstdint>
 #include <map>
@@ -120,9 +121,7 @@ class CGObjCYolk final : public CGObjCRuntime {
 
   llvm::Constant *method(const ObjCMethodDecl *D) {
     std::string Encoding = CGM.getContext().getObjCEncodingForMethodDecl(D);
-    llvm::Function *Fn = GenerateMethod(D, D->getDeclContext()
-                                              ->getRedeclContext()
-                                              ->getAsDecl());
+    llvm::Function *Fn = GenerateMethod(D, D->getClassInterface());
     // Method metadata contains the *actual* compiler-generated method body,
     // not a mismatched objc_msg_lookup/objc_msgSend generic function pointer.
     return llvm::ConstantStruct::get(
@@ -132,7 +131,9 @@ class CGObjCYolk final : public CGObjCRuntime {
   }
 
   void unsupported(llvm::StringRef Feature, SourceLocation Loc = {}) {
-    CGM.Error(Loc, ("Yolk Objective-C ABI v1: unsupported " + Feature).str());
+    CGM.Error(Loc,
+              (llvm::Twine("Yolk Objective-C ABI v1: unsupported ") +
+               Feature).str());
   }
 
 public:
@@ -161,7 +162,7 @@ public:
   }
 
   llvm::Function *ModuleInitFunction() override {
-    if (Finished || Classes.empty())
+    if (Finished || (Classes.empty() && Selectors.empty()))
       return nullptr;
     Finished = true;
 
@@ -214,10 +215,10 @@ public:
 
     llvm::SmallVector<llvm::Constant *, 16> InstanceMethods;
     llvm::SmallVector<llvm::Constant *, 16> ClassMethods;
-    for (const ObjCMethodDecl *D : OID->instance_methods())
-      InstanceMethods.push_back(method(D));
-    for (const ObjCMethodDecl *D : OID->class_methods())
-      ClassMethods.push_back(method(D));
+    for (auto It = OID->instmeth_begin(); It != OID->instmeth_end(); ++It)
+      InstanceMethods.push_back(method(*It));
+    for (auto It = OID->classmeth_begin(); It != OID->classmeth_end(); ++It)
+      ClassMethods.push_back(method(*It));
 
     llvm::Constant *Desc = llvm::ConstantStruct::get(
         ClassTy,
