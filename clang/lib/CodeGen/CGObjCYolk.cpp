@@ -298,23 +298,145 @@ public:
         CGF, ID, Base, IVD, CVR, EmitIvarOffset(CGF, ID, IVD));
   }
 
-  // Explicitly unsupported in the first metadata-only emitter slice.
-  // These calls are never routed through GNU/Apple runtime code.
-  RValue GenerateMessageSend(CodeGenFunction &, ReturnValueSlot,
-                             QualType, Selector, llvm::Value *,
-                             const CallArgList &, const ObjCInterfaceDecl *,
-                             const ObjCMethodDecl *D) override {
-    unsupported("message dispatch", D ? D->getLocation() : SourceLocation());
-    return RValue::get(nullptr);
+  // Native runtime lookup resolves an address; Clang emits the method call
+  // through getMessageSendInfo()'s EXACT target psABI classification. No
+  // untyped variadic IMP call, GNU objc_msg_lookup or Apple objc_msgSend.
+  RValue emitMessage(CodeGenFunction &CGF, ReturnValueSlot Return,
+                     QualType ResultType, Selector Sel, llvm::Value *Receiver,
+                     const CallArgList &CallArgs,
+                     const ObjCInterfaceDecl *LexicalClass,
+                     bool IsSuper, bool IsClassMessage,
+                     const ObjCMethodDecl *D) {
+    if (!D) {
+      unsupported("untyped method dispatch");
+      return RValue::get(nullptr);
+    }
+    if (D->isDirectMethod() || D->hasParamDestroyedInCallee()) {
+      unsupported("direct or consumed-argument dispatch", D->getLocation());
+      return RValue::get(nullptr);
+    }
+
+    std::string Encoding = CGM.getContext().getObjCEncodingForMethodDecl(D);
+    llvm::Value *Command = GetSelector(CGF, D);
+
+    CallArgList ActualArgs;
+    ActualArgs.add(RValue::get(Receiver), CGM.getContext().getObjCIdType());
+    ActualArgs.add(RValue::get(Command),
+                   CGM.getContext().getObjCSelType());
+    ActualArgs.addFrom(CallArgs);
+    MessageSendInfo MSI = getMessageSendInfo(D, ResultType, ActualArgs);
+
+    auto ResolveAndCall = [&]() {
+      llvm::Value *Imp;
+      if (IsSuper) {
+        if (!LexicalClass || !LexicalClass->getSuperClass()) {
+          unsupported("super dispatch without a lexical parent",
+                      D->getLocation());
+          return RValue::get(nullptr);
+        }
+
+        llvm::FunctionType *ClassLookupTy =
+            llvm::FunctionType::get(PtrTy, {PtrTy}, false);
+        llvm::StringRef ClassName =
+            LexicalClass->getSuperClass()->getName();
+        llvm::Value *Parent = CGF.Builder.CreateCall(
+            CGM.CreateRuntimeFunction(
+                ClassLookupTy, IsClassMessage
+                                   ? "yolk_objc_get_metaclass_v1"
+                                   : "yolk_objc_get_class_v1"),
+            {text(ClassName)});
+        llvm::FunctionType *ResolveTy = llvm::FunctionType::get(
+            PtrTy, {PtrTy, PtrTy, PtrTy, PtrTy, I64}, false);
+        Imp = CGF.Builder.CreateCall(
+            CGM.CreateRuntimeFunction(
+                ResolveTy, "yolk_objc_resolve_super_v1"),
+            {Receiver, Parent, Command, text(Encoding),
+             integer(I64, signatureHash(Encoding))});
+      } else {
+        llvm::FunctionType *ResolveTy = llvm::FunctionType::get(
+            PtrTy, {PtrTy, PtrTy, PtrTy, I64}, false);
+        Imp = CGF.Builder.CreateCall(
+            CGM.CreateRuntimeFunction(ResolveTy, "yolk_objc_resolve_v1"),
+            {Receiver, Command, text(Encoding),
+             integer(I64, signatureHash(Encoding))});
+      }
+
+      CGCallee Callee(CGCalleeInfo(), Imp);
+      return CGF.EmitCall(MSI.CallInfo, Callee, Return, ActualArgs);
+    };
+
+    // [super ...] is sent to an already-live self and cannot target nil.
+    if (IsSuper)
+      return ResolveAndCall();
+
+    // Nil receivers are handled *before* resolver invocation, with the
+    // actual return type (including aggregate/complex). A universal nil IMP
+    // would corrupt FP, sret, and potentially variadic calling conventions.
+    llvm::BasicBlock *Nil = CGF.createBasicBlock("yolk.nil");
+    llvm::BasicBlock *Send = CGF.createBasicBlock("yolk.send");
+    llvm::BasicBlock *Done = CGF.createBasicBlock("yolk.done");
+
+    CGF.Builder.CreateCondBr(
+        CGF.Builder.CreateICmpEQ(
+            Receiver, llvm::Constant::getNullValue(Receiver->getType())),
+        Nil, Send);
+    CGF.EmitBlock(Send);
+    RValue Result = ResolveAndCall();
+    llvm::BasicBlock *SendEnd = CGF.Builder.GetInsertBlock();
+    CGF.Builder.CreateBr(Done);
+
+    CGF.EmitBlock(Nil);
+    if (Result.isAggregate())
+      CGF.EmitNullInitialization(Result.getAggregateAddress(), ResultType);
+    llvm::BasicBlock *NilEnd = CGF.Builder.GetInsertBlock();
+    CGF.Builder.CreateBr(Done);
+
+    CGF.EmitBlock(Done);
+    if (Result.isScalar()) {
+      if (llvm::Value *V = Result.getScalarVal()) {
+        auto *Phi = CGF.Builder.CreatePHI(V->getType(), 2);
+        Phi->addIncoming(V, SendEnd);
+        Phi->addIncoming(CGM.EmitNullConstant(ResultType), NilEnd);
+        return RValue::get(Phi);
+      }
+    } else if (Result.isComplex()) {
+      auto Values = Result.getComplexVal();
+      auto *Real = CGF.Builder.CreatePHI(Values.first->getType(), 2);
+      Real->addIncoming(Values.first, SendEnd);
+      Real->addIncoming(llvm::Constant::getNullValue(Values.first->getType()),
+                        NilEnd);
+      auto *Imag = CGF.Builder.CreatePHI(Values.second->getType(), 2);
+      Imag->addIncoming(Values.second, SendEnd);
+      Imag->addIncoming(llvm::Constant::getNullValue(Values.second->getType()),
+                        NilEnd);
+      return RValue::getComplex(Real, Imag);
+    }
+    return Result;
   }
 
-  RValue GenerateMessageSendSuper(CodeGenFunction &, ReturnValueSlot,
-                                  QualType, Selector,
-                                  const ObjCInterfaceDecl *, bool,
-                                  llvm::Value *, bool, const CallArgList &,
+  RValue GenerateMessageSend(CodeGenFunction &CGF, ReturnValueSlot Return,
+                             QualType ResultType, Selector Sel,
+                             llvm::Value *Receiver,
+                             const CallArgList &CallArgs,
+                             const ObjCInterfaceDecl *,
+                             const ObjCMethodDecl *D) override {
+    return emitMessage(CGF, Return, ResultType, Sel, Receiver, CallArgs,
+                       nullptr, false, false, D);
+  }
+
+  RValue GenerateMessageSendSuper(CodeGenFunction &CGF, ReturnValueSlot Return,
+                                  QualType ResultType, Selector Sel,
+                                  const ObjCInterfaceDecl *LexicalClass,
+                                  bool IsCategory, llvm::Value *Self,
+                                  bool IsClassMessage, const CallArgList &CallArgs,
                                   const ObjCMethodDecl *D) override {
-    unsupported("super dispatch", D ? D->getLocation() : SourceLocation());
-    return RValue::get(nullptr);
+    if (IsCategory) {
+      unsupported("super dispatch from categories",
+                  D ? D->getLocation() : SourceLocation());
+      return RValue::get(nullptr);
+    }
+    return emitMessage(CGF, Return, ResultType, Sel, Self, CallArgs,
+                       LexicalClass, true, IsClassMessage, D);
   }
 
   void GenerateCategory(const ObjCCategoryImplDecl *D) override {
