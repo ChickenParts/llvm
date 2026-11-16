@@ -6,7 +6,7 @@
 //
 //===----------------------------------------------------------------------===//
 //
-// The compiler emits these descriptors for -fobjc-runtime=yolk-1.0.
+// The compiler will emit these descriptors for -fobjc-runtime=yolk-1.0.
 // This header defines a proposed native ABI, not compatibility with any
 // GNU, NeXT, or Apple Objective-C runtime. The code emitter and kernel
 // consumer must be implemented and qualified separately.
@@ -33,7 +33,11 @@
 #error "Yolk Objective-C ABI v1 requires a little-endian target"
 #endif
 
-#if defined(__cplusplus)
+/* Native Yolk runtime C sources are C23. C++ compiler consumers share
+ * this ABI; older C code may read the header for compatibility, but is not
+ * the language mode chosen for new freestanding runtime implementation. */
+#if defined(__cplusplus) || \
+    (defined(__STDC_VERSION__) && __STDC_VERSION__ >= 202311L)
 #define YOLK_OBJC_ABI_STATIC_ASSERT static_assert
 #else
 #define YOLK_OBJC_ABI_STATIC_ASSERT _Static_assert
