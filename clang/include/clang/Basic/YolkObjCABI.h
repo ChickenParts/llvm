@@ -109,7 +109,11 @@ typedef struct yolk_objc_module_descriptor_v1 {
   uint64_t class_count;
   const yolk_objc_class_descriptor_v1 *const *classes;
   uint64_t selector_reference_count;
-  yolk_objc_selector_reference_v1 *selector_references;
+  /* Every compiler-generated selector is an independently addressable,
+   * writable cell. The module holds a pointer table, not a contiguous cell
+   * buffer: methods may reference their cell before the descriptor is emitted.
+   * The runtime interns and fills each cell during atomic publication. */
+  yolk_objc_selector_reference_v1 *const *selector_references;
 } yolk_objc_module_descriptor_v1;
 
 YOLK_OBJC_ABI_STATIC_ASSERT(sizeof(yolk_objc_method_descriptor_v1) == 40,
