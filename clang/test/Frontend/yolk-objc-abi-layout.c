@@ -12,7 +12,7 @@
 #define ABI_CHECK _Static_assert
 #endif
 
-ABI_CHECK(YOLK_OBJC_ABI_V1_MAGIC == UINT32_C(0x594f4c4b), "wrong Yolk ABI magic");
+ABI_CHECK(YOLK_OBJC_ABI_V1_MAGIC == UINT32_C(0x4b4c4f59), "wrong Yolk ABI magic");
 ABI_CHECK(YOLK_OBJC_ABI_V1_MAJOR == 1, "wrong major");
 ABI_CHECK(YOLK_OBJC_ABI_V1_MINOR == 0, "wrong minor");
 ABI_CHECK(sizeof(yolk_objc_module_descriptor_v1) == 48, "wrong module size");
