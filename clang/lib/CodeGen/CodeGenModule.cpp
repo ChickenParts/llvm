@@ -716,6 +716,11 @@ void CodeGenModule::createObjCRuntime() {
   case ObjCRuntime::WatchOS:
     ObjCRuntime.reset(CreateMacObjCRuntime(*this));
     return;
+
+  case ObjCRuntime::Yolk:
+    // CodeGenAction rejects this before backend construction while the native
+    // emitter is being implemented. Never substitute GNU/Apple metadata.
+    llvm_unreachable("native Yolk ObjC codegen required, not GNU/Apple");
   }
   llvm_unreachable("bad runtime kind");
 }
