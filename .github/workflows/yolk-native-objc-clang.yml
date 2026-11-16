@@ -1,0 +1,109 @@
+# SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+name: Yolk native Objective-C Clang bootstrap
+
+on:
+  push:
+    branches:
+      - 'work/yolk-native-objc-*'
+    paths:
+      - '.github/workflows/yolk-native-objc-clang.yml'
+      - 'clang/include/clang/Basic/ObjCRuntime.h'
+      - 'clang/include/clang/Basic/DiagnosticFrontendKinds.td'
+      - 'clang/lib/Basic/ObjCRuntime.cpp'
+      - 'clang/lib/CodeGen/CodeGenAction.cpp'
+      - 'clang/lib/CodeGen/CodeGenModule.cpp'
+      - 'clang/test/Frontend/yolk-runtime-selection.m'
+      - 'clang/test/Driver/yolk-runtime-selection.m'
+      - 'clang/docs/YolkObjectiveCABI.md'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: yolk-native-objc-clang
+  cancel-in-progress: true
+
+jobs:
+  native-runtime-selection:
+    runs-on: [self-hosted, Linux, X64, foghorn]
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+
+      - name: Verify exact toolchain and checkout
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          for tool in cmake ninja clang clang++ python3; do
+            command -v "$tool"
+          done
+          echo "sha=$GITHUB_SHA runner=$RUNNER_NAME"
+          clang --version | head -n1
+
+      - name: Build the modified Clang frontend from source
+        shell: bash
+        run: |
+          set -euo pipefail
+          cmake -S llvm -B build-yolk-objc -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DLLVM_ENABLE_PROJECTS=clang \
+            -DLLVM_TARGETS_TO_BUILD=X86 \
+            -DLLVM_INCLUDE_TESTS=OFF \
+            -DLLVM_ENABLE_ASSERTIONS=ON
+          cmake --build build-yolk-objc --target clang --parallel 4
+          test -x build-yolk-objc/bin/clang
+
+      - name: Qualify driver, front-end syntax, and no-foreign-runtime fallback
+        shell: bash
+        run: |
+          set -euo pipefail
+          CC=build-yolk-objc/bin/clang
+          TEST=clang/test/Frontend/yolk-runtime-selection.m
+
+          "$CC" -cc1 -x objective-c -fobjc-runtime=yolk \
+            -fsyntax-only "$TEST"
+          "$CC" -cc1 -x objective-c -fobjc-runtime=yolk-1.0 \
+            -fsyntax-only "$TEST"
+
+          if "$CC" -cc1 -x objective-c -fobjc-runtime=yolk-2.0 \
+              -fsyntax-only "$TEST" >wrong-version.log 2>&1; then
+            echo "FAIL: unsupported Yolk ABI revision accepted" >&2
+            exit 1
+          fi
+          grep -F 'unknown or ill-formed Objective-C runtime' wrong-version.log
+
+          if "$CC" -cc1 -x objective-c -fobjc-runtime=yolk-1.0 \
+              -emit-llvm -o unintended.ll "$TEST" \
+              >codegen.log 2>&1; then
+            echo "FAIL: emitted unqualified native/foreign ObjC metadata" >&2
+            exit 1
+          fi
+          grep -F 'native Yolk Objective-C ABI v1 code generation is not implemented' codegen.log
+          grep -F 'refusing to emit GNU or Apple runtime metadata as a fallback' codegen.log
+          test ! -s unintended.ll
+
+          "$CC" --target=x86_64-unknown-none -x objective-c \
+            -fobjc-runtime=yolk-1.0 -### -c "$TEST" 2>driver.log
+          grep -F -- '-fobjc-runtime=yolk-1.0' driver.log
+
+          # Other Objective-C runtime modes must remain selectable.
+          "$CC" -cc1 -x objective-c -fobjc-runtime=gcc -fsyntax-only "$TEST"
+          "$CC" -cc1 -x objective-c -fobjc-runtime=gnustep-2.0 -fsyntax-only "$TEST"
+          echo "[yolk-clang] PASS: native runtime identity, syntax-only and fail-closed codegen"
+
+      - name: Preserve exact-head evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: yolk-native-objc-clang-evidence
+          path: |
+            wrong-version.log
+            codegen.log
+            driver.log
+          if-no-files-found: ignore
+          retention-days: 14
