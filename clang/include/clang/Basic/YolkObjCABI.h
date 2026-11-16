@@ -116,6 +116,35 @@ typedef struct yolk_objc_module_descriptor_v1 {
   yolk_objc_selector_reference_v1 *const *selector_references;
 } yolk_objc_module_descriptor_v1;
 
+/*
+ * Freestanding runtime hooks for compiler-owned message dispatch. They are
+ * called inside one kernel address space only; Objective-C object pointers
+ * must never cross the microkernel's public IPC boundary.
+ *
+ * Resolver signatures include both the full method type encoding and its
+ * stable hash. Hash equality alone is NOT enough to establish ABI safety.
+ *
+ * These hooks are ABI declarations for the native emitter, not proof that
+ * their runtime implementations or guest execution have been completed.
+ */
+#if defined(__cplusplus)
+extern "C" {
+#endif
+
+void *yolk_objc_get_class_v1(const char *class_name);
+void *yolk_objc_get_metaclass_v1(const char *class_name);
+void *yolk_objc_resolve_v1(void *receiver, void *canonical_selector,
+                            const char *type_encoding, uint64_t signature_hash);
+void *yolk_objc_resolve_super_v1(void *receiver,
+                                  void *lexical_super_class,
+                                  void *canonical_selector,
+                                  const char *type_encoding,
+                                  uint64_t signature_hash);
+
+#if defined(__cplusplus)
+}
+#endif
+
 YOLK_OBJC_ABI_STATIC_ASSERT(sizeof(yolk_objc_method_descriptor_v1) == 40,
                             "Yolk v1 method descriptor size drift");
 YOLK_OBJC_ABI_STATIC_ASSERT(offsetof(yolk_objc_method_descriptor_v1,
