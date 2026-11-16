@@ -55,8 +55,12 @@ public:
     /// 'gnustep' is the modern non-fragile GNUstep runtime.
     GNUstep,
 
-    /// 'objfw' is the Objective-C runtime included in ObjFW
-    ObjFW
+    /// 'objfw' is the Objective-C runtime included in ObjFW.
+    ObjFW,
+
+    /// 'yolk' is ChickenParts' freestanding, compiler-owned Objective-C ABI.
+    /// It does not inherit the GCC, GNUstep, NeXT, or Apple metadata formats.
+    Yolk
   };
 
 private:
@@ -86,6 +90,7 @@ public:
     case MacOSX: return true;
     case GNUstep: return true;
     case ObjFW: return true;
+    case Yolk: return true; // Compiler-owned, relocatable ivar metadata.
     case iOS: return true;
     case WatchOS: return true;
     }
@@ -98,6 +103,10 @@ public:
 
   /// The default dispatch mechanism to use for the specified architecture
   bool isLegacyDispatchDefaultForArch(llvm::Triple::ArchType Arch) {
+    // Yolk has its own typed dispatch contract, never legacy Apple or GNU.
+    if (getKind() == Yolk)
+      return false;
+
     // The GNUstep runtime uses a newer dispatch method by default from
     // version 1.6 onwards
     if (getKind() == GNUstep) {
@@ -131,6 +140,7 @@ public:
     case MacOSX:
     case iOS:
     case WatchOS:
+    case Yolk:
       return false;
     case GCC:
     case GNUstep:
@@ -140,11 +150,23 @@ public:
     llvm_unreachable("bad kind");
   }
 
-  /// Is this runtime basically of the NeXT family of runtimes?
+  /// Is this runtime part of the NeXT/Apple ABI family?
+  ///
+  /// Do not infer this from !isGNUFamily(): Yolk has an independent ABI.
   bool isNeXTFamily() const {
-    // For now, this is just the inverse of isGNUFamily(), but that's
-    // not inherently true.
-    return !isGNUFamily();
+    switch (getKind()) {
+    case FragileMacOSX:
+    case MacOSX:
+    case iOS:
+    case WatchOS:
+      return true;
+    case GCC:
+    case GNUstep:
+    case ObjFW:
+    case Yolk:
+      return false;
+    }
+    llvm_unreachable("bad kind");
   }
 
   /// Does this runtime allow ARC at all?
@@ -159,6 +181,7 @@ public:
     case GCC: return false;
     case GNUstep: return true;
     case ObjFW: return true;
+    case Yolk: return false; // Deferred until Yolk ARC hook qualification.
     }
     llvm_unreachable("bad kind");
   }
@@ -178,6 +201,7 @@ public:
     case GCC: return false;
     case GNUstep: return getVersion() >= VersionTuple(1, 6);
     case ObjFW: return true;
+    case Yolk: return false; // No unqualified ARC functions.
     }
     llvm_unreachable("bad kind");
   }
@@ -220,6 +244,7 @@ public:
       // it's better to be conservative here.
       return (getVersion() >= VersionTuple(2, 2));
     case ObjFW:
+    case Yolk:
       return false;
     }
     llvm_unreachable("bad kind");
@@ -257,6 +282,7 @@ public:
     case GNUstep:
       return getVersion() >= VersionTuple(2, 2);
     case ObjFW:
+    case Yolk:
       return false;
     }
     llvm_unreachable("bad kind");
@@ -343,6 +369,7 @@ public:
     case GCC: return true;
     case GNUstep: return true;
     case ObjFW: return true;
+    case Yolk: return false; // Not a Foundation-backed runtime.
     }
     llvm_unreachable("bad kind");
   }
@@ -366,6 +393,7 @@ public:
     case WatchOS:
     case GNUstep:
     case ObjFW:
+    case Yolk:
       return false;
     }
     llvm_unreachable("bad kind");
@@ -389,6 +417,7 @@ public:
     case GCC: return false;
     case GNUstep: return false;
     case ObjFW: return false;
+    case Yolk: return false;
     }
     llvm_unreachable("bad kind");
   }
@@ -403,6 +432,7 @@ public:
     case GCC: return true;
     case GNUstep: return true;
     case ObjFW: return true;
+    case Yolk: return false; // Reject unsupported dynamic weak class imports.
     }
     llvm_unreachable("bad kind");
   }
@@ -417,6 +447,7 @@ public:
     case GCC: return true;
     case GNUstep: return true;
     case ObjFW: return true;
+    case Yolk: return false; // No exception runtime yet.
     }
     llvm_unreachable("bad kind");
   }
@@ -473,6 +504,7 @@ public:
     case GCC:
     case GNUstep:
     case ObjFW:
+    case Yolk:
       return false;
     case MacOSX:
     case iOS:
@@ -493,6 +525,7 @@ public:
     case GNUstep:
       return (getVersion() >= VersionTuple(2, 2));
     case ObjFW: return true;
+    case Yolk: return false; // No direct dispatch before native hook ABI.
     }
     llvm_unreachable("bad kind");
   }
