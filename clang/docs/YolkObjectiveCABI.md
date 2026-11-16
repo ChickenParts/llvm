@@ -20,7 +20,7 @@ verification; the existing Yolk C recovery kernel must remain buildable.
 ## Draft v1 metadata schema (64-bit ELF)
 
 Every emitted module has a versioned descriptor with a Yolk-only magic number
-`0x594f4c4b` (ASCII `YOLK`), ABI major/minor, and explicit counts/pointers to:
+`0x4b4c4f59` (ASCII `YOLK`), ABI major/minor, and explicit counts/pointers to:
 
 - class descriptions: stable class name, immediate superclass name or null,
   compiler-calculated **instance size and alignment**, and bounded lists of
