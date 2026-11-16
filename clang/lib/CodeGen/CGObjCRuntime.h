@@ -381,6 +381,8 @@ public:
 // TODO: This should include some way of selecting which runtime to target.
 CGObjCRuntime *CreateGNUObjCRuntime(CodeGenModule &CGM);
 CGObjCRuntime *CreateMacObjCRuntime(CodeGenModule &CGM);
+// Independent native Yolk ELF metadata/method emitter; no foreign ABI adapter.
+CGObjCRuntime *CreateYolkObjCRuntime(CodeGenModule &CGM);
 } // namespace CodeGen
 } // namespace clang
 #endif
