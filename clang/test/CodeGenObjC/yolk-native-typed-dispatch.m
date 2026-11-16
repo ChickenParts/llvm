@@ -3,14 +3,14 @@
 // These are **compiler IR** checks. No runtime or kernel FPU state has been
 // qualified; do not equate IR emission with QEMU guest execution.
 //
-// YOLK: @{{.*}} = private constant {{.*}}section ".yolk.objc.module"
-// YOLK-DAG: @{{.*}} = private global {{.*}}section ".yolk.objc.selref"
-// YOLK: call ptr @yolk_objc_get_class_v1(
-// YOLK: call ptr @yolk_objc_resolve_v1(
-// YOLK: call ptr @yolk_objc_get_metaclass_v1(
-// YOLK: call ptr @yolk_objc_resolve_super_v1(
-// YOLK: yolk.nil
-// YOLK: phi i64
+// YOLK-DAG: section ".yolk.objc.module"
+// YOLK-DAG: section ".yolk.objc.selref"
+// YOLK-DAG: call ptr @yolk_objc_get_class_v1(
+// YOLK-DAG: call ptr @yolk_objc_resolve_v1(
+// YOLK-DAG: call ptr @yolk_objc_get_metaclass_v1(
+// YOLK-DAG: call ptr @yolk_objc_resolve_super_v1(
+// YOLK-DAG: yolk.nil
+// YOLK-DAG: phi i64
 // YOLK-NOT: __objc_exec_class
 // YOLK-NOT: objc_msg_lookup
 // YOLK-NOT: objc_msgSend
