@@ -718,9 +718,9 @@ void CodeGenModule::createObjCRuntime() {
     return;
 
   case ObjCRuntime::Yolk:
-    // CodeGenAction rejects this before backend construction while the native
-    // emitter is being implemented. Never substitute GNU/Apple metadata.
-    llvm_unreachable("native Yolk ObjC codegen required, not GNU/Apple");
+    // A separate compiler-owned ABI, not GNU or NeXT/Apple metadata.
+    ObjCRuntime.reset(CreateYolkObjCRuntime(*this));
+    return;
   }
   llvm_unreachable("bad runtime kind");
 }
