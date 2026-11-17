@@ -5,15 +5,21 @@ contributors. Work is **branch-first**, not pull-request-first.
 
 ## Standing rules
 
-- Put new LLVM builds, worktrees, and experiment artifacts under
-  `/mnt/build/llvm/`, not directly under `/mnt/build/`.
+- Sources live in this repository. Use `/mnt/build/llvm/` only for reproducible
+  build and test output, never for Git repositories, source worktrees, unique
+  patches, or irreplaceable evidence. Keep maintained recovery instructions in
+  this repository. Do not create sibling project/source/recovery directories
+  without Bryce's explicit approval.
 - Run QEMU acceptance guests headless with explicit `-display none`. Use QMP
   screenshots and input for guest GUI tests; do not open SDL or GTK windows.
   Record ownership of each guest and stop it when its test is finished. Verify
   cleanup against the host-visible process list (an isolated tool namespace may
   hide lingering guests); preserve guests owned by other projects or sessions.
 - The shared consumer toolchain is `/mnt/build/llvm/metachicken-llvm`;
-  its source checkout is `/mnt/build/llvm/metachicken-source`.
+  its source checkout is this repository, and `/mnt/build/llvm-chickenparts`
+  points to the finished, validated shared build. Never delete or thin the
+  shared build without explicit permission for that specific action. Check
+  Git-directory dependencies and active consumers before any cleanup.
   Keep this build on tested `metachicken` code and update it incrementally
   with Ninja after integrating compiler changes. Validate feature branches
   separately before updating the shared compiler. Coordinate use of the shared

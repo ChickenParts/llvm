@@ -2,11 +2,17 @@
 
 Use `/mnt/build/llvm/metachicken-llvm` as `LLVM_IA16_ROOT` (or the equivalent
 toolchain root in another project). Executables are in its `bin/` directory.
-The source checkout is `/mnt/build/llvm/metachicken-source`.
+The source checkout is this repository,
+`/home/blanham/projects/llvm-scalar_storage_order`.
+`/mnt/build/llvm-chickenparts` points to the finished, validated shared build.
 
-All new LLVM worktrees, builds, logs, and experiments belong under
-`/mnt/build/llvm/`. Use separate feature builds when testing changes that have
-not yet been accepted into `metachicken`.
+Only reproducible build and test output belongs under `/mnt/build/llvm/`.
+Sources live in this repository. Never place Git repositories, source worktrees,
+unique patches or irreplaceable evidence under `/mnt/build`. Do not create
+sibling source or recovery directories without explicit approval. Keep maintained
+recovery instructions in the repository. Deleting or thinning the shared build
+requires explicit permission for that specific action. Use separate feature
+builds when testing changes not yet accepted into `metachicken`.
 
 ## Updating the shared compiler
 
@@ -15,8 +21,8 @@ in the shared directory. Preserve local changes. After a tested compiler change
 is pushed to `github/metachicken`, update the clean shared source using rebase:
 
 ```sh
-git -C /mnt/build/llvm/metachicken-source fetch github metachicken
-git -C /mnt/build/llvm/metachicken-source rebase github/metachicken
+git fetch github metachicken
+git rebase github/metachicken
 ninja -C /mnt/build/llvm/metachicken-llvm -j8 clang llc lld llvm-ar llvm-mc llvm-objcopy llvm-objdump llvm-readobj llvm-nm llvm-as llvm-dis opt FileCheck
 ```
 
@@ -47,8 +53,8 @@ links them instead of libgcc and finds them by asking this clang with
 `IA16Builtins.cmake` does. For a new build:
 
 ```sh
-cmake -G Ninja -C /mnt/build/llvm/metachicken-source/clang/cmake/caches/RoosterBuiltins.cmake \
-  -S /mnt/build/llvm/metachicken-source/llvm -B /path/to/llvm-build
+cmake -G Ninja -C /home/blanham/projects/llvm-scalar_storage_order/clang/cmake/caches/RoosterBuiltins.cmake \
+  -S /home/blanham/projects/llvm-scalar_storage_order/llvm -B /path/to/llvm-build
 ninja -C /path/to/llvm-build clang lld llvm-ar llvm-nm llvm-objcopy llvm-readelf builtins
 ```
 
@@ -66,8 +72,8 @@ ninja -C /mnt/build/llvm/metachicken-llvm builtins
 For another top-level build, enable the same profile during configuration:
 
 ```sh
-cmake -C /mnt/build/llvm/metachicken-source/clang/cmake/caches/IA16Builtins.cmake \
-  -S /mnt/build/llvm/metachicken-source/llvm \
+cmake -C /home/blanham/projects/llvm-scalar_storage_order/clang/cmake/caches/IA16Builtins.cmake \
+  -S /home/blanham/projects/llvm-scalar_storage_order/llvm \
   -B /path/to/llvm-build
 ```
 
@@ -124,11 +130,11 @@ prefix with ambient include paths cleared; then writes hashes for the complete
 installed tree and makes it read-only.
 
 ```sh
-source_revision=$(git -C /mnt/build/llvm/metachicken-source rev-parse HEAD)
+source_revision=$(git -C /home/blanham/projects/llvm-scalar_storage_order rev-parse HEAD)
 handoff_prefix="/mnt/build/llvm/stages/metachicken-ia16-${source_revision}/usr/local"
-ruby /mnt/build/llvm/metachicken-source/llvm/utils/ia16/package-handoff.rb \
+ruby /home/blanham/projects/llvm-scalar_storage_order/llvm/utils/ia16/package-handoff.rb \
   /mnt/build/llvm/metachicken-llvm \
-  /mnt/build/llvm/metachicken-source \
+  /home/blanham/projects/llvm-scalar_storage_order \
   "$handoff_prefix"
 export LLVM_IA16_ROOT="$handoff_prefix"
 ```
@@ -154,8 +160,8 @@ spelling causes needless command-hash and PCH invalidations.
 
 ```sh
 cmake -G Ninja \
-  -C /mnt/build/llvm/metachicken-source/clang/cmake/caches/RoosterBuiltins.cmake \
-  -C /mnt/build/llvm/metachicken-source/clang/cmake/caches/NeXTSTEPBuiltins.cmake \
+  -C /home/blanham/projects/llvm-scalar_storage_order/clang/cmake/caches/RoosterBuiltins.cmake \
+  -C /home/blanham/projects/llvm-scalar_storage_order/clang/cmake/caches/NeXTSTEPBuiltins.cmake \
   -S /mnt/build/llvm-rebase-validation-source-20260920/llvm \
   -B /mnt/build/llvm-rebase-validation-build-20260920
 ninja -C /mnt/build/llvm/metachicken-llvm clang lld clang-headers \
@@ -220,9 +226,9 @@ CMake regeneration does not reload it.
 
 ```sh
 cmake -G Ninja \
-  -C /mnt/build/llvm/metachicken-source/clang/cmake/caches/RoosterBuiltins.cmake \
-  -C /mnt/build/llvm/metachicken-source/clang/cmake/caches/NeXTSTEPBuiltins.cmake \
-  -C /mnt/build/llvm/metachicken-source/clang/cmake/caches/M68kLinuxBuiltins.cmake \
+  -C /home/blanham/projects/llvm-scalar_storage_order/clang/cmake/caches/RoosterBuiltins.cmake \
+  -C /home/blanham/projects/llvm-scalar_storage_order/clang/cmake/caches/NeXTSTEPBuiltins.cmake \
+  -C /home/blanham/projects/llvm-scalar_storage_order/clang/cmake/caches/M68kLinuxBuiltins.cmake \
   -S /mnt/build/llvm-rebase-validation-source-20260920/llvm \
   -B /mnt/build/llvm-rebase-validation-build-20260920
 ninja -C /mnt/build/llvm/metachicken-llvm \
