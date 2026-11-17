@@ -15,10 +15,12 @@ contributors. Work is **branch-first**, not pull-request-first.
   Record ownership of each guest and stop it when its test is finished. Verify
   cleanup against the host-visible process list (an isolated tool namespace may
   hide lingering guests); preserve guests owned by other projects or sessions.
-- The shared consumer toolchain is `/mnt/build/llvm/metachicken-llvm`;
-  its source checkout is this repository, and `/mnt/build/llvm-chickenparts`
-  points to the finished, validated shared build. Never delete or thin the
-  shared build without explicit permission for that specific action. Check
+- The shared consumer toolchain is `/mnt/build/llvm-chickenparts`, which points
+  to the finished, validated build at `/mnt/build/llvm/powerpc`. Its source
+  checkout is this repository. The previous build at
+  `/mnt/build/llvm/metachicken-llvm` remains available during the transition.
+  Never delete or thin the shared build without explicit permission for that
+  specific action. Check
   Git-directory dependencies and active consumers before any cleanup.
   Keep this build on tested `metachicken` code and update it incrementally
   with Ninja after integrating compiler changes. Validate feature branches

@@ -1,10 +1,13 @@
 # Shared metachicken compiler
 
-Use `/mnt/build/llvm/metachicken-llvm` as `LLVM_IA16_ROOT` (or the equivalent
+Use `/mnt/build/llvm-chickenparts` as `LLVM_IA16_ROOT` (or the equivalent
 toolchain root in another project). Executables are in its `bin/` directory.
 The source checkout is this repository,
 `/home/blanham/projects/llvm-scalar_storage_order`.
-`/mnt/build/llvm-chickenparts` points to the finished, validated shared build.
+`/mnt/build/llvm-chickenparts` currently points to `/mnt/build/llvm/powerpc`,
+the validated successor with PowerPC enabled. The previous build remains at
+`/mnt/build/llvm/metachicken-llvm` for existing consumers. Keep both intact;
+use the published alias for new consumer configurations.
 
 Only reproducible build and test output belongs under `/mnt/build/llvm/`.
 Sources live in this repository. Never place Git repositories, source worktrees,
@@ -23,7 +26,7 @@ is pushed to `github/metachicken`, update the clean shared source using rebase:
 ```sh
 git fetch github metachicken
 git rebase github/metachicken
-ninja -C /mnt/build/llvm/metachicken-llvm -j8 clang llc lld llvm-ar llvm-mc llvm-objcopy llvm-objdump llvm-readobj llvm-nm llvm-as llvm-dis opt FileCheck
+ninja -C /mnt/build/llvm-chickenparts -j8 clang llc lld llvm-ar llvm-mc llvm-objcopy llvm-objdump llvm-readobj llvm-nm llvm-as llvm-dis opt FileCheck
 ```
 
 Ninja reuses existing objects. Do not delete the build directory or routinely
@@ -46,7 +49,8 @@ additions rather than silently changing the shared configuration.
 
 The shared build also carries compiler-rt builtins for every Rooster bare-metal
 clang target (i386, x86_64, aarch64, arm-none-eabi, loongarch64, mips, riscv64,
-riscv32) at `lib/clang/<version>/lib/<triple>/libclang_rt.builtins.a`. Rooster
+riscv32, powerpc-unknown-none-elf) at
+`lib/clang/<version>/lib/<triple>/libclang_rt.builtins.a`. Rooster
 links them instead of libgcc and finds them by asking this clang with
 `--rtlib=compiler-rt -print-libgcc-file-name`. The settings are
 `clang/cmake/caches/RoosterBuiltins.cmake`, which also sets up IA-16 exactly as
@@ -71,10 +75,10 @@ directory; never keep its Git repository in `/mnt/build`.
 ```sh
 ruby .worktrees/ia16-newlib/libgloss/ia16/tools/build-clang-sysroot.rb \
   --source-root "$PWD/.worktrees/ia16-newlib" \
-  --tool-root /mnt/build/llvm/metachicken-llvm \
-  --builtins-root /mnt/build/llvm/metachicken-llvm/lib/clang/24 \
+  --tool-root /mnt/build/llvm-chickenparts \
+  --builtins-root /mnt/build/llvm-chickenparts/lib/clang/24 \
   --build-root /mnt/build/llvm/dos-runtime \
-  --install-prefix /mnt/build/llvm/metachicken-llvm --jobs 24
+  --install-prefix /mnt/build/llvm-chickenparts --jobs 24
 ```
 
 The small-model DOS library is
@@ -91,7 +95,7 @@ The canonical shared build is configured with the maintained IA-16 builtins
 profile. After updating its source worktree, build the archive incrementally:
 
 ```sh
-ninja -C /mnt/build/llvm/metachicken-llvm builtins
+ninja -C /mnt/build/llvm-chickenparts builtins
 ```
 
 For another top-level build, enable the same profile during configuration:
@@ -137,7 +141,7 @@ installs Clang's C++ API headers instead:
 
 ```sh
 DESTDIR=/mnt/build/llvm/stages/metachicken-ia16-new \
-  ninja -C /mnt/build/llvm/metachicken-llvm install-clang install-lld \
+  ninja -C /mnt/build/llvm-chickenparts install-clang install-lld \
     install-clang-resource-headers install-builtins
 ```
 
@@ -158,7 +162,7 @@ installed tree and makes it read-only.
 source_revision=$(git -C /home/blanham/projects/llvm-scalar_storage_order rev-parse HEAD)
 handoff_prefix="/mnt/build/llvm/stages/metachicken-ia16-${source_revision}/usr/local"
 ruby /home/blanham/projects/llvm-scalar_storage_order/llvm/utils/ia16/package-handoff.rb \
-  /mnt/build/llvm/metachicken-llvm \
+  /mnt/build/llvm-chickenparts \
   /home/blanham/projects/llvm-scalar_storage_order \
   "$handoff_prefix"
 export LLVM_IA16_ROOT="$handoff_prefix"
@@ -176,8 +180,8 @@ changes or untracked files other than a root `.ninja_log`.
 ## M68k NeXTSTEP compiler-rt builtins
 
 The `NeXTSTEPBuiltins.cmake` top-level profile composes with
-`RoosterBuiltins.cmake`: it appends `m68k-next-nextstep` to the existing thirteen
-builtins targets (five IA-16 and eight Rooster), yielding fourteen targets, and limits the NeXTSTEP CPU and ABI
+`RoosterBuiltins.cmake`: it appends `m68k-next-nextstep` to the existing fourteen
+builtins targets (five IA-16 and nine Rooster), yielding fifteen targets, and limits the NeXTSTEP CPU and ABI
 flags to that target. When reconfiguring the existing shared build, preserve
 the source and binary path spellings recorded in its CMake cache. The paths are compatibility
 aliases for the canonical source and build directories; changing their
@@ -187,9 +191,9 @@ spelling causes needless command-hash and PCH invalidations.
 cmake -G Ninja \
   -C /home/blanham/projects/llvm-scalar_storage_order/clang/cmake/caches/RoosterBuiltins.cmake \
   -C /home/blanham/projects/llvm-scalar_storage_order/clang/cmake/caches/NeXTSTEPBuiltins.cmake \
-  -S /mnt/build/llvm-rebase-validation-source-20260920/llvm \
-  -B /mnt/build/llvm-rebase-validation-build-20260920
-ninja -C /mnt/build/llvm/metachicken-llvm clang lld clang-headers \
+  -S /home/blanham/projects/llvm-scalar_storage_order/llvm \
+  -B /mnt/build/llvm/powerpc
+ninja -C /mnt/build/llvm-chickenparts clang lld clang-headers \
   builtins-m68k-next-nextstep
 ```
 
@@ -197,7 +201,7 @@ For a new build, use the canonical source and build paths instead. Query the
 archive selected by the normal Clang driver with:
 
 ```sh
-/mnt/build/llvm/metachicken-llvm/bin/clang \
+/mnt/build/llvm-chickenparts/bin/clang \
   --target=m68k-next-nextstep --rtlib=compiler-rt \
   -print-libgcc-file-name
 ```
@@ -206,7 +210,7 @@ Stage the standard toolchain and target-runtime install targets with:
 
 ```sh
 DESTDIR=/mnt/build/llvm/stages/metachicken-nextstep \
-  ninja -C /mnt/build/llvm/metachicken-llvm install-clang install-lld \
+  ninja -C /mnt/build/llvm-chickenparts install-clang install-lld \
     install-clang-resource-headers install-builtins-m68k-next-nextstep
 ```
 
@@ -220,9 +224,9 @@ when the compiler executable changes at the same path. Refresh only that
 target's generated objects through Ninja, keeping its configuration intact:
 
 ```sh
-ninja -C /mnt/build/llvm/metachicken-llvm/runtimes/builtins-m68k-next-nextstep-bins \
+ninja -C /mnt/build/llvm-chickenparts/runtimes/builtins-m68k-next-nextstep-bins \
   -t clean clang_rt.builtins-m68k
-ninja -C /mnt/build/llvm/metachicken-llvm builtins-m68k-next-nextstep
+ninja -C /mnt/build/llvm-chickenparts builtins-m68k-next-nextstep
 ```
 
 The #268 shared-toolchain update used this scoped refresh and reproduced the
@@ -236,16 +240,17 @@ compatibility symlinks keep those paths working without forcing a full rebuild.
 Do not remove those aliases while the build still uses them. New consumers and
 commands should use the canonical paths above.
 
-Retired LLVM directories are grouped under `/mnt/build/llvm/legacy/` where safe
-to relocate, with compatibility aliases retained for existing consumers and Git
-worktree metadata. These historical trees are not the shared toolchain.
+Retired material is preserved under `/mnt/build/llvm/crap/`; it includes source
+and Git dependencies that require individual review before removal. See
+[the restoration and triage report](ToolchainRecovery-20261117.md). These
+historical trees are not the shared toolchain.
 
 ## M68k Linux compiler-rt builtins
 
 `M68kLinuxBuiltins.cmake` appends Linux soft-float 68000, 68010 and 68020
 instances and a 68040 hard-float instance to the existing builtins list.
 Reapply it to an existing canonical
-fourteen-target build using the same source and build path spellings recorded
+fifteen-target build using the same source and build path spellings recorded
 in its CMake cache. Reapplying an initial cache is necessary: Ninja's automatic
 CMake regeneration does not reload it.
 
@@ -254,9 +259,9 @@ cmake -G Ninja \
   -C /home/blanham/projects/llvm-scalar_storage_order/clang/cmake/caches/RoosterBuiltins.cmake \
   -C /home/blanham/projects/llvm-scalar_storage_order/clang/cmake/caches/NeXTSTEPBuiltins.cmake \
   -C /home/blanham/projects/llvm-scalar_storage_order/clang/cmake/caches/M68kLinuxBuiltins.cmake \
-  -S /mnt/build/llvm-rebase-validation-source-20260920/llvm \
-  -B /mnt/build/llvm-rebase-validation-build-20260920
-ninja -C /mnt/build/llvm/metachicken-llvm \
+  -S /home/blanham/projects/llvm-scalar_storage_order/llvm \
+  -B /mnt/build/llvm/powerpc
+ninja -C /mnt/build/llvm-chickenparts \
   builtins-m68k-unknown-linux-gnu builtins-m68k-unknown-linux-gnu-m68010 \
   builtins-m68k-unknown-linux-gnu-m68020 builtins-m68k-unknown-linux-gnu-hard-float
 ```
