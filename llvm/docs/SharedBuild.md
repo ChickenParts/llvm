@@ -38,7 +38,7 @@ can change generated archive and dependency commands and invalidate otherwise
 reusable build steps. Inspect Ninja's dry run before starting the rebuild.
 
 The current configuration enables Clang and LLD, assertions, and the X86
-(including IA16), ARM, AArch64, LoongArch, Mips, RISCV and experimental M68k
+(including IA16), ARM, AArch64, LoongArch, Mips, RISCV, PowerPC and experimental M68k
 backends. This is not an all-target LLVM build; coordinate any target or project
 additions rather than silently changing the shared configuration.
 
@@ -59,6 +59,31 @@ ninja -C /path/to/llvm-build clang lld llvm-ar llvm-nm llvm-objcopy llvm-readelf
 ```
 
 A new Rooster clang target or ABI needs a matching entry in that profile.
+
+## DOS sysroots are part of a complete restoration
+
+Building LLVM and compiler-rt alone does not restore the DOS SDK. Restore the
+maintained IA16 Newlib package too: startup objects, headers, libc, libm, linker
+scripts and all five `libdos-*.a` variants are required by consumers.
+Keep that source inside the current repository's `.worktrees/ia16-newlib`
+directory; never keep its Git repository in `/mnt/build`.
+
+```sh
+ruby .worktrees/ia16-newlib/libgloss/ia16/tools/build-clang-sysroot.rb \
+  --source-root "$PWD/.worktrees/ia16-newlib" \
+  --tool-root /mnt/build/llvm/metachicken-llvm \
+  --builtins-root /mnt/build/llvm/metachicken-llvm/lib/clang/24 \
+  --build-root /mnt/build/llvm/dos-runtime \
+  --install-prefix /mnt/build/llvm/metachicken-llvm --jobs 24
+```
+
+The small-model DOS library is
+`/mnt/build/llvm-chickenparts/ia16-pc-msdos/small/lib/libdos-s.a`.
+Source the generated `profile.sh` to use matching compiler and linker settings
+for each model. Validate all five models through the maintained Newlib
+`libgloss/ia16/tests/memory-models/run.rb` acceptance harness before claiming a
+complete DOS runtime restoration. Rebuild these sysroots against a successor
+compiler before switching the published compiler alias to that successor.
 
 ## IA-16 compiler-rt builtins
 

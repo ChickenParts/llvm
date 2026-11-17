@@ -3132,8 +3132,16 @@ struct MZHeader {
 
 // Only paragraph-valued GNU relocations need a DOS load-segment adjustment.
 // The former private R_IA16_SEG16 value (2) is R_386_PC32 in GNU ELF.
-static bool isMZSegmentRelocation(RelType type) {
-  return type == R_386_SEG16 || type == R_386_SEGRELATIVE;
+static bool isMZSegmentRelocation(Ctx &ctx, const Relocation &rel) {
+  if (rel.type != R_386_SEG16 && rel.type != R_386_SEGRELATIVE)
+    return false;
+  const Symbol *primary = rel.sym;
+  if (primary && primary->isUndefined() &&
+      primary->getName().ends_with("!"))
+    primary = ctx.symtab->find(primary->getName().drop_back());
+  // A null weak far pointer must remain null after DOS loads the image.
+  // Preserve the fixup when a real definition overrides the weak reference.
+  return !primary || !primary->isUndefWeak();
 }
 
 template <class ELFT> void Writer<ELFT>::assignFileOffsetsMZ() {
@@ -3159,7 +3167,7 @@ template <class ELFT> void Writer<ELFT>::assignFileOffsetsMZ() {
         continue;
       for (InputSection *isec : isd->sections)
         for (const Relocation &rel : isec->relocs())
-          if (isMZSegmentRelocation(rel.type))
+          if (isMZSegmentRelocation(ctx, rel))
             ++numSegRelocs;
     }
   }
@@ -3218,7 +3226,7 @@ template <class ELFT> void Writer<ELFT>::assignFileOffsetsMZ() {
         continue;
       for (InputSection *isec : isd->sections) {
         for (const Relocation &rel : isec->relocs()) {
-          if (!isMZSegmentRelocation(rel.type))
+          if (!isMZSegmentRelocation(ctx, rel))
             continue;
           // File offset of this relocation within the MZ load image.
           uint64_t fileOff = osec->offset + isec->outSecOff + rel.offset;

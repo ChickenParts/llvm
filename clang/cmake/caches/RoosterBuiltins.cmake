@@ -15,13 +15,13 @@ set(CMAKE_BUILD_TYPE Release CACHE STRING "")
 set(LLVM_ENABLE_ASSERTIONS ON CACHE BOOL "")
 set(LLVM_ENABLE_PROJECTS "clang;lld" CACHE STRING "")
 set(LLVM_ENABLE_PER_TARGET_RUNTIME_DIR ON CACHE BOOL "")
-set(LLVM_TARGETS_TO_BUILD "X86;ARM;AArch64;LoongArch;Mips;RISCV" CACHE STRING "")
+set(LLVM_TARGETS_TO_BUILD "X86;ARM;AArch64;LoongArch;Mips;RISCV;PowerPC" CACHE STRING "")
 set(LLVM_EXPERIMENTAL_TARGETS_TO_BUILD M68k CACHE STRING "")
 
 set(ROOSTER_BUILTIN_TARGETS
   i386-unknown-none-elf x86_64-unknown-none-elf aarch64-unknown-none-elf
   arm-unknown-none-eabi loongarch64-unknown-none-elf mips-unknown-none-elf
-  riscv64-unknown-none-elf riscv32-unknown-none-elf)
+  riscv64-unknown-none-elf riscv32-unknown-none-elf powerpc-unknown-none-elf)
 set(_rooster_builtin_targets ${LLVM_BUILTIN_TARGETS} ${ROOSTER_BUILTIN_TARGETS})
 list(REMOVE_DUPLICATES _rooster_builtin_targets)
 set(LLVM_BUILTIN_TARGETS "${_rooster_builtin_targets}" CACHE STRING
@@ -37,6 +37,7 @@ set(_flags_loongarch64-unknown-none-elf "")
 set(_flags_mips-unknown-none-elf "-march=mips32r2 -mno-abicalls -G0")
 set(_flags_riscv64-unknown-none-elf "-mcmodel=medany -mno-relax")
 set(_flags_riscv32-unknown-none-elf "-march=rv32im_zicsr -mabi=ilp32")
+set(_flags_powerpc-unknown-none-elf "-mcpu=7400 -msoft-float -mno-altivec -mlong-double-64")
 # PIC where Rooster builds that target PIC; i386, mips (no abicalls) and
 # riscv32 are not.
 set(_pic_i386-unknown-none-elf OFF)
@@ -47,6 +48,7 @@ set(_pic_loongarch64-unknown-none-elf ON)
 set(_pic_mips-unknown-none-elf OFF)
 set(_pic_riscv64-unknown-none-elf ON)
 set(_pic_riscv32-unknown-none-elf OFF)
+set(_pic_powerpc-unknown-none-elf OFF)
 
 foreach(t ${ROOSTER_BUILTIN_TARGETS})
   set(BUILTINS_${t}_CMAKE_SYSTEM_NAME Generic CACHE STRING "")

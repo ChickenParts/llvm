@@ -1,0 +1,87 @@
+# REQUIRES: x86
+# RUN: split-file %s %t
+# RUN: yaml2obj %t/input.yaml -o %t.o
+# RUN: ld.lld -m elf_ia16 -T %t/layout.ld %t.o -o %t.elf
+# RUN: llvm-readobj --hex-dump=.data %t.elf | FileCheck %s --check-prefix=ELF
+# RUN: ld.lld -m elf_ia16 --oformat=mz -T %t/layout.ld %t.o -o %t.exe
+# RUN: od -An -tx2 -j6 -N2 %t.exe | FileCheck %s --check-prefix=NULL-RELOCS
+# RUN: od -An -tx1 -j64 -N6 %t.exe | FileCheck %s --check-prefix=NULL-DATA
+# RUN: yaml2obj %t/definition.yaml -o %t.def.o
+# RUN: ld.lld -m elf_ia16 --oformat=mz -T %t/layout.ld %t.o %t.def.o -o %t.defined.exe
+# RUN: od -An -tx2 -j6 -N2 %t.defined.exe | FileCheck %s --check-prefix=DEFINED-RELOCS
+# RUN: od -An -tx1 -j80 -N6 %t.defined.exe | FileCheck %s --check-prefix=DEFINED-DATA
+
+## A missing weak primary resolves to zero, including its GNU paragraph
+## companion. DOS must not add the load segment to this null far pointer.
+## A strong definition overriding the weak reference must still be relocated.
+# ELF: 00000000 0000
+# NULL-RELOCS: 0000
+# NULL-DATA: 00 00 00 00 00 00
+# DEFINED-RELOCS: 0002
+# DEFINED-DATA: 40 00 00 00 04 00
+
+#--- input.yaml
+--- !ELF
+FileHeader:
+  Class: ELFCLASS32
+  Data: ELFDATA2LSB
+  Type: ET_REL
+  Machine: EM_386
+Sections:
+  - Name: .text
+    Type: SHT_PROGBITS
+    Flags: [ SHF_ALLOC, SHF_EXECINSTR ]
+    Content: C3
+  - Name: .data
+    Type: SHT_PROGBITS
+    Flags: [ SHF_ALLOC, SHF_WRITE ]
+    Content: '000000000000'
+  - Name: .rel.data
+    Type: SHT_REL
+    Info: .data
+    Relocations:
+      - Offset: 0
+        Symbol: missing
+        Type: R_386_16
+      - Offset: 0
+        Symbol: missing!
+        Type: R_386_SUB16
+      - Offset: 2
+        Symbol: missing!
+        Type: R_386_SEG16
+      - Offset: 4
+        Symbol: missing
+        Type: R_386_SEGRELATIVE
+Symbols:
+  - Name: _start
+    Section: .text
+    Binding: STB_GLOBAL
+    Type: STT_FUNC
+  - Name: missing
+    Binding: STB_WEAK
+  - Name: missing!
+    Binding: STB_WEAK
+
+#--- definition.yaml
+--- !ELF
+FileHeader:
+  Class: ELFCLASS32
+  Data: ELFDATA2LSB
+  Type: ET_REL
+  Machine: EM_386
+Sections:
+  - Name: .target
+    Type: SHT_PROGBITS
+    Flags: [ SHF_ALLOC, SHF_WRITE ]
+    Content: '00'
+Symbols:
+  - Name: missing
+    Section: .target
+    Binding: STB_GLOBAL
+
+#--- layout.ld
+SECTIONS {
+ .text 0 : { *(.text) }
+ .data 0x20 : { *(.data) }
+ .target 0x40 : { *(.target) }
+}

@@ -67,7 +67,9 @@ static bool isUndefinedSegmentAux(RelType type, const Symbol &sym) {
 static std::optional<uint64_t> getSyntheticSegmentBase(const Symbol &sym) {
   if (OutputSection *osec = sym.getOutputSection())
     return osec->addr;
-  if (sym.isDefined())
+  // An absent weak primary is the null address, including its synthesized
+  // paragraph companion (for example Newlib's optional __heaplen_val).
+  if (sym.isDefined() || sym.isUndefWeak())
     return 0;
   return std::nullopt;
 }
