@@ -266,6 +266,30 @@ _Static_assert(__builtin_offsetof(ia16_context_t, flags) == 26,
  * segment:offset, with the segment in the high 16 bits. */
 #define __ia16_intcall(__vector, __regs) \
   __builtin_ia16_intcall((__vector), (__regs))
+
+/* Published before a foreign-stack INT, so nested kernel entries can start
+ * below the suspended compiler frame. This is output only, not a recovery
+ * cookie; abandoning the invocation requires no compiler cleanup. */
+typedef struct ia16_suspended_stack {
+  unsigned short ss, sp;
+} ia16_suspended_stack_t;
+
+/* Real-mode INT on exactly segment:sp. Copy image_words ascending words to
+ * segment:sp before INT, install regs (including normalized input FLAGS), and
+ * copy all returned registers/FLAGS out after restoring C's SS:SP and IF.
+ * No private words occur between the native interrupt frame and image.
+ * suspended may be null. The compiler uses a per-call executable RAM-stack
+ * trampoline; preserve that suspended frame until the handler returns or
+ * abandons the invocation. See IA16Interrupts.md for memory/stack ownership.
+ * Explicit SS-qualified pointers can be passed when C's DS differs from SS. */
+#define __ia16_intcall_on_stack(__vector, __segment, __sp, __image, __words,     \
+                                __regs, __suspended)                           \
+  __builtin_ia16_intcall_on_stack(                                             \
+      (__vector), (__segment), (__sp),                                        \
+      (unsigned long)(const void __attribute__((address_space(3))) *)(__image), \
+      (__words),                                                             \
+      (unsigned long)(void __attribute__((address_space(3))) *)(__regs),        \
+      (unsigned long)(void __attribute__((address_space(3))) *)(__suspended))
 /* 386+ form of the register-frame interrupt call. This is an ordinary C
  * operation, but its containing function must be targeted to 80386 or later.
  * All four 32-bit GPRs and the 16-bit SI/DI/BP/DS/ES fields are inputs and

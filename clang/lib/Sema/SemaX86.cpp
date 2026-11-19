@@ -754,6 +754,7 @@ static bool isX86_32Builtin(unsigned BuiltinID) {
 bool SemaX86::CheckBuiltinFunctionCall(const TargetInfo &TI, unsigned BuiltinID,
                                        CallExpr *TheCall) {
   if ((BuiltinID == X86::BI__builtin_ia16_intcall ||
+       BuiltinID == X86::BI__builtin_ia16_intcall_on_stack ||
        BuiltinID == X86::BI__builtin_ia16_intcall_axbx ||
        BuiltinID == X86::BI__builtin_ia16_intcall32 ||
        BuiltinID == X86::BI__builtin_ia16_farcall ||
@@ -771,6 +772,14 @@ bool SemaX86::CheckBuiltinFunctionCall(const TargetInfo &TI, unsigned BuiltinID,
     if (!FT || FT->getCallConv() != CC_IA16InterruptService32)
       return Diag(TheCall->getBeginLoc(),
                   diag::err_ia16_intrchain32_context);
+  }
+
+  if (BuiltinID == X86::BI__builtin_ia16_intcall_on_stack &&
+      TheCall->getArg(4)->getIntegerConstantExpr(getASTContext())) {
+    // A 24-byte bootstrap and the caller's words must fit disjointly in
+    // the 64KB stack-offset ring. Dynamic lengths have the same contract.
+    if (SemaRef.BuiltinConstantArgRange(TheCall, 4, 0, 32756))
+      return true;
   }
 
   if (BuiltinID == X86::BI__builtin_ia16_intcall32) {
@@ -878,6 +887,7 @@ bool SemaX86::CheckBuiltinFunctionCall(const TargetInfo &TI, unsigned BuiltinID,
   default:
     return false;
   case X86::BI__builtin_ia16_intcall:
+  case X86::BI__builtin_ia16_intcall_on_stack:
   case X86::BI__builtin_ia16_intcall_axbx:
   case X86::BI__builtin_ia16_intcall32:
     i = 0;

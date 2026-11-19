@@ -401,3 +401,87 @@ Real-mode fixtures additionally exercise register/segment sentinels, edited
 FLAGS in both carry directions, DF, fixed locals, opaque SS pointers and BIOS
 chaining. Passing these fixtures does not establish broad LLVM release acceptance
 or hardware coverage; retain the per-run results alongside consumer validation.
+
+## Interrupt on a supplied real-mode stack
+
+`<ia16intrin.h>` provides:
+
+```c
+__ia16_intcall_on_stack(vector, ss, sp, image, image_words, regs, suspended);
+```
+
+`vector` must be an integer constant in 0..255. `ss:sp` is the exact stack
+position immediately before the native INT instruction. The intrinsic copies
+`image_words` words from `image` upward starting there, preserving their array
+order. It installs all nine register inputs from `ia16_regs_t` and normalizes
+its input FLAGS to `(flags & 0x0fd5) | 2`. This input-FLAGS contract differs from
+the ordinary `__ia16_intcall`, which ignores that field. The normally returning
+handler's register words and FLAGS are copied back after restoring the C
+caller's SS:SP, registers, DS, ES and IF; C resumes with DF clear.
+
+The native interrupt frame is the only frame below the supplied image. For
+DOS INT 24h, use these twelve ascending image words:
+
+```text
+AX BX CX DX SI DI BP DS ES caller_IP caller_CS caller_FLAGS
+```
+
+At handler entry the stack contains return IP, return CS, hardware FLAGS, then
+exactly those words. There is no compiler return cookie, far-call address or
+register-save area between the hardware frame and image. The hardware return
+address points into a per-invocation executable record on the suspended C
+stack: its CS is the original kernel SS, rather than necessarily the original
+code segment. Handlers must not interpret the return CS as a kernel data ABI.
+
+The required memory ownership contract is:
+
+- Real mode with executable RAM backing the original C stack. This interface
+  does not provide a protected-mode executable-stack mapping or require a
+  writable code segment. Ordinary and far code/data models are supported.
+- Preserve the suspended compiler frame and its executable record until normal
+  return or abandonment. If provided, `suspended` receives `{ss, sp}` before
+  entry, identifying a safe floor below that frame. Nested kernel C entries
+  must use space below this published floor. The publisher is optional, output
+  only, and is never consulted to restore the caller.
+- Supply even `sp`, a naturally aligned `ia16_regs_t`, and valid word image
+  storage. `image_words` must be at most 32756: its bytes plus the 24-byte
+  bootstrap must fit disjointly in the 64 KB offset ring. Additional disjoint
+  space is required below `sp` for the handler and asynchronous interrupts.
+  Excessive constant image counts are diagnosed; dynamic counts obey the same
+  caller precondition. Zero image words are supported without reading `image`.
+- Foreign image/bootstrap/handler storage must not physically overlap live
+  kernel storage, the source image, register object or suspension publisher.
+  Publisher writes must not overlap source data. Distinct segment values do
+  not prove disjoint physical memory. Copying does not have memmove semantics.
+- A normally returning handler must preserve the exact supplied SS:SP and
+  return through the native interrupt frame. A handler may instead unwind
+  that frame, terminate the application, or otherwise never resume this call.
+  Such a path abandons the suspended C frames: it performs no public register
+  copy-out and requires no compiler-anchor cleanup. DOS process ownership and
+  kernel-stack reclamation remain the kernel's responsibilities.
+
+Offset arithmetic wraps at 16 bits. In particular, `sp == 0` is valid: INT's
+frame starts at FFFA, and the image starts at offset zero. Hardware TF behavior
+also applies to the trampoline instructions when input TF is set; debug/NMI
+handlers must obey their usual preservation and transition-stack contracts.
+
+The underlying builtin accepts packed segment:offset `unsigned long` values
+for image, registers and publisher, so their representation is independent of
+the C memory model. The public macro converts pointers to that representation.
+Use explicit SS-qualified pointer expressions for stack objects when SS and DS
+differ; an ordinary stored near pointer cannot describe a foreign SS object.
+
+The implementation builds an SS-local record, saves the complete compiler
+register state (including high halves when GPR32 is enabled), and consumes a
+temporary bootstrap with IRET before executing INT. The per-call return
+trampoline captures every result before recovering original SS from CS and
+restoring SP from its own immediate. It far-jumps to the original code segment,
+which captures the result and restores C state. No static recovery pointer is
+shared across recursive or abandoned invocations. The operation is neither
+`noreturn`, `returns_twice` nor `willreturn`.
+
+The independent fixture in `llvm/utils/ia16/stack-intcall-runtime/` checks the
+handler-visible image, all word results, edited FLAGS, distinct CS/DS/SS,
+SP=0, recursive entry at the same intrinsic site, hardretn-style abandonment
+and a fresh subsequent call. It is compiler real-mode acceptance, not a claim
+that every DOS kernel's process-exit or critical-error policy is qualified.

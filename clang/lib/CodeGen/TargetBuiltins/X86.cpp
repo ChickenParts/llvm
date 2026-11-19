@@ -1009,6 +1009,126 @@ static bool isIA16GPR32Enabled(CodeGenFunction &CGF) {
   return HasGPR32;
 }
 
+// Unlike an ordinary INT, this operation has no private words on the foreign
+// stack. A per-invocation executable SS record provides a return path even if
+// the handler replaces every GPR and both data segments. Abandoned calls need
+// no global-anchor cleanup.
+static Value *EmitIA16IntCallOnStack(CodeGenFunction &CGF,
+                                     ArrayRef<Value *> Ops) {
+  auto &B = CGF.Builder;
+  auto *I16 = CGF.Int16Ty;
+  auto Frame = CGF.CreateTempAlloca(
+      llvm::ArrayType::get(I16, 30), getLangASFromTargetAS(2),
+      CharUnits::fromQuantity(2), "ia16.stack.int");
+  Value *Stack = Frame.getPointer();
+  auto slot = [&](unsigned I) { return B.CreateConstGEP1_32(I16, Stack, I); };
+  auto store = [&](unsigned I, Value *V) {
+    B.CreateAlignedStore(V, slot(I), llvm::Align(2));
+  };
+  auto low = [&](Value *V) { return B.CreateTrunc(V, I16); };
+  auto high = [&](Value *V) { return B.CreateTrunc(B.CreateLShr(V, 16), I16); };
+  store(0, Ops[1]);
+  store(1, Ops[2]);
+  store(2, Ops[4]);
+  store(3, low(Ops[3]));
+  store(4, high(Ops[3]));
+  Value *Regs =
+      B.CreateIntToPtr(Ops[5], llvm::PointerType::get(CGF.getLLVMContext(), 3));
+  for (unsigned I = 0; I != 10; ++I)
+    store(5 + I, B.CreateAlignedLoad(I16, B.CreateConstGEP1_32(I16, Regs, I),
+                                     llvm::Align(2)));
+  store(15, low(Ops[6]));
+  store(16, high(Ops[6]));
+
+  // INT imm8; PUSHF; CLI; save all returned words; MOV AX,CS; MOV SS,AX;
+  // MOV SP,imm16; JMP FAR imm16:imm16. The three immediates are patched
+  // inside the same opaque operation that switches stacks.
+  const uint16_t Code[] = {
+      uint16_t(0x00cd | (cast<ConstantInt>(Ops[0])->getZExtValue() << 8)),
+      0xfa9c,
+      0x1e06,
+      0x5755,
+      0x5256,
+      0x5351,
+      0x8c50,
+      0x8ec8,
+      0xbcd0,
+      0,
+      0x00ea,
+      0,
+      0x9000};
+  for (unsigned I = 0; I != 13; ++I)
+    store(17 + I, B.getInt16(Code[I]));
+
+  bool GPR32 = isIA16GPR32Enabled(CGF);
+  std::string Asm = "pushfw\n\tcli\n\t";
+  Asm += GPR32 ? "pushl %eax\n\tpushl %ebx\n\tpushl %ecx\n\tpushl %edx\n\t"
+                 "pushl %esi\n\tpushl %edi\n\tpushl %ebp\n\t"
+               : "pushw %ax\n\tpushw %bx\n\tpushw %cx\n\tpushw %dx\n\t"
+                 "pushw %si\n\tpushw %di\n\tpushw %bp\n\t";
+  Asm += "pushw %ds\n\tpushw %es\n\t"
+         "movw %sp, %bx\n\t"
+         "movw %bx, %ss:52(%si)\n\t"
+         "movw $$1f, %ss:55(%si)\n\t"
+         "movw %cs, %ax\n\t"
+         "movw %ax, %ss:57(%si)\n\t"
+         // Publish the safe floor before a nested kernel entry can run. This
+         // output is optional and never participates in restoring the caller.
+         "movw %ss:30(%si), %di\n\t"
+         "movw %ss:32(%si), %ax\n\t"
+         "movw %di, %cx\n\torw %ax, %cx\n\tjz 2f\n\t"
+         "movw %ax, %es\n\tmovw %ss, %ax\n\t"
+         "movw %ax, %es:(%di)\n\tmovw %bx, %es:2(%di)\n"
+         "2:\n\t"
+         // Copy the caller's ascending handler-visible words. No source DS or
+         // destination ES value is exposed to register allocation.
+         "movw %ss:(%si), %ax\n\tmovw %ax, %es\n\t"
+         "movw %ss:2(%si), %di\n\t"
+         "movw %ss:6(%si), %bx\n\t"
+         "movw %ss:8(%si), %ax\n\tmovw %ax, %ds\n\t"
+         "movw %ss:4(%si), %cx\n\tjcxz 4f\n"
+         "3:\n\tmovw %ds:(%bx), %ax\n\tmovw %ax, %es:(%di)\n\t"
+         "addw $$2, %bx\n\taddw $$2, %di\n\tloop 3b\n"
+         "4:\n\tmovw %ss:2(%si), %di\n\tsubw $$24, %di\n\t";
+  for (unsigned I = 0; I != 9; ++I)
+    Asm += "movw %ss:" + std::to_string(10 + 2 * I) +
+           "(%si), %ax\n\tmovw %ax, %es:" + std::to_string(2 * I) + "(%di)\n\t";
+  Asm += "leaw 34(%si), %ax\n\tmovw %ax, %es:18(%di)\n\t"
+         "movw %ss, %ax\n\tmovw %ax, %es:20(%di)\n\t"
+         "movw %ss:28(%si), %ax\n\tandw $$4053, %ax\n\torw $$2, %ax\n\t"
+         "movw %ax, %es:22(%di)\n\t"
+         "movw %ss:(%si), %dx\n\t"
+         // Consume the complete bootstrap before native INT executes. Only
+         // its real three-word interrupt frame remains below the supplied SP.
+         "movw %dx, %ss\n\tmovw %di, %sp\n\t"
+         "popw %ax\n\tpopw %bx\n\tpopw %cx\n\tpopw %dx\n\t"
+         "popw %si\n\tpopw %di\n\tpopw %bp\n\tpopw %ds\n\tpopw %es\n\t"
+         "iret\n"
+         "1:\n\tmovw %sp, %bp\n\t"
+         "movw %ss:" +
+         std::to_string(GPR32 ? 12 : 8) +
+         "(%bp), %di\n\t"
+         "movw %ss:(%di), %ax\n\tmovw %ax, %ds\n\t"
+         "movw %ss:2(%di), %si\n\tsubw $$20, %si\n\t"
+         "addw $$10, %di\n\tpushw %ss\n\tpopw %es\n\t"
+         "movw $$10, %cx\n\tcld\n\trep movsw\n\t"
+         "popw %es\n\tpopw %ds\n\t";
+  Asm += GPR32 ? "popl %ebp\n\tpopl %edi\n\tpopl %esi\n\tpopl %edx\n\t"
+                 "popl %ecx\n\tpopl %ebx\n\tpopl %eax\n\t"
+               : "popw %bp\n\tpopw %di\n\tpopw %si\n\tpopw %dx\n\t"
+                 "popw %cx\n\tpopw %bx\n\tpopw %ax\n\t";
+  Asm += "popfw\n\tcld";
+  auto *FTy = llvm::FunctionType::get(CGF.VoidTy, {I16}, false);
+  auto *IA = llvm::InlineAsm::get(
+      FTy, Asm, "{si},~{memory},~{dirflag},~{fpsr},~{flags}", true);
+  CallInst *Call = B.CreateCall(IA, {B.CreatePtrToInt(Stack, I16)});
+  Call->setDoesNotThrow();
+  for (unsigned I = 0; I != 10; ++I)
+    B.CreateAlignedStore(B.CreateAlignedLoad(I16, slot(5 + I), llvm::Align(2)),
+                         B.CreateConstGEP1_32(I16, Regs, I), llvm::Align(2));
+  return Call;
+}
+
 // A no-output INT call with explicit AX/BX inputs does not need a register
 // frame. Preserve the compiler-visible register state around BIOS code, whose
 // historical implementations may clobber every general register and both
@@ -3864,6 +3984,8 @@ Value *CodeGenFunction::EmitX86BuiltinExpr(unsigned BuiltinID,
   }
   case X86::BI__builtin_ia16_intrchain32:
     return EmitIA16RegisterCall32(*this, Ops);
+  case X86::BI__builtin_ia16_intcall_on_stack:
+    return EmitIA16IntCallOnStack(*this, Ops);
   case X86::BI__builtin_ia16_intcall_axbx:
     return EmitIA16IntCallAXBX(*this, Ops);
   case X86::BI__builtin_ia16_intcall32:
