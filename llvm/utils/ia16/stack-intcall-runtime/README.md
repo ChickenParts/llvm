@@ -13,8 +13,9 @@ all twelve words above the native IRET frame, replaces every output register,
 sets DF/CF and clears IF. The C caller checks its original IF, DS, SS and SP.
 The 386 handler additionally replaces all seven GPR high halves; the compiler
 must preserve its full live register state rather than leaking those values.
+Set `IA16_FRAME_POINTER=1` to additionally qualify a live compiler frame pointer.
 
-The fixture uses CS=1000, DS=1000 and kernel SS=2000, with foreign stacks in
+The fixture uses CS=1000, DS=1100 and kernel SS=2000, with foreign stacks in
 segments 3000 and 4000. It covers pre-INT SP=0, a recursive call through the same
 intrinsic site using the published safe stack floor, and a handler unwinding
 the native frame plus nine caller-register words before IRET to the original

@@ -13,8 +13,8 @@ _start:
   mov ax, 0x2000
   mov ss, ax
   mov sp, 0xff00
-  push cs
-  pop ds
+  mov ax, 0x1100
+  mov ds, ax
   xor ax, ax
   mov es, ax
   mov word [es:0x180], handler
@@ -52,8 +52,8 @@ abandoned_resume:
   mov ax, 0x2000
   mov ss, ax
   mov sp, 0xff00
-  push cs
-  pop ds
+  mov ax, 0x1100
+  mov ds, ax
   sti
 %ifdef FAR_CODE
   push cs
@@ -99,42 +99,44 @@ handler:
   mov ax, es
   cmp ax, 0x5555
   jne .bad_input
+  mov ax, 0x1100
+  mov es, ax
   mov ax, ss
-  cmp ax, [cs:expected_ss]
+  cmp ax, [es:expected_ss]
   jne .bad_input
   mov bp, sp
   add bp, 6
-  cmp bp, [cs:expected_sp]
+  cmp bp, [es:expected_sp]
   jne .bad_input
   mov si, image
   mov cx, 12
 .image:
   mov ax, [ss:bp]
-  cmp ax, [cs:si]
+  cmp ax, [es:si]
   jne .bad_input
   add bp, 2
   add si, 2
   loop .image
-  inc word [cs:observed]
-  cmp word [cs:phase], 2
+  inc word [es:observed]
+  cmp word [es:phase], 2
   je .abandon
-  cmp word [cs:phase], 1
+  cmp word [es:phase], 1
   jne .outputs
-  cmp word [cs:expected_ss], 0x4000
+  cmp word [es:expected_ss], 0x4000
   je .outputs
   ; A nested kernel entry uses the published floor, keeping the outer
   ; executable SS record alive. Both calls execute the same C builtin site.
   mov bx, ss
   mov cx, sp
   cli
-  mov ax, [cs:suspended]
-  mov dx, [cs:suspended+2]
+  mov ax, [es:suspended]
+  mov dx, [es:suspended+2]
   mov ss, ax
   mov sp, dx
   push bx
   push cx
-  push cs
-  pop ds
+  mov ax, 0x1100
+  mov ds, ax
 %ifdef FAR_CODE
   push cs
 %endif
@@ -173,7 +175,9 @@ handler:
 %endif
   iret
 .bad_input:
-  mov word [cs:failed], 1
+  mov ax, 0x1100
+  mov es, ax
+  mov word [es:failed], 1
   jmp .outputs
 .abandon:
   ; Native hardretn shape: discard the handler's IRET and nine caller

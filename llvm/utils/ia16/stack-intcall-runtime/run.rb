@@ -13,6 +13,7 @@ out = File.expand_path(ENV.fetch('IA16_RUNS'))
 models = ENV.fetch('IA16_MODELS', 'tiny small medium compact large').split
 opts = ENV.fetch('IA16_OPTS', 'O0 O2').split
 cpu = ENV.fetch('IA16_CPU', '8086')
+frame_pointer = ENV['IA16_FRAME_POINTER'] == '1' ? '-fno-omit-frame-pointer' : '-fomit-frame-pointer'
 FileUtils.mkdir_p(out)
 results = {}
 models.product(opts).each do |model, opt|
@@ -21,7 +22,7 @@ models.product(opts).each do |model, opt|
   commands = {
     'boot' => ['nasm', '-f', 'bin', File.join(root, '../interrupt-runtime/boot.asm'), '-o', lane + '/boot.bin'],
     'fixture' => ['nasm', *(%w[medium large].include?(model) ? ['-DFAR_CODE'] : []), *(cpu == '8086' ? [] : ['-DGPR32']), '-f', 'elf32', root + '/start.asm', '-o', lane + '/start.o'],
-    'compile' => [bin + '/clang', '--target=ia16-none-elf', "-march=#{cpu}", "-mmemory-model=#{model}", '-std=gnu23', '-ffreestanding', '-fno-builtin', '-fno-stack-protector', '-fno-asynchronous-unwind-tables', '-fno-pic', '-fomit-frame-pointer', '-Werror', "-#{opt}", '-I', File.expand_path('../../../../clang/lib/Headers', root), '-c', root + '/calls.c', '-o', lane + '/calls.o'],
+    'compile' => [bin + '/clang', '--target=ia16-none-elf', "-march=#{cpu}", "-mmemory-model=#{model}", '-std=gnu23', '-ffreestanding', '-fno-builtin', '-fno-stack-protector', '-fno-asynchronous-unwind-tables', '-fno-pic', frame_pointer, '-Werror', "-#{opt}", '-I', File.expand_path('../../../../clang/lib/Headers', root), '-c', root + '/calls.c', '-o', lane + '/calls.o'],
     'link' => [bin + '/ld.lld', '-m', 'elf_ia16', '-T', root + '/runtime.ld', lane + '/start.o', lane + '/calls.o', '-o', lane + '/runtime.elf'],
     'binary' => [bin + '/llvm-objcopy', '-O', 'binary', lane + '/runtime.elf', lane + '/runtime.bin']
   }
