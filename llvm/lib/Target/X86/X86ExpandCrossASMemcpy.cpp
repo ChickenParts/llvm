@@ -483,6 +483,11 @@ private:
       }
 
       if (auto *CB = dyn_cast<CallBase>(I)) {
+        // This operand identifies the TLS allocation; it is not an ordinary
+        // pointer argument. The intrinsic requires a GlobalValue until TLS
+        // lowering resolves its per-thread address.
+        if (CB->getIntrinsicID() == Intrinsic::threadlocal_address)
+          continue;
         for (unsigned N = 0, E = CB->arg_size(); N != E; ++N) {
           Value *Arg = CB->getArgOperand(N);
           if (!isHugePointerType(Arg->getType()))

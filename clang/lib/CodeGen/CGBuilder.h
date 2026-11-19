@@ -191,6 +191,22 @@ public:
     return CreatePtrAdd(Ptr, Offset, Name, llvm::GEPNoWrapFlags::inBounds());
   }
 
+  llvm::Value *CreateThreadLocalAddress(llvm::Value *Ptr) {
+    // threadlocal.address names the allocation, before its conversion back
+    // to a segmented source pointer. Its operand must be the TLS GlobalValue,
+    // not the constant addrspacecast used for ordinary far lvalues.
+    if (IsIA16 && llvm::isa<llvm::AddrSpaceCastOperator>(Ptr)) {
+      llvm::Value *Global = Ptr->stripPointerCasts();
+      if (auto *GV = llvm::dyn_cast<llvm::GlobalValue>(Global))
+        if (GV->isThreadLocal()) {
+          llvm::Value *Address =
+              CGBuilderBaseTy::CreateThreadLocalAddress(Global);
+          return CreateAddrSpaceCast(Address, Ptr->getType());
+        }
+    }
+    return CGBuilderBaseTy::CreateThreadLocalAddress(Ptr);
+  }
+
   llvm::ConstantInt *getSize(CharUnits N) {
     return llvm::ConstantInt::getSigned(TypeCache.SizeTy, N.getQuantity());
   }
