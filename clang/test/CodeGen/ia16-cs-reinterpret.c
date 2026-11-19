@@ -4,7 +4,7 @@
 typedef unsigned short __attribute__((address_space(7))) *cs_ptr;
 extern unsigned short data_word;
 cs_ptr fixed_offset = (cs_ptr)&data_word;
-// CHECK: @fixed_offset = {{.*}}inttoptr (i16 ptrtoint (ptr{{( addrspace\(3\))?}} @data_word to i16) to ptr addrspace(7))
+// CHECK: @fixed_offset = {{.*}}inttoptr (i16 ptrtoint ({{.*}}@data_word{{.*}} to i16) to ptr addrspace(7))
 unsigned short read_cs_offset(unsigned short *p) {
   return *(cs_ptr)p;
 }

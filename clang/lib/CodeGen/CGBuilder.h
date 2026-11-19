@@ -55,6 +55,19 @@ class CGBuilderTy : public CGBuilderBaseTy {
   /// Storing a reference to the type cache here makes it a lot easier
   /// to build natural-feeling, target-specific IR.
   const CodeGenTypeCache &TypeCache;
+  const bool IsIA16;
+  const bool HasFarDefaultPointers;
+
+  llvm::GEPNoWrapFlags gepFlags(llvm::Value *Ptr,
+                                llvm::GEPNoWrapFlags Flags) const {
+    unsigned AS = Ptr->getType()->getPointerAddressSpace();
+    // IA16 far GEPs wrap the offset without carrying into the segment word.
+    // In particular, a legal access in the upper half of a bank is not a
+    // signed-nowrap GEP. Strip flags before folding constant expressions.
+    if (IsIA16 && (AS == 3 || (AS == 0 && HasFarDefaultPointers)))
+      return llvm::GEPNoWrapFlags::none();
+    return Flags;
+  }
 
   CodeGenFunction *getCGF() const { return getInserter().CGF; }
 
@@ -93,18 +106,90 @@ class CGBuilderTy : public CGBuilderBaseTy {
 public:
   CGBuilderTy(const CodeGenModule &CGM, llvm::LLVMContext &C)
       : CGBuilderBaseTy(C, llvm::TargetFolder(CGM.getDataLayout())),
-        TypeCache(CGM) {}
+        TypeCache(CGM), IsIA16(CGM.getTriple().getArch() == llvm::Triple::ia16),
+        HasFarDefaultPointers(CGM.getDataLayout().getPointerSizeInBits(0) ==
+                              32) {}
   CGBuilderTy(const CodeGenModule &CGM, llvm::LLVMContext &C,
               const CGBuilderInserterTy &Inserter)
       : CGBuilderBaseTy(C, llvm::TargetFolder(CGM.getDataLayout()), Inserter),
-        TypeCache(CGM) {}
+        TypeCache(CGM), IsIA16(CGM.getTriple().getArch() == llvm::Triple::ia16),
+        HasFarDefaultPointers(CGM.getDataLayout().getPointerSizeInBits(0) ==
+                              32) {}
   CGBuilderTy(const CodeGenModule &CGM, llvm::Instruction *I)
       : CGBuilderBaseTy(I->getParent(), I->getIterator(),
                         llvm::TargetFolder(CGM.getDataLayout())),
-        TypeCache(CGM) {}
+        TypeCache(CGM), IsIA16(CGM.getTriple().getArch() == llvm::Triple::ia16),
+        HasFarDefaultPointers(CGM.getDataLayout().getPointerSizeInBits(0) ==
+                              32) {}
   CGBuilderTy(const CodeGenModule &CGM, llvm::BasicBlock *BB)
       : CGBuilderBaseTy(BB, llvm::TargetFolder(CGM.getDataLayout())),
-        TypeCache(CGM) {}
+        TypeCache(CGM), IsIA16(CGM.getTriple().getArch() == llvm::Triple::ia16),
+        HasFarDefaultPointers(CGM.getDataLayout().getPointerSizeInBits(0) ==
+                              32) {}
+
+  llvm::Value *
+  CreateGEP(llvm::Type *Ty, llvm::Value *Ptr, ArrayRef<llvm::Value *> Indices,
+            const llvm::Twine &Name = "",
+            llvm::GEPNoWrapFlags Flags = llvm::GEPNoWrapFlags::none()) {
+    return CGBuilderBaseTy::CreateGEP(Ty, Ptr, Indices, Name,
+                                      gepFlags(Ptr, Flags));
+  }
+
+  llvm::Value *CreateInBoundsGEP(llvm::Type *Ty, llvm::Value *Ptr,
+                                 ArrayRef<llvm::Value *> Indices,
+                                 const llvm::Twine &Name = "") {
+    return CreateGEP(Ty, Ptr, Indices, Name, llvm::GEPNoWrapFlags::inBounds());
+  }
+
+  llvm::Value *CreateConstInBoundsGEP1_32(llvm::Type *Ty, llvm::Value *Ptr,
+                                          unsigned Index,
+                                          const llvm::Twine &Name = "") {
+    return CreateInBoundsGEP(Ty, Ptr, getInt32(Index), Name);
+  }
+
+  llvm::Value *CreateConstInBoundsGEP2_32(llvm::Type *Ty, llvm::Value *Ptr,
+                                          unsigned I, unsigned J,
+                                          const llvm::Twine &Name = "") {
+    return CreateInBoundsGEP(Ty, Ptr, {getInt32(I), getInt32(J)}, Name);
+  }
+
+  llvm::Value *CreateConstInBoundsGEP1_64(llvm::Type *Ty, llvm::Value *Ptr,
+                                          uint64_t Index,
+                                          const llvm::Twine &Name = "") {
+    return CreateInBoundsGEP(Ty, Ptr, getInt64(Index), Name);
+  }
+
+  llvm::Value *CreateConstInBoundsGEP2_64(llvm::Type *Ty, llvm::Value *Ptr,
+                                          uint64_t I, uint64_t J,
+                                          const llvm::Twine &Name = "") {
+    return CreateInBoundsGEP(Ty, Ptr, {getInt64(I), getInt64(J)}, Name);
+  }
+
+  llvm::Value *CreateConstGEP2_32(
+      llvm::Type *Ty, llvm::Value *Ptr, unsigned I, unsigned J,
+      const llvm::Twine &Name = "",
+      llvm::GEPNoWrapFlags Flags = llvm::GEPNoWrapFlags::none()) {
+    return CreateGEP(Ty, Ptr, {getInt32(I), getInt32(J)}, Name, Flags);
+  }
+
+  llvm::Value *CreateStructGEP(llvm::Type *Ty, llvm::Value *Ptr, unsigned Index,
+                               const llvm::Twine &Name = "") {
+    return CreateGEP(Ty, Ptr, {getInt32(0), getInt32(Index)}, Name,
+                     llvm::GEPNoWrapFlags::inBounds() |
+                         llvm::GEPNoWrapFlags::noUnsignedWrap());
+  }
+
+  llvm::Value *
+  CreatePtrAdd(llvm::Value *Ptr, llvm::Value *Offset,
+               const llvm::Twine &Name = "",
+               llvm::GEPNoWrapFlags Flags = llvm::GEPNoWrapFlags::none()) {
+    return CreateGEP(getInt8Ty(), Ptr, Offset, Name, Flags);
+  }
+
+  llvm::Value *CreateInBoundsPtrAdd(llvm::Value *Ptr, llvm::Value *Offset,
+                                    const llvm::Twine &Name = "") {
+    return CreatePtrAdd(Ptr, Offset, Name, llvm::GEPNoWrapFlags::inBounds());
+  }
 
   llvm::ConstantInt *getSize(CharUnits N) {
     return llvm::ConstantInt::getSigned(TypeCache.SizeTy, N.getQuantity());
@@ -225,7 +310,6 @@ public:
   ///
   /// This API assumes that drilling into a struct like this is always an
   /// inbounds and nuw operation.
-  using CGBuilderBaseTy::CreateStructGEP;
   Address CreateStructGEP(Address Addr, unsigned Index,
                           const llvm::Twine &Name = "") {
     llvm::StructType *ElTy = cast<llvm::StructType>(Addr.getElementType());
@@ -298,7 +382,6 @@ public:
 
   /// Create GEP with single dynamic index. The address alignment is reduced
   /// according to the element size.
-  using CGBuilderBaseTy::CreateGEP;
   Address CreateGEP(CodeGenFunction &CGF, Address Addr, llvm::Value *Index,
                     const llvm::Twine &Name = "") {
     const llvm::DataLayout &DL = BB->getDataLayout();
@@ -331,13 +414,11 @@ public:
                    Addr.getAlignment().alignmentAtOffset(Offset));
   }
 
-  using CGBuilderBaseTy::CreateConstInBoundsGEP2_32;
   Address CreateConstInBoundsGEP2_32(Address Addr, unsigned Idx0, unsigned Idx1,
                                      const llvm::Twine &Name = "") {
     return createConstGEP2_32<true>(Addr, Idx0, Idx1, Name);
   }
 
-  using CGBuilderBaseTy::CreateConstGEP2_32;
   Address CreateConstGEP2_32(Address Addr, unsigned Idx0, unsigned Idx1,
                              const llvm::Twine &Name = "") {
     return createConstGEP2_32<false>(Addr, Idx0, Idx1, Name);
@@ -352,7 +433,6 @@ public:
                       ElementType, Align);
   }
 
-  using CGBuilderBaseTy::CreateInBoundsGEP;
   Address CreateInBoundsGEP(Address Addr, ArrayRef<llvm::Value *> IdxList,
                             llvm::Type *ElementType, CharUnits Align,
                             const Twine &Name = "") {

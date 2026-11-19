@@ -4800,19 +4800,31 @@ ConstantAddress CodeGenModule::GetWeakRefReference(const ValueDecl *VD) {
 
   // See if there is already something with the target's name in the module.
   llvm::GlobalValue *Entry = GetGlobalValue(AA->getAliasee());
-  if (Entry)
-    return ConstantAddress(Entry, DeclTy, Alignment);
+  if (Entry) {
+    llvm::Constant *Address = Entry;
+    if (isa<VarDecl>(VD) && getTriple().getArch() == llvm::Triple::ia16 &&
+        Entry->getAddressSpace() == 4)
+      Address = performAddrSpaceCast(
+          Entry, llvm::PointerType::get(
+                     getLLVMContext(), getContext().getTargetAddressSpace(
+                                           VD->getType().getAddressSpace())));
+    return ConstantAddress(Address, DeclTy, Alignment);
+  }
 
   llvm::Constant *Aliasee;
   if (isa<llvm::FunctionType>(DeclTy))
     Aliasee = GetOrCreateLLVMFunction(AA->getAliasee(), DeclTy,
                                       GlobalDecl(cast<FunctionDecl>(VD)),
                                       /*ForVTable=*/false);
+  else if (getTriple().getArch() == llvm::Triple::ia16)
+    Aliasee = GetOrCreateLLVMGlobal(AA->getAliasee(), DeclTy,
+                                  VD->getType().getAddressSpace(),
+                                  cast<VarDecl>(VD));
   else
     Aliasee = GetOrCreateLLVMGlobal(AA->getAliasee(), DeclTy, LangAS::Default,
-                                    nullptr);
+                                  nullptr);
 
-  auto *F = cast<llvm::GlobalValue>(Aliasee);
+  auto *F = cast<llvm::GlobalValue>(Aliasee->stripPointerCasts());
   F->setLinkage(llvm::Function::ExternalWeakLinkage);
   WeakRefReferences.insert(F);
 
@@ -6534,7 +6546,15 @@ LangAS CodeGenModule::GetGlobalVarAddressSpace(const VarDecl *D) {
     if (OpenMPRuntime->hasAllocateAttributeForGlobalVar(D, AS))
       return AS;
   }
-  return getTargetCodeGenInfo().getGlobalVarAddressSpace(*this, D);
+  LangAS AS = getTargetCodeGenInfo().getGlobalVarAddressSpace(*this, D);
+  if (D && getTriple().getArch() == llvm::Triple::ia16 &&
+      (getContext().getTargetAddressSpace(AS) == 3 ||
+       (AS == LangAS::Default && getDataLayout().getPointerSizeInBits(0) == 32)))
+    // A far allocation can occupy a complete bank. AS3's 16-bit GEP index
+    // describes segment-relative pointer arithmetic, not allocation size.
+    // Store in AS4 and cast to the declaration's original pointer space.
+    return getLangASFromTargetAS(4);
+  return AS;
 }
 
 LangAS CodeGenModule::GetGlobalConstantAddressSpace() const {

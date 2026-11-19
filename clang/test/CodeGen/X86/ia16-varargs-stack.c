@@ -20,8 +20,8 @@
 // CHECK: load i32, ptr addrspace(2)
 // CHECK-LABEL: define {{.*}}@global(
 // CHECK: call {{.*}}@llvm.va_start.p2(ptr addrspace(2)
-// CHECK: store ptr addrspace(2) {{.*}}, ptr{{( addrspace\(3\))?}} @saved
-// CHECK: load ptr addrspace(2), ptr{{( addrspace\(3\))?}} @saved
+// CHECK: store ptr addrspace(2) {{.*}}, {{.*}}@saved
+// CHECK: load ptr addrspace(2), {{.*}}@saved
 // CHECK: load i16, ptr addrspace(2)
 
 _Static_assert(sizeof(__builtin_va_list) == 2, "SS cursor");
