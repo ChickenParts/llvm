@@ -14,6 +14,7 @@
 #include "Config.h"
 #include "InputFiles.h"
 #include "InputSection.h"
+#include "IA16Segelf.h"
 #include "OutputSections.h"
 #include "SymbolTable.h"
 #include "Symbols.h"
@@ -1059,22 +1060,8 @@ static OutputDesc *addInputSec(Ctx &ctx,
 void LinkerScript::addOrphanSections() {
   StringMap<TinyPtrVector<OutputSection *>> map;
   SmallVector<OutputDesc *, 0> v;
-  DenseMap<std::pair<InputFile *, StringRef>, InputSectionBase *> ia16CodeSections;
   SmallVector<std::pair<InputSectionBase *, InputSectionBase *>, 0>
-      ia16CodeCompanions;
-  if (ctx.arg.isIA16 && !ctx.arg.relocatable)
-    for (InputSectionBase *s : ctx.inputSections) {
-      if (!s->isLive() || s->type != SHT_PROGBITS ||
-          (s->flags & (SHF_ALLOC | SHF_EXECINSTR)) !=
-              (SHF_ALLOC | SHF_EXECINSTR) ||
-          s->name.ends_with("!") || s->name.ends_with("&"))
-        continue;
-      StringRef name = s->name;
-      name.consume_back("$");
-      auto [it, inserted] = ia16CodeSections.try_emplace({s->file, name}, s);
-      if (!inserted)
-        it->second = nullptr; // Do not guess between same-name COMDAT sections.
-    }
+      ia16Companions;
 
   auto add = [&](InputSectionBase *s, StringRef name = {}) {
     if (s->isLive() && !s->parent) {
@@ -1133,19 +1120,26 @@ void LinkerScript::addOrphanSections() {
             add(p);
         }
     }
-    // GNU SEGELF code companions contain value-zero segment-base symbols.
-    // An orphan companion must precede all code in its output section, rather
-    // than becoming an independent section at the end of the code segment.
-    // Defer until ordinary input sections have their final output parents.
+    // GNU IA16 SEGELF companions are empty segment-base symbols. Keep an
+    // allocated companion with its primary so it inherits the same output
+    // section (and segment) instead of becoming an orphan.
     InputSectionBase *ia16Base = nullptr;
-    if (!isec->parent && isec->getSize() == 0 &&
+    if (ctx.arg.isIA16 && !relocatable && !isec->parent &&
+        isec->getSize() == 0 &&
         isec->type == SHT_PROGBITS &&
-        (isec->flags & (SHF_ALLOC | SHF_EXECINSTR)) ==
-            (SHF_ALLOC | SHF_EXECINSTR) &&
-        (isec->name.ends_with("!") || isec->name.ends_with("&")))
-      ia16Base = ia16CodeSections.lookup({isec->file, isec->name.drop_back()});
+        (isec->flags & SHF_ALLOC) &&
+        (isec->name.ends_with("!") || isec->name.ends_with("&"))) {
+      for (InputSectionBase *primary :
+           getIA16SegelfPrimarySections(*isec)) {
+        if (primary->type == SHT_PROGBITS &&
+            (primary->flags & SHF_ALLOC)) {
+          ia16Base = primary;
+          break;
+        }
+      }
+    }
     if (ia16Base)
-      ia16CodeCompanions.emplace_back(isec, ia16Base);
+      ia16Companions.emplace_back(isec, ia16Base);
     else
       add(isec, names[i]);
     if (LLVM_UNLIKELY(relocatable))
@@ -1156,13 +1150,13 @@ void LinkerScript::addOrphanSections() {
   // Keep just InputSection.
   ctx.inputSections.resize(n);
 
-  for (auto [companion, base] : ia16CodeCompanions) {
+  for (auto [companion, base] : ia16Companions) {
     OutputSection *osec = base->getOutputSection();
     if (!osec) {
       add(companion);
       continue;
     }
-    // Once assigned with its code section, it is not an independent orphan
+    // Once assigned with its primary section, it is not an independent orphan
     // for --orphan-handling diagnostics.
     auto *isd = make<InputSectionDescription>("");
     isd->sectionBases.push_back(companion);

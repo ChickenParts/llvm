@@ -1,0 +1,94 @@
+# REQUIRES: x86
+# RUN: split-file %s %t
+# RUN: llvm-mc -triple=ia16-none-elf -mcpu=8086 -filetype=obj %t/input.s -o %t.o
+# RUN: llvm-readobj --sections %t.o | FileCheck %s --check-prefix=ASSOC
+# RUN: ld.lld -m elf_ia16 --gc-sections --print-gc-sections -e _start %t.o -o %t.elf 2>&1 | FileCheck %s --check-prefix=GC
+# RUN: llvm-nm %t.elf | FileCheck %s --check-prefix=SYMS
+# RUN: ld.lld -m elf_ia16 -r --unique %t.o -o %t.partial.o
+# RUN: llvm-readobj --sections %t.partial.o | FileCheck %s --check-prefix=PARTIAL-ASSOC
+# RUN: ld.lld -m elf_ia16 --gc-sections -e _start %t.partial.o -o %t.partial.elf
+# RUN: llvm-nm %t.partial.elf | FileCheck %s --check-prefix=PARTIAL-SYMS
+# RUN: llvm-mc -triple=ia16-none-elf -mcpu=8086 -filetype=obj %t/comdat.s -o %t.comdat.o
+# RUN: ld.lld -m elf_ia16 --gc-sections -e _start %t.comdat.o -o %t.comdat.elf
+# RUN: llvm-nm %t.comdat.elf | FileCheck %s --check-prefix=COMDAT-SYMS
+
+# A live same-named companion keeps only the primary section it is associated
+# with. The association survives a relocatable link that keeps the duplicate
+# primary and companion sections separate.
+# ASSOC: Name: .text.kernel.service.unit! (
+# ASSOC: SHF_LINK_ORDER
+# ASSOC: Link: 4
+# ASSOC: Name: .text.kernel.service.unit& (
+# ASSOC: SHF_LINK_ORDER
+# ASSOC: Link: 4
+# ASSOC: Name: .text.kernel.service.unit! (
+# ASSOC: SHF_LINK_ORDER
+# ASSOC: Link: 5
+# ASSOC: Name: .text.kernel.service.unit& (
+# ASSOC: SHF_LINK_ORDER
+# ASSOC: Link: 5
+# GC: removing unused section {{.*}}(.text.kernel.service.unit)
+# SYMS-DAG: T called
+# SYMS-DAG: T called!
+# SYMS-DAG: T called&
+# SYMS-NOT: uncalled
+# PARTIAL-SYMS-DAG: T called
+# PARTIAL-SYMS-DAG: T called!
+# PARTIAL-SYMS-DAG: T called&
+# PARTIAL-SYMS-NOT: uncalled
+# COMDAT-SYMS-DAG: T grouped_called
+# COMDAT-SYMS-DAG: T grouped_called!
+# COMDAT-SYMS-DAG: T grouped_called&
+# COMDAT-SYMS-NOT: grouped_uncalled
+# PARTIAL-ASSOC: Name: .text.kernel.service.unit! (
+# PARTIAL-ASSOC: Link: 5
+# PARTIAL-ASSOC: Name: .text.kernel.service.unit& (
+# PARTIAL-ASSOC: Link: 5
+# PARTIAL-ASSOC: Name: .text.kernel.service.unit! (
+# PARTIAL-ASSOC: Link: 8
+# PARTIAL-ASSOC: Name: .text.kernel.service.unit& (
+# PARTIAL-ASSOC: Link: 8
+
+#--- input.s
+.text
+.code16
+.globl _start
+_start:
+  lcallw $"called!"@SEG16, $called
+  retw
+
+.section .text.kernel.service.unit,"ax",@progbits,unique,1
+.globl called
+.type called,@function
+called:
+  movw $0x1111, %ax
+  lretw
+
+.section .text.kernel.service.unit,"ax",@progbits,unique,2
+.globl uncalled
+.type uncalled,@function
+uncalled:
+  movw $0x3333, %ax
+  lretw
+
+#--- comdat.s
+.text
+.code16
+.globl _start
+_start:
+  lcallw $"grouped_called!"@SEG16, $grouped_called
+  retw
+
+.section .text.kernel.service.unit,"axG",@progbits,called_group,comdat,unique,1
+.globl grouped_called
+.type grouped_called,@function
+grouped_called:
+  movw $0x1111, %ax
+  lretw
+
+.section .text.kernel.service.unit,"axG",@progbits,uncalled_group,comdat,unique,2
+.globl grouped_uncalled
+.type grouped_uncalled,@function
+grouped_uncalled:
+  movw $0x3333, %ax
+  lretw

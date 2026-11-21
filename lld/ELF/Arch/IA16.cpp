@@ -20,10 +20,12 @@
 #include "Symbols.h"
 #include "Target.h"
 #include "llvm/ADT/DenseMap.h"
+#include "llvm/ADT/DenseSet.h"
 #include "llvm/BinaryFormat/ELF.h"
 #include "llvm/BinaryFormat/IA16.h"
 #include "llvm/Support/Endian.h"
 #include <cassert>
+#include <limits>
 #include <optional>
 
 using namespace llvm;
@@ -81,6 +83,13 @@ static bool isMZSectionCompanion(const Symbol &sym) {
   return defined->section && defined->section->name.ends_with("!");
 }
 
+static bool isSectionBackedSegelfCompanion(const Symbol &sym) {
+  const auto *defined = dyn_cast<Defined>(&sym);
+  return defined && defined->section &&
+         (defined->section->name.ends_with("!") ||
+          defined->section->name.ends_with("&"));
+}
+
 static bool isMZSegmentCompanion(const Symbol &sym) {
   return sym.getName().ends_with("!") || isMZSectionCompanion(sym);
 }
@@ -107,6 +116,20 @@ static const OutputSection *getCompanionPrimary(Ctx &ctx, const Symbol &aux) {
     }
     if (result)
       return result;
+
+    // A legacy companion may match multiple primaries. It still has a
+    // well-defined output section when every live candidate lands in the
+    // same one; use that shared section without choosing a particular input.
+    for (const InputSectionBase *primary :
+         getIA16SegelfPrimaryCandidates(*defined->section)) {
+      const OutputSection *candidate = primary->getOutputSection();
+      if (!candidate)
+        continue;
+      if (result && result != candidate)
+        return nullptr;
+      result = candidate;
+    }
+    return result;
   }
   if (aux.getName().ends_with("!") && !aux.isLocal())
     if (Symbol *primary = ctx.symtab->find(aux.getName().drop_back()))
@@ -120,10 +143,15 @@ static bool hasAmbiguousFixedCompanion(Ctx &ctx, const Symbol &aux) {
   if (!isMZSectionCompanion(aux))
     return false;
   const auto *defined = cast<Defined>(&aux);
+  if (!getIA16SegelfPrimarySections(*defined->section).empty())
+    return false;
+  auto candidates = getIA16SegelfPrimaryCandidates(*defined->section);
+  if (candidates.size() < 2)
+    return false;
+
   const OutputSection *first = nullptr;
   bool ambiguous = false, hasFixed = false;
-  for (const InputSectionBase *primary :
-       getIA16SegelfPrimarySections(*defined->section)) {
+  for (const InputSectionBase *primary : candidates) {
     const OutputSection *osec = primary->getOutputSection();
     if (!osec)
       continue;
@@ -168,8 +196,25 @@ getMZSegmentOrigin(Ctx &ctx, const Symbol &aux, const Symbol *target) {
         return std::nullopt;
       osec = candidate;
     }
-    if (!osec && Primaries.empty())
-      osec = aux.getOutputSection();
+    if (!osec && Primaries.empty()) {
+      std::optional<uint64_t> candidateOrigin;
+      auto Candidates = getIA16SegelfPrimaryCandidates(*defined->section);
+      for (const InputSectionBase *primary : Candidates) {
+        const OutputSection *candidate = primary->getOutputSection();
+        if (!candidate)
+          continue;
+        if (candidate->getLMA() < candidate->addr)
+          return std::nullopt;
+        uint64_t origin = candidate->getLMA() - candidate->addr;
+        if (candidateOrigin && *candidateOrigin != origin)
+          return std::nullopt;
+        candidateOrigin = origin;
+      }
+      if (candidateOrigin)
+        return candidateOrigin;
+      if (Candidates.empty())
+        osec = aux.getOutputSection();
+    }
     if (!osec || osec->getLMA() < osec->addr)
       return std::nullopt;
     return osec->getLMA() - osec->addr;
@@ -342,6 +387,7 @@ void IA16::relocateAlloc(InputSection &sec, uint8_t *buf) const {
   DenseMap<const Symbol *, uint64_t> syntheticMZAuxOrigins;
   DenseMap<const Symbol *, uint64_t> fixedSelectors;
   DenseMap<const Symbol *, uint64_t> fixedOffsetOrigins;
+  DenseSet<std::pair<uint64_t, const Symbol *>> pairedCompanionSelectors;
 
   bool invalidFixedLayout = false;
   auto fixedLayout = [&](const OutputSection *osec) -> std::optional<FixedSegmentLayout> {
@@ -459,11 +505,29 @@ void IA16::relocateAlloc(InputSection &sec, uint8_t *buf) const {
                      rels[i + 1].offset == rel.offset;
     if (pairedSub)
       aux = &rels[i + 1];
+    if (pairedSub && aux->sym &&
+        isSectionBackedSegelfCompanion(*aux->sym) &&
+        rel.offset <= std::numeric_limits<uint64_t>::max() - 2)
+      pairedCompanionSelectors.insert({rel.offset + 2, aux->sym});
+    bool ambiguousGCAssociation = false;
+    if (!pairedSub && ctx.arg.gcSections && aux->sym &&
+        isSectionBackedSegelfCompanion(*aux->sym) &&
+        !pairedCompanionSelectors.erase({rel.offset, aux->sym})) {
+      const auto *defined = cast<Defined>(aux->sym);
+      ambiguousGCAssociation =
+          getIA16SegelfPrimarySections(*defined->section).empty() &&
+          getIA16SegelfPrimaryCandidates(*defined->section).size() > 1;
+    }
     if ((aux->type == R_386_SUB16 || aux->type == R_386_SUB32 ||
          aux->type == R_386_SEG16 || aux->type == R_386_SEGRELATIVE) &&
-        aux->sym && hasAmbiguousFixedCompanion(ctx, *aux->sym)) {
+        aux->sym && (hasAmbiguousFixedCompanion(ctx, *aux->sym) ||
+                     ambiguousGCAssociation)) {
       Err(ctx) << getErrorLoc(ctx, buf + aux->offset)
-               << "ambiguous IA-16 companion with fixed segment layout: "
+               << (ambiguousGCAssociation
+                       ? "ambiguous IA-16 companion association with "
+                         "--gc-sections: "
+                       : "ambiguous IA-16 companion with fixed segment "
+                         "layout: ")
                << aux->sym;
       if (pairedSub)
         ++i;

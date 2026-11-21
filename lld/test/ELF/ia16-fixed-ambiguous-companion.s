@@ -3,6 +3,7 @@
 # RUN: llvm-mc -triple=ia16-none-elf -filetype=obj --defsym=KIND=0 --defsym=VARIANT=0 %t/input.s -o %t-SEG16-local.o
 # RUN: not ld.lld -m elf_ia16 -T %t/fixed.ld %t-SEG16-local.o -o %t.bad 2>&1 | FileCheck %s --check-prefix=AMBIG
 # RUN: not ld.lld -m elf_ia16 -T %t/fixed-second.ld %t-SEG16-local.o -o %t.bad 2>&1 | FileCheck %s --check-prefix=AMBIG
+# RUN: not ld.lld -m elf_ia16 --gc-sections -e call_site -T %t/default.ld %t-SEG16-local.o -o %t.bad 2>&1 | FileCheck %s --check-prefix=GC-AMBIG
 # RUN: ld.lld -m elf_ia16 -T %t/default.ld %t-SEG16-local.o -o %t.default
 # RUN: llvm-objdump -s --section=.calls %t.default | FileCheck %s --check-prefix=DEFAULT-SEG16
 # RUN: ld.lld -m elf_ia16 -T %t/same.ld %t-SEG16-local.o -o %t.same
@@ -123,6 +124,7 @@
 # SAME-SUB32: 0030 00000000
 # SAME-SEGRELATIVE: 0030 ffff0000
 # AMBIG: ambiguous IA-16 companion with fixed segment layout
+# GC-AMBIG: ambiguous IA-16 companion association with --gc-sections
 #--- input.s
 .section .text.foo,"ax",@progbits
 .globl a
@@ -136,6 +138,8 @@ aux:
 .globl "foo!"
 "foo!":
 .section .calls,"ax",@progbits
+.globl call_site
+call_site:
 .long 0
 .macro use_reloc kind
 .if VARIANT == 0

@@ -69,16 +69,27 @@ static MCSectionELF &getIA16SegelfAuxSection(MCContext &Ctx,
                                              MCSectionELF &Section,
                                              char Suffix) {
   // GNU IA-16 binutils makes the auxiliary section read-only while retaining
-  // the defining section's allocation, code, group, and link-order identity.
+  // the defining section's allocation, code, and group identity.
   // In ELF terms, deliberately do not propagate SHF_WRITE, SHF_MERGE,
   // SHF_STRINGS, or SHF_TLS.
   constexpr unsigned PreservedFlags =
-      ELF::SHF_ALLOC | ELF::SHF_EXECINSTR | ELF::SHF_GROUP |
-      ELF::SHF_LINK_ORDER;
-  const unsigned Flags = Section.getFlags() & PreservedFlags;
+      ELF::SHF_ALLOC | ELF::SHF_EXECINSTR | ELF::SHF_GROUP;
+  unsigned Flags = Section.getFlags() & PreservedFlags;
   const unsigned UniqueID = Section.getUniqueID();
-  const auto *LinkedTo =
-      static_cast<const MCSymbolELF *>(Section.getLinkedToSymbol());
+
+  // Record the primary section as the companion's ELF link-order target. This
+  // provides an exact association even when several unique input sections
+  // share the same name. Non-allocating sections such as .note.GNU-stack are
+  // discarded independently and cannot provide a segment origin, so keep
+  // their companions free of link-order references. The primary's own
+  // link-order dependency is already represented by its section and must not
+  // be copied to the companion.
+  const MCSymbolELF *LinkedTo = nullptr;
+  if ((Section.getFlags() & ELF::SHF_ALLOC) &&
+      !(Section.getFlags() & ELF::SHF_MERGE)) {
+    Flags |= ELF::SHF_LINK_ORDER;
+    LinkedTo = static_cast<const MCSymbolELF *>(Section.getBeginSymbol());
+  }
 
   return *Ctx.getELFSection(
       getIA16SegelfAuxSectionName(Section.getName(), Suffix),
