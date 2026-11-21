@@ -177,12 +177,16 @@ static unsigned short next_word(void) {
 // FAST-NEXT: ljmpw $112, $4660
 
 // Dynamic CS uses IRET but normalizes the same requested FLAGS value.
+// Initializing the source record may use REP; the transfer itself must not
+// use the direct path's destination-register fill after disabling interrupts.
 // FAST-LABEL: dynamic_flags_context:
+// FAST: cli
 // FAST-NOT: rep{{.*}}stosw
 // FAST: iretw
 // FAST-NOT: ljmpw
 
 // FAST-LABEL: trap_context:
+// FAST: cli
 // FAST-NOT: rep{{.*}}stosw
 // FAST: iretw
 // FAST-NOT: ljmpw
@@ -210,6 +214,6 @@ static unsigned short next_word(void) {
 // FLAGS-NOT: 0xF002
 // FLAGS: popfw
 // FLAGS-LABEL: if_only:
-// FLAGS: movw $514, -{{[0-9]+}}(%bp){{.*}}0x202
+// FLAGS: movw $514, {{.*}}# imm = 0x202
 // FLAGS-NOT: 0xF202
 // FLAGS: iretw

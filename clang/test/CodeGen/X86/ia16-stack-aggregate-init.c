@@ -30,7 +30,14 @@ void ordinary_near_memset(unsigned char *buffer) {
 // O1-NOT: callw memset
 // OZ-LABEL: aggregate_on_stack:
 // OZ-NOT: callw memset
-// OZ: movb $0, %ss:
+// OZ: movw %es, %[[SAVED_ES:[a-z]+]]
+// OZ: pushw %ss
+// OZ-NEXT: popw %es
+// OZ: cld
+// OZ: movb $0, %al
+// OZ: movw $136, %cx
+// OZ: rep;stosb %al, %es:(%di)
+// OZ: movw %[[SAVED_ES]], %es
 // OZ-NOT: callw memset
 
 // A genuine near pointer keeps the ordinary DS-based memset call ABI.
