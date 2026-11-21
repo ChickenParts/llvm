@@ -387,15 +387,17 @@ EVT X86TargetLowering::getSetCCResultType(const DataLayout &DL,
 bool X86TargetLowering::functionArgumentNeedsConsecutiveRegisters(
     Type *Ty, CallingConv::ID CallConv, bool isVarArg,
     const DataLayout &DL) const {
-  // WatCall assigns 32-bit integers and IA-16 __far data pointers to a complete
-  // pair of 16-bit registers or spills both words. A 64-bit value is also
-  // marked as a consecutive group so the custom IA-16 assignment can use its
-  // measured four-register layout. Unmeasured partial-register i64 shapes
-  // retain the existing scalar fallback.
+  // WatCall and IA-16 fastcc assign 32-bit integers and IA-16 __far data
+  // pointers to a complete pair of 16-bit registers or spill both words. A
+  // 64-bit value is also marked as a consecutive group so the custom IA-16
+  // assignment can use its measured four-register layout. Unmeasured
+  // partial-register i64 shapes retain the existing scalar fallback.
   // IA-16 maps the __far data-pointer qualifier to address space 3.
   bool IsFarDataPointer =
       Ty->isPointerTy() && cast<PointerType>(Ty)->getAddressSpace() == 3;
-  if (Subtarget.isIA16() && CallConv == CallingConv::X86_WatCall && !isVarArg &&
+  if (Subtarget.isIA16() &&
+      (CallConv == CallingConv::X86_WatCall || CallConv == CallingConv::Fast) &&
+      !isVarArg &&
       (Ty->isIntegerTy(32) || Ty->isIntegerTy(64) || IsFarDataPointer))
     return true;
 
@@ -2454,7 +2456,7 @@ SDValue X86TargetLowering::LowerFormalArguments(
         .lowerVarArgsParameters(Chain, StackSize);
 
   // Some CCs need callee pop.
-  if (X86::isCalleePop(CallConv, Is64Bit, IsVarArg,
+  if (X86::isCalleePop(CallConv, Is64Bit, Subtarget.isIA16(), IsVarArg,
                        MF.getTarget().Options.GuaranteedTailCallOpt)) {
     FuncInfo->setBytesToPopOnReturn(StackSize); // Callee pops everything.
   } else if (CallConv == CallingConv::X86_INTR && Ins.size() == 2) {
@@ -2496,7 +2498,9 @@ SDValue X86TargetLowering::LowerFormalArguments(
   bool HasExact = Subtarget.isIA16() && F.hasFnAttribute("watcom_modify_exact");
   if (!HasExact && (shouldDisableArgRegFromCSR(CallConv) ||
       F.hasFnAttribute("no_caller_saved_registers") ||
-      (Subtarget.isIA16() && CallConv == CallingConv::X86_WatCall))) {
+      (Subtarget.isIA16() &&
+       (CallConv == CallingConv::X86_WatCall ||
+        CallConv == CallingConv::Fast)))) {
     MachineRegisterInfo &MRI = MF.getRegInfo();
     for (std::pair<MCRegister, Register> Pair : MRI.liveins())
       MRI.disableCalleeSavedRegister(Pair.first);
@@ -2670,14 +2674,15 @@ X86TargetLowering::LowerCall(TargetLowering::CallLoweringInfo &CLI,
   X86MachineFunctionInfo *X86Info = MF.getInfo<X86MachineFunctionInfo>();
   bool HasNCSR = (CB && isa<CallInst>(CB) &&
                   CB->hasFnAttr("no_caller_saved_registers"));
-  // IA-16 WatCall callees preserve unused argument registers. SelectionDAG
-  // can use the full WatCall callee-save set and remove the registers actually
-  // used by this call below. FastISel does not lower WatCall calls and falls
-  // back here. Keep varargs on the conservative mask because their
-  // argument-register use is not bounded by the call's fixed signature.
-  bool UseDynamicWatCallMask = Subtarget.isIA16() &&
-                               CallConv == CallingConv::X86_WatCall &&
-                               !isVarArg;
+  // IA-16 WatCall and fastcc callees preserve unused argument registers.
+  // SelectionDAG can use the full callee-save set and remove registers used by
+  // this call below. FastISel falls back for both conventions. Keep varargs on
+  // the conservative mask because their argument-register use is not bounded
+  // by the call's fixed signature.
+  bool UseDynamicWatCallMask =
+      Subtarget.isIA16() &&
+      (CallConv == CallingConv::X86_WatCall || CallConv == CallingConv::Fast) &&
+      !isVarArg;
   bool IsIndirectCall = (CB && isa<CallInst>(CB) && CB->isIndirectCall());
   bool IsCFICall = IsIndirectCall && CLI.CFIType;
   const Module *M = MF.getFunction().getParent();
@@ -3474,7 +3479,7 @@ X86TargetLowering::LowerCall(TargetLowering::CallLoweringInfo &CLI,
 
   // Create the CALLSEQ_END node.
   unsigned NumBytesForCalleeToPop = 0; // Callee pops nothing.
-  if (X86::isCalleePop(CallConv, Is64Bit, isVarArg,
+  if (X86::isCalleePop(CallConv, Is64Bit, Subtarget.isIA16(), isVarArg,
                        DAG.getTarget().Options.GuaranteedTailCallOpt)) {
     NumBytesForCalleeToPop = NumBytes;    // Callee pops everything
   } else if (hasCalleePopSRet(Outs, ArgLocs, Subtarget)) {
@@ -3899,7 +3904,8 @@ bool X86TargetLowering::isEligibleForSiblingCallOpt(
   }
 
   bool CalleeWillPop =
-      X86::isCalleePop(CalleeCC, Subtarget.is64Bit(), isVarArg,
+      X86::isCalleePop(CalleeCC, Subtarget.is64Bit(), Subtarget.isIA16(),
+                       isVarArg,
                        MF.getTarget().Options.GuaranteedTailCallOpt);
 
   if (unsigned BytesToPop = FuncInfo->getBytesToPopOnReturn()) {
@@ -3917,8 +3923,8 @@ bool X86TargetLowering::isEligibleForSiblingCallOpt(
 
 /// Determines whether the callee is required to pop its own arguments.
 /// Callee pop is necessary to support tail calls.
-bool X86::isCalleePop(CallingConv::ID CallingConv,
-                      bool is64Bit, bool IsVarArg, bool GuaranteeTCO) {
+bool X86::isCalleePop(CallingConv::ID CallingConv, bool is64Bit, bool IsIA16,
+                      bool IsVarArg, bool GuaranteeTCO) {
   // If GuaranteeTCO is true, we force some calls to be callee pop so that we
   // can guarantee TCO.
   if (!IsVarArg && shouldGuaranteeTCO(CallingConv, GuaranteeTCO))
@@ -3936,5 +3942,7 @@ bool X86::isCalleePop(CallingConv::ID CallingConv,
   case CallingConv::X86_StdCall16:
   case CallingConv::X86_WatCall:
     return true;
+  case CallingConv::Fast:
+    return IsIA16 && !IsVarArg;
   }
 }

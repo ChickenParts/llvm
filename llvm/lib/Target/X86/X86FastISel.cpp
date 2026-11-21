@@ -3209,6 +3209,12 @@ bool X86FastISel::fastLowerCall(CallLoweringInfo &CLI) {
   bool Is64Bit        = Subtarget->is64Bit();
   bool IsWin64        = Subtarget->isCallingConvWin64(CC);
 
+  // IA-16 fastcc shares WatCall's dynamically preserved unused argument
+  // registers. FastISel only builds the static call mask, so let SelectionDAG
+  // lower these calls with the ABI-specific mask and stack cleanup.
+  if (Subtarget->isIA16() && CC == CallingConv::Fast)
+    return false;
+
   // If the return type is illegal, check if the ABI requires a type conversion
   // that FastISel cannot handle. Fall back to DAG ISel in such cases.
   // For example, bfloat is returned as f16 in XMM0, however FastISel would
@@ -3596,7 +3602,7 @@ bool X86FastISel::fastLowerCall(CallLoweringInfo &CLI) {
 
   // Issue CALLSEQ_END
   unsigned NumBytesForCalleeToPop =
-      X86::isCalleePop(CC, Subtarget->is64Bit(), IsVarArg,
+      X86::isCalleePop(CC, Subtarget->is64Bit(), Subtarget->isIA16(), IsVarArg,
                        TM.Options.GuaranteedTailCallOpt)
           ? NumBytes // Callee pops everything.
           : computeBytesPoppedByCalleeForSRet(Subtarget, CC, CLI.CB);

@@ -433,7 +433,7 @@ X86RegisterInfo::getCalleeSavedRegs(const MachineFunction *MF) const {
         ((CC == CallingConv::C || CC == CallingConv::X86_Far16) &&
          Subtarget.isOSWindows()))
       return CSR_16_Pascal_SaveList;
-    if (CC == CallingConv::X86_WatCall)
+    if (CC == CallingConv::X86_WatCall || CC == CallingConv::Fast)
       return CSR_16_AllRegs_SaveList;
     return CSR_16_SaveList;
   }
@@ -590,7 +590,7 @@ X86RegisterInfo::getCallPreservedMask(const MachineFunction &MF,
         ((CC == CallingConv::C || CC == CallingConv::X86_Far16) &&
          Subtarget.isOSWindows()))
       return CSR_16_Pascal_RegMask;
-    if (CC == CallingConv::X86_WatCall)
+    if (CC == CallingConv::X86_WatCall || CC == CallingConv::Fast)
       return CSR_16_WatCall_RegMask;
     return CSR_16_RegMask;
   }
@@ -819,9 +819,9 @@ bool X86RegisterInfo::isArgumentRegister(const MachineFunction &MF,
 
   CallingConv::ID CC = MF.getFunction().getCallingConv();
   if (ST.isIA16()) {
-    // Normal IA-16 conventions pass arguments on the stack. Watcom register
-    // calling convention uses AX, DX, BX, CX in that order.
-    if (CC != CallingConv::X86_WatCall)
+    // Normal IA-16 conventions pass arguments on the stack. WatCall and
+    // internal fastcc use AX, DX, BX, CX in that order.
+    if (CC != CallingConv::X86_WatCall && CC != CallingConv::Fast)
       return false;
     return llvm::any_of(
         SmallVector<MCRegister>{X86::AX, X86::DX, X86::BX, X86::CX},

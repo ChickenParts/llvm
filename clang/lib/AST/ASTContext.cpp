@@ -13620,6 +13620,11 @@ CallingConv ASTContext::getDefaultCallingConvention(bool IsVariadic,
     if (!IsVariadic)
       return CC_M68kRTD;
     break;
+  case LangOptions::DCC_WatCall:
+    if (getTargetInfo().getTriple().getArch() == llvm::Triple::ia16 &&
+        !IsVariadic)
+      return CC_X86WatCall;
+    break;
   }
   return Target->getDefaultCallingConv();
 }

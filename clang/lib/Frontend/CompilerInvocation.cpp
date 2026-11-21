@@ -692,13 +692,16 @@ static bool FixupInvocation(CompilerInvocation &Invocation,
   if (Arg *A = Args.getLastArg(OPT_fdefault_calling_conv_EQ)) {
     auto DefaultCC = LangOpts.getDefaultCallingConv();
 
-    bool emitError = (DefaultCC == LangOptions::DCC_FastCall ||
-                      DefaultCC == LangOptions::DCC_StdCall) &&
+    bool emitError = DefaultCC == LangOptions::DCC_FastCall &&
                      Arch != llvm::Triple::x86;
+    emitError |= DefaultCC == LangOptions::DCC_StdCall &&
+                 Arch != llvm::Triple::x86 && Arch != llvm::Triple::ia16;
     emitError |= (DefaultCC == LangOptions::DCC_VectorCall ||
                   DefaultCC == LangOptions::DCC_RegCall) &&
                  !T.isX86();
     emitError |= DefaultCC == LangOptions::DCC_RtdCall && Arch != llvm::Triple::m68k;
+    emitError |= DefaultCC == LangOptions::DCC_WatCall &&
+                 Arch != llvm::Triple::ia16;
     if (emitError)
       Diags.Report(diag::err_drv_argument_not_allowed_with)
           << A->getSpelling() << T.getTriple();
@@ -1858,6 +1861,14 @@ bool CompilerInvocation::ParseCodeGenArgs(CodeGenOptions &Opts, ArgList &Args,
   PARSE_OPTION_WITH_MARSHALLING(Args, Diags, __VA_ARGS__)
 #include "clang/Options/Options.inc"
 #undef CODEGEN_OPTION_WITH_MARSHALLING
+
+  // IA-16 has a distinct register argument ABI. The x86-32 -mregparm
+  // register-count convention does not describe it; reject the option rather
+  // than accepting a flag that does not change the generated calling ABI.
+  if (T.getArch() == llvm::Triple::ia16)
+    if (const Arg *A = Args.getLastArg(OPT_mregparm))
+      Diags.Report(diag::err_drv_unsupported_opt_for_target)
+          << A->getSpelling() << T.getTriple();
 
   if (Opts.KeepStaticFunctions && IK.getLanguage() != Language::C &&
       IK.getLanguage() != Language::ObjC)
@@ -4405,6 +4416,7 @@ bool CompilerInvocation::ParseLangArgs(LangOptions &Opts, ArgList &Args,
     else {
       switch (T.getArch()) {
       case llvm::Triple::x86:
+      case llvm::Triple::ia16:
         Opts.setDefaultCallingConv(LangOptions::DCC_StdCall);
         break;
       case llvm::Triple::m68k:

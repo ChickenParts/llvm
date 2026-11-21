@@ -1186,6 +1186,10 @@ def CC_X86 : CallingConv<[
   CCIfCC<"CallingConv::X86_Pascal16", CCDelegateTo<CC_IA16_Pascal>>,
   CCIfCC<"CallingConv::X86_StdCall16", CCDelegateTo<CC_IA16_StdCall>>,
   CCIfCC<"CallingConv::X86_WatCall", CCDelegateTo<CC_IA16_WatCall>>,
+  // Internal fastcc uses the same IA-16 register arguments and stack suffix
+  // as WatCall. Its IA-16 return values continue to use RetCC_IA16 above.
+  CCIfCC<"CallingConv::Fast",
+    CCIfSubtarget<"isIA16()", CCDelegateTo<CC_IA16_WatCall>>>,
   CCIfSubtarget<"isIA16()", CCDelegateTo<CC_IA16>>,
   CCDelegateTo<CC_X86_32>
 ]>;
