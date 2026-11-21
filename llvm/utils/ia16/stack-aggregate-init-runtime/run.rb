@@ -4,6 +4,7 @@ require 'fileutils'
 require 'open3'
 require 'rbconfig'
 require 'shellwords'
+require 'json'
 
 abort "Usage: #{$PROGRAM_NAME} FRONTEND FIXED_LLC NEW-OUTPUT-DIRECTORY" unless ARGV.size == 3
 frontend, llc, output = ARGV.map { |path| File.expand_path(path) }
@@ -14,7 +15,31 @@ source = __dir__
 Process.setrlimit(:CORE, 0)
 
 def run(log, *args, expected: 0)
-  stdout, stderr, status = Open3.capture3(*args)
+  stdout = stderr = status = nil
+  if File.basename(args.first).start_with?('qemu-system-')
+    ownership = {command: args, state: 'starting'}
+    Open3.popen3(*args) do |input, output, error, waiter|
+      input.close
+      ownership[:pid] = waiter.pid
+      ownership[:state] = 'running'
+      File.write(log + '.guest.json', JSON.pretty_generate(ownership) + "\n")
+      begin
+        error_reader = Thread.new { error.read }
+        stdout = output.read
+        stderr = error_reader.value
+        status = waiter.value
+      ensure
+        if waiter.alive?
+          Process.kill('TERM', waiter.pid)
+          waiter.join
+        end
+        ownership[:state] = 'reaped'
+        File.write(log + '.guest.json', JSON.pretty_generate(ownership) + "\n")
+      end
+    end
+  else
+    stdout, stderr, status = Open3.capture3(*args)
+  end
   File.write(log, "$ #{args.shelljoin}\n#{stdout}#{stderr}\nexit: #{status.exitstatus.inspect}\n")
   accepted = Array(expected)
   abort "Unexpected exit #{status.exitstatus.inspect}; see #{log}" unless accepted.include?(status.exitstatus)

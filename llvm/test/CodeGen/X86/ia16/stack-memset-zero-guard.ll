@@ -7,8 +7,10 @@ define void @constant_nonzero() {
 ; CHECK-LABEL: constant_nonzero:
 ; CHECK-NOT: j
 ; CHECK-NOT: testw
-; CHECK: movb $0, %ss:
-; CHECK: jne
+; Small constant fills are now straight-line SS-relative word stores.
+; CHECK-COUNT-7: movw $0, -{{[0-9]+}}(%bp)
+; CHECK-NOT: j
+; CHECK: callw use
 entry:
   %local = alloca [14 x i8], align 2, addrspace(2)
   %generic = addrspacecast ptr addrspace(2) %local to ptr

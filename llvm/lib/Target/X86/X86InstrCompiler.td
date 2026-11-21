@@ -456,6 +456,19 @@ def REP_MOVSQ_64 : RI<0xA5, RawFrm, (outs), (ins),
 }
 
 // FIXME: Should use "(X86rep_stos AL)" as the pattern.
+let Defs = [CX,DI], mayStore = 1, isCodeGenOnly = 1 in {
+  let Uses = [AL,CX,DI,ES,DF] in
+  def REP_STOSB_16 : I<0xAA, RawFrm, (outs), (ins),
+                      "{rep;stosb %al, %es:(%di)|rep stosb es:[di], al}",
+                      [(X86rep_stos i8)]>, REP, AdSize16,
+                     Requires<[In16BitMode, IsIA16Target]>;
+  let Uses = [AX,CX,DI,ES,DF] in
+  def REP_STOSW_16 : I<0xAB, RawFrm, (outs), (ins),
+                      "{rep;stosw %ax, %es:(%di)|rep stosw es:[di], ax}",
+                      [(X86rep_stos i16)]>, REP, AdSize16, OpSize16,
+                     Requires<[In16BitMode, IsIA16Target]>;
+}
+
 let Defs = [ECX,EDI], isCodeGenOnly = 1 in {
   let Uses = [AL,ECX,EDI] in
   def REP_STOSB_32 : I<0xAA, RawFrm, (outs), (ins),

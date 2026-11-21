@@ -143,7 +143,8 @@ bool X86SelectionDAGInfo::isBaseRegConflictPossible(
 /// Emit a single REP STOSB instruction for a particular constant size.
 static SDValue emitRepstos(const X86Subtarget &Subtarget, SelectionDAG &DAG,
                            const SDLoc &dl, SDValue Chain, SDValue Dst,
-                           SDValue Val, SDValue Size, MVT AVT) {
+                           SDValue Val, SDValue Size, MVT AVT,
+                           SDValue InGlue = SDValue()) {
   const bool Use64BitRegs = Subtarget.isTarget64BitLP64();
   unsigned AX = X86::AL;
   switch (AVT.getSizeInBits()) {
@@ -161,10 +162,13 @@ static SDValue emitRepstos(const X86Subtarget &Subtarget, SelectionDAG &DAG,
     break;
   }
 
-  const unsigned CX = Use64BitRegs ? X86::RCX : X86::ECX;
-  const unsigned DI = Use64BitRegs ? X86::RDI : X86::EDI;
+  const unsigned CX = Subtarget.isIA16()
+                          ? X86::CX
+                          : (Use64BitRegs ? X86::RCX : X86::ECX);
+  const unsigned DI = Subtarget.isIA16()
+                          ? X86::DI
+                          : (Use64BitRegs ? X86::RDI : X86::EDI);
 
-  SDValue InGlue;
   Chain = DAG.getCopyToReg(Chain, dl, AX, Val, InGlue);
   InGlue = Chain.getValue(1);
   Chain = DAG.getCopyToReg(Chain, dl, CX, Size, InGlue);
@@ -275,16 +279,28 @@ static SDValue emitConstantSizeRepstos(SelectionDAG &DAG,
   return DAG.getNode(ISD::TokenFactor, dl, MVT::Other, Results);
 }
 
+static SDValue emitIA16ConstantSizeRepstos(
+    SelectionDAG &DAG, const X86Subtarget &Subtarget, const SDLoc &dl,
+    SDValue Chain, SDValue Dst, SDValue Val, uint64_t Size, Align Alignment,
+    bool IsVolatile, MachinePointerInfo DstPtrInfo);
+
 SDValue X86SelectionDAGInfo::EmitTargetCodeForMemset(
     SelectionDAG &DAG, const SDLoc &dl, SDValue Chain, SDValue Dst, SDValue Val,
     SDValue Size, Align Alignment, bool isVolatile, bool AlwaysInline,
     MachinePointerInfo DstPtrInfo) const {
   const X86Subtarget &Subtarget =
       DAG.getMachineFunction().getSubtarget<X86Subtarget>();
-  // REP lowering below uses ECX/EDI (and ESI for memcpy), with only
-  // address-size 32/64 instruction patterns. In IA-16 even the count and
-  // near pointers are i16: copying them to those registers is invalid.
-  // Let SelectionDAG expand into legal stores or the target's libcalls.
+  if (Subtarget.isIA16()) {
+    const auto *ConstantSize = dyn_cast<ConstantSDNode>(Size);
+    if (!ConstantSize)
+      return SDValue();
+    const MCPhysReg Clobbers[] = {X86::AX, X86::CX, X86::DI};
+    if (isBaseRegConflictPossible(DAG, Clobbers))
+      return SDValue();
+    return emitIA16ConstantSizeRepstos(
+        DAG, Subtarget, dl, Chain, Dst, Val, ConstantSize->getZExtValue(),
+        Alignment, isVolatile, DstPtrInfo);
+  }
   if (Subtarget.is16Bit())
     return SDValue();
 
@@ -393,6 +409,44 @@ static bool getIA16PointerSegment(const MachinePointerInfo &PtrInfo,
 
   Segment = HasStackObject ? X86::SS : X86::DS;
   return true;
+}
+
+/// Native 8086 string stores use ES:DI and CX. Preserve the caller's ES and
+/// derive the destination segment from pointer provenance, including SS locals.
+static SDValue emitIA16ConstantSizeRepstos(
+    SelectionDAG &DAG, const X86Subtarget &Subtarget, const SDLoc &dl,
+    SDValue Chain, SDValue Dst, SDValue Val, uint64_t Size, Align Alignment,
+    bool IsVolatile, MachinePointerInfo DstPtrInfo) {
+  if (!DAG.getMachineFunction().getFunction().hasMinSize() || IsVolatile ||
+      Size < 16 || Size > 65535 || Dst.getValueType() != MVT::i16)
+    return SDValue();
+  unsigned Segment;
+  if (!getIA16PointerSegment(DstPtrInfo, Segment))
+    return SDValue();
+
+  const auto *Byte = dyn_cast<ConstantSDNode>(Val);
+  const bool UseWords = Byte && Alignment >= Align(2);
+  MVT StoreVT = UseWords ? MVT::i16 : MVT::i8;
+  SDValue Fill = UseWords
+                     ? DAG.getConstant((Byte->getZExtValue() & 255) * 0x101,
+                                       dl, MVT::i16)
+                     : Val;
+  SDValue SavedES = DAG.getCopyFromReg(Chain, dl, X86::ES, MVT::i16);
+  Chain = DAG.getCopyToReg(SavedES.getValue(1), dl, X86::ES,
+                           DAG.getRegister(Segment, MVT::i16));
+  SDVTList CLDTys = DAG.getVTList(MVT::Other, MVT::Glue);
+  SDValue CLDOps[] = {Chain};
+  SDNode *CLD = DAG.getMachineNode(X86::CLD, dl, CLDTys, CLDOps);
+  Chain = emitRepstos(Subtarget, DAG, dl, SDValue(CLD, 0), Dst, Fill,
+                      DAG.getConstant(UseWords ? Size / 2 : Size, dl, MVT::i16),
+                      StoreVT, SDValue(CLD, 1));
+  Chain = DAG.getCopyToReg(Chain, dl, X86::ES, SavedES);
+  if (UseWords && (Size & 1)) {
+    SDValue Tail = DAG.getObjectPtrOffset(dl, Dst, TypeSize::getFixed(Size - 1));
+    Chain = DAG.getStore(Chain, dl, Val, Tail,
+                         DstPtrInfo.getWithOffset(Size - 1), Align(1));
+  }
+  return Chain;
 }
 
 /// Lower a constant, non-volatile, minimum-size IA-16 memcpy to word string

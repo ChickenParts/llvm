@@ -36,6 +36,15 @@ __attribute__((noinline)) void ordinary_near_memset(unsigned char *buffer) {
 
 unsigned char near_buffer[136];
 
+__attribute__((noinline)) unsigned short small_stack_fill(void) {
+  _Alignas(2) unsigned char buffer[18] = {0};
+  __asm__ volatile("" : : "m"(buffer) : "memory");
+  for (unsigned short i = 0; i < sizeof(buffer); ++i)
+    if (buffer[i] != 0)
+      return 0;
+  return 1;
+}
+
 static void finish(unsigned char value) {
   __asm__ volatile("outb %0, $0xf4" : : "a"(value));
   for (;;)
@@ -43,6 +52,14 @@ static void finish(unsigned char value) {
 }
 
 void test_entry(void) {
+  unsigned short original_es, final_es, final_flags;
+  __asm__ volatile("movw %%es, %0" : "=r"(original_es));
+  // The IA16 ABI permits DF on entry. Native string initialization must
+  // establish forward direction without changing the caller's ES.
+  __asm__ volatile("std" : : : "dirflag");
+  unsigned short small_fill_ok = small_stack_fill();
+  __asm__ volatile("movw %%es, %0; pushfw; popw %1"
+                   : "=r"(final_es), "=r"(final_flags));
   aggregate_on_stack();
   ordinary_near_memset(near_buffer);
   near_bytes_ok = 1;
@@ -58,7 +75,8 @@ void test_entry(void) {
     if (sentinel[i] != 0xa5)
       sentinels_ok = 0;
 
-  finish(observed_segment == 0x4000 && stack_bytes_ok && near_bytes_ok &&
+  finish(small_fill_ok && original_es == final_es && !(final_flags & 0x0400) &&
+                 observed_segment == 0x4000 && stack_bytes_ok && near_bytes_ok &&
                  sentinels_ok
              ? 0x10
              : 0x11);

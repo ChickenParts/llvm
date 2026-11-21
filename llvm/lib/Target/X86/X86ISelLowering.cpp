@@ -3057,6 +3057,9 @@ X86TargetLowering::X86TargetLowering(const X86TargetMachine &TM,
   // are expanded separately before SelectionDAG legalization.
   if (Subtarget.isIA16()) {
     MaxStoresPerMemset = MaxStoresPerMemsetOptSize = 16;
+    // Larger size-optimized fills use native CX/DI string stores instead of
+    // spelling every word store separately.
+    MaxStoresPerMemsetOptSize = 8;
     MaxStoresPerMemcpy = MaxStoresPerMemcpyOptSize = 16;
     MaxStoresPerMemmove = MaxStoresPerMemmoveOptSize = 16;
   }

@@ -528,6 +528,15 @@ private:
 
     const auto &MSI = cast<MemSetInst>(MI);
     const unsigned StackAS = DL.getAllocaAddrSpace();
+    // Constant small near-stack fills can use legal word stores or the
+    // native 16-bit REP lowering. Keep dynamic/segmented operations here,
+    // where their lengths and pointer representations are handled explicitly.
+    if (MSI.getDestAddressSpace() == StackAS &&
+        DL.getPointerSizeInBits(StackAS) == 16 && !MSI.isVolatile())
+      if (const auto *Size = dyn_cast<ConstantInt>(MSI.getLength()))
+        if (Size->getValue().ule(32) ||
+            (MI.getFunction()->hasMinSize() && Size->getValue().ule(65535)))
+          return false;
     return (StackAS != DefaultDataAS &&
             MSI.getDestAddressSpace() == StackAS) ||
            MSI.getDestAddressSpace() == CSDataAS ||
@@ -703,6 +712,12 @@ private:
     Builder.SetCurrentDebugLocation(MSI->getDebugLoc());
     Value *Dst = MSI->getRawDest();
     Value *Byte = MSI->getValue();
+
+    // A constant count that fits in a native word does not need an i64
+    // induction variable merely because the frontend chose a wide overload.
+    // This preserves the number/order of volatile byte accesses as well.
+    if (LenCI && LenCI->getValue().ule(65535))
+      Len = Builder.getInt16(LenCI->getZExtValue());
 
     Function *F = MSI->getFunction();
     BasicBlock *PreBB = MSI->getParent();

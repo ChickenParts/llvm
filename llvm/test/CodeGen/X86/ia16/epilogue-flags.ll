@@ -4,6 +4,7 @@
 ; CHECK-NOT: (%sp)
 ; CHECK: testw %ax, %ax
 ; CHECK-NEXT: leaw {{(-?[0-9]+)?}}(%bp), %sp
+; CHECK-NEXT: popw %si
 ; CHECK-NEXT: popw %bp
 ; CHECK-NEXT: js
 ; CHECK-NOT: (%sp)
@@ -29,7 +30,9 @@ define dso_local range(i16 -1, 1) i16 @release() local_unnamed_addr #1 {
 
 3:                                                ; preds = %0
   call void @llvm.lifetime.start.p0(ptr nonnull %1) #5
-  call void @llvm.memset.p0.i16(ptr noundef nonnull align 2 dereferenceable(18) %1, i8 0, i16 18, i1 false)
+  ; Retain the byte-loop/call shape so EFLAGS stays live across the epilogue.
+  ; Non-volatile fills now use native string stores and change shrink wrapping.
+  call void @llvm.memset.p0.i16(ptr noundef nonnull align 2 dereferenceable(18) %1, i8 0, i16 18, i1 true)
   %4 = call i16 @operation(ptr noundef nonnull %1) #6
   %5 = icmp slt i16 %4, 0
   br i1 %5, label %7, label %6
