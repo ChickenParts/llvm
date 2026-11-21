@@ -433,7 +433,8 @@ public:
                             bool) override {
     unsupported("GC assignments");
   }
-  void EmitObjCIvarAssign(CodeGenFunction &, llvm::Value *, Address) override {
+  void EmitObjCIvarAssign(CodeGenFunction &, llvm::Value *, Address,
+                          llvm::Value *) override {
     unsupported("GC assignments");
   }
   void EmitObjCStrongCastAssign(CodeGenFunction &, llvm::Value *,
