@@ -10,6 +10,7 @@ on:
       - 'clang/include/clang/Basic/YolkObjCABI.h'
       - 'clang/include/clang/Basic/ObjCRuntime.h'
       - 'clang/lib/CodeGen/CGObjCYolk.cpp'
+      - 'clang/lib/CodeGen/CGObjCGNU.cpp'
       - 'clang/lib/CodeGen/CGObjCRuntime.h'
       - 'clang/lib/CodeGen/CGObjCMac.cpp'
       - 'clang/lib/CodeGen/CodeGenModule.cpp'
@@ -37,6 +38,12 @@ jobs:
           fetch-depth: 1
           persist-credentials: false
           clean: true
+          sparse-checkout: |
+            llvm
+            clang
+            cmake
+            third-party
+          sparse-checkout-cone-mode: true
 
       - name: Confirm exact source and compiler
         shell: bash
