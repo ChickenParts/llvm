@@ -8777,6 +8777,9 @@ CodeGen::CreateMacObjCRuntime(CodeGen::CodeGenModule &CGM) {
   case ObjCRuntime::GCC:
   case ObjCRuntime::ObjFW:
     llvm_unreachable("these runtimes are not Mac runtimes");
+
+  case ObjCRuntime::Yolk:
+    llvm_unreachable("Yolk is a separate native Objective-C ABI, not Mac");
   }
   llvm_unreachable("bad runtime");
 }
