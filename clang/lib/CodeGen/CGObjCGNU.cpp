@@ -4516,6 +4516,9 @@ clang::CodeGen::CreateGNUObjCRuntime(CodeGenModule &CGM) {
   case ObjCRuntime::iOS:
   case ObjCRuntime::WatchOS:
     llvm_unreachable("these runtimes are not GNU runtimes");
+
+  case ObjCRuntime::Yolk:
+    llvm_unreachable("native Yolk ABI must never use GNU Objective-C IRGen");
   }
   llvm_unreachable("bad runtime");
 }
