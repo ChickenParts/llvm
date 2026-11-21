@@ -38,6 +38,14 @@ jobs:
           fetch-depth: 1
           persist-credentials: false
           clean: true
+          # Avoid materializing unrelated subprojects from this giant fork.
+          # Native Clang builds consume LLVM, Clang, and shared CMake inputs.
+          sparse-checkout: |
+            llvm
+            clang
+            cmake
+            third-party
+          sparse-checkout-cone-mode: true
 
       - name: Confirm exact source and compiler
         shell: bash
