@@ -11229,6 +11229,14 @@ bool X86InstrInfo::isFunctionSafeToOutlineFrom(
     MachineFunction &MF, bool OutlineFromLinkOnceODRs) const {
   const Function &F = MF.getFunction();
 
+  // The X86 outliner constructs CALL64/RET64 (and TAILJMPd64) and models
+  // the resulting stack frame using the 64-bit ABI. IA-16 also needs to
+  // distinguish near and far code segments: substituting 16-bit opcodes
+  // alone would not make that frame model correct. Do not outline these
+  // functions, including when the pass is explicitly requested.
+  if (Subtarget.is16Bit())
+    return false;
+
   // Does the function use a red zone? If it does, then we can't risk messing
   // with the stack.
   if (Subtarget.getFrameLowering()->has128ByteRedZone(MF)) {
