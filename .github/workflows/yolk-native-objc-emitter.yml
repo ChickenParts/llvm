@@ -11,6 +11,7 @@ on:
       - 'clang/include/clang/Basic/ObjCRuntime.h'
       - 'clang/lib/CodeGen/CGObjCYolk.cpp'
       - 'clang/lib/CodeGen/CGObjCRuntime.h'
+      - 'clang/lib/CodeGen/CGObjCMac.cpp'
       - 'clang/lib/CodeGen/CodeGenModule.cpp'
       - 'clang/lib/CodeGen/CodeGenAction.cpp'
       - 'clang/lib/CodeGen/CMakeLists.txt'
@@ -49,6 +50,16 @@ jobs:
           echo "head=$GITHUB_SHA runner=$RUNNER_NAME"
           clang --version | head -n1
 
+      - name: Compile C23 native ABI layout with the runner's existing compiler
+        shell: bash
+        run: |
+          set -euo pipefail
+          ABI=clang/test/Frontend/yolk-objc-abi-layout.c
+          clang -x c -std=c23 -pedantic-errors -Wall -Wextra -Werror \
+            -Iclang/include -fsyntax-only "$ABI"
+          clang++ -x c++ -std=c++17 -pedantic-errors -Wall -Wextra -Werror \
+            -Iclang/include -fsyntax-only "$ABI"
+
       - name: Compile the changed Clang from the selected source tree
         shell: bash
         run: |
@@ -59,6 +70,10 @@ jobs:
             -DLLVM_TARGETS_TO_BUILD=X86 \
             -DLLVM_ENABLE_ASSERTIONS=ON \
             -DLLVM_INCLUDE_TESTS=OFF
+          # Fail at the native emitter source rather than burning an entire
+          # full-Clang build before discovering a C++ override/type error.
+          ninja -C build-yolk-emitter -j 4 \
+            tools/clang/lib/CodeGen/CMakeFiles/obj.clangCodeGen.dir/CGObjCYolk.cpp.o
           cmake --build build-yolk-emitter --target clang llvm-nm llvm-readelf --parallel 4
           test -x build-yolk-emitter/bin/clang
 
