@@ -10,6 +10,7 @@ on:
       - 'clang/include/clang/Basic/YolkObjCABI.h'
       - 'clang/include/clang/Basic/ObjCRuntime.h'
       - 'clang/lib/CodeGen/CGObjCYolk.cpp'
+      - 'clang/lib/CodeGen/CGObjCGNU.cpp'
       - 'clang/lib/CodeGen/CGObjCRuntime.h'
       - 'clang/lib/CodeGen/CGObjCMac.cpp'
       - 'clang/lib/CodeGen/CodeGenModule.cpp'
