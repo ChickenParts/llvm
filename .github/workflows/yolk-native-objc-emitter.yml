@@ -43,6 +43,7 @@ jobs:
             clang
             cmake
             third-party
+            libc
           sparse-checkout-cone-mode: true
 
       - name: Confirm exact source and compiler
