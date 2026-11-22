@@ -1,4 +1,4 @@
-# DOS32 and DJGPP parity
+# Native DOS32 and DJGPP compatibility
 
 [LLVM #45](https://github.com/ChickenParts/llvm/issues/45) requires both
 cross-development and a compiler that runs on 386-class DOS with DPMI.
@@ -15,11 +15,40 @@ the actual guest. The first reference guest uses a 486.
 | [#333](https://github.com/ChickenParts/llvm/issues/333) | Build, package, and execute Clang on DOS |
 | [#334](https://github.com/ChickenParts/llvm/issues/334) | Reproducible packages, debugging, and end-to-end acceptance |
 
-The DJGPP bootstrap can use the reference SDK while #331 develops the native
-target and linker. This allows the compiler host port and target ABI work to
-advance independently. Qualify MS-DOS with external CWSDPMI as the first
-reference, then run additional DOS/DPMI environments. [ChickenDOS #42](https://github.com/ChickenParts/ChickenDOS/issues/42)
+Clang and LLD build the native DOS32 runtime from LLVM sources. The DOS-hosted
+compiler will use that runtime. The explicit DJGPP target supports applications
+that need the DJGPP SDK and GO32 ABI. Qualify MS-DOS with external CWSDPMI as
+the first reference. [ChickenDOS #42](https://github.com/ChickenParts/ChickenDOS/issues/42)
 tracks the external provider and native DPMI host work on that OS.
+
+## Native DOS32 runtime checkpoint
+
+Build the prototype with an existing native LLVM installation:
+
+```sh
+source_dir="$PWD/llvm/utils/dos32/native"
+cmake -G Ninja -S "$source_dir" -B "$DOS32_BUILD/native" \
+  -DCMAKE_TOOLCHAIN_FILE="$source_dir/ClangDOS32.cmake" \
+  -DLLVM_TOOLS_DIR="$NATIVE_LLVM/bin"
+ninja -C "$DOS32_BUILD/native" dos32_native
+ruby "$source_dir/run.rb" "$DOS32_BUILD/native/NATIVE.EXE" \
+  "$MSDOS_BOOT_IMAGE" "$CWSDPMI_EXE" "$MSDOS_GUEST_RUNNER" \
+  "$DOS32_BUILD/native-guest"
+```
+
+LLD links a static i386 ELF payload and an outer MZ image containing the
+runtime's DPMI startup stub. The program uses LLVM libc's `puts` and `_Exit`
+and compiler-rt's 64-bit unsigned division. The DOS write hook uses the
+inherited stdout handle and emits CRLF in text mode. The guest test checks
+the redirected bytes, exit status 37, zero-initialized storage, and a clean
+exit with status 125 when the DPMI provider is absent. The runner uses NASM
+for its independent serial reporter.
+
+The bootstrap uses one 64 KB resident program segment, including a 16 KB
+stack. This is a startup and stdio checkpoint. Extended-memory allocation,
+arguments and environment, filesystem and subprocess services, and the C++
+runtime are required to host Clang. The native payload uses the generic i386
+ELF target in this checkpoint.
 
 ## Reference checkpoint
 
@@ -95,36 +124,11 @@ ruby llvm/utils/dos32/reference/run.rb \
   "$DOS32_BUILD/interop"
 ```
 
-## DOS-host bootstrap
-
-Use matching native TableGen binaries and the DJGPP cross compiler. This
-configuration generated a Ninja graph at test source revision `4ce04d1c916d`.
-
-```sh
-cmake -G Ninja -S llvm -B "$DOS32_BUILD/clang" \
-  -C clang/cmake/caches/DJGPPHost.cmake \
-  -DCMAKE_TOOLCHAIN_FILE="$PWD/llvm/utils/dos32/DJGPPToolchain.cmake" \
-  -DLLVM_NATIVE_TOOL_DIR="$NATIVE_LLVM/bin"
-ninja -C "$DOS32_BUILD/clang" LLVMSupport
-```
-
-Set `DJGPP_TOOL_PREFIX` if the cross tools use a different prefix. The bootstrap
-uses static libraries, one backend and no plugins. The current first compile
-gate fails in LLVM Support. This toolchain's single-threaded C++ library
-lacks mutex types that several LLVM headers use even with
-`LLVM_ENABLE_THREADS=OFF`. APFloat's libc math support also encounters missing
-floating-point environment APIs and constants in the pinned SDK. Bring up and
-test the single-thread support and floating-point environment first, then
-qualify DOS filesystem and path handling, temporary-file configuration,
-process execution, memory mapping choices, signals and terminal output. Build
-the DOS executable and run the in-guest compiler workflow after those libraries
-link successfully. The reference probe qualifies part of the bootstrap
-environment. DOS-hosted Clang remains an open acceptance gate.
-
 ## First DOS-hosted Clang acceptance
 
-After the DOS cross-bootstrap links the compiler, run its GO32 executable in
-the pinned MS-DOS guest:
+Use native TableGen binaries when cross-building Clang. The host harness below
+currently tests the GO32 compatibility format. Adapt its target and object
+checks when the native runtime can link `clang.exe`.
 
 ```sh
 ruby llvm/utils/dos32/host/run.rb \
