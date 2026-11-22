@@ -1,0 +1,125 @@
+# REQUIRES: x86
+# RUN: split-file %s %t
+# RUN: llvm-mc -triple=ia16-none-elf -filetype=obj %t/input.s -o %t/input.o
+# RUN: llvm-mc -triple=ia16-none-elf -filetype=obj %t/legacy.s -o %t/legacy.o
+# RUN: llvm-mc -triple=ia16-none-elf -filetype=obj %t/gc.s -o %t/gc.o
+# RUN: llvm-readobj --sections %t/input.o | FileCheck %s --check-prefix=CURRENT-ASSOC
+# RUN: llvm-readobj --sections %t/legacy.o | FileCheck %s --check-prefix=LEGACY-ASSOC
+# RUN: ld.lld -m elf_ia16 --oformat=mz --no-check-sections -T %t/layout.ld %t/input.o -o %t/output.exe
+# RUN: od -An -v -t x2 -j 0x251 -N 4 %t/output.exe | FileCheck %s --check-prefix=ORIGIN
+# RUN: ld.lld -m elf_ia16 --oformat=mz --no-check-sections -T %t/relocated.ld %t/input.o -o %t/relocated.exe
+# RUN: od -An -v -t x2 -j 0x251 -N 4 %t/relocated.exe | FileCheck %s --check-prefix=RELOCATED
+# RUN: ld.lld -m elf_ia16 --oformat=mz --no-check-sections -T %t/layout.ld %t/legacy.o -o %t/legacy.exe
+# RUN: od -An -v -t x2 -j 0x251 -N 4 %t/legacy.exe | FileCheck %s --check-prefix=LEGACY-ORIGIN
+# RUN: ld.lld -m elf_ia16 -T %t/fixed.ld %t/input.o -o %t/fixed.elf
+# RUN: llvm-objdump -s --section=.text %t/fixed.elf | FileCheck %s --check-prefix=FIXED
+# RUN: ld.lld -m elf_ia16 -T %t/fixed.ld %t/legacy.o -o %t/legacy-fixed.elf
+# RUN: llvm-objdump -s --section=.text %t/legacy-fixed.elf | FileCheck %s --check-prefix=LEGACY-FIXED
+# RUN: ld.lld -m elf_ia16 --gc-sections --print-gc-sections -e _start -T %t/gc.ld %t/gc.o -o %t/gc.elf 2>&1 | FileCheck %s --check-prefix=GC
+# RUN: llvm-nm %t/gc.elf | FileCheck %s --check-prefix=GC-SYMS
+# RUN: llvm-objdump -s --section=.refs %t/gc.elf | FileCheck %s --check-prefix=GC-SELECTOR
+#
+# The current MC emitter gives a common symbol's empty .bss! companion an
+# exact link-order reference to the empty default .bss section. The common
+# symbol itself is later allocated in a separately placed output section.
+# SEG16 must use the common symbol's actual MZ segment origin, while the
+# nonempty foo! companion continues to use its exact section association.
+# ORIGIN: 0123 0048
+# RELOCATED: 022d 0048
+# LEGACY-ORIGIN: 0123 0048
+# FIXED: 0000 c3230156 04
+# LEGACY-FIXED: 0000 c3230156 04
+# CURRENT-ASSOC-LABEL: Name: .bss! (
+# CURRENT-ASSOC: SHF_LINK_ORDER
+# CURRENT-ASSOC: Link: {{[1-9][0-9]*}}
+# LEGACY-ASSOC-LABEL: Name: .bss! (
+# LEGACY-ASSOC-NOT: SHF_LINK_ORDER
+# LEGACY-ASSOC: Link: 0
+# GC: removing unused section {{.*}}(COMMON)
+# GC-NOT: removing unused section {{.*}}(COMMON)
+# GC-SYMS: B gc_target
+# GC-SYMS-NOT: unused_common
+# GC-SELECTOR: 0020 2301
+
+#--- input.s
+.text
+.globl _start
+_start:
+  ret
+.section .refs,"a",@progbits
+  .word "common_target!"@SEG16
+  .word "exact_target!"@SEG16
+.section .data.exact_target,"aw",@progbits
+.globl exact_target
+exact_target:
+  .byte 0xa5
+.section .bss,"aw",@nobits
+.comm common_target,4,2
+
+#--- legacy.s
+.text
+.globl _start
+_start:
+  ret
+.section .refs,"a",@progbits
+  .word "common_target!"@SEG16
+  .word "exact_target!"@SEG16
+.section .data.exact_target,"aw",@progbits
+.globl exact_target
+exact_target:
+  .byte 0xa5
+.comm common_target,4,2
+.section ".bss!","a",@progbits
+.weak "common_target!"
+"common_target!":
+
+#--- gc.s
+.text
+.globl _start
+_start:
+  ret
+.section .refs,"a",@progbits
+  .word "gc_target!"@SEG16
+.comm gc_target,4,2
+.comm unused_common,4,2
+.section ".bss!","a",@progbits
+.weak "gc_target!"
+"gc_target!":
+
+#--- layout.ld
+SECTIONS {
+  .text 0 : AT(0x220) { *(.text) *(.refs) }
+  .anchor 0x400 : AT(0x400) { *(.bss) *(.bss!) *(.bss&) }
+  .common 0x100 : AT(0x1330) { *(COMMON) }
+  .exact 0x200 : AT(0x680) { *(.data.exact_target) *(.data.exact_target!) }
+}
+
+#--- relocated.ld
+SECTIONS {
+  .text 0 : AT(0x220) { *(.text) *(.refs) }
+  .anchor 0x400 : AT(0x400) { *(.bss) *(.bss!) *(.bss&) }
+  .common 0x300 : AT(0x25d0) { *(COMMON) }
+  .exact 0x200 : AT(0x680) { *(.data.exact_target) *(.data.exact_target!) }
+}
+
+#--- fixed.ld
+SECTIONS {
+  .text 0 : AT(0x220) { *(.text) *(.refs) }
+  .anchor 0x400 : AT(0x400) { *(.bss) *(.bss!) *(.bss&) }
+  .common 0x100 : AT(0x1330) { *(COMMON) }
+  .exact 0x200 : AT(0x680) { *(.data.exact_target) *(.data.exact_target!) }
+  __ia16_selector_.common = 0x123;
+  __ia16_offset_origin_.common = 0x40;
+  __ia16_selector_.exact = 0x456;
+  __ia16_offset_origin_.exact = 0x70;
+}
+
+#--- gc.ld
+SECTIONS {
+  .text 0 : { *(.text) }
+  .refs 0x20 : { KEEP(*(.refs)) }
+  .anchor 0x400 : { *(.bss!) *(.bss&) }
+  .common 0x100 : { *(COMMON) }
+  __ia16_selector_.common = 0x123;
+  __ia16_offset_origin_.common = 0x40;
+}

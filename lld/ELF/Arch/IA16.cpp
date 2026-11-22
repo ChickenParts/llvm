@@ -102,6 +102,10 @@ struct FixedSegmentLayout {
 // The script names metadata by the primary output section, not by the
 // companion section which may be placed elsewhere or shared by several inputs.
 static const OutputSection *getCompanionPrimary(Ctx &ctx, const Symbol &aux) {
+  if (!ctx.arg.oFormatMZ && !ctx.arg.oFormatNE)
+    if (const Symbol *target = getIA16SegelfCommonBSSCompanion(ctx, aux))
+      return target->getOutputSection();
+
   if (isMZSectionCompanion(aux)) {
     const auto *defined = cast<Defined>(&aux);
     const OutputSection *result = nullptr;
@@ -167,8 +171,14 @@ static bool hasAmbiguousFixedCompanion(Ctx &ctx, const Symbol &aux) {
 // In an MZ image a section-backed `foo!` companion identifies foo's segment.
 // Its SEG16 value is the physical segment origin, while foo's VMA is already
 // the 16-bit near offset. Absolute companions retain ordinary GNU arithmetic.
-static std::optional<uint64_t>
-getMZSegmentOrigin(Ctx &ctx, const Symbol &aux, const Symbol *target) {
+static std::optional<uint64_t> getMZSegmentOrigin(Ctx &ctx, const Symbol &aux,
+                                                  const Symbol *target) {
+  // Resolve a common symbol before treating its empty default BSS companion
+  // as the segment anchor. Keep live primary associations and local
+  // auxiliaries unchanged.
+  if (!target)
+    target = getIA16SegelfCommonBSSCompanion(ctx, aux);
+
   // A paired offset relocation identifies the actual primary even when more
   // than one input section shares a SEGELF companion spelling.
   if (target && target->isDefined() &&
@@ -191,8 +201,8 @@ getMZSegmentOrigin(Ctx &ctx, const Symbol &aux, const Symbol *target) {
       const OutputSection *candidate = primary->getOutputSection();
       if (!candidate)
         continue;
-      if (osec && osec->getLMA() - osec->addr !=
-                      candidate->getLMA() - candidate->addr)
+      if (osec &&
+          osec->getLMA() - osec->addr != candidate->getLMA() - candidate->addr)
         return std::nullopt;
       osec = candidate;
     }

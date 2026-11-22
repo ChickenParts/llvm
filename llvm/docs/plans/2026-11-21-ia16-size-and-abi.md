@@ -112,3 +112,37 @@ Shared publication remains a separate gate: integrate by rebase, rebuild the
 canonical shared Ninja targets without changing configuration, verify all
 target runtime queries and DOS SDK artifacts, and repeat acceptance against
 the published tools. Candidate results alone do not claim publication.
+
+## Shared-build qualification and COMMON selector follow-up
+
+The shared tools and maintained `builtins` target were incrementally built at
+`addde1699dfe`. The shared run passed 253 IA16 compiler/MC tests, 54 linker
+tests and eight adjacent X86 tests, all 45 interrupt configurations, and the
+five-model internal-fastcc, switch and far-pointer runtime suites. Nineteen
+target runtime queries resolve to nonempty archives; all five DOS SDK models
+retain their startup objects, libraries and linker scripts.
+
+The unchanged general SDK acceptance then exposed a separate linker failure
+in compact/large argv comparison. The weak `__argv!` auxiliary in legacy
+`dos-argv.o` occupies an empty `.bss!` without a primary `.bss` section; the
+actual common variable is allocated in synthetic `COMMON`. Resolving the
+auxiliary's empty section produced selector zero instead of the variable's
+data segment. Current objects can also associate the auxiliary with an empty
+default `.bss` placeholder. This was not a Boolean-lowering defect.
+
+The follow-up resolves only these named, nonlocal empty default-BSS auxiliaries
+to the prevailing synthetic COMMON allocation. It preserves nonempty exact
+primaries, ambiguous associations, local auxiliaries and absolute symbols.
+Both MZ origins and explicit ELF segment metadata use the actual allocation;
+both GC traversal paths retain only the referenced common symbol. The new
+`ia16-mz-common-companion-origin.test` covers current and legacy objects,
+relocated MZ layouts, fixed ELF selectors and selector-only GC with an unused
+common negative control. The private linker passes all 58 IA16, link-order,
+COMDAT and common-GC tests. The unchanged SDK native, full-LTO and ThinLTO
+matrices pass all five models through both driver and direct linking. Final
+shared publication remains pending at this checkpoint.
+
+`llvm/utils/ia16/condition-runtime` retains the separate LLVM-owned diagnostic
+and control used to isolate the argv comparison. Its optional branch patcher
+is diagnostic only; patched objects are never acceptance evidence. Original
+consumer sources and installed DOS libraries were not modified for this fix.

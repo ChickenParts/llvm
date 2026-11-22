@@ -10,7 +10,9 @@
 #define LLD_ELF_IA16SEGELF_H
 #include "InputFiles.h"
 #include "InputSection.h"
+#include "SymbolTable.h"
 #include "Symbols.h"
+#include "SyntheticSections.h"
 #include "llvm/ADT/SmallVector.h"
 #include "llvm/BinaryFormat/ELF.h"
 #include "llvm/BinaryFormat/IA16.h"
@@ -50,9 +52,8 @@ getIA16SegelfPrimarySections(const SectionBase &Companion) {
         Companion.file->getSections()[CompanionInput->link];
     if (Primary && Primary->file == Companion.file &&
         !Primary->name.ends_with("!") && !Primary->name.ends_with("&") &&
-        llvm::getIA16SegelfAuxSectionName(Primary->name,
-                                          Companion.name.back()) ==
-            Companion.name) {
+        llvm::getIA16SegelfAuxSectionName(
+            Primary->name, Companion.name.back()) == Companion.name) {
       Result.push_back(Primary);
       return Result;
     }
@@ -64,6 +65,47 @@ getIA16SegelfPrimarySections(const SectionBase &Companion) {
   if (Result.size() > 1)
     Result.clear();
   return Result;
+}
+
+// Common symbols are allocated later in synthetic COMMON BSS sections. Their
+// named auxiliaries can refer to either an empty default .bss placeholder or,
+// in older objects, an empty .bss! section with no primary association. In
+// those cases the named global's section is the actual common allocation.
+// Keep live/nonempty primaries and ambiguous associations authoritative.
+inline Symbol *getIA16SegelfCommonBSSCompanion(Ctx &ctx, const Symbol &aux) {
+  if (!aux.isDefined() || aux.isLocal() || !aux.getName().ends_with("!"))
+    return nullptr;
+
+  const auto *defined = llvm::cast<Defined>(&aux);
+  const auto *companion =
+      llvm::dyn_cast_or_null<InputSectionBase>(defined->section);
+  if (!companion || companion->name != ".bss!" ||
+      companion->type != llvm::ELF::SHT_PROGBITS || companion->getSize() != 0 ||
+      !(companion->flags & llvm::ELF::SHF_ALLOC))
+    return nullptr;
+
+  auto primaries = getIA16SegelfPrimarySections(*defined->section);
+  bool isEmptyBSSPlaceholder = false;
+  if (primaries.size() == 1) {
+    const InputSectionBase *primary = primaries.front();
+    isEmptyBSSPlaceholder =
+        primary->name == ".bss" && primary->type == llvm::ELF::SHT_NOBITS &&
+        primary->getSize() == 0 && (primary->flags & llvm::ELF::SHF_ALLOC);
+  } else if (primaries.empty() &&
+             getIA16SegelfPrimaryCandidates(*defined->section).empty()) {
+    isEmptyBSSPlaceholder = true;
+  }
+  if (!isEmptyBSSPlaceholder)
+    return nullptr;
+
+  Symbol *target = ctx.symtab->find(aux.getName().drop_back());
+  const auto *targetDefined = llvm::dyn_cast_or_null<Defined>(target);
+  const auto *common =
+      targetDefined ? llvm::dyn_cast_or_null<BssSection>(targetDefined->section)
+                    : nullptr;
+  if (!common || common->name != "COMMON")
+    return nullptr;
+  return target;
 }
 
 // A selector may use the section symbol for the primary's companion section
