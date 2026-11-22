@@ -50,7 +50,13 @@ BranchProbability::getBranchProbability(uint64_t Numerator,
 
 BranchProbability BranchProbability::getBranchProbability(double Prob) {
   assert(0 <= Prob && Prob <= 1 && "Probability must be between 0 and 1!");
+#if defined(__DJGPP__)
+  // DJGPP exposes the C round function globally but does not import it into
+  // std from <cmath>.
+  return BranchProbability(::round(Prob * D), D);
+#else
   return BranchProbability(std::round(Prob * D), D);
+#endif
 }
 
 // If ConstD is not zero, then replace D by ConstD so that division and modulo
