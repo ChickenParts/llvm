@@ -42,19 +42,26 @@ void constructDJGPPLinkJob(const Tool &Linker, Compilation &C,
         << "linking DJGPP executables without --gcc-toolchain";
     return;
   }
+  const Arg *FuseLD = Args.getLastArg(options::OPT_fuse_ld_EQ);
+  bool UseLLD = FuseLD && StringRef(FuseLD->getValue()) == "lld";
   auto reject = [&](const Arg *A) {
     D.Diag(diag::err_drv_unsupported_opt_for_target)
         << A->getAsString(Args) << TC.getTripleString();
   };
-  if (const Arg *A = Args.getLastArg(
-          options::OPT_ld_path_EQ, options::OPT_shared, options::OPT_pie,
-          options::OPT_static_pie, options::OPT_r)) {
+  if (const Arg *A = Args.getLastArg(options::OPT_shared, options::OPT_pie,
+                                     options::OPT_static_pie, options::OPT_r);
+      A) {
     reject(A);
     return;
   }
-  if (const Arg *A = Args.getLastArg(options::OPT_fuse_ld_EQ);
-      A && StringRef(A->getValue()) != "bfd") {
-    reject(A);
+  if (!UseLLD) {
+    if (const Arg *A = Args.getLastArg(options::OPT_ld_path_EQ)) {
+      reject(A);
+      return;
+    }
+  }
+  if (FuseLD && !UseLLD && StringRef(FuseLD->getValue()) != "bfd") {
+    reject(FuseLD);
     return;
   }
   if (const Arg *A = Args.getLastArg(options::OPT_rtlib_EQ);
@@ -69,6 +76,131 @@ void constructDJGPPLinkJob(const Tool &Linker, Compilation &C,
   }
   if (TC.getLTOMode(Args) != LTOK_None) {
     D.Diag(diag::err_drv_no_linker_llvm_support) << TC.getTripleString();
+    return;
+  }
+
+  if (UseLLD) {
+    // Native GO32 output contains a DOS MZ prefix. Require the caller to
+    // choose a licensed stub explicitly; the COFF writer validates its MZ
+    // length before copying it into the executable.
+    StringRef Go32Stub;
+    bool InvalidGo32Stub = false;
+    for (const Arg *A : Args.filtered(options::OPT_Wl_COMMA))
+      for (const char *Value : A->getValues()) {
+        StringRef LinkerArg(Value);
+        if (!LinkerArg.starts_with("--go32-stub"))
+          continue;
+        if (Go32Stub.empty() && LinkerArg.consume_front("--go32-stub="))
+          Go32Stub = LinkerArg;
+        else
+          InvalidGo32Stub = true;
+      }
+    if (Go32Stub.empty() || InvalidGo32Stub || !TC.getVFS().exists(Go32Stub)) {
+      D.Diag(diag::err_drv_clang_unsupported)
+          << "DJGPP LLD linking requires one existing "
+             "-Wl,--go32-stub=<path> argument";
+      return;
+    }
+
+    llvm::SmallString<128> SDKLibDir(SDK);
+    llvm::sys::path::append(SDKLibDir, DJGPPGCCTriple, "lib");
+    llvm::SmallString<128> CRT0(SDKLibDir);
+    llvm::sys::path::append(CRT0, "crt0.o");
+    llvm::SmallString<128> LibC(SDKLibDir);
+    llvm::sys::path::append(LibC, "libc.a");
+    llvm::SmallString<128> LibM(SDKLibDir);
+    llvm::sys::path::append(LibM, "libm.a");
+
+    const bool NoStdLib = Args.hasArg(options::OPT_nostdlib);
+    const bool NoDefaultLibs =
+        NoStdLib || Args.hasArg(options::OPT_nodefaultlibs);
+    const bool NoLibC = NoStdLib || Args.hasArg(options::OPT_nodefaultlibs,
+                                                options::OPT_nolibc);
+    const bool UseCXXRuntime =
+        D.CCCIsCXX() && !Args.hasArg(options::OPT_nostdlibxx) && !NoDefaultLibs;
+    const bool UseLibs = !NoDefaultLibs;
+
+    if ((!Args.hasArg(options::OPT_nostartfiles) && !NoStdLib &&
+         !TC.getVFS().exists(CRT0)) ||
+        (UseLibs && !NoLibC && !TC.getVFS().exists(LibC)) ||
+        (UseCXXRuntime && !TC.getVFS().exists(LibM))) {
+      D.Diag(diag::err_drv_invalid_gcc_install_dir) << SDK;
+      return;
+    }
+
+    llvm::SmallString<128> GCCRuntimeRoot(SDK);
+    llvm::sys::path::append(GCCRuntimeRoot, "lib", "gcc", DJGPPGCCTriple);
+    llvm::SmallString<128> GCCRuntimeDir;
+    if (UseLibs) {
+      Generic_GCC::GCCVersion LatestVersion =
+          Generic_GCC::GCCVersion::Parse("0.0.0");
+      std::error_code EC;
+      for (llvm::vfs::directory_iterator
+               LI = TC.getVFS().dir_begin(GCCRuntimeRoot, EC),
+               LE;
+           !EC && LI != LE; LI = LI.increment(EC)) {
+        StringRef VersionText = llvm::sys::path::filename(LI->path());
+        Generic_GCC::GCCVersion Version =
+            Generic_GCC::GCCVersion::Parse(VersionText);
+        if (Version.Major < 0 || Version <= LatestVersion)
+          continue;
+        llvm::SmallString<128> Candidate(LI->path());
+        llvm::sys::path::append(Candidate, "libgcc.a");
+        if (!TC.getVFS().exists(Candidate))
+          continue;
+        LatestVersion = Version;
+        GCCRuntimeDir = LI->path();
+      }
+      if (GCCRuntimeDir.empty()) {
+        D.Diag(diag::err_drv_invalid_gcc_install_dir) << SDK;
+        return;
+      }
+      llvm::SmallString<128> LibStdCXX(GCCRuntimeDir);
+      llvm::sys::path::append(LibStdCXX, "libstdc++.a");
+      if (UseCXXRuntime && !TC.getVFS().exists(LibStdCXX)) {
+        D.Diag(diag::err_drv_invalid_gcc_install_dir) << SDK;
+        return;
+      }
+    }
+
+    ArgStringList CmdArgs{"-m", "i386go32", "-o", Output.getFilename()};
+    Args.AddAllArgs(CmdArgs, options::OPT_L);
+    CmdArgs.push_back("-L");
+    CmdArgs.push_back(Args.MakeArgString(SDKLibDir));
+    if (UseLibs) {
+      CmdArgs.push_back("-L");
+      CmdArgs.push_back(Args.MakeArgString(GCCRuntimeDir));
+    }
+    Args.addAllArgs(CmdArgs,
+                    {options::OPT_static, options::OPT_no_pie, options::OPT_s,
+                     options::OPT_t, options::OPT_u, options::OPT_T});
+    if (!Args.hasArg(options::OPT_nostartfiles) && !NoStdLib)
+      CmdArgs.push_back(Args.MakeArgString(CRT0));
+    for (const InputInfo &Input : Inputs)
+      if (types::isLLVMIR(Input.getType())) {
+        D.Diag(diag::err_drv_no_linker_llvm_support) << TC.getTripleString();
+        return;
+      }
+    AddLinkerInputs(TC, Inputs, Args, CmdArgs, JA);
+
+    if (UseLibs) {
+      if (UseCXXRuntime) {
+        llvm::SmallString<128> LibStdCXX(GCCRuntimeDir);
+        llvm::sys::path::append(LibStdCXX, "libstdc++.a");
+        CmdArgs.push_back(Args.MakeArgString(LibStdCXX));
+        CmdArgs.push_back(Args.MakeArgString(LibM));
+      }
+      llvm::SmallString<128> LibGCC(GCCRuntimeDir);
+      llvm::sys::path::append(LibGCC, "libgcc.a");
+      CmdArgs.push_back(Args.MakeArgString(LibGCC));
+      if (!NoLibC)
+        CmdArgs.push_back(Args.MakeArgString(LibC));
+      CmdArgs.push_back(Args.MakeArgString(LibGCC));
+    }
+
+    C.addCommand(std::make_unique<Command>(
+        JA, Linker, ResponseFileSupport::None(),
+        Args.MakeArgString(TC.GetLinkerPath()), CmdArgs, Inputs, Output));
     return;
   }
 
@@ -95,10 +227,10 @@ void constructDJGPPLinkJob(const Tool &Linker, Compilation &C,
   ArgStringList CmdArgs{"-B", Args.MakeArgString(BinDir), "-o",
                         Output.getFilename()};
   Args.addAllArgs(CmdArgs, {options::OPT_L, options::OPT_static,
-                          options::OPT_no_pie, options::OPT_nostartfiles,
-                          options::OPT_nostdlib, options::OPT_nodefaultlibs,
-                          options::OPT_nolibc, options::OPT_s, options::OPT_t,
-                          options::OPT_u, options::OPT_T});
+                            options::OPT_no_pie, options::OPT_nostartfiles,
+                            options::OPT_nostdlib, options::OPT_nodefaultlibs,
+                            options::OPT_nolibc, options::OPT_s, options::OPT_t,
+                            options::OPT_u, options::OPT_T});
   for (const InputInfo &Input : Inputs) {
     if (types::isLLVMIR(Input.getType())) {
       D.Diag(diag::err_drv_no_linker_llvm_support) << TC.getTripleString();

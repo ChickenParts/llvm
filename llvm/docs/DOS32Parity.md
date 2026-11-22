@@ -64,9 +64,11 @@ assembler's bytes for both relocation forms and rejects a PE image-relative
 relocation. Regular read-only data uses `.rodata`, which the DJGPP script loads
 inside its text image. The earlier `.rdata` orphan was absent at runtime.
 
-Use a reference DJGPP SDK installed under one prefix. Clang uses the SDK's C
-headers and delegates the link to its GNU driver, which selects startup,
-libraries, GNU ld and the GO32 executable stub.
+Use a reference DJGPP SDK installed under one prefix. The existing driver path
+uses the SDK's C headers and delegates the link to its GNU driver, which selects
+startup, libraries, GNU ld and the GO32 executable stub. That path remains the
+default for DJGPP interoperability; the LLVM-native DOS toolchain is a separate
+configuration and does not inherit the DJGPP SDK runtime.
 
 ```sh
 "$CLANG" --target=i386-pc-msdosdjgpp --gcc-toolchain="$DJGPP_ROOT" \
@@ -87,7 +89,7 @@ invocation and writes a GNU linker map. Qualify the remaining C++ runtime,
 DPMI and system services under #332. Native LLD, broader COFF sections and
 archives, and specialty relocations remain in #331.
 
-## Native LLD C link checkpoint
+## Native LLD DJGPP link checkpoint
 
 LLD accepts the GNU emulation names `i386go32` and `go32` for native DJGPP
 COFF linking. Select an SDK-provided GO32 MZ extender explicitly with
@@ -103,12 +105,33 @@ invoke GNU ld or `stubify`:
   -lgcc -lc -lgcc -o program.exe
 ```
 
-The first native gate linked the pinned SDK CRT, an original Clang-built C
-startup object and the SDK `libgcc`/`libc` archives. The emitted executable was
-recognized as GO32 v2.05 and passed the startup, arguments, environment and
-temporary-file probe under MS-DOS 6.22 with CWSDPMI r5. This checkpoint covers
-the direct C link path; C++ archives, broader COFF section and relocation
-coverage, and Clang driver selection remain open in #331.
+The explicit driver selection uses the same pinned SDK but invokes LLD directly.
+Pass an MZ stub supplied by the SDK licensee; LLD verifies its declared length,
+copies it unchanged, and writes the GO32 COFF body after it. The stub is not
+bundled with LLVM. For C, the driver selects `crt0.o`, `libgcc.a`, `libc.a` and
+the second `libgcc.a` in the DJGPP order. For C++, it also selects
+`libstdc++.a` and `libm.a`. `--ld-path` can name a private or installed LLD.
+Without `-fuse-ld=lld`, the existing GNU SDK link path remains in effect.
+
+```sh
+"$CLANG" --target=i386-pc-msdosdjgpp --gcc-toolchain="$DJGPP_ROOT" \
+  -fuse-ld=lld --ld-path="$LLD" \
+  -Wl,--go32-stub="$GO32_STUB" source.c -o program.exe
+
+"$CLANGXX" --target=i386-pc-msdosdjgpp --gcc-toolchain="$DJGPP_ROOT" \
+  -fuse-ld=lld --ld-path="$LLD" \
+  -Wl,--go32-stub="$GO32_STUB" source.cpp -o program.exe
+```
+
+The C link gate used the pinned SDK CRT and `libgcc`/`libc` archives. Its
+GO32 v2.05 executable passed the startup, arguments, environment and
+temporary-file probe under MS-DOS 6.22 with CWSDPMI r5. The driver regression
+also checks explicit LLD selection, direct linker arguments, C++ runtime order,
+the missing-stub diagnostic, `-nostdlib`, and that the default GNU route is
+unchanged. A C++17 executable linked its original Clang-built main and throwing
+object directly with LLD and passed the same guest probe, including cross-object
+exception unwinding and cleanup. Broader COFF section and relocation coverage
+remains open in #331.
 
 ```sh
 ruby llvm/utils/dos32/reference/run.rb \
