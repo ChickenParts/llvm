@@ -1,0 +1,18 @@
+ninja_required_version = 1.3
+
+runner = llvm/utils/ia16/dos-startup-runtime/run.rb
+
+rule qualify_ia16_dos_startup
+  command = ruby $runner
+  description = QUALIFY IA-16 DOS STARTUP
+  pool = console
+
+rule test_ia16_dos_startup_contract
+  command = ruby llvm/utils/ia16/dos-startup-runtime/test_contract.rb
+  description = TEST IA-16 DOS STARTUP CONTRACT
+  pool = console
+
+build test-ia16-dos-startup-contract: test_ia16_dos_startup_contract llvm/utils/ia16/dos-startup-runtime/test_contract.rb llvm/utils/ia16/dos-startup-runtime/startup_contract.rb llvm/utils/ia16/dos-startup-runtime/exec-parent.asm
+
+build test-ia16-dos-startup: qualify_ia16_dos_startup llvm/utils/ia16/dos-startup-runtime/run.rb llvm/utils/ia16/dos-startup-runtime/probe.c llvm/utils/ia16/dos-startup-runtime/exec-parent.asm llvm/utils/ia16/dos-startup-runtime/startup_contract.rb llvm/utils/ia16/dos-startup-runtime/test_contract.rb
+  restat = 1
