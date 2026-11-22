@@ -78,10 +78,12 @@ for this target until the DJGPP link profile lands. The first guest suite passed
 the reference, both directions of mixed GCC/Clang C calls with relocated data,
 and a Clang-built C `main` with arguments, environment, temporary-file I/O and
 an `atexit` callback. Each executable uses the pinned DJGPP runtime and GNU
-linker on MS-DOS 6.22 with CWSDPMI r5. The C++ exception and child-exit test uses
-the DJGPP C++ compiler. Compile-and-link the Clang C++ runtime and test DPMI and
-system services under #332. Native LLD, broader COFF sections and archives,
-and specialty relocations remain in #331.
+linker on MS-DOS 6.22 with CWSDPMI r5. A fifth guest lane verifies an exception
+thrown by Clang C++ code, a destructor run during unwinding, and a typed
+handler compiled by DJGPP GCC. The executable uses DJGPP's C++ and unwind
+libraries. Qualify the remaining C++ runtime and DPMI and system services
+under #332. Native LLD, broader COFF sections and archives, and specialty
+relocations remain in #331.
 
 ```sh
 ruby llvm/utils/dos32/reference/run.rb \

@@ -12,6 +12,9 @@ static_assert(sizeof(void *) == 4 && sizeof(int) == 4, "DJGPP ILP32");
 #ifdef DOS32_MIXED
 extern "C" int dos32_call();
 #endif
+#ifdef DOS32_CXX_EXCEPTION
+extern "C" void dos32_throw(int Value, int *Result);
+#endif
 
 static void serial(const char *Text) {
   while (*Text) {
@@ -36,6 +39,20 @@ int main(int argc, char **argv) {
 #ifdef DOS32_MIXED
   if (dos32_call() != 43) {
     serial("DOS32REF_FAIL: mixed COFF call or data relocation\r\n");
+    return 1;
+  }
+#endif
+
+#ifdef DOS32_CXX_EXCEPTION
+  int CleanupResult = 0;
+  bool Caught = false;
+  try {
+    dos32_throw(39, &CleanupResult);
+  } catch (int Value) {
+    Caught = Value == 42;
+  }
+  if (!Caught || CleanupResult != 7) {
+    serial("DOS32REF_FAIL: cross-compiler C++ unwinding\r\n");
     return 1;
   }
 #endif

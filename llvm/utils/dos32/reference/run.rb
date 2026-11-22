@@ -13,7 +13,7 @@ options = {}
 usage = 'Usage: run.rb [--clang PATH [--sdk-include DIR]] DJGPP_G++ BOOT_IMAGE CWSDPMI_EXE MSDOS_GUEST_RB OUTPUT'
 OptionParser.new do |parser|
   parser.banner = usage
-  parser.on('--clang PATH', 'Run both GCC/Clang mixed-object link orders') do |path|
+  parser.on('--clang PATH', 'Run GCC/Clang mixed C calls and C++ exceptions') do |path|
     options[:clang] = File.expand_path(path)
   end
   parser.on('--sdk-include DIR', 'Also compile the C startup and libc probe with Clang') do |path|
@@ -45,6 +45,7 @@ clang = options[:clang]
 if clang
   abort "Clang executable missing: #{clang}" unless File.executable?(clang)
   profiles.merge!('clang-caller' => 'mixed.ninja.in', 'clang-callee' => 'mixed.ninja.in')
+  profiles['clang-cxx-exception'] = 'exception.ninja.in'
   profiles['clang-startup'] = 'startup.ninja.in' if options[:sdk_include]
   substitutions['CLANG'] = escape_command.call(clang)
   substitutions['CLANG_DEP'] = escape_ninja_path.call(clang)
@@ -70,6 +71,10 @@ profiles.each do |profile, template|
     files[:source] = File.expand_path('../interop/startup.c', __dir__)
     fields['SOURCE'] = escape_ninja_path.call(files[:source])
     fields['SDK_INCLUDE'] = escape_command.call(options.fetch(:sdk_include))
+  elsif profile == 'clang-cxx-exception'
+    files[:clang] = clang
+    files[:thrower] = File.expand_path('../interop/thrower.cpp', __dir__)
+    fields['THROWER'] = escape_ninja_path.call(files[:thrower])
   end
   graph = File.read(File.join(__dir__, template))
   File.write(File.join(lane, 'build.ninja'),
@@ -78,7 +83,7 @@ profiles.each do |profile, template|
 
   files[:program] = File.join(lane, 'HOSTREF.EXE')
   guest = File.join(lane, 'guest')
-  sources = %i[source caller callee].filter_map { |key| files[key] }
+  sources = %i[source caller callee thrower].filter_map { |key| files[key] }
   source_args = sources.flat_map { |path| ['--source', path] }
   autoexec = 'SET TMP=A:\\nSET TEMP=A:\\n'
   autoexec += 'SET DOS32_TOKEN=BOOT\n' if profile == 'clang-startup'

@@ -1,0 +1,13 @@
+# SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+
+rule host_main
+  command = @COMPILER@ -std=gnu++17 -march=i386 -O2 -Wall -Wextra -Werror -DDOS32_CXX_EXCEPTION -c $in -o $out
+rule clang_cxx
+  command = @CLANG@ --target=i386-pc-msdosdjgpp -x c++ -std=c++17 -march=i386 -O2 -Wall -Wextra -Werror -c $in -o $out
+rule link
+  command = @COMPILER@ -march=i386 -s $in -o $out
+
+build main.o: host_main @SOURCE@ | @COMPILER_DEP@
+build thrower.o: clang_cxx @THROWER@ | @CLANG_DEP@
+build HOSTREF.EXE: link main.o thrower.o | @COMPILER_DEP@
+default HOSTREF.EXE
