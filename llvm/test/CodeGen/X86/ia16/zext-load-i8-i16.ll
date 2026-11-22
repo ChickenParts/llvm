@@ -1,9 +1,9 @@
-; Verify that i8→i16 zero-extending loads on IA-16 (pre-386) emit an
-; explicit `mov ah, 0` to clear the high half of AX after the byte
-; load. The previous expansion of MOVZX16rm8_PSEUDO used `MOV16ri 0`
-; + `INSERT_SUBREG sub_8bit`, which the register coalescer eliminated
-; because it incorrectly treated the byte load as fully redefining the
-; parent 16-bit register. The miscompile produced
+; A byte load compared as an i16 must not read stale AH. The compare may fold
+; to a direct byte memory compare; if the load is widened, AH must be cleared
+; before an operation reads AX. The previous expansion of MOVZX16rm8_PSEUDO
+; used `MOV16ri 0` + `INSERT_SUBREG sub_8bit`, which the register coalescer
+; eliminated because it incorrectly treated the byte load as fully redefining
+; the parent 16-bit register. The miscompile produced
 ;
 ;     mov al, [g_state]   ; AL = byte, AH = caller-leftover
 ;     cmp ax, 1           ; reads stale AH
@@ -27,9 +27,9 @@ define i16 @check() {
 }
 
 ; CHECK-LABEL: check:
-; The load of the byte goes into AL, then AH is zeroed *explicitly*
-; (a fixed-physreg `mov ah, $0`) before any 16-bit operation reads AX.
-; CHECK: movb	g_state, %al
-; CHECK-NEXT: movb	$0, %ah
-; Both CMP and a dead-result SUB set the equality flags from zero-extended AX.
-; CHECK: {{cmpw|subw}}	$1, %ax
+; A folded byte compare avoids AX until the boolean is materialized. For an
+; explicit zero extension, require AH to be cleared before a word operation.
+; CHECK: {{(cmpb[ \t]+\$1, g_state|movb[ \t]+g_state, %al)}}
+; CHECK-NOT: {{(cmpw|subw)}}.*%ax
+; CHECK: movb	$0, %ah
+; CHECK: addw	%ax, %ax

@@ -103,7 +103,8 @@ return:
 ; IA16-NOT:   movb $1
 ; IA16-NOT:   movb $0
 
-; The AND-of-equality case already folds to a word OR reduction.
+; The AND-of-equality case stays on the cost path and folds to a word OR
+; reduction instead of becoming a longer sequence of branches.
 ; IA16-LABEL: and_eq_tree:
 ; IA16:       orw {{.*}}, %ax
 ; IA16-NEXT:  orw {{.*}}, %ax
@@ -112,7 +113,8 @@ return:
 ; IA16-NOT:   orb
 
 ; IA16-LABEL: or_eq_tree_live:
-; IA16:       orb
+; IA16:       orw
+; IA16:       andw $255,
 ; IA16:       callw consume_i1
 ; IA16:       testb
 ; IA16:       jne

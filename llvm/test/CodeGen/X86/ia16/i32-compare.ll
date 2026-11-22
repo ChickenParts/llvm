@@ -1,12 +1,15 @@
 ; RUN: llc -mtriple=ia16-none-elf -mcpu=8086 -O0 < %s | FileCheck %s
 
-; i32 equality — expanded via XOR+OR into i16 operations, then branch-based setcc
+; i32 equality — expanded via XOR+OR, then normalized to an exact 0/1 result.
 define i16 @cmp_eq(i32 %a, i32 %b) #0 {
 ; CHECK-LABEL: cmp_eq:
 ; CHECK: xorw
 ; CHECK: xorw
 ; CHECK: orw
-; CHECK: je
+; CHECK: negw %ax
+; CHECK-NEXT: sbbw %ax, %ax
+; CHECK-NEXT: incw %ax
+; CHECK-NOT: je
 ; CHECK: retw
   %r = icmp eq i32 %a, %b
   %z = zext i1 %r to i16

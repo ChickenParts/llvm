@@ -4091,28 +4091,49 @@ X86TargetLowering::getJumpConditionMergingParams(Instruction::BinaryOps Opc,
       match(Rhs, m_SpecificICmp(ICmpInst::ICMP_EQ, m_Value(), m_Value())))
     return {-1, -1, -1};
 
-  // For IA16, also split nested OR trees of equality comparisons into
-  // branches. The two-operand special case above does not recognize trees
-  // such as (a == 0 || b == 0) || c == 0, so the default cost model keeps the
-  // tree together and materializes each i1 result. Leave shared OR values on
-  // the normal path so their non-branch users still get a computed value.
-  if (Subtarget.isIA16() && Opc == Instruction::Or &&
+  // On 8086 each materialized SETcc needs branches. Keep scalar comparison
+  // conjunctions/disjunctions as branch conditions instead of first building
+  // boolean bytes, including relational leaves and nested logical trees.
+  // Shared logical values stay on the ordinary path for their other users.
+  if (Subtarget.isIA16() &&
+      (Opc == Instruction::Or || Opc == Instruction::And) &&
       !Subtarget.hasCCMP()) {
-    auto IsEqualityOrTree = [&](const auto &Self, const Value *V,
+    auto IsComparisonTree = [&](const auto &Self, const Value *V,
                                 unsigned Depth) -> bool {
       if (Depth >= SelectionDAG::MaxRecursionDepth)
         return false;
       if (const auto *IC = dyn_cast<ICmpInst>(V))
-        return IC->getPredicate() == ICmpInst::ICMP_EQ;
-      const auto *BO = dyn_cast<BinaryOperator>(V);
-      return BO && BO->getOpcode() == Instruction::Or &&
-             BO->getType()->isIntegerTy(1) && BO->hasOneUse() &&
-             Self(Self, BO->getOperand(0), Depth + 1) &&
-             Self(Self, BO->getOperand(1), Depth + 1);
+        return IC->isEquality() ||
+               (IC->getOperand(0)->getType()->isIntegerTy() &&
+                IC->getOperand(0)->getType()->getIntegerBitWidth() <= 16);
+      const Value *A, *B;
+      return V->hasOneUse() &&
+             (match(V, m_LogicalAnd(m_Value(A), m_Value(B))) ||
+              match(V, m_LogicalOr(m_Value(A), m_Value(B)))) &&
+             Self(Self, A, Depth + 1) && Self(Self, B, Depth + 1);
     };
 
-    if (IsEqualityOrTree(IsEqualityOrTree, Lhs, 0) &&
-        IsEqualityOrTree(IsEqualityOrTree, Rhs, 0))
+    auto IsEqualityTree = [&](const auto &Self, const Value *V,
+                              unsigned Depth) -> bool {
+      if (Depth >= SelectionDAG::MaxRecursionDepth)
+        return false;
+      if (const auto *IC = dyn_cast<ICmpInst>(V))
+        return IC->getPredicate() == ICmpInst::ICMP_EQ;
+      const Value *A, *B;
+      return V->hasOneUse() &&
+             (match(V, m_LogicalAnd(m_Value(A), m_Value(B))) ||
+              match(V, m_LogicalOr(m_Value(A), m_Value(B)))) &&
+             Self(Self, A, Depth + 1) && Self(Self, B, Depth + 1);
+    };
+
+    // Keep equality conjunctions on the normal cost path: several can be
+    // folded into an OR-of-differences reduction, which is shorter than a
+    // chain of conditional branches on 8086.
+    bool IsEqualityAnd = Opc == Instruction::And &&
+                         IsEqualityTree(IsEqualityTree, Lhs, 0) &&
+                         IsEqualityTree(IsEqualityTree, Rhs, 0);
+    if (!IsEqualityAnd && IsComparisonTree(IsComparisonTree, Lhs, 0) &&
+        IsComparisonTree(IsComparisonTree, Rhs, 0))
       return {-1, -1, -1};
   }
 
@@ -24262,15 +24283,8 @@ static SDValue EmitTest(SDValue Op, X86::CondCode X86CC, const SDLoc &dl,
 static SDValue EmitCmp(SDValue Op0, SDValue Op1, X86::CondCode X86CC,
                        const SDLoc &dl, SelectionDAG &DAG,
                        const X86Subtarget &Subtarget) {
-  // In 16-bit mode, widen i8 comparisons to i16. On 8086, SI/DI/BP/SP lack
-  // 8-bit sub-registers, so an i8 CMP/TEST can crash if the register
-  // allocator places a value in one of those registers.
-  if (Subtarget.isIA16() && Op0.getSimpleValueType() == MVT::i8) {
-    unsigned ExtOp =
-        isX86CCSigned(X86CC) ? ISD::SIGN_EXTEND : ISD::ZERO_EXTEND;
-    Op0 = DAG.getNode(ExtOp, dl, MVT::i16, Op0);
-    Op1 = DAG.getNode(ExtOp, dl, MVT::i16, Op1);
-  }
+  // IA16's legal byte class is GR8_ABCD_L: byte compares therefore do not
+  // require widening just to avoid SI/DI/BP/SP (which have no byte parts).
 
   if (isNullConstant(Op1))
     return EmitTest(Op0, X86CC, dl, DAG, Subtarget);
@@ -25514,6 +25528,43 @@ SDValue X86TargetLowering::LowerSETCC(SDValue Op, SelectionDAG &DAG) const {
   }
 
   if (Op0.getSimpleValueType().isInteger()) {
+    // Before 386, SETcc is a branch sequence. Carry-based conditions can
+    // instead produce a word mask with SBB and truncate to the byte boolean.
+    if (Subtarget.isIA16() && !Subtarget.hasISA386() &&
+        llvm::none_of(Op->users(), [](const SDNode *User) {
+          return User->getOpcode() == ISD::SELECT ||
+                 User->getOpcode() == ISD::BRCOND;
+        }) &&
+        (Op0.getValueType() == MVT::i8 || Op0.getValueType() == MVT::i16)) {
+      bool IsZeroTest = (CC == ISD::SETEQ || CC == ISD::SETNE) &&
+                        isNullConstant(Op1);
+      if (IsZeroTest || CC == ISD::SETULT || CC == ISD::SETUGE) {
+        SDValue RHS = IsZeroTest
+                          ? DAG.getConstant(1, dl, Op0.getValueType())
+                          : Op1;
+        // NEG sets CF exactly when the input is nonzero. For equality this
+        // avoids comparing against one and then negating the SBB result.
+        SDValue Flags =
+            IsZeroTest && CC == ISD::SETEQ
+                ? DAG.getNode(
+                      X86ISD::SUB, dl,
+                      DAG.getVTList(Op0.getValueType(), MVT::i32),
+                      DAG.getConstant(0, dl, Op0.getValueType()), Op0)
+                      .getValue(1)
+                : DAG.getNode(X86ISD::CMP, dl, MVT::i32, Op0, RHS);
+        SDValue Mask = DAG.getNode(
+            X86ISD::SETCC_CARRY, dl, MVT::i16,
+            DAG.getTargetConstant(X86::COND_B, dl, MVT::i8), Flags);
+        bool UseIncrement = IsZeroTest || CC == ISD::SETUGE;
+        SDValue Result =
+            UseIncrement
+                ? DAG.getNode(ISD::ADD, dl, MVT::i16, Mask,
+                               DAG.getConstant(1, dl, MVT::i16))
+                : DAG.getNode(ISD::SUB, dl, MVT::i16,
+                               DAG.getConstant(0, dl, MVT::i16), Mask);
+        return DAG.getNode(ISD::TRUNCATE, dl, MVT::i8, Result);
+      }
+    }
     // Attempt to canonicalize SGT/UGT -> SGE/UGE compares with constant which
     // reduces the number of EFLAGs bit reads (the GE conditions don't read ZF),
     // this may translate to less uops depending on uarch implementation. The
@@ -26229,13 +26280,6 @@ SDValue X86TargetLowering::LowerSELECT(SDValue Op, SelectionDAG &DAG) const {
   }
 
   if (AddTest) {
-    // In 16-bit mode, if the condition is i8 (e.g. from an i1 promotion),
-    // widen it to i16 before testing. On 8086, SI/DI/BP/SP lack 8-bit
-    // sub-registers, so an i8 TEST/CMP can crash if the register allocator
-    // places the value in one of those registers.
-    if (Subtarget.isIA16() && Cond.getSimpleValueType() == MVT::i8)
-      Cond = DAG.getNode(ISD::ZERO_EXTEND, DL, MVT::i16, Cond);
-
     CC = DAG.getTargetConstant(X86::COND_NE, DL, MVT::i8);
     Cond = EmitTest(Cond, X86::COND_NE, DL, DAG, Subtarget);
   }
@@ -26854,14 +26898,6 @@ SDValue X86TargetLowering::LowerConditionalBranch(SDValue Op,
     Cond = Cond.getOperand(0);
 
   EVT CondVT = Cond.getValueType();
-
-  // In 16-bit mode, widen i8 conditions to i16 to avoid requiring sub_8bit
-  // extraction. On 8086, SI/DI/BP/SP lack 8-bit sub-registers, so an i8
-  // TEST/CMP can crash if the register allocator places the value there.
-  if (Subtarget.isIA16() && CondVT == MVT::i8) {
-    Cond = DAG.getNode(ISD::ZERO_EXTEND, dl, MVT::i16, Cond);
-    CondVT = MVT::i16;
-  }
 
   // Add an AND with 1 if we don't already have one.
   if (!(Cond.getOpcode() == ISD::AND && isOneConstant(Cond.getOperand(1))))
@@ -37349,7 +37385,7 @@ MVT X86TargetLowering::getPreferredSwitchConditionType(LLVMContext &Context,
   // IA-16 has no legal i32 register class. Keeping switch conditions in i16
   // avoids manufacturing an illegal type only to split it again.
   if (Subtarget.isIA16())
-    return MVT::i16;
+    return ConditionVT == MVT::i8 ? MVT::i8 : MVT::i16;
   // Avoid 8 and 16 bit types because they increase the chance for unnecessary
   // zero-extensions.
   if (ConditionVT.getSizeInBits() < 32)
@@ -54030,6 +54066,65 @@ static SDValue combineAndOrForCcmpCtest(SDNode *N, SelectionDAG &DAG,
   return DAG.getNode(X86ISD::SETCC, DL, MVT::i8, {CC1N, CCMP});
 }
 
+// A pre-386 SETcc is itself a branch diamond. For a logical tree whose leaves
+// are comparisons, select the final boolean through chained CMOV pseudos
+// instead of materializing every leaf and AND/ORing the intermediate bytes.
+static SDValue combineIA16ComparisonTree(SDNode *N, SelectionDAG &DAG,
+                                         const X86Subtarget &Subtarget) {
+  SDValue Root(N, 0);
+  if (!Subtarget.isIA16() || Subtarget.hasISA386() ||
+      Root.getValueType() != MVT::i8)
+    return SDValue();
+  auto IsTree = [&](const auto &Self, SDValue V, unsigned Depth) -> bool {
+    if (Depth > 8)
+      return false;
+    if (V.getOpcode() == ISD::SETCC)
+      return V.getOperand(0).getValueType() == MVT::i8 ||
+             V.getOperand(0).getValueType() == MVT::i16;
+    if (V.getOpcode() == X86ISD::SETCC) {
+      SDValue Flags = V.getOperand(1);
+      return Flags.getNumOperands() &&
+             (Flags.getOperand(0).getValueType() == MVT::i8 ||
+              Flags.getOperand(0).getValueType() == MVT::i16);
+    }
+    return (V.getOpcode() == ISD::AND || V.getOpcode() == ISD::OR) &&
+           V.hasOneUse() && Self(Self, V.getOperand(0), Depth + 1) &&
+           Self(Self, V.getOperand(1), Depth + 1);
+  };
+  if (!IsTree(IsTree, Root, 0))
+    return SDValue();
+
+  auto SelectTree = [&](const auto &Self, SDValue V, SDValue TrueValue,
+                         SDValue FalseValue) -> SDValue {
+    if (V.getOpcode() == ISD::AND) {
+      SDValue Right = Self(Self, V.getOperand(1), TrueValue, FalseValue);
+      return Self(Self, V.getOperand(0), Right, FalseValue);
+    }
+    if (V.getOpcode() == ISD::OR) {
+      SDValue Right = Self(Self, V.getOperand(1), TrueValue, FalseValue);
+      return Self(Self, V.getOperand(0), TrueValue, Right);
+    }
+    SDLoc DL(V);
+    SDValue CC, Flags;
+    if (V.getOpcode() == X86ISD::SETCC) {
+      CC = V.getOperand(0);
+      Flags = V.getOperand(1);
+    } else {
+      SDValue LHS = V.getOperand(0), RHS = V.getOperand(1);
+      auto Predicate = cast<CondCodeSDNode>(V.getOperand(2))->get();
+      X86::CondCode X86CC =
+          TranslateX86CC(Predicate, DL, false, LHS, RHS, DAG);
+      CC = DAG.getTargetConstant(X86CC, DL, MVT::i8);
+      Flags = EmitCmp(LHS, RHS, X86CC, DL, DAG, Subtarget);
+    }
+    return DAG.getNode(X86ISD::CMOV, DL, MVT::i8, FalseValue, TrueValue,
+                        CC, Flags);
+  };
+  SDLoc DL(N);
+  return SelectTree(SelectTree, Root, DAG.getConstant(1, DL, MVT::i8),
+                     DAG.getConstant(0, DL, MVT::i8));
+}
+
 static SDValue combineAnd(SDNode *N, SelectionDAG &DAG,
                           TargetLowering::DAGCombinerInfo &DCI,
                           const X86Subtarget &Subtarget) {
@@ -54040,6 +54135,10 @@ static SDValue combineAnd(SDNode *N, SelectionDAG &DAG,
   EVT VT = N->getValueType(0);
   SDLoc dl(N);
   const TargetLowering &TLI = DAG.getTargetLoweringInfo();
+
+  if (!DCI.isBeforeLegalize() && DCI.isBeforeLegalizeOps())
+    if (SDValue Result = combineIA16ComparisonTree(N, DAG, Subtarget))
+      return Result;
 
   // If this is SSE1 only convert to FAND to avoid scalarization.
   if (Subtarget.hasSSE1() && !Subtarget.hasSSE2() && VT == MVT::v4i32) {
@@ -54923,6 +55022,10 @@ static SDValue combineOr(SDNode *N, SelectionDAG &DAG,
   EVT VT = N->getValueType(0);
   SDLoc dl(N);
   const TargetLowering &TLI = DAG.getTargetLoweringInfo();
+
+  if (!DCI.isBeforeLegalize() && DCI.isBeforeLegalizeOps())
+    if (SDValue Result = combineIA16ComparisonTree(N, DAG, Subtarget))
+      return Result;
 
   // If this is SSE1 only convert to FOR to avoid scalarization.
   if (Subtarget.hasSSE1() && !Subtarget.hasSSE2() && VT == MVT::v4i32) {

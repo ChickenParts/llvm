@@ -28,9 +28,10 @@
 ; `'Z'` (0x5A) MCBs and lost the free-block tail of the chain.
 ;
 ; The boolean may be allocated directly in AL, eliminating the byte COPY.
-; Check that AL receives the comparison result, AH is cleared, and the shift
-; uses that boolean rather than the original input. The shift count must use
-; CL on the 8086, which cannot encode an immediate multi-bit shift.
+; Keep the input in any legal byte register, clear AH before shifting the
+; boolean in AX, then reuse the input for the second comparison. The shift
+; count must use CL on the 8086, which cannot encode an immediate multi-bit
+; shift.
 
 ; RUN: llc -mtriple=ia16-pc-msdos -mcpu=8086 -O2 < %s | FileCheck %s
 
@@ -43,10 +44,8 @@ define i16 @classify(i8 noundef zeroext %0) {
 }
 
 ; CHECK-LABEL: classify:
-; CHECK: movb 4(%bp), %al
-; CHECK-NEXT: movb $0, %ah
-; CHECK-NEXT: movw %ax, %dx
-; CHECK-NEXT: cmpw $90, %ax
+; CHECK: movb 4(%bp), [[INPUT:%[abcd][lh]]]
+; CHECK-NEXT: cmpb $90, [[INPUT]]
 ; CHECK-NEXT: movb $1, %al
 ; CHECK-NEXT: jne [[BOOL_END:.LBB[0-9_]+]]
 ; CHECK: movb $0, %al
@@ -54,7 +53,7 @@ define i16 @classify(i8 noundef zeroext %0) {
 ; CHECK-NEXT: movb $0, %ah
 ; CHECK: movb $2, %cl
 ; CHECK-NEXT: shlw %cl, %ax
-; CHECK-NEXT: cmpw $77, %dx
+; CHECK: cmpb $77, [[INPUT]]
 ; CHECK-NEXT: jne [[END:.LBB[0-9_]+]]
 ; CHECK: xorw %ax, %ax
 ; CHECK-NEXT: [[END]]:
