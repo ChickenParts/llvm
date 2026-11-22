@@ -881,7 +881,7 @@ std::optional<unsigned> Module::getStackProtectorGuardValueWidth() const {
 
 void Module::setStackProtectorGuardValueWidth(unsigned Width) {
   addModuleFlag(ModFlagBehavior::Error, "stack-protector-guard-value-width",
-                Width);
+                static_cast<uint32_t>(Width));
 }
 
 unsigned Module::getOverrideStackAlignment() const {
@@ -899,7 +899,8 @@ unsigned Module::getMaxTLSAlignment() const {
 }
 
 void Module::setOverrideStackAlignment(unsigned Align) {
-  addModuleFlag(ModFlagBehavior::Error, "override-stack-alignment", Align);
+  addModuleFlag(ModFlagBehavior::Error, "override-stack-alignment",
+                static_cast<uint32_t>(Align));
 }
 
 static void addSDKVersionMD(const VersionTuple &V, Module &M, StringRef Name) {
