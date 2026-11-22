@@ -17,13 +17,13 @@
 #include "llvm/ADT/StringMap.h"
 #include "llvm/Support/JSON.h"
 #include "llvm/Support/Path.h"
+#include "llvm/Support/Mutex.h"
 #include "llvm/Support/Process.h"
 #include "llvm/Support/Threading.h"
 #include <algorithm>
 #include <cassert>
 #include <chrono>
 #include <memory>
-#include <mutex>
 #include <string>
 #include <vector>
 
@@ -40,7 +40,7 @@ using std::chrono::time_point;
 using std::chrono::time_point_cast;
 
 struct TimeTraceProfilerInstances {
-  std::mutex Lock;
+  sys::Mutex Lock;
   std::vector<TimeTraceProfiler *> List;
 };
 
@@ -215,7 +215,7 @@ struct llvm::TimeTraceProfiler {
   void write(raw_pwrite_stream &OS) {
     // Acquire Mutex as reading ThreadTimeTraceProfilerInstances.
     auto &Instances = getTimeTraceProfilerInstances();
-    std::lock_guard<std::mutex> Lock(Instances.Lock);
+    sys::ScopedLock Lock(Instances.Lock);
     assert(Stack.empty() &&
            "All profiler sections should be ended when calling write");
     assert(llvm::all_of(Instances.List,
@@ -407,7 +407,7 @@ void llvm::timeTraceProfilerCleanup() {
   TimeTraceProfilerInstance = nullptr;
 
   auto &Instances = getTimeTraceProfilerInstances();
-  std::lock_guard<std::mutex> Lock(Instances.Lock);
+  sys::ScopedLock Lock(Instances.Lock);
   for (auto *TTP : Instances.List)
     delete TTP;
   Instances.List.clear();
@@ -417,7 +417,7 @@ void llvm::timeTraceProfilerCleanup() {
 // This doesn't remove the instance, just moves the pointer to global vector.
 void llvm::timeTraceProfilerFinishThread() {
   auto &Instances = getTimeTraceProfilerInstances();
-  std::lock_guard<std::mutex> Lock(Instances.Lock);
+  sys::ScopedLock Lock(Instances.Lock);
   Instances.List.push_back(TimeTraceProfilerInstance);
   TimeTraceProfilerInstance = nullptr;
 }

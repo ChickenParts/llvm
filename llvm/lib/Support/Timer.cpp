@@ -24,6 +24,7 @@
 #include "llvm/Support/Mutex.h"
 #include "llvm/Support/Process.h"
 #include "llvm/Support/Signposts.h"
+#include "llvm/Support/Threading.h"
 #include "llvm/Support/raw_ostream.h"
 #include <limits>
 #include <optional>
@@ -538,12 +539,11 @@ public:
   // Order of these members and initialization below is important. For example
   // the defaultTimerGroup uses the timerLock. Most of these also depend on the
   // options above.
-  std::once_flag InitDeferredFlag;
+  once_flag InitDeferredFlag;
   std::optional<Name2PairMap> NamedGroupedTimersPtr;
 
   TimerGlobals &initDeferred() {
-    std::call_once(InitDeferredFlag,
-                   [this]() { NamedGroupedTimersPtr.emplace(); });
+    call_once(InitDeferredFlag, [this]() { NamedGroupedTimersPtr.emplace(); });
     return *this;
   }
 };

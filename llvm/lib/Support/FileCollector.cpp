@@ -19,7 +19,7 @@ FileCollectorBase::FileCollectorBase() = default;
 FileCollectorBase::~FileCollectorBase() = default;
 
 void FileCollectorBase::addFile(const Twine &File) {
-  std::lock_guard<std::mutex> lock(Mutex);
+  sys::ScopedLock lock(Mutex);
   std::string FileStr = File.str();
   if (markAsSeen(FileStr))
     addFileImpl(FileStr);
@@ -181,7 +181,7 @@ std::error_code FileCollector::copyFiles(bool StopOnError) {
     return Err;
   }
 
-  std::lock_guard<std::mutex> lock(Mutex);
+  sys::ScopedLock lock(Mutex);
 
   for (auto &entry : VFSWriter.getMappings()) {
     // Get the status of the original file/directory.
@@ -236,7 +236,7 @@ std::error_code FileCollector::copyFiles(bool StopOnError) {
 }
 
 std::error_code FileCollector::writeMapping(StringRef MappingFile) {
-  std::lock_guard<std::mutex> lock(Mutex);
+  sys::ScopedLock lock(Mutex);
 
   VFSWriter.setOverlayDir(OverlayRoot);
   VFSWriter.setCaseSensitivity(isCaseSensitivePath(OverlayRoot));

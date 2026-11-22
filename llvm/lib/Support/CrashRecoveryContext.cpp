@@ -10,10 +10,10 @@
 #include "llvm/Config/llvm-config.h"
 #include "llvm/Support/ErrorHandling.h"
 #include "llvm/Support/ExitCodes.h"
+#include "llvm/Support/Mutex.h"
 #include "llvm/Support/Signals.h"
 #include "llvm/Support/thread.h"
 #include <cassert>
-#include <mutex>
 #include <setjmp.h>
 #ifdef __APPLE__
 #include <sys/resource.h>
@@ -84,8 +84,8 @@ public:
   }
 };
 
-std::mutex &getCrashRecoveryContextMutex() {
-  static std::mutex CrashRecoveryContextMutex;
+sys::Mutex &getCrashRecoveryContextMutex() {
+  static sys::Mutex CrashRecoveryContextMutex;
   return CrashRecoveryContextMutex;
 }
 
@@ -142,7 +142,7 @@ CrashRecoveryContext *CrashRecoveryContext::GetCurrent() {
 }
 
 void CrashRecoveryContext::Enable(bool NeedsPOSIXUtilitySignalHandling) {
-  std::lock_guard<std::mutex> L(getCrashRecoveryContextMutex());
+  sys::ScopedLock L(getCrashRecoveryContextMutex());
   // FIXME: Shouldn't this be a refcount or something?
   if (gCrashRecoveryEnabled)
     return;
@@ -151,7 +151,7 @@ void CrashRecoveryContext::Enable(bool NeedsPOSIXUtilitySignalHandling) {
 }
 
 void CrashRecoveryContext::Disable() {
-  std::lock_guard<std::mutex> L(getCrashRecoveryContextMutex());
+  sys::ScopedLock L(getCrashRecoveryContextMutex());
   if (!gCrashRecoveryEnabled)
     return;
   gCrashRecoveryEnabled = false;
@@ -351,7 +351,15 @@ static void uninstallExceptionOrSignalHandlers() {
 #include <signal.h>
 
 static const int Signals[] =
-    { SIGABRT, SIGBUS, SIGFPE, SIGILL, SIGSEGV, SIGTRAP };
+    { SIGABRT,
+#ifdef SIGBUS
+      SIGBUS,
+#endif
+      SIGFPE, SIGILL, SIGSEGV,
+#ifdef SIGTRAP
+      SIGTRAP,
+#endif
+    };
 static const unsigned NumSignals = std::size(Signals);
 static struct sigaction PrevActions[NumSignals];
 

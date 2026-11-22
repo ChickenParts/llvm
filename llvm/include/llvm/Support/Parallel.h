@@ -18,9 +18,11 @@
 
 #include <algorithm>
 #include <atomic>
-#include <condition_variable>
 #include <functional>
+#if LLVM_ENABLE_THREADS
+#include <condition_variable>
 #include <mutex>
+#endif
 
 namespace llvm {
 
@@ -40,8 +42,10 @@ inline size_t getThreadCount() { return 1; }
 namespace detail {
 class Latch {
   std::atomic<uint32_t> Count;
+#if LLVM_ENABLE_THREADS
   mutable std::mutex Mutex;
   mutable std::condition_variable Cond;
+#endif
 
 public:
   explicit Latch(uint32_t Count = 0) : Count(Count) {}
@@ -49,20 +53,29 @@ public:
 
   void inc() { Count.fetch_add(1, std::memory_order_relaxed); }
 
-  // dec() must hold Mutex so that sync() cannot observe Count==0 and
-  // destroy the Latch while dec() is still running.
+  // In threaded builds, dec() must hold Mutex so sync() cannot observe
+  // Count==0 and destroy the Latch while dec() is still running.
   void dec() {
+#if LLVM_ENABLE_THREADS
     std::lock_guard<std::mutex> lock(Mutex);
+#endif
     // fetch_sub returns the previous value; == 1 means Count is now 0.
-    if (Count.fetch_sub(1, std::memory_order_acq_rel) == 1)
+    if (Count.fetch_sub(1, std::memory_order_acq_rel) == 1) {
+#if LLVM_ENABLE_THREADS
       Cond.notify_all();
+#endif
+    }
   }
 
   uint32_t getCount() const { return Count.load(std::memory_order_acquire); }
 
   void sync() const {
+#if LLVM_ENABLE_THREADS
     std::unique_lock<std::mutex> lock(Mutex);
     Cond.wait(lock, [&] { return Count.load(std::memory_order_relaxed) == 0; });
+#else
+    assert(Count.load(std::memory_order_relaxed) == 0);
+#endif
   }
 };
 } // namespace detail

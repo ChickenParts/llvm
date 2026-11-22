@@ -20,10 +20,10 @@
 #include "llvm/ADT/StringExtras.h"
 #include "llvm/ADT/StringMap.h"
 #include "llvm/Support/HashBuilder.h"
+#include "llvm/Support/Mutex.h"
 #include "llvm/Support/VirtualOutputBackend.h"
 #include "llvm/Support/VirtualOutputConfig.h"
 #include "llvm/Support/raw_ostream.h"
-#include <mutex>
 
 namespace llvm::vfs {
 
@@ -63,7 +63,7 @@ template <typename HasherT> class HashingOutputBackend : public OutputBackend {
 private:
   friend class HashingOutputFile<HasherT>;
   void addOutputFile(StringRef Path, StringRef Hash) {
-    std::lock_guard<std::mutex> Lock(OutputHashLock);
+    sys::ScopedLock Lock(OutputHashLock);
     OutputHashes[Path] = Hash.str();
   }
 
@@ -95,7 +95,7 @@ public:
   }
 
 private:
-  std::mutex OutputHashLock;
+  sys::Mutex OutputHashLock;
   StringMap<std::string> OutputHashes;
 };
 

@@ -101,7 +101,7 @@ typedef uint_t uint;
 #endif
 
 #if defined(__NetBSD__) || defined(__DragonFly__) || defined(__GNU__) ||       \
-    defined(__MVS__)
+    defined(__MVS__) || defined(__DJGPP__)
 #define STATVFS_F_FLAG(vfs) (vfs).f_flag
 #else
 #define STATVFS_F_FLAG(vfs) (vfs).f_flags
@@ -326,6 +326,18 @@ std::string getMainExecutable(const char *argv0, void *MainAddr) {
       return std::string(real_path);
     break; // Found entry, but realpath failed.
   }
+#elif defined(__DJGPP__)
+  // DJGPP's startup code resolves argv[0] through PATH and supplies an
+  // absolute executable path. It does not provide dladdr, even when its DXE
+  // loader makes dlopen available.
+  const char *Executable = argv0;
+  if (!Executable && __crt0_argc > 0)
+    Executable = __crt0_argv[0];
+  if (Executable) {
+    char exe_path[PATH_MAX];
+    if (realpath(Executable, exe_path))
+      return exe_path;
+  }
 #elif defined(HAVE_DLOPEN)
   // Use dladdr to get executable path if available.
   Dl_info DLInfo;
@@ -513,7 +525,7 @@ static bool is_local_impl(struct STATVFS &Vfs) {
   default:
     return true;
   }
-#elif defined(__CYGWIN__)
+#elif defined(__CYGWIN__) || defined(__DJGPP__)
   // Cygwin doesn't expose this information; would need to use Win32 API.
   return false;
 #elif defined(__Fuchsia__)
@@ -691,7 +703,9 @@ static void expandTildeExpr(SmallVectorImpl<char> &Path) {
   PathStr = PathStr.drop_front();
   StringRef Expr =
       PathStr.take_until([](char c) { return path::is_separator(c); });
+#if !defined(__DJGPP__)
   StringRef Remainder = PathStr.substr(Expr.size() + 1);
+#endif
   SmallString<128> Storage;
   if (Expr.empty()) {
     // This is just ~/..., resolve it to the current user's home dir.
@@ -706,8 +720,9 @@ static void expandTildeExpr(SmallVectorImpl<char> &Path) {
     return;
   }
 
-  // This is a string of the form ~username/, look up this user's entry in the
-  // password database.
+  // DJGPP has no reentrant password-database lookup. Keep ~user paths
+  // unchanged on that host.
+#if !defined(__DJGPP__)
   std::unique_ptr<char[]> Buf;
   long BufSize = sysconf(_SC_GETPW_R_SIZE_MAX);
   if (BufSize <= 0)
@@ -727,6 +742,7 @@ static void expandTildeExpr(SmallVectorImpl<char> &Path) {
   Path.clear();
   Path.append(Entry->pw_dir, Entry->pw_dir + strlen(Entry->pw_dir));
   llvm::sys::path::append(Path, Storage);
+#endif
 }
 
 void expand_tilde(const Twine &path, SmallVectorImpl<char> &dest) {
@@ -749,8 +765,10 @@ static file_type typeForMode(mode_t Mode) {
     return file_type::character_file;
   else if (S_ISFIFO(Mode))
     return file_type::fifo_file;
+#if defined(S_ISSOCK)
   else if (S_ISSOCK(Mode))
     return file_type::socket_file;
+#endif
   else if (S_ISLNK(Mode))
     return file_type::symlink_file;
   return file_type::type_unknown;
@@ -858,6 +876,8 @@ std::error_code setLastAccessAndModificationTime(int FD, TimePoint<> AccessTime,
   if (::__fchattr(FD, &Attr, sizeof(Attr)) != 0)
     return errnoAsErrorCode();
   return std::error_code();
+#elif defined(__DJGPP__)
+  return make_error_code(errc::function_not_supported);
 #else
 #warning Missing futimes() and futimens()
   return make_error_code(errc::function_not_supported);
@@ -868,6 +888,7 @@ std::error_code mapped_file_region::init(int FD, uint64_t Offset, mapmode Mode,
                                          const char *Name) {
   assert(Size != 0);
 
+#if defined(HAVE_SYS_MMAN_H)
   int flags = (Mode == readwrite) ? MAP_SHARED : MAP_PRIVATE;
   int prot = (Mode == readonly) ? PROT_READ : (PROT_READ | PROT_WRITE);
 #if defined(MAP_NORESERVE)
@@ -897,6 +918,13 @@ std::error_code mapped_file_region::init(int FD, uint64_t Offset, mapmode Mode,
   if (Mapping == MAP_FAILED)
     return errnoAsErrorCode();
   return std::error_code();
+#else
+  (void)FD;
+  (void)Offset;
+  (void)Mode;
+  (void)Name;
+  return make_error_code(errc::function_not_supported);
+#endif
 }
 
 mapped_file_region::mapped_file_region(int fd, mapmode mode, size_t length,
@@ -912,18 +940,25 @@ mapped_file_region::mapped_file_region(int fd, mapmode mode, size_t length,
 }
 
 void mapped_file_region::unmapImpl() {
+#if defined(HAVE_SYS_MMAN_H)
   if (Mapping)
     ::munmap(Mapping, Size);
+#endif
 }
 
 std::error_code mapped_file_region::sync() const {
+#if defined(HAVE_SYS_MMAN_H)
   if (int Res = sys::RetryAfterSignal(-1, ::msync, Mapping, Size, MS_SYNC))
     return std::error_code(Res, std::generic_category());
   return std::error_code();
+#else
+  return make_error_code(errc::function_not_supported);
+#endif
 }
 
 void mapped_file_region::dontNeedImpl() {
   assert(Mode == mapped_file_region::readonly);
+#if defined(HAVE_SYS_MMAN_H)
   if (!Mapping)
     return;
 #if defined(__MVS__) || defined(_AIX)
@@ -933,10 +968,12 @@ void mapped_file_region::dontNeedImpl() {
 #else
   ::madvise(Mapping, Size, MADV_DONTNEED);
 #endif
+#endif
 }
 
 void mapped_file_region::willNeedImpl() {
   assert(Mode == mapped_file_region::readonly);
+#if defined(HAVE_SYS_MMAN_H)
   if (!Mapping)
     return;
 #if defined(__MVS__) || defined(_AIX)
@@ -946,10 +983,12 @@ void mapped_file_region::willNeedImpl() {
 #else
   ::madvise(Mapping, Size, MADV_WILLNEED);
 #endif
+#endif
 }
 
 void mapped_file_region::randomAccessImpl() {
   assert(Mode == mapped_file_region::readonly);
+#if defined(HAVE_SYS_MMAN_H)
   if (!Mapping)
     return;
 #if defined(__MVS__) || defined(_AIX)
@@ -958,6 +997,7 @@ void mapped_file_region::randomAccessImpl() {
   ::posix_madvise(Mapping, Size, POSIX_MADV_RANDOM);
 #else
   ::madvise(Mapping, Size, MADV_RANDOM);
+#endif
 #endif
 }
 
@@ -1493,8 +1533,9 @@ std::error_code changeFileOwnership(int FD, uint32_t Owner, uint32_t Group) {
 namespace path {
 
 bool home_directory(SmallVectorImpl<char> &result) {
-  std::unique_ptr<char[]> Buf;
   char *RequestedDir = getenv("HOME");
+#if !defined(__DJGPP__)
+  std::unique_ptr<char[]> Buf;
   if (!RequestedDir) {
     long BufSize = sysconf(_SC_GETPW_R_SIZE_MAX);
     if (BufSize <= 0)
@@ -1506,6 +1547,7 @@ bool home_directory(SmallVectorImpl<char> &result) {
     if (pw && pw->pw_dir)
       RequestedDir = pw->pw_dir;
   }
+#endif
   if (!RequestedDir)
     return false;
 

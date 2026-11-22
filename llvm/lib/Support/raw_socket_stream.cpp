@@ -17,9 +17,12 @@
 #include "llvm/Support/FileSystem.h"
 
 #include <atomic>
-#include <fcntl.h>
 #include <functional>
 
+#if defined(__DJGPP__)
+#include <unistd.h>
+#else
+#include <fcntl.h>
 #ifndef _WIN32
 #include <poll.h>
 #include <sys/socket.h>
@@ -34,12 +37,75 @@
 // clang-format on
 #include <io.h>
 #endif // _WIN32
+#endif
 
 #if defined(HAVE_UNISTD_H)
 #include <unistd.h>
 #endif
 
 using namespace llvm;
+
+#if defined(__DJGPP__)
+
+// DJGPP has no poll(2) or AF_UNIX sockets. Keep the public API linkable and
+// report that these socket operations are unavailable on this host.
+ListeningSocket::ListeningSocket(int SocketFD, StringRef SocketPath,
+                                 int PipeFD[2])
+    : FD(SocketFD), SocketPath(SocketPath), PipeFD{PipeFD[0], PipeFD[1]} {}
+
+ListeningSocket::ListeningSocket(ListeningSocket &&LS)
+    : FD(LS.FD.load()), SocketPath(std::move(LS.SocketPath)),
+      PipeFD{LS.PipeFD[0], LS.PipeFD[1]} {
+  LS.FD = -1;
+  LS.PipeFD[0] = -1;
+  LS.PipeFD[1] = -1;
+}
+
+Expected<ListeningSocket> ListeningSocket::createUnix(StringRef, int) {
+  return make_error<StringError>(
+      std::make_error_code(std::errc::operation_not_supported),
+      "UNIX domain sockets are unavailable on DJGPP");
+}
+
+Expected<std::unique_ptr<raw_socket_stream>>
+ListeningSocket::accept(const std::chrono::milliseconds &) {
+  return make_error<StringError>(
+      std::make_error_code(std::errc::operation_not_supported),
+      "UNIX domain sockets are unavailable on DJGPP");
+}
+
+void ListeningSocket::shutdown() {
+  int OldFD = FD.exchange(-1);
+  if (OldFD >= 0)
+    ::close(OldFD);
+}
+
+ListeningSocket::~ListeningSocket() {
+  shutdown();
+  if (PipeFD[0] >= 0)
+    ::close(PipeFD[0]);
+  if (PipeFD[1] >= 0)
+    ::close(PipeFD[1]);
+}
+
+raw_socket_stream::raw_socket_stream(int SocketFD)
+    : raw_fd_stream(SocketFD, true) {}
+
+raw_socket_stream::~raw_socket_stream() = default;
+
+Expected<std::unique_ptr<raw_socket_stream>>
+raw_socket_stream::createConnectedUnix(StringRef) {
+  return make_error<StringError>(
+      std::make_error_code(std::errc::operation_not_supported),
+      "UNIX domain sockets are unavailable on DJGPP");
+}
+
+ssize_t raw_socket_stream::read(char *Ptr, size_t Size,
+                                const std::chrono::milliseconds &) {
+  return raw_fd_stream::read(Ptr, Size);
+}
+
+#else
 
 #ifdef _WIN32
 WSABalancer::WSABalancer() {
@@ -370,3 +436,5 @@ ssize_t raw_socket_stream::read(char *Ptr, size_t Size,
   }
   return raw_fd_stream::read(Ptr, Size);
 }
+
+#endif // __DJGPP__

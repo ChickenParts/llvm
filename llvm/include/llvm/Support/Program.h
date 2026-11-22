@@ -31,6 +31,8 @@ namespace sys {
 // a colon on Unix or a semicolon on Windows.
 #if defined(LLVM_ON_UNIX)
 const char EnvPathSeparator = ':';
+#elif defined(__DJGPP__)
+const char EnvPathSeparator = ';';
 #elif defined(_WIN32)
 const char EnvPathSeparator = ';';
 #endif
@@ -38,6 +40,9 @@ const char EnvPathSeparator = ';';
 #if defined(_WIN32)
 typedef unsigned long procid_t; // Must match the type of DWORD on Windows.
 typedef void *process_t;        // Must match the type of HANDLE on Windows.
+#elif defined(__DJGPP__)
+using procid_t = int32_t;
+using process_t = procid_t;
 #else
 using procid_t = ::pid_t;
 using process_t = procid_t;

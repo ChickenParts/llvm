@@ -39,7 +39,7 @@ constexpr bool is_style_posix(Style S) {
     return true;
   if (S != Style::native)
     return false;
-#if defined(_WIN32)
+#if defined(_WIN32) || defined(__DJGPP__)
   return false;
 #else
   return true;

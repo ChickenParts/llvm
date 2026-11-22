@@ -140,6 +140,14 @@ protected:
   uid_t fs_st_uid = 0;
   gid_t fs_st_gid = 0;
   off_t fs_st_size = 0;
+  #elif defined(__DJGPP__)
+  time_t fs_st_atime = 0;
+  time_t fs_st_mtime = 0;
+  uint32_t fs_st_atime_nsec = 0;
+  uint32_t fs_st_mtime_nsec = 0;
+  int32_t fs_st_uid = 0;
+  int32_t fs_st_gid = 0;
+  int32_t fs_st_size = 0;
   #elif defined (_WIN32)
   uint32_t LastAccessedTimeHigh = 0;
   uint32_t LastAccessedTimeLow = 0;
@@ -160,6 +168,14 @@ public:
   basic_file_status(file_type Type, perms Perms, time_t ATime,
                     uint32_t ATimeNSec, time_t MTime, uint32_t MTimeNSec,
                     uid_t UID, gid_t GID, off_t Size)
+      : fs_st_atime(ATime), fs_st_mtime(MTime),
+        fs_st_atime_nsec(ATimeNSec), fs_st_mtime_nsec(MTimeNSec),
+        fs_st_uid(UID), fs_st_gid(GID),
+        fs_st_size(Size), Type(Type), Perms(Perms) {}
+  #elif defined(__DJGPP__)
+  basic_file_status(file_type Type, perms Perms, time_t ATime,
+                    uint32_t ATimeNSec, time_t MTime, uint32_t MTimeNSec,
+                    int32_t UID, int32_t GID, int32_t Size)
       : fs_st_atime(ATime), fs_st_mtime(MTime),
         fs_st_atime_nsec(ATimeNSec), fs_st_mtime_nsec(MTimeNSec),
         fs_st_uid(UID), fs_st_gid(GID),
@@ -195,7 +211,7 @@ public:
   /// same machine.
   LLVM_ABI TimePoint<> getLastModificationTime() const;
 
-#if defined(LLVM_ON_UNIX)
+#if defined(LLVM_ON_UNIX) || defined(__DJGPP__)
   uint32_t getUser() const { return fs_st_uid; }
   uint32_t getGroup() const { return fs_st_gid; }
   uint64_t getSize() const { return fs_st_size; }
@@ -226,6 +242,10 @@ class file_status : public basic_file_status {
   dev_t fs_st_dev = 0;
   nlink_t fs_st_nlinks = 0;
   ino_t fs_st_ino = 0;
+#elif defined(__DJGPP__)
+  int32_t fs_st_dev = 0;
+  int32_t fs_st_nlinks = 0;
+  int32_t fs_st_ino = 0;
 #elif defined(_WIN32)
   uint32_t NumLinks = 0;
   uint32_t VolumeSerialNumber = 0;
@@ -242,6 +262,14 @@ public:
               time_t ATime, uint32_t ATimeNSec,
               time_t MTime, uint32_t MTimeNSec,
               uid_t UID, gid_t GID, off_t Size)
+      : basic_file_status(Type, Perms, ATime, ATimeNSec, MTime, MTimeNSec,
+                          UID, GID, Size),
+        fs_st_dev(Dev), fs_st_nlinks(Links), fs_st_ino(Ino) {}
+  #elif defined(__DJGPP__)
+  file_status(file_type Type, perms Perms, int32_t Dev, int32_t Links,
+              int32_t Ino, time_t ATime, uint32_t ATimeNSec,
+              time_t MTime, uint32_t MTimeNSec,
+              int32_t UID, int32_t GID, int32_t Size)
       : basic_file_status(Type, Perms, ATime, ATimeNSec, MTime, MTimeNSec,
                           UID, GID, Size),
         fs_st_dev(Dev), fs_st_nlinks(Links), fs_st_ino(Ino) {}

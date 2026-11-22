@@ -9,10 +9,10 @@
 #include "llvm/Support/Jobserver.h"
 #include "llvm/ADT/StringExtras.h"
 #include "llvm/Support/Error.h"
+#include "llvm/Support/Threading.h"
 
 #include <atomic>
 #include <memory>
-#include <mutex>
 #include <new>
 
 #define DEBUG_TYPE "jobserver"
@@ -133,7 +133,7 @@ Expected<JobserverConfig> parseNativeMakeFlags(StringRef MakeFlags) {
   return Config;
 }
 
-std::once_flag GJobserverOnceFlag;
+once_flag GJobserverOnceFlag;
 JobserverClient *GJobserver = nullptr;
 
 } // namespace
@@ -193,7 +193,7 @@ uint8_t JobSlot::getExplicitValue() const {
 /// initialize a `JobserverClientImpl`. If successful, the global instance is
 /// stored in `GJobserver`. Subsequent calls will return the existing instance.
 JobserverClient *JobserverClient::getInstance() {
-  std::call_once(GJobserverOnceFlag, []() {
+  call_once(GJobserverOnceFlag, []() {
     LLVM_DEBUG(
         dbgs()
         << "JobserverClient::getInstance() called for the first time.\n");
@@ -249,6 +249,6 @@ void JobserverClient::resetForTesting() {
   delete GJobserver;
   GJobserver = nullptr;
   // Re-construct the std::once_flag in place to reset the singleton state.
-  new (&GJobserverOnceFlag) std::once_flag();
+  new (&GJobserverOnceFlag) once_flag();
 }
 } // namespace llvm

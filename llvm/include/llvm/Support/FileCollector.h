@@ -12,8 +12,8 @@
 #include "llvm/ADT/StringMap.h"
 #include "llvm/ADT/StringSet.h"
 #include "llvm/Support/Compiler.h"
+#include "llvm/Support/Mutex.h"
 #include "llvm/Support/VirtualFileSystem.h"
-#include <mutex>
 #include <string>
 
 namespace llvm {
@@ -43,7 +43,7 @@ protected:
                    std::error_code &EC) = 0;
 
   /// Synchronizes access to internal data structures.
-  std::mutex Mutex;
+  sys::Mutex Mutex;
 
   /// Tracks already seen files so they can be skipped.
   StringSet<> Seen;

@@ -1250,7 +1250,7 @@ Error readNativeFileToEOF(file_t FileHandle, SmallVectorImpl<char> &Buffer,
 } // end namespace llvm
 
 // Include the truly platform-specific parts.
-#if defined(LLVM_ON_UNIX)
+#if defined(LLVM_ON_UNIX) || defined(__DJGPP__)
 #include "Unix/Path.inc"
 #endif
 #if defined(_WIN32)
