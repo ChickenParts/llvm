@@ -94,7 +94,7 @@ static bool matchAliasCondition(const MCInst &MI, const MCSubtargetInfo *STI,
     return Opnd.isImm() && Opnd.getImm() == int32_t(C.Value);
   case AliasPatternCond::K_Reg:
     // Operand must be a specific register.
-    return Opnd.isReg() && Opnd.getReg() == C.Value;
+    return Opnd.isReg() && Opnd.getReg() == static_cast<unsigned>(C.Value);
   case AliasPatternCond::K_TiedReg:
     // Operand must match the register of another operand.
     return Opnd.isReg() && Opnd.getReg() == MI.getOperand(C.Value).getReg();
