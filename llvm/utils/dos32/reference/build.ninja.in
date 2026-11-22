@@ -1,0 +1,8 @@
+# SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+
+rule host_probe
+  command = @COMPILER@ -std=gnu++17 -march=i386 -O2 -Wall -Wextra -Werror -s $in -o $out
+  description = DJGPP HOSTREF.EXE
+
+build HOSTREF.EXE: host_probe @SOURCE@ | @COMPILER_DEP@
+default HOSTREF.EXE

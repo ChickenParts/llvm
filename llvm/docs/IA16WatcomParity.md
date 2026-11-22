@@ -17,7 +17,7 @@ generation and language semantics in maintained LLVM infrastructure, with
 continuous upstream integration and regression coverage for fork extensions.
 
 - DOS parity umbrella: [LLVM #46](https://github.com/ChickenParts/llvm/issues/46).
-- Deferred 32-bit DOS/DPMI and DJGPP parity: [LLVM #45](https://github.com/ChickenParts/llvm/issues/45).
+- Active 32-bit DOS/DPMI and DJGPP parity, including DOS-hosted Clang: [LLVM #45](https://github.com/ChickenParts/llvm/issues/45). See [DOS32Parity.md](DOS32Parity.md).
 - Existing tiny/small runtime acceptance: `IA16DOSRuntime.md` (issue #37 closed).
 
 Full Watcom parity includes its 32-bit extended-DOS configurations eventually;
