@@ -111,7 +111,7 @@ class CGObjCYolk final : public CGObjCRuntime {
 
     llvm::Constant *Init = llvm::ConstantStruct::get(
         SelectorRefTy,
-        {text(Name), text(Encoding), integer(I64, 0),
+        {text(Name), text(Encoding), absent(),
          integer(I64, signatureHash(Encoding))});
     auto *Cell = emitData(SelectorRefTy, Init, ".yolk.objc.selref", true);
     SelectorCells.emplace(std::move(Key), Cell);
@@ -148,7 +148,7 @@ public:
         IvarTy(llvm::StructType::get(
             Ctx, {PtrTy, PtrTy, I64, I32, I32, I32, I32})),
         SelectorRefTy(llvm::StructType::get(
-            Ctx, {PtrTy, PtrTy, I64, I64})),
+            Ctx, {PtrTy, PtrTy, PtrTy, I64})),
         ClassTy(llvm::StructType::get(
             Ctx, {PtrTy, PtrTy, I64, I32, I32, I32, I32, PtrTy, PtrTy, I32,
                   I32, PtrTy})),
@@ -158,8 +158,10 @@ public:
     // clang/Basic/YolkObjCABI.h, consumed under C23 and C++.
     const llvm::DataLayout &DL = M.getDataLayout();
     if (CGM.getTriple().getArch() != llvm::Triple::x86_64 ||
+        !CGM.getTriple().isOSBinFormatELF() ||
+        CGM.getTarget().getLongWidth() != 64 ||
         DL.getPointerSize() != 8 || !DL.isLittleEndian())
-      unsupported("targets other than x86-64 little-endian LP64");
+      unsupported("targets other than x86-64 ELF LP64 little-endian");
   }
 
   llvm::Function *ModuleInitFunction() override {
