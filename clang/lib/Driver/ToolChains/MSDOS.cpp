@@ -15,6 +15,7 @@
 #include "llvm/ADT/SmallString.h"
 #include "llvm/Option/ArgList.h"
 #include "llvm/Support/Path.h"
+#include "llvm/Support/VirtualFileSystem.h"
 #include "llvm/TargetParser/DJGPP.h"
 
 using namespace clang::driver;
@@ -23,9 +24,123 @@ using namespace clang::driver::tools;
 using namespace clang;
 using namespace llvm::opt;
 
+namespace {
+constexpr llvm::StringLiteral DJGPPGCCTriple = "i586-pc-msdosdjgpp";
+
+StringRef getDJGPPSDK(const ArgList &Args) {
+  return Args.getLastArgValue(options::OPT_gcc_toolchain);
+}
+
+void constructDJGPPLinkJob(const Tool &Linker, Compilation &C,
+                           const JobAction &JA, const InputInfo &Output,
+                           const InputInfoList &Inputs, const ArgList &Args) {
+  const ToolChain &TC = Linker.getToolChain();
+  const Driver &D = TC.getDriver();
+  StringRef SDK = getDJGPPSDK(Args);
+  if (SDK.empty()) {
+    D.Diag(diag::err_drv_clang_unsupported)
+        << "linking DJGPP executables without --gcc-toolchain";
+    return;
+  }
+  auto reject = [&](const Arg *A) {
+    D.Diag(diag::err_drv_unsupported_opt_for_target)
+        << A->getAsString(Args) << TC.getTripleString();
+  };
+  if (const Arg *A = Args.getLastArg(
+          options::OPT_ld_path_EQ, options::OPT_shared, options::OPT_pie,
+          options::OPT_static_pie, options::OPT_r)) {
+    reject(A);
+    return;
+  }
+  if (const Arg *A = Args.getLastArg(options::OPT_fuse_ld_EQ);
+      A && StringRef(A->getValue()) != "bfd") {
+    reject(A);
+    return;
+  }
+  if (const Arg *A = Args.getLastArg(options::OPT_rtlib_EQ);
+      A && StringRef(A->getValue()) != "libgcc") {
+    reject(A);
+    return;
+  }
+  if (const Arg *A = Args.getLastArg(options::OPT_stdlib_EQ);
+      A && StringRef(A->getValue()) != "libstdc++") {
+    reject(A);
+    return;
+  }
+  if (TC.getLTOMode(Args) != LTOK_None) {
+    D.Diag(diag::err_drv_no_linker_llvm_support) << TC.getTripleString();
+    return;
+  }
+
+  // Select the reference GCC driver and its binutils from this SDK explicitly.
+  // Its specs select crt0, libgcc, libc and the GO32 executable stub.
+  llvm::SmallString<128> ToolPath(SDK), BinDir(SDK), LibDir(SDK);
+  std::string GCCName =
+      (DJGPPGCCTriple + llvm::Twine(D.CCCIsCXX() ? "-g++" : "-gcc")).str();
+  llvm::sys::path::append(ToolPath, "bin", GCCName);
+  llvm::sys::path::append(BinDir, DJGPPGCCTriple, "bin");
+  llvm::sys::path::append(LibDir, DJGPPGCCTriple, "lib");
+  auto sdkContains = [&](StringRef Dir, StringRef File) {
+    llvm::SmallString<128> Path(Dir);
+    llvm::sys::path::append(Path, File);
+    return TC.getVFS().exists(Path);
+  };
+  if (!TC.getVFS().exists(ToolPath) || !sdkContains(BinDir, "ld") ||
+      !sdkContains(BinDir, "stubify") || !sdkContains(LibDir, "crt0.o") ||
+      !sdkContains(LibDir, "libc.a")) {
+    D.Diag(diag::err_drv_invalid_gcc_install_dir) << SDK;
+    return;
+  }
+  BinDir += llvm::sys::path::get_separator();
+  ArgStringList CmdArgs{"-B", Args.MakeArgString(BinDir), "-o",
+                        Output.getFilename()};
+  Args.addAllArgs(CmdArgs, {options::OPT_L, options::OPT_static,
+                          options::OPT_no_pie, options::OPT_nostartfiles,
+                          options::OPT_nostdlib, options::OPT_nodefaultlibs,
+                          options::OPT_nolibc, options::OPT_s, options::OPT_t,
+                          options::OPT_u, options::OPT_T});
+  for (const InputInfo &Input : Inputs) {
+    if (types::isLLVMIR(Input.getType())) {
+      D.Diag(diag::err_drv_no_linker_llvm_support) << TC.getTripleString();
+      return;
+    }
+    if (Input.isFilename())
+      CmdArgs.push_back(Input.getFilename());
+    else
+      Input.getInputArg().render(Args, CmdArgs);
+  }
+  C.addCommand(std::make_unique<Command>(
+      JA, Linker, ResponseFileSupport::AtFileCurCP(),
+      Args.MakeArgString(ToolPath), CmdArgs, Inputs, Output));
+}
+} // namespace
+
 MSDOSToolChain::MSDOSToolChain(const Driver &D, const llvm::Triple &Triple,
                                 const ArgList &Args)
     : Generic_ELF(D, Triple, Args) {}
+
+void MSDOSToolChain::AddClangSystemIncludeArgs(const ArgList &Args,
+                                              ArgStringList &CC1Args) const {
+  if (!llvm::isDJGPP(getTriple()))
+    return Generic_ELF::AddClangSystemIncludeArgs(Args, CC1Args);
+
+  StringRef SDK = getDJGPPSDK(Args);
+  if (SDK.empty() || Args.hasArg(options::OPT_nostdinc))
+    return;
+  if (!Args.hasArg(options::OPT_nobuiltininc)) {
+    llvm::SmallString<128> Include(getDriver().ResourceDir);
+    llvm::sys::path::append(Include, "include");
+    addSystemInclude(Args, CC1Args, Include);
+  }
+  if (!Args.hasArg(options::OPT_nostdlibinc)) {
+    llvm::SmallString<128> Include(SDK);
+    llvm::sys::path::append(Include, DJGPPGCCTriple, "sys-include");
+    if (!getVFS().exists(Include))
+      getDriver().Diag(diag::err_drv_invalid_gcc_install_dir) << SDK;
+    else
+      addSystemInclude(Args, CC1Args, Include);
+  }
+}
 
 std::string MSDOSToolChain::getCompilerRTPath() const {
   if (getTriple().getArch() != llvm::Triple::ia16)
@@ -84,11 +199,8 @@ void MSDOS::Linker::ConstructJob(Compilation &C, const JobAction &JA,
                                   const ArgList &Args,
                                   const char *LinkingOutput) const {
   const ToolChain &TC = getToolChain();
-  if (llvm::isDJGPP(TC.getTriple())) {
-    TC.getDriver().Diag(diag::err_drv_clang_unsupported)
-        << "linking DJGPP executables (use the DJGPP reference linker)";
-    return;
-  }
+  if (llvm::isDJGPP(TC.getTriple()))
+    return constructDJGPPLinkJob(*this, C, JA, Output, Inputs, Args);
 
   // Use the internal linker (ld.lld).
   std::string LinkerPath = TC.GetLinkerPath();

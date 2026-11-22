@@ -25,7 +25,7 @@ _Static_assert(__builtin_types_compatible_p(__WINT_TYPE__, int), "wint_t");
 // COFF: Name: .rodata
 // COFF-NOT: Name: .llvm_addrsig
 // COFF: Name: _dos32_entry
-// LINK: linking DJGPP executables (use the DJGPP reference linker)
+// LINK: linking DJGPP executables without --gcc-toolchain
 int dos32_entry(int x) { return x + 1; }
 
 const char dos32_banner[] = "go32";

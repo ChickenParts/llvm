@@ -57,37 +57,40 @@ then qualify native object and executable production.
 Clang and llvm-mc accept the DJGPP spelling `i386-pc-msdosdjgpp`, with
 `i586-pc-msdosdjgpp` also accepted. The C target selects GO32 COFF, i386
 underscore names, the DJGPP scalar types and the DOS/GO32 predefined macros.
-Specify `-march=i386` for the measured baseline. The GO32 relocation field
+The driver defaults to the i386 CPU. The GO32 relocation field
 includes its original symbol value. DISP32 also includes the negative
 location within its source section. The MC regression checks the reference
 assembler's bytes for both relocation forms and rejects a PE image-relative
 relocation. Regular read-only data uses `.rodata`, which the DJGPP script loads
 inside its text image. The earlier `.rdata` orphan was absent at runtime.
 
-Build C objects with Clang and link them with the DJGPP reference GCC driver,
-which supplies startup, libraries and the GNU executable linker.
+Use a reference DJGPP SDK installed under one prefix. Clang uses the SDK's C
+headers and delegates the link to its GNU driver, which selects startup,
+libraries, GNU ld and the GO32 executable stub.
 
 ```sh
-"$CLANG" --target=i386-pc-msdosdjgpp -march=i386 -std=gnu17 \
-  -isystem "$DJGPP_INCLUDE" -c source.c -o source.o
-"$DJGPP_CC" -march=i386 source.o -o program.exe
+"$CLANG" --target=i386-pc-msdosdjgpp --gcc-toolchain="$DJGPP_ROOT" \
+  source.c -o program.exe
 ```
 
-The host-side Clang driver diagnoses attempts to use its integrated link step
-for this target until the DJGPP link profile lands. The first guest suite passed
+Use `clang++` to select the SDK's C++ linker driver. Supply DJGPP libstdc++
+header directories explicitly when compiling sources that include them.
+The first guest suite passed
 the reference, both directions of mixed GCC/Clang C calls with relocated data,
 and a Clang-built C `main` with arguments, environment, temporary-file I/O and
 an `atexit` callback. Each executable uses the pinned DJGPP runtime and GNU
 linker on MS-DOS 6.22 with CWSDPMI r5. A fifth guest lane verifies an exception
 thrown by Clang C++ code, a destructor run during unwinding, and a typed
 handler compiled by DJGPP GCC. The executable uses DJGPP's C++ and unwind
-libraries. Qualify the remaining C++ runtime and DPMI and system services
-under #332. Native LLD, broader COFF sections and archives, and specialty
-relocations remain in #331.
+libraries. The driver lane builds and runs the C startup probe using one Clang
+invocation and writes a GNU linker map. Qualify the remaining C++ runtime,
+DPMI and system services under #332. Native LLD, broader COFF sections and
+archives, and specialty relocations remain in #331.
 
 ```sh
 ruby llvm/utils/dos32/reference/run.rb \
   --clang "$CLANG" --sdk-include "$DJGPP_INCLUDE" \
+  --gcc-toolchain "$DJGPP_ROOT" \
   "$DJGPP_CXX" "$MSDOS_BOOT_IMAGE" "$CWSDPMI_EXE" "$MSDOS_GUEST_RUNNER" \
   "$DOS32_BUILD/interop"
 ```

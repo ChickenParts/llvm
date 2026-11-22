@@ -13,6 +13,7 @@
 #include "llvm/ADT/StringExtras.h"
 #include "llvm/ADT/StringMap.h"
 #include "llvm/Option/ArgList.h"
+#include "llvm/TargetParser/DJGPP.h"
 #include "llvm/TargetParser/Host.h"
 #include "llvm/TargetParser/X86TargetParser.h"
 
@@ -87,6 +88,9 @@ std::string x86::getX86TargetCPU(const Driver &D, const ArgList &Args,
     // ia16, i8086, or anything else → baseline 8086.
     return "8086";
   }
+
+  if (llvm::isDJGPP(Triple))
+    return "i386";
 
   bool Is64Bit = Triple.getArch() == llvm::Triple::x86_64;
 

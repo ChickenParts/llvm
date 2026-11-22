@@ -10,7 +10,7 @@ require 'optparse'
 require 'shellwords'
 
 options = {}
-usage = 'Usage: run.rb [--clang PATH [--sdk-include DIR]] DJGPP_G++ BOOT_IMAGE CWSDPMI_EXE MSDOS_GUEST_RB OUTPUT'
+usage = 'Usage: run.rb [--clang PATH [--sdk-include DIR] [--gcc-toolchain DIR]] DJGPP_G++ BOOT_IMAGE CWSDPMI_EXE MSDOS_GUEST_RB OUTPUT'
 OptionParser.new do |parser|
   parser.banner = usage
   parser.on('--clang PATH', 'Run GCC/Clang mixed C calls and C++ exceptions') do |path|
@@ -19,9 +19,13 @@ OptionParser.new do |parser|
   parser.on('--sdk-include DIR', 'Also compile the C startup and libc probe with Clang') do |path|
     options[:sdk_include] = File.realpath(path)
   end
+  parser.on('--gcc-toolchain DIR', 'Also link the startup probe through the Clang driver') do |path|
+    options[:gcc_toolchain] = File.realpath(path)
+  end
 end.parse!
 abort usage unless ARGV.length == 5
 abort '--sdk-include requires --clang' if options[:sdk_include] && !options[:clang]
+abort '--gcc-toolchain requires --clang' if options[:gcc_toolchain] && !options[:clang]
 
 compiler, boot_image, dpmi, runner = ARGV.first(4).map { |path| File.realpath(path) }
 output = File.expand_path(ARGV.last)
@@ -47,12 +51,14 @@ if clang
   profiles.merge!('clang-caller' => 'mixed.ninja.in', 'clang-callee' => 'mixed.ninja.in')
   profiles['clang-cxx-exception'] = 'exception.ninja.in'
   profiles['clang-startup'] = 'startup.ninja.in' if options[:sdk_include]
+  profiles['clang-driver'] = 'driver.ninja.in' if options[:gcc_toolchain]
   substitutions['CLANG'] = escape_command.call(clang)
   substitutions['CLANG_DEP'] = escape_ninja_path.call(clang)
 end
 
 profiles.each do |profile, template|
   lane = clang ? File.join(output, profile) : output
+  startup_probe = %w[clang-startup clang-driver].include?(profile)
   FileUtils.mkdir_p(lane)
   files = { compiler: compiler, boot_image: boot_image, dpmi: dpmi, source: source }
   fields = substitutions.dup
@@ -66,11 +72,18 @@ profiles.each do |profile, template|
       'CALLER_RULE' => profile == 'clang-caller' ? 'clang' : 'gcc',
       'CALLEE_RULE' => profile == 'clang-callee' ? 'clang' : 'gcc'
     )
-  elsif profile == 'clang-startup'
+  elsif startup_probe
     files[:clang] = clang
     files[:source] = File.expand_path('../interop/startup.c', __dir__)
     fields['SOURCE'] = escape_ninja_path.call(files[:source])
-    fields['SDK_INCLUDE'] = escape_command.call(options.fetch(:sdk_include))
+    if profile == 'clang-driver'
+      sdk = options.fetch(:gcc_toolchain)
+      fields['GCC_TOOLCHAIN'] = escape_command.call(sdk)
+      files[:compiler] = File.join(sdk, 'bin', 'i586-pc-msdosdjgpp-gcc')
+      fields['COMPILER_DEP'] = escape_ninja_path.call(files[:compiler])
+    else
+      fields['SDK_INCLUDE'] = escape_command.call(options.fetch(:sdk_include))
+    end
   elsif profile == 'clang-cxx-exception'
     files[:clang] = clang
     files[:thrower] = File.expand_path('../interop/thrower.cpp', __dir__)
@@ -86,7 +99,7 @@ profiles.each do |profile, template|
   sources = %i[source caller callee thrower].filter_map { |key| files[key] }
   source_args = sources.flat_map { |path| ['--source', path] }
   autoexec = 'SET TMP=A:\\nSET TEMP=A:\\n'
-  autoexec += 'SET DOS32_TOKEN=BOOT\n' if profile == 'clang-startup'
+  autoexec += 'SET DOS32_TOKEN=BOOT\n' if startup_probe
   autoexec += 'HOSTREF parent'
   abort "DOS guest failed: #{profile}" unless system(
     'ruby', runner, '--name', 'DOS32REF', '--boot-image', boot_image,

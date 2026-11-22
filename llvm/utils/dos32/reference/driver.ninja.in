@@ -1,0 +1,7 @@
+# SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+
+rule clang
+  command = @CLANG@ --target=i386-pc-msdosdjgpp --gcc-toolchain=@GCC_TOOLCHAIN@ -std=gnu17 -O2 -Wall -Wextra -Werror -Wl,-Map,HOSTREF.map $in -o HOSTREF.EXE
+
+build HOSTREF.EXE | HOSTREF.map: clang @SOURCE@ | @CLANG_DEP@ @COMPILER_DEP@
+default HOSTREF.EXE
