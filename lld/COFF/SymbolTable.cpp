@@ -430,7 +430,7 @@ void SymbolTable::reportUnresolvable() {
   for (auto &i : symMap) {
     Symbol *sym = i.second;
     auto *undef = dyn_cast<Undefined>(sym);
-    if (!undef || sym->deferUndefined)
+    if (!undef || sym->deferUndefined || undef->isGo32WeakReference)
       continue;
     if (undef->getWeakAlias())
       continue;
@@ -459,6 +459,11 @@ void SymbolTable::resolveRemainingUndefines(std::vector<Undefined *> &aliases) {
 
   for (auto &i : symMap) {
     Symbol *sym = i.second;
+    if (sym->isGo32WeakReference) {
+      if (sym->isLazy() || isa<Undefined>(sym))
+        replaceSymbol<DefinedAbsolute>(sym, ctx, sym->getName(), 0);
+      continue;
+    }
     auto *undef = dyn_cast<Undefined>(sym);
     if (!undef)
       continue;
@@ -685,10 +690,17 @@ void SymbolTable::initializeSameAddressThunks() {
 }
 
 Symbol *SymbolTable::addUndefined(StringRef name, InputFile *f,
-                                  bool overrideLazy) {
+                                  bool overrideLazy, bool isGo32WeakReference) {
   auto [s, wasInserted] = insert(name, f);
   if (wasInserted || (s->isLazy() && overrideLazy)) {
     replaceSymbol<Undefined>(s, name);
+    if (isGo32WeakReference)
+      s->markGo32WeakReference();
+    return s;
+  }
+  if (isGo32WeakReference) {
+    if (isa<Undefined>(s) || s->isLazy())
+      s->markGo32WeakReference();
     return s;
   }
   if (s->isLazy())
@@ -776,6 +788,11 @@ void SymbolTable::addLazyArchive(ArchiveFile *f, const Archive::Symbol &sym) {
   auto *u = dyn_cast<Undefined>(s);
   if (!u || (u->weakAlias && !u->isECAlias(machine)) || s->pendingArchiveLoad)
     return;
+  if (u->isGo32WeakReference && !u->hasGo32StrongReference) {
+    replaceSymbol<LazyArchive>(s, f, sym);
+    s->markGo32WeakReference();
+    return;
+  }
   s->pendingArchiveLoad = true;
   f->addMember(sym);
 }
@@ -792,6 +809,11 @@ void SymbolTable::addLazyObject(InputFile *f, StringRef n) {
   auto *u = dyn_cast<Undefined>(s);
   if (!u || (u->weakAlias && !u->isECAlias(machine)) || s->pendingArchiveLoad)
     return;
+  if (u->isGo32WeakReference && !u->hasGo32StrongReference) {
+    replaceSymbol<LazyObject>(s, f, n);
+    s->markGo32WeakReference();
+    return;
+  }
   s->pendingArchiveLoad = true;
   f->lazy = false;
   ctx.driver.addFile(f);

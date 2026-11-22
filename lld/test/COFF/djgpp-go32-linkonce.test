@@ -1,0 +1,28 @@
+# REQUIRES: x86
+# RUN: yaml2obj %s -o %t.o
+# RUN: ld.lld -m i386go32 -o %t.exe %t.o
+# RUN: llvm-objdump -s --section=.text %t.exe | FileCheck %s --check-prefix=LINKONCE
+
+# GNU GO32 toolchains place read-only .gnu.linkonce.r sections in the text
+# image area.
+# LINKONCE: Contents of section .text:
+# LINKONCE: 78563412
+
+--- !COFF
+header:
+  Machine: IMAGE_FILE_MACHINE_I386
+sections:
+  - Name: .text
+    Characteristics: [ IMAGE_SCN_CNT_CODE, IMAGE_SCN_MEM_EXECUTE, IMAGE_SCN_MEM_READ ]
+    SectionData: c3
+  - Name: .gnu.linkonce.r.constant
+    Characteristics: [ IMAGE_SCN_CNT_INITIALIZED_DATA, IMAGE_SCN_MEM_READ ]
+    SectionData: 78563412
+symbols:
+  - Name: start
+    Value: 0
+    SectionNumber: 1
+    SimpleType: IMAGE_SYM_TYPE_NULL
+    ComplexType: IMAGE_SYM_DTYPE_FUNCTION
+    StorageClass: IMAGE_SYM_CLASS_EXTERNAL
+...

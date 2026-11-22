@@ -50,6 +50,13 @@ using namespace lld::coff;
 using llvm::Triple;
 using llvm::support::ulittle32_t;
 
+// DJGPP's GNU COFF format uses C_WEAKEXT (0x7f) for weak symbols.
+static constexpr uint8_t go32WeakExternalStorageClass = 0x7f;
+
+static bool isGo32WeakExternal(COFFSymbolRef sym, bool go32) {
+  return go32 && sym.getStorageClass() == go32WeakExternalStorageClass;
+}
+
 // Returns the last element of a path, which is supposed to be a filename.
 static StringRef getBasename(StringRef path) {
   return sys::path::filename(path, sys::path::Style::windows);
@@ -303,7 +310,11 @@ void ObjFile::parseLazy() {
   uint32_t numSymbols = coffObj->getNumberOfSymbols();
   for (uint32_t i = 0; i < numSymbols; ++i) {
     COFFSymbolRef coffSym = check(coffObj->getSymbol(i));
-    if (coffSym.isUndefined() || !coffSym.isExternal() ||
+    bool go32WeakDefinition =
+        isGo32WeakExternal(coffSym, symtab.ctx.config.go32) &&
+        coffSym.getSectionNumber() > 0;
+    if (coffSym.isUndefined() ||
+        (!coffSym.isExternal() && !go32WeakDefinition) ||
         coffSym.isWeakExternal())
       continue;
     StringRef name = check(coffObj->getSymbolName(coffSym));
@@ -556,11 +567,12 @@ void ObjFile::maybeAssociateSEHForMingw(
 
 Symbol *ObjFile::createRegular(COFFSymbolRef sym) {
   SectionChunk *sc = sparseChunks[sym.getSectionNumber()];
-  if (sym.isExternal()) {
+  bool go32WeakExternal = isGo32WeakExternal(sym, symtab.ctx.config.go32);
+  if (sym.isExternal() || go32WeakExternal) {
     StringRef name = check(coffObj->getSymbolName(sym));
     if (sc)
-      return symtab.addRegular(this, name, sym.getGeneric(), sc,
-                               sym.getValue());
+      return symtab.addRegular(this, name, sym.getGeneric(), sc, sym.getValue(),
+                               /*isWeak=*/go32WeakExternal);
     // For MinGW symbols named .weak.* that point to a discarded section,
     // don't create an Undefined symbol. If nothing ever refers to the symbol,
     // everything should be fine. If something actually refers to the symbol
@@ -602,6 +614,13 @@ void ObjFile::initializeSymbols() {
     bool prevailingComdat;
     if (coffSym.isUndefined()) {
       symbols[i] = createUndefined(coffSym, false);
+      if (ctx.config.go32)
+        symbols[i]->markGo32StrongReference();
+    } else if (isGo32WeakExternal(coffSym, ctx.config.go32) &&
+               coffSym.getSectionNumber() == IMAGE_SYM_UNDEFINED &&
+               coffSym.getValue() == 0) {
+      symbols[i] = createUndefined(coffSym, false);
+      symbols[i]->markGo32WeakReference();
     } else if (coffSym.isWeakExternal()) {
       auto aux = coffSym.getAux<coff_aux_weak_external>();
       bool overrideLazy = true;
@@ -680,7 +699,8 @@ void ObjFile::initializeSymbols() {
 
 Symbol *ObjFile::createUndefined(COFFSymbolRef sym, bool overrideLazy) {
   StringRef name = check(coffObj->getSymbolName(sym));
-  Symbol *s = symtab.addUndefined(name, this, overrideLazy);
+  bool go32WeakReference = isGo32WeakExternal(sym, symtab.ctx.config.go32);
+  Symbol *s = symtab.addUndefined(name, this, overrideLazy, go32WeakReference);
 
   // Add an anti-dependency alias for undefined AMD64 symbols on the ARM64EC
   // target.
