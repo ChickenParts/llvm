@@ -1,5 +1,6 @@
 # RUN: llvm-mc -triple=i386-pc-msdosdjgpp -filetype=obj %s -o %t.o
-# RUN: ld.lld -m i386go32 --entry=start -o %t.exe %t.o
+# RUN: ld.lld -m i386go32 --entry=start --Map=%t.map -o %t.exe %t.o
+# RUN: FileCheck %s --check-prefix=MAP < %t.map
 # RUN: llvm-readobj --file-headers --sections %t.exe | FileCheck %s
 # RUN: llvm-objdump -d --section=.text %t.exe | FileCheck %s --check-prefix=CODE
 
@@ -11,6 +12,7 @@
 # CHECK: VirtualAddress: 0x10{{[A-F0-9]+}}
 # CHECK: Name: .data
 # CHECK: Name: .bss
+# MAP: start
 # CODE: calll	0x{{[0-9A-F]+}}
 # CODE: movl{{.*}}0x1208, %eax
 

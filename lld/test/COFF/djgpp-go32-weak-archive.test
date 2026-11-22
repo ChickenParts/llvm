@@ -1,0 +1,23 @@
+# REQUIRES: x86
+# RUN: yaml2obj %S/Inputs/djgpp-go32-weak-undef.yaml -o %t.ref.o
+# RUN: ruby %S/Inputs/set-coff-symbol-class.rb %t.ref.o optional 127
+# RUN: yaml2obj %S/Inputs/djgpp-go32-weak-def.yaml -o %t.def.o
+# RUN: llvm-ar rcs %t.weak.a %t.def.o
+# RUN: ld.lld -m i386go32 --entry=weak_ref --Map=%t.after.map -o %t.after.exe %t.ref.o %t.weak.a
+# RUN: llvm-objdump -s --section=.text %t.after.exe | FileCheck %s --check-prefix=ZERO
+# RUN: FileCheck %s --check-prefix=NOEXTRACT < %t.after.map
+# RUN: ld.lld -m i386go32 --entry=weak_ref --Map=%t.before.map -o %t.before.exe %t.weak.a %t.ref.o
+# RUN: llvm-objdump -s --section=.text %t.before.exe | FileCheck %s --check-prefix=ZERO
+# RUN: FileCheck %s --check-prefix=NOEXTRACT < %t.before.map
+# RUN: yaml2obj %S/Inputs/djgpp-go32-strong-undef.yaml -o %t.strong.o
+# RUN: ld.lld -m i386go32 --entry=weak_ref --Map=%t.strong.map -o %t.strong.exe %t.ref.o %t.weak.a %t.strong.o
+# RUN: FileCheck %s --check-prefix=EXTRACT < %t.strong.map
+
+# A weak-only undefined reference does not extract a definition from a GO32
+# archive, whether the reference or archive appears first. A later strong
+# reference still extracts the definition.
+# ZERO: Contents of section .text:
+# ZERO: {{[0-9a-f]+}} 00000000
+# NOEXTRACT: Address Size
+# NOEXTRACT-NOT: def.o
+# EXTRACT: def.o:(.text)

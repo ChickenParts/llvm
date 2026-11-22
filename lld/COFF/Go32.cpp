@@ -8,6 +8,8 @@
 
 #include "COFFLinkerContext.h"
 #include "InputFiles.h"
+#include "LLDMapFile.h"
+#include "MapFile.h"
 #include "Symbols.h"
 #include "Writer.h"
 #include "lld/Common/ErrorHandler.h"
@@ -41,7 +43,8 @@ enum class Go32SectionKind { Text, Data, Bss, Debug, Ignore, Unsupported };
 
 Go32SectionKind classifySection(StringRef name) {
   if (name == ".text" || name.starts_with(".text.") ||
-      name.starts_with(".gnu.linkonce.t") || name.starts_with(".const") ||
+      name.starts_with(".gnu.linkonce.t") ||
+      name.starts_with(".gnu.linkonce.r") || name.starts_with(".const") ||
       name.starts_with(".ro"))
     return Go32SectionKind::Text;
   if (name == ".bss" || name.starts_with(".gnu.linkonce.b"))
@@ -73,6 +76,8 @@ public:
     }
     if (!collectChunks() || !createOutputSections() || !layout())
       return;
+    writeLLDMapFile(ctx);
+    writeMapFile(ctx);
     writeFile();
   }
 
@@ -300,8 +305,17 @@ bool Go32Writer::layout() {
   place(dataChunks);
   place(bssInDataChunks);
   place(gccExceptionChunks);
+  dataOffset = alignTo(dataOffset, 4);
   setScriptSymbol("___EH_FRAME_BEGIN__", dataAddress + dataOffset);
-  place(ehFrameChunks);
+  // GO32 registers .eh_frame as one contiguous stream. libgcc treats a zero
+  // initial length as the end of that stream, so padding from an input
+  // section's larger COFF alignment would hide every following frame record.
+  // Match the i386go32 script's word-aligned concatenation.
+  for (Chunk *chunk : ehFrameChunks) {
+    dataOffset = alignTo(dataOffset, 4);
+    chunk->setRVA(dataAddress + dataOffset);
+    dataOffset += chunk->getSize();
+  }
   setScriptSymbol("___EH_FRAME_END__", dataAddress + dataOffset);
   dataOffset += sizeof(uint32_t); // The linker script emits a second LONG(0).
   place(linkOnceDataChunks);
