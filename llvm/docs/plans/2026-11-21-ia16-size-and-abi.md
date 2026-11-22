@@ -48,3 +48,58 @@ After integration, update the shared compiler incrementally with maintained
 Ninja targets. Run the IA16 compiler/linker regressions and maintained DOS runtime
 acceptance before reporting publication. Record actual results in the completion
 commits and issue comments without exposing local infrastructure details.
+
+## Candidate acceptance (2026-11-21)
+
+Implementation commits: #321 `eca5c02fd007`, #322 `fe55b94265fd`,
+#323 `b5b80a2a542d` plus `390fbc37d070`, #324 `9c6ea08374b3`,
+#325 `787ae4d391d5`, #326 `38c9ba12b7e5`, #327 `f11d073bd042`,
+and #328 `36644c719815`. All were pushed individually. Original consumers
+were not patched. Independent review found and corrected the jump-table
+addressing and split-block OMF issues before acceptance.
+
+Candidate regressions pass: 156 IA16 backend tests (including top-level tests),
+74 Clang CodeGen/driver tests, 22 MC tests, 54 IA16/link-order/COMDAT linker
+tests, and eight adjacent ordinary X86 tests. The private LLD site configuration
+selects the candidate linker explicitly; an `ld.lld` lit parameter alone does
+not override the normal LLD suite's tools directory.
+
+Runtime qualification:
+
+* `compact-intcall-runtime/run.rb`: 45 candidate configurations, with all five
+  models at O0/O2/Oz for native 8086 and both 386 compatibility routes; the
+  old-compiler control passes 15 configurations.
+* `fastcc-runtime/run.rb`: all five models pass the WatCall default at Os and
+  actual internal fastcc at Oz. Optimized IR confirms two dynamic fastcc calls.
+* The same runner with `size-checks.c`, the issue's `ia16-dense-switch.c`, and
+  `jump-dispatch.c` passes all five models at Oz/O2. Separate external callees
+  ensure the latter exercises a real indirect jump, not just a value lookup.
+* The same runner with `far-member-test.c` passes all five models at Oz/O2,
+  covering fixed-segment offset wrap, huge boundary loads/stores, ES clobbers
+  and dynamically allocated DOS memory. Integer-to-huge conversion requires a
+  linear address; feeding it a packed `mkfp` integer invalidates that test.
+
+Measured complete functions under the reported small-model Oz flags:
+
+| Function | Baseline bytes | Candidate bytes |
+| --- | ---: | ---: |
+| generic local-frame key | 161 | 146 |
+| escaping full register frame | 317 | 243 |
+| AXBX-only interrupt | 30 | 22 |
+| far-member set_error | 79 | 45 |
+| is_ok, including call/return | 14 | 12 |
+| byte answer_for | 51 | 46 |
+| dense value switch, code + table | 89 | 25 + 16 |
+| dense call-argument switch, code + table | 90 | 26 + 16 |
+
+`-fno-jump-tables` restores the original 89/90-byte compare chains. Normal
+ELF/OMF tables and custom16 MIR roundtrip pass; splitting basic blocks uses
+compare chains because OMF cannot encode cross-section entry differences.
+The machine outliner safely excludes 16-bit functions rather than emit
+64-bit calls/returns. These are explicit behavior limits, not ISA claims
+based solely on execution under a newer x86 emulator.
+
+Shared publication remains a separate gate: integrate by rebase, rebuild the
+canonical shared Ninja targets without changing configuration, verify all
+target runtime queries and DOS SDK artifacts, and repeat acceptance against
+the published tools. Candidate results alone do not claim publication.
