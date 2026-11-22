@@ -40,7 +40,40 @@
 /// explicitly.  We also put them in a separate namespace so that the symbols
 /// do not clash with other libc math builds just in case.
 #define LIBC_NAMESPACE __llvm_libc_apfloat
+#if defined(__DJGPP__)
+// The DJGPP SDK has no fenv interface. APFloat's shared exp implementations
+// detect the host rounding mode arithmetically, and APFloat computes exception
+// status separately, so the shared math code does not need SDK fenv APIs.
 #define LIBC_MATH (LIBC_MATH_NO_ERRNO | LIBC_MATH_NO_EXCEPT)
+#define LIBC_MATH_NO_FENV
+#ifndef FE_DIVBYZERO
+#define FE_DIVBYZERO 0x1
+#endif
+#ifndef FE_INEXACT
+#define FE_INEXACT 0x2
+#endif
+#ifndef FE_INVALID
+#define FE_INVALID 0x4
+#endif
+#ifndef FE_OVERFLOW
+#define FE_OVERFLOW 0x8
+#endif
+#ifndef FE_UNDERFLOW
+#define FE_UNDERFLOW 0x10
+#endif
+#ifndef FE_ALL_EXCEPT
+#define FE_ALL_EXCEPT                                                      \
+  (FE_DIVBYZERO | FE_INEXACT | FE_INVALID | FE_OVERFLOW | FE_UNDERFLOW)
+#endif
+#ifndef FP_ILOGB0
+#define FP_ILOGB0 INT_MIN
+#endif
+#ifndef FP_ILOGBNAN
+#define FP_ILOGBNAN INT_MAX
+#endif
+#else
+#define LIBC_MATH (LIBC_MATH_NO_ERRNO | LIBC_MATH_NO_EXCEPT)
+#endif
 
 #include "shared/math.h"
 #include "shared/math_check_exceptions.h"

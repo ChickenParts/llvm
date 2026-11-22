@@ -11,7 +11,9 @@
 
 #include "hdr/fenv_macros.h"
 #include "hdr/math_macros.h"
+#if !defined(LIBC_MATH_NO_FENV)
 #include "hdr/types/fenv_t.h"
+#endif
 #include "src/__support/CPP/type_traits.h"
 #include "src/__support/libc_errno.h"
 #include "src/__support/macros/attributes.h" // LIBC_INLINE
@@ -20,6 +22,9 @@
 #include "src/__support/macros/properties/architectures.h"
 #include "src/__support/macros/properties/compiler.h"
 #include "src/__support/macros/properties/cpu_features.h"
+#if defined(LIBC_MATH_NO_FENV)
+#include "src/__support/FPUtil/rounding_mode.h"
+#endif
 
 #ifdef LIBC_COMPILER_HAS_STDC_FENV_ACCESS
 #define LIBC_FENV_ACCESS_ON _Pragma("STDC FENV_ACCESS ON")
@@ -32,7 +37,28 @@
 #undef LIBC_MATH_USE_SYSTEM_FENV
 #endif // LIBC_FULL_BUILD
 
-#if defined(LIBC_MATH_USE_SYSTEM_FENV)
+#if defined(LIBC_MATH_NO_FENV)
+
+// Some consumers, such as APFloat, compute exception status themselves and
+// only need to query the host rounding mode. They can opt out of host fenv APIs
+// while still using LLVM libc's shared math implementations.
+namespace LIBC_NAMESPACE_DECL {
+namespace fputil {
+
+LIBC_INLINE int clear_except(int) { return 0; }
+LIBC_INLINE int test_except(int) { return 0; }
+LIBC_INLINE int get_except() { return 0; }
+LIBC_INLINE int set_except(int) { return 0; }
+LIBC_INLINE int raise_except(int) { return 0; }
+LIBC_INLINE int enable_except(int) { return 0; }
+LIBC_INLINE int disable_except(int) { return 0; }
+LIBC_INLINE int get_round() { return generic::quick_get_round(); }
+LIBC_INLINE int set_round(int) { return 1; }
+
+} // namespace fputil
+} // namespace LIBC_NAMESPACE_DECL
+
+#elif defined(LIBC_MATH_USE_SYSTEM_FENV)
 
 // Simply call the system libc fenv.h functions, only for those that are used in
 // math function implementations.
