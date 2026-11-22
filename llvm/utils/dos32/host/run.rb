@@ -88,7 +88,7 @@ batch.concat([
 
 guest = File.join(output, 'guest')
 run!('ruby', runner, '--name', 'DOS32HOST', '--memory', options.fetch(:memory).to_s,
-     '--boot-image', boot, '--program', File.join(output, 'DOSMARK.COM'),
+     '--boot-image', boot, '--program', File.join(output, 'DOSMARK.COM'), '--config', 'FILES=64',
      '--source', mark_source, '--source', source, '--out', guest,
      '--extra-qemu=-drive', "--extra-qemu=if=none,id=hostfat,format=raw,file=#{disk.gsub(',', ',,')}",
      '--extra-qemu=-device',

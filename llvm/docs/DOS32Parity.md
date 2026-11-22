@@ -142,3 +142,31 @@ and generated files remain in that directory.
 
 Run this smoke test before staging the DOS-side SDK and qualifying in-guest C
 and C++ linking and execution.
+
+## DOS-side reference linker checkpoint
+
+The DOS executables from the [DJGPP mirrors](https://www.delorie.com/djgpp/getting.html)
+passed a separate link-and-run check. Stage LD.EXE from the Binutils 2.30
+`bnu230b.zip` and STUBIFY.EXE, CRT0.O, DJGPP.DJL, LIBC.A and LIBM.A from
+DJGPP 2.05 `djdev205.zip`. Use GCC 12.2.0's LIBGCC.A and stage its libstdc++
+archive as LIBCXX.A for the 8.3 filename. Set `FILES=64` in CONFIG.SYS. The
+reference boot floppy's default file table caused GNU ld to fail with
+`EMFILE` when opening inputs. Put CWSDPMI.EXE on the same writable drive
+and set `TMP` and `TEMP` to that drive.
+
+From the hard disk, run:
+
+```bat
+LD -o HOSTREF.EXE -T DJGPP.DJL CRT0.O STARTUP.O LIBGCC.A LIBC.A LIBGCC.A
+STUBIFY HOSTREF.EXE
+SET DOS32_TOKEN=BOOT
+HOSTREF parent
+```
+
+STARTUP.O comes from `llvm/utils/dos32/interop/startup.c`. For the C++ lane,
+replace STARTUP.O with `MAIN.O THROWER.O LIBCXX.A LIBM.A`. Build MAIN.O from
+`llvm/utils/dos32/reference/host.cpp` with `-DDOS32_CXX_EXCEPTION` and
+THROWER.O from `llvm/utils/dos32/interop/thrower.cpp`. Clang produced both C++
+objects. The C startup and C++ unwind checks passed after linking inside
+MS-DOS 6.22 with CWSDPMI r5. Compile those objects inside the guest when the
+DOS-hosted Clang bootstrap is ready.
