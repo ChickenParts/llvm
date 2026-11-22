@@ -1,8 +1,18 @@
 # RUN: llvm-mc -triple=i386-pc-msdosdjgpp -filetype=obj %s -o %t.o
 # RUN: ld.lld -m i386go32 --entry=start --Map=%t.map -o %t.exe %t.o
+# RUN: ld.lld -m go32 --entry=start -o %t.go32.exe %t.o
 # RUN: FileCheck %s --check-prefix=MAP < %t.map
 # RUN: llvm-readobj --file-headers --sections %t.exe | FileCheck %s
 # RUN: llvm-objdump -d --section=.text %t.exe | FileCheck %s --check-prefix=CODE
+# RUN: ruby %S/Inputs/go32-stub.rb valid %t.stub
+# RUN: ld.lld -m i386go32 --entry=start --go32-stub=%t.stub -o %t.stub.exe %t.o
+# RUN: ruby %S/Inputs/go32-stub.rb check %t.stub %t.stub.exe
+# RUN: ruby %S/Inputs/go32-stub.rb bad-magic %t.bad-magic
+# RUN: not ld.lld -m i386go32 --entry=start --go32-stub=%t.bad-magic -o %t.bad-magic.exe %t.o 2>&1 | FileCheck %s --check-prefix=BAD-MAGIC
+# RUN: ruby %S/Inputs/go32-stub.rb bad-length %t.bad-length
+# RUN: not ld.lld -m i386go32 --entry=start --go32-stub=%t.bad-length -o %t.bad-length.exe %t.o 2>&1 | FileCheck %s --check-prefix=BAD-LENGTH
+# RUN: ruby %S/Inputs/go32-stub.rb misaligned %t.misaligned
+# RUN: not ld.lld -m i386go32 --entry=start --go32-stub=%t.misaligned -o %t.misaligned.exe %t.o 2>&1 | FileCheck %s --check-prefix=MISALIGNED
 
 # CHECK: Format: COFF-i386
 # CHECK: Machine: IMAGE_FILE_MACHINE_I386
@@ -15,6 +25,9 @@
 # MAP: start
 # CODE: calll	0x{{[0-9A-F]+}}
 # CODE: movl{{.*}}0x1208, %eax
+# BAD-MAGIC: error: /stub: invalid DOS signature
+# BAD-LENGTH: error: GO32 stub length does not match its MZ header or is not 8-byte aligned
+# MISALIGNED: error: GO32 stub length does not match its MZ header or is not 8-byte aligned
 
         .section .text.start,"xr"
         .globl start
