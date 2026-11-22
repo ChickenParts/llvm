@@ -41,11 +41,14 @@
 
 #include "raw_ostream.h"
 #include "llvm/ADT/ArrayRef.h"
+#include "llvm/Config/llvm-config.h"
 #include "llvm/Support/Compiler.h"
 
+#if LLVM_ENABLE_THREADS
 #include <atomic>
 #include <condition_variable>
 #include <mutex>
+#endif
 #include <random>
 #include <vector>
 
@@ -117,12 +120,14 @@ private:
   /// threads.
   struct BPThreadPool {
     ThreadPoolInterface &TheThreadPool;
+#if LLVM_ENABLE_THREADS
     std::mutex mtx;
     std::condition_variable cv;
     /// The number of threads that could spawn more threads
     std::atomic<int> NumActiveThreads = 0;
     /// Only true when all threads are down spawning new threads
     bool IsFinishedSpawning = false;
+#endif
     /// Asynchronous submission of the task to the pool
     template <typename Func> void async(Func &&F);
     /// Blocking wait for all threads to complete. Unlike ThreadPool, it is

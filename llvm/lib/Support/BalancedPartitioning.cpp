@@ -23,6 +23,16 @@
 using namespace llvm;
 #define DEBUG_TYPE "balanced-partitioning"
 
+namespace {
+double hostLog2(double Value) {
+#if defined(__DJGPP__)
+  return std::log(Value) * 1.44269504088896340735992468100189214;
+#else
+  return std::log2(Value);
+#endif
+}
+} // namespace
+
 void BPFunctionNode::dump(raw_ostream &OS) const {
   OS << formatv("{{ID={0} Utilities={{{1:$[,]}} Bucket={2}}", Id,
                 make_range(UtilityNodes.begin(), UtilityNodes.end()), Bucket);
@@ -75,7 +85,7 @@ BalancedPartitioning::BalancedPartitioning(
   // Pre-computing log2 values
   Log2Cache[0] = 0.0;
   for (unsigned I = 1; I < LOG_CACHE_SIZE; I++)
-    Log2Cache[I] = std::log2(I);
+    Log2Cache[I] = hostLog2(I);
 }
 
 void BalancedPartitioning::run(std::vector<BPFunctionNode> &Nodes) const {
@@ -333,5 +343,5 @@ float BalancedPartitioning::logCost(unsigned X, unsigned Y) const {
 }
 
 float BalancedPartitioning::log2Cached(unsigned i) const {
-  return (i < LOG_CACHE_SIZE) ? Log2Cache[i] : std::log2(i);
+  return (i < LOG_CACHE_SIZE) ? Log2Cache[i] : hostLog2(i);
 }

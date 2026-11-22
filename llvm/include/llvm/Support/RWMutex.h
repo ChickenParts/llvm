@@ -16,10 +16,16 @@
 #include "llvm/Config/llvm-config.h"
 #include "llvm/Support/Threading.h"
 #include <cassert>
+#if LLVM_ENABLE_THREADS
 #include <mutex>
 #include <shared_mutex>
+#endif
 
 #if defined(__APPLE__)
+#define LLVM_USE_RW_MUTEX_IMPL
+#endif
+
+#if !LLVM_ENABLE_THREADS && !defined(LLVM_USE_RW_MUTEX_IMPL)
 #define LLVM_USE_RW_MUTEX_IMPL
 #endif
 

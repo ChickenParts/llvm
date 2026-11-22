@@ -15,7 +15,9 @@
 
 #include "llvm/Support/Threading.h"
 #include <cassert>
+#if LLVM_ENABLE_THREADS
 #include <mutex>
+#endif
 
 namespace llvm
 {
@@ -26,15 +28,19 @@ namespace llvm
     /// running in multithreaded mode.
     template<bool mt_only>
     class SmartMutex {
+#if LLVM_ENABLE_THREADS
       std::recursive_mutex impl;
+#endif
       unsigned acquired = 0;
 
     public:
       bool lock() {
+#if LLVM_ENABLE_THREADS
         if (!mt_only || llvm_is_multithreaded()) {
           impl.lock();
           return true;
         }
+#endif
         // Single-threaded debugging code.  This would be racy in
         // multithreaded mode, but provides not basic checks in single
         // threaded mode.
@@ -43,10 +49,12 @@ namespace llvm
       }
 
       bool unlock() {
+#if LLVM_ENABLE_THREADS
         if (!mt_only || llvm_is_multithreaded()) {
           impl.unlock();
           return true;
         }
+#endif
         // Single-threaded debugging code.  This would be racy in
         // multithreaded mode, but provides not basic checks in single
         // threaded mode.
@@ -56,8 +64,11 @@ namespace llvm
       }
 
       bool try_lock() {
+#if LLVM_ENABLE_THREADS
         if (!mt_only || llvm_is_multithreaded())
           return impl.try_lock();
+#endif
+        ++acquired;
         return true;
       }
     };
@@ -65,8 +76,20 @@ namespace llvm
     /// Mutex - A standard, always enforced mutex.
     using Mutex = SmartMutex<false>;
 
+#if LLVM_ENABLE_THREADS
     template <bool mt_only>
     using SmartScopedLock = std::lock_guard<SmartMutex<mt_only>>;
+#else
+    template <bool mt_only> class SmartScopedLock {
+      SmartMutex<mt_only> &M;
+
+    public:
+      explicit SmartScopedLock(SmartMutex<mt_only> &M) : M(M) { M.lock(); }
+      SmartScopedLock(const SmartScopedLock &) = delete;
+      SmartScopedLock &operator=(const SmartScopedLock &) = delete;
+      ~SmartScopedLock() { M.unlock(); }
+    };
+#endif
 
     using ScopedLock = SmartScopedLock<false>;
   }
