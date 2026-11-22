@@ -570,6 +570,32 @@ void SectionChunk::applyRelocation(uint8_t *off,
   // info.
   Chunk *c = sym ? sym->getChunk() : nullptr;
   COFFLinkerContext &ctx = file->symtab.ctx;
+
+  // GO32 COFF stores an addend in terms of the input relocation. Convert it
+  // to the image-relative addend used by LLD's regular i386 COFF relocation
+  // implementation before applying the relocation. For DIR32, the input
+  // symbol value is part of that addend. REL32 fields also account for the
+  // relocation's location and the four-byte displacement field.
+  if (ctx.config.go32 && getArch() == Triple::x86 &&
+      (rel.Type == IMAGE_REL_I386_DIR32 ||
+       rel.Type == IMAGE_REL_I386_DIR32NB ||
+       rel.Type == IMAGE_REL_I386_REL32)) {
+    Expected<COFFSymbolRef> inputSymbol =
+        file->getCOFFObj()->getSymbol(rel.SymbolTableIndex);
+    if (!inputSymbol) {
+      error("unable to read GO32 relocation symbol: " +
+            toString(inputSymbol.takeError()));
+      return;
+    }
+    uint32_t inputValue = inputSymbol->getValue();
+    uint32_t adjustment = 0;
+    if (rel.Type == IMAGE_REL_I386_REL32)
+      adjustment = rel.VirtualAddress + 4 - inputValue;
+    else
+      adjustment = 0 - inputValue;
+    write32le(off, read32le(off) + adjustment);
+  }
+
   OutputSection *os = c ? ctx.getOutputSection(c) : nullptr;
 
   // Skip the relocation if it refers to a discarded section, and diagnose it
