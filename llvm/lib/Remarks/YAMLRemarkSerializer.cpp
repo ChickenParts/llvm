@@ -14,6 +14,7 @@
 #include "llvm/Remarks/YAMLRemarkSerializer.h"
 #include "llvm/Remarks/Remark.h"
 #include "llvm/Support/FileSystem.h"
+#include <cstdint>
 #include <optional>
 
 using namespace llvm;
@@ -65,8 +66,8 @@ template <> struct MappingTraits<RemarkLocation> {
     assert(io.outputting() && "input not yet implemented");
 
     StringRef File = RL.SourceFilePath;
-    unsigned Line = RL.SourceLine;
-    unsigned Col = RL.SourceColumn;
+    std::uint32_t Line = RL.SourceLine;
+    std::uint32_t Col = RL.SourceColumn;
 
     io.mapRequired("File", File);
 
