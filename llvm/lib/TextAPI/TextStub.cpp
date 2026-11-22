@@ -26,6 +26,7 @@
 #include "llvm/TextAPI/PackedVersion.h"
 #include "llvm/TextAPI/TextAPIReader.h"
 #include "llvm/TextAPI/TextAPIWriter.h"
+#include <cstdint>
 #include <set>
 
 // clang-format off
@@ -968,7 +969,7 @@ template <> struct MappingTraits<const InterfaceFile *> {
       return File;
     }
 
-    unsigned TBDVersion;
+    uint32_t TBDVersion;
     std::vector<UUIDv4> UUIDs;
     TargetList Targets;
     StringRef InstallName;
