@@ -645,7 +645,7 @@ void CodeViewContext::encodeDefRange(const MCAssembler &Asm,
     // We must split the range into chunks of MaxDefRange, this is a fundamental
     // limitation of the file format.
     do {
-      uint16_t Chunk = std::min((uint32_t)MaxDefRange, RangeSize);
+      uint16_t Chunk = std::min<unsigned>(MaxDefRange, RangeSize);
 
       const MCSymbolRefExpr *SRE = MCSymbolRefExpr::create(RangeBegin, Ctx);
       const MCBinaryExpr *BE =
