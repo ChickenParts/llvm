@@ -23,6 +23,10 @@ static_assert(alignof(yolk_objc_module_descriptor_v1) == 8,
               "native Yolk ABI needs 8-byte module alignment");
 static_assert(alignof(yolk_objc_class_descriptor_v1) == 8,
               "native Yolk ABI needs 8-byte class alignment");
+static_assert(
+    _Generic(((yolk_objc_selector_reference_v1 *)0)->canonical_sel,
+             void *: 1, default: 0),
+    "canonical selector must be a pointer, not an integer/pointer-pun");
 #endif
 
 ABI_CHECK(YOLK_OBJC_ABI_V1_MAGIC == UINT32_C(0x4b4c4f59), "wrong Yolk ABI magic");
