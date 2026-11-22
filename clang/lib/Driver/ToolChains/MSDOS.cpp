@@ -7,6 +7,7 @@
 //===----------------------------------------------------------------------===//
 
 #include "MSDOS.h"
+#include "clang/Basic/DiagnosticDriver.h"
 #include "clang/Driver/CommonArgs.h"
 #include "clang/Driver/Compilation.h"
 #include "clang/Driver/InputInfo.h"
@@ -14,6 +15,7 @@
 #include "llvm/ADT/SmallString.h"
 #include "llvm/Option/ArgList.h"
 #include "llvm/Support/Path.h"
+#include "llvm/TargetParser/DJGPP.h"
 
 using namespace clang::driver;
 using namespace clang::driver::toolchains;
@@ -51,6 +53,9 @@ std::string MSDOSToolChain::getCompilerRT(const ArgList &Args,
 void MSDOSToolChain::addClangTargetOptions(
     const llvm::opt::ArgList &DriverArgs, llvm::opt::ArgStringList &CC1Args, BoundArch BA,
     Action::OffloadKind DeviceOffloadKind) const {
+  if (llvm::isDJGPP(getTriple()))
+    return;
+
   // Default to -ffreestanding for DOS targets (no hosted C library).
   if (!DriverArgs.hasArg(options::OPT_ffreestanding,
                          options::OPT_fhosted))
@@ -79,6 +84,11 @@ void MSDOS::Linker::ConstructJob(Compilation &C, const JobAction &JA,
                                   const ArgList &Args,
                                   const char *LinkingOutput) const {
   const ToolChain &TC = getToolChain();
+  if (llvm::isDJGPP(TC.getTriple())) {
+    TC.getDriver().Diag(diag::err_drv_clang_unsupported)
+        << "linking DJGPP executables (use the DJGPP reference linker)";
+    return;
+  }
 
   // Use the internal linker (ld.lld).
   std::string LinkerPath = TC.GetLinkerPath();

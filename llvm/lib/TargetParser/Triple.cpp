@@ -7,6 +7,7 @@
 //===----------------------------------------------------------------------===//
 
 #include "llvm/TargetParser/Triple.h"
+#include "llvm/TargetParser/DJGPP.h"
 #include "llvm/ADT/DenseMap.h"
 #include "llvm/ADT/StringExtras.h"
 #include "llvm/ADT/StringSwitch.h"
@@ -963,6 +964,8 @@ Triple::SubArchType Triple::parseSubArch(StringRef SubArchName) {
 }
 
 static Triple::ObjectFormatType getDefaultFormat(const Triple &T) {
+  if (isDJGPP(T))
+    return Triple::COFF;
   switch (T.getArch()) {
   case Triple::UnknownArch:
   case Triple::aarch64:
@@ -2509,7 +2512,7 @@ bool Triple::isValidVersionForOS(OSType OSKind, const VersionTuple &Version) {
 ExceptionHandling Triple::getDefaultExceptionHandling() const {
   if (isOSBinFormatCOFF()) {
     if (getArch() == Triple::x86 &&
-        (isOSCygMing() || isWindowsItaniumEnvironment()))
+        (isDJGPP(*this) || isOSCygMing() || isWindowsItaniumEnvironment()))
       return ExceptionHandling::DwarfCFI;
     return ExceptionHandling::WinEH;
   }

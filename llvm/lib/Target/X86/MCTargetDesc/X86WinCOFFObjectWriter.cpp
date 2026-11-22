@@ -17,6 +17,7 @@
 #include "llvm/MC/MCValue.h"
 #include "llvm/MC/MCWinCOFFObjectWriter.h"
 #include "llvm/Support/ErrorHandling.h"
+#include "llvm/TargetParser/DJGPP.h"
 
 using namespace llvm;
 
@@ -63,6 +64,14 @@ unsigned X86WinCOFFObjectWriter::getRelocType(MCContext &Ctx,
   }
 
   auto Spec = Target.getSpecifier();
+  if (isDJGPP(Ctx.getTargetTriple())) {
+    if (Spec == 0 &&
+        (FixupKind == FK_Data_4 || FixupKind == X86::reloc_signed_4byte ||
+         FixupKind == X86::reloc_signed_4byte_relax))
+      return PCRel ? COFF::IMAGE_REL_I386_REL32 : COFF::IMAGE_REL_I386_DIR32;
+    Ctx.reportError(Fixup.getLoc(), "unsupported GO32 COFF relocation");
+    return COFF::IMAGE_REL_I386_DIR32;
+  }
   if (Is64Bit) {
     switch (FixupKind) {
     case X86::reloc_riprel_4byte:

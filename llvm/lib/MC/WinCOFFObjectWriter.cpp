@@ -28,6 +28,7 @@
 #include "llvm/MC/MCSymbol.h"
 #include "llvm/MC/MCSymbolCOFF.h"
 #include "llvm/MC/MCValue.h"
+#include "llvm/TargetParser/DJGPP.h"
 #include "llvm/MC/MCWinCOFFObjectWriter.h"
 #include "llvm/MC/StringTableBuilder.h"
 #include "llvm/Support/CRC.h"
@@ -986,9 +987,15 @@ void WinCOFFWriter::recordRelocation(const MCFragment &F, const MCFixup &Fixup,
 
   Reloc.Data.VirtualAddress += Fixup.getOffset();
 
-  // The *_REL32 relocations are relative to the end of the relocation,
-  // not to the start.
-  if ((Header.Machine == COFF::IMAGE_FILE_MACHINE_AMD64 &&
+  if (isDJGPP(getContext().getTargetTriple())) {
+    // GO32 COFF stores the original symbol value in the relocation field.
+    // The linker removes that value before adding the resolved address.
+    // DISP32 is relative to the source section base, so encode the
+    // relocation's section offset too. MC's x86 branch addend includes -4.
+    FixedValue += Reloc.Symb->Data.Value;
+    if (Reloc.Data.Type == COFF::IMAGE_REL_I386_REL32)
+      FixedValue -= Reloc.Data.VirtualAddress;
+  } else if ((Header.Machine == COFF::IMAGE_FILE_MACHINE_AMD64 &&
        Reloc.Data.Type == COFF::IMAGE_REL_AMD64_REL32) ||
       (Header.Machine == COFF::IMAGE_FILE_MACHINE_I386 &&
        Reloc.Data.Type == COFF::IMAGE_REL_I386_REL32) ||
@@ -998,6 +1005,7 @@ void WinCOFFWriter::recordRelocation(const MCFragment &F, const MCFixup &Fixup,
        Reloc.Data.Type == COFF::IMAGE_REL_ARM_REL32) ||
       (COFF::isAnyArm64(Header.Machine) &&
        Reloc.Data.Type == COFF::IMAGE_REL_ARM64_REL32))
+    // PE/COFF REL32 measures from the end of the relocated field.
     FixedValue += 4;
 
   if (Header.Machine == COFF::IMAGE_FILE_MACHINE_ARMNT) {

@@ -15,6 +15,7 @@
 #include "llvm/MC/MCExpr.h"
 #include "llvm/MC/MCStreamer.h"
 #include "llvm/Support/CommandLine.h"
+#include "llvm/TargetParser/DJGPP.h"
 #include "llvm/TargetParser/Triple.h"
 using namespace llvm;
 
@@ -194,8 +195,8 @@ void X86MCAsmInfoGNUCOFF::anchor() { }
 X86MCAsmInfoGNUCOFF::X86MCAsmInfoGNUCOFF(const Triple &Triple,
                                          const MCTargetOptions &Options)
     : MCAsmInfoGNUCOFF(Options) {
-  assert(Triple.isOSWindowsOrUEFI() &&
-         "Windows and UEFI are the only supported COFF targets");
+  assert((Triple.isOSWindowsOrUEFI() || isDJGPP(Triple)) &&
+         "unsupported GNU COFF target");
   if (Triple.isX86_64()) {
     InternalSymbolPrefix = ".L";
     CodePointerSize = 8;

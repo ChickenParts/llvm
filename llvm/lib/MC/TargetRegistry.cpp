@@ -18,6 +18,7 @@
 #include "llvm/MC/MCObjectWriter.h"
 #include "llvm/MC/MCOMFStreamer.h"
 #include "llvm/Support/raw_ostream.h"
+#include "llvm/TargetParser/DJGPP.h"
 #include <cassert>
 #include <vector>
 using namespace llvm;
@@ -51,7 +52,8 @@ MCStreamer *Target::createMCObjectStreamer(
   case Triple::UnknownObjectFormat:
     llvm_unreachable("Unknown object format");
   case Triple::COFF:
-    assert(T.isOSWindowsOrUEFI() && "only Windows and UEFI COFF are supported");
+    assert((T.isOSWindowsOrUEFI() || isDJGPP(T)) &&
+           "unsupported COFF target");
     S = COFFStreamerCtorFn(Ctx, std::move(TAB), std::move(OW),
                            std::move(Emitter));
     break;

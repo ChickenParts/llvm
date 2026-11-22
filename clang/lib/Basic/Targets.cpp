@@ -45,6 +45,7 @@
 #include "clang/Basic/Diagnostic.h"
 #include "clang/Basic/DiagnosticFrontend.h"
 #include "llvm/ADT/StringExtras.h"
+#include "llvm/TargetParser/DJGPP.h"
 #include "llvm/TargetParser/Triple.h"
 
 using namespace clang;
@@ -109,6 +110,29 @@ void addCygMingDefines(const LangOptions &Opts, MacroBuilder &Builder) {
 //===----------------------------------------------------------------------===//
 // Driver code
 //===----------------------------------------------------------------------===//
+
+class DJGPPX86TargetInfo final : public X86_32TargetInfo {
+public:
+  DJGPPX86TargetInfo(const llvm::Triple &Triple, const TargetOptions &Opts)
+      : X86_32TargetInfo(Triple, Opts) {
+    SizeType = UnsignedLong;
+    IntPtrType = SignedLong;
+    WCharType = UnsignedShort;
+    WIntType = SignedInt;
+    UserLabelPrefix = "_";
+  }
+
+  void getTargetDefines(const LangOptions &Opts,
+                        MacroBuilder &Builder) const override {
+    X86_32TargetInfo::getTargetDefines(Opts, Builder);
+    DefineStd(Builder, "MSDOS", Opts);
+    DefineStd(Builder, "GO32", Opts);
+    Builder.defineMacro("__DJGPP__", "2");
+    Builder.defineMacro("__DJGPP", "2");
+    if (Opts.GNUMode)
+      Builder.defineMacro("DJGPP", "2");
+  }
+};
 
 std::unique_ptr<TargetInfo> AllocateTarget(const llvm::Triple &Triple,
                                            const TargetOptions &Opts) {
@@ -599,6 +623,8 @@ std::unique_ptr<TargetInfo> AllocateTarget(const llvm::Triple &Triple,
     }
 
   case llvm::Triple::x86:
+    if (llvm::isDJGPP(Triple))
+      return std::make_unique<DJGPPX86TargetInfo>(Triple, Opts);
     if (Triple.isOSDarwin())
       return std::make_unique<DarwinI386TargetInfo>(Triple, Opts);
     else if (Triple.isAppleMachO())

@@ -1,0 +1,10 @@
+# SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+
+rule clang
+  command = @CLANG@ --target=i386-pc-msdosdjgpp -march=i386 -std=gnu17 -O2 -Wall -Wextra -Werror -isystem @SDK_INCLUDE@ -c $in -o $out
+rule link
+  command = @COMPILER@ -march=i386 -s $in -o $out
+
+build startup.o: clang @SOURCE@ | @CLANG_DEP@
+build HOSTREF.EXE: link startup.o | @COMPILER_DEP@
+default HOSTREF.EXE

@@ -8,6 +8,7 @@
 
 #include "llvm/ADT/StringRef.h"
 #include "llvm/TargetParser/ARMTargetParser.h"
+#include "llvm/TargetParser/DJGPP.h"
 #include "llvm/TargetParser/Triple.h"
 using namespace llvm;
 
@@ -16,7 +17,7 @@ static StringRef getManglingComponent(const Triple &T) {
     return "-m:l";
   if (T.isOSBinFormatMachO())
     return "-m:o";
-  if (T.isOSWindowsOrUEFI() && T.isOSBinFormatCOFF())
+  if ((T.isOSWindowsOrUEFI() || isDJGPP(T)) && T.isOSBinFormatCOFF())
     return T.getArch() == Triple::x86 ? "-m:x" : "-m:w";
   if (T.isOSBinFormatXCOFF())
     return "-m:a";

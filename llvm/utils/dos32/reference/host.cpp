@@ -9,6 +9,10 @@
 
 static_assert(sizeof(void *) == 4 && sizeof(int) == 4, "DJGPP ILP32");
 
+#ifdef DOS32_MIXED
+extern "C" int dos32_call();
+#endif
+
 static void serial(const char *Text) {
   while (*Text) {
     while (!(inportb(0x3fd) & 0x20))
@@ -28,6 +32,13 @@ int main(int argc, char **argv) {
   outportb(0x3f9, 0);
   outportb(0x3fc, 3);
   serial("DOS32REF_BEGIN\r\n");
+
+#ifdef DOS32_MIXED
+  if (dos32_call() != 43) {
+    serial("DOS32REF_FAIL: mixed COFF call or data relocation\r\n");
+    return 1;
+  }
+#endif
 
   if (argc != 2 || std::strcmp(argv[1], "parent") || !std::getenv("COMSPEC")) {
     serial("DOS32REF_FAIL: arguments or environment\r\n");

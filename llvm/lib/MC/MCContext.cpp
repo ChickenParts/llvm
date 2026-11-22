@@ -42,6 +42,7 @@
 #include "llvm/MC/MCSymbolXCOFF.h"
 #include "llvm/MC/MCTargetOptions.h"
 #include "llvm/MC/SectionKind.h"
+#include "llvm/TargetParser/DJGPP.h"
 #include "llvm/Support/EndianStream.h"
 #include "llvm/Support/ErrorHandling.h"
 #include "llvm/Support/MemoryBuffer.h"
@@ -87,7 +88,7 @@ MCContext::MCContext(const Triple &TheTriple, const MCAsmInfo &mai,
     Env = IsMachO;
     break;
   case Triple::COFF:
-    if (!TheTriple.isOSWindowsOrUEFI()) {
+    if (!TheTriple.isOSWindowsOrUEFI() && !isDJGPP(TheTriple)) {
       reportFatalUsageError(
           "cannot initialize MC for non-Windows COFF object files");
     }

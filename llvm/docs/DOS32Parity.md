@@ -45,12 +45,50 @@ MS-DOS boot image SHA-256 is
 The CWSDPMI r5 executable SHA-256 is
 `d382764a98cd86e604a817564283df62ac852b17f39eac76e2e34cd98352e5c8`.
 
-The shared Clang at `167903f65bfa` emits ELF32 with
+Baseline Clang at `167903f65bfa` emits ELF32 with
 `--target=i586-pc-msdosdjgpp`, and its driver selects the IA16 MZ linker path.
 The reference assembler rejects the ELF assembly directives. For #331, pin
 and compare DJGPP's data layout, ABI and GO32 COFF structures before selecting
 driver defaults. Verify mixed objects with the reference assembler/linker,
 then qualify native object and executable production.
+
+## GO32 object and C runtime checkpoint
+
+Clang and llvm-mc accept the DJGPP spelling `i386-pc-msdosdjgpp`, with
+`i586-pc-msdosdjgpp` also accepted. The C target selects GO32 COFF, i386
+underscore names, the DJGPP scalar types and the DOS/GO32 predefined macros.
+Specify `-march=i386` for the measured baseline. The GO32 relocation field
+includes its original symbol value. DISP32 also includes the negative
+location within its source section. The MC regression checks the reference
+assembler's bytes for both relocation forms and rejects a PE image-relative
+relocation. Regular read-only data uses `.rodata`, which the DJGPP script loads
+inside its text image. The earlier `.rdata` orphan was absent at runtime.
+
+Build C objects with Clang and link them with the DJGPP reference GCC driver,
+which supplies startup, libraries and the GNU executable linker.
+
+```sh
+"$CLANG" --target=i386-pc-msdosdjgpp -march=i386 -std=gnu17 \
+  -isystem "$DJGPP_INCLUDE" -c source.c -o source.o
+"$DJGPP_CC" -march=i386 source.o -o program.exe
+```
+
+The host-side Clang driver diagnoses attempts to use its integrated link step
+for this target until the DJGPP link profile lands. The first guest suite passed
+the reference, both directions of mixed GCC/Clang C calls with relocated data,
+and a Clang-built C `main` with arguments, environment, temporary-file I/O and
+an `atexit` callback. Each executable uses the pinned DJGPP runtime and GNU
+linker on MS-DOS 6.22 with CWSDPMI r5. The C++ exception and child-exit test uses
+the DJGPP C++ compiler. Compile-and-link the Clang C++ runtime and test DPMI and
+system services under #332. Native LLD, broader COFF sections and archives,
+and specialty relocations remain in #331.
+
+```sh
+ruby llvm/utils/dos32/reference/run.rb \
+  --clang "$CLANG" --sdk-include "$DJGPP_INCLUDE" \
+  "$DJGPP_CXX" "$MSDOS_BOOT_IMAGE" "$CWSDPMI_EXE" "$MSDOS_GUEST_RUNNER" \
+  "$DOS32_BUILD/interop"
+```
 
 ## DOS-host bootstrap
 

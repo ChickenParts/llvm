@@ -27,6 +27,7 @@
 #include "llvm/MC/MCSectionXCOFF.h"
 #include "llvm/MC/MCSymbolGOFF.h"
 #include "llvm/MC/SectionKind.h"
+#include "llvm/TargetParser/DJGPP.h"
 #include "llvm/TargetParser/Triple.h"
 
 using namespace llvm;
@@ -718,9 +719,11 @@ void MCObjectFileInfo::initCOFFMCObjectFileInfo(const Triple &T) {
   DataSection = Ctx->getCOFFSection(
       ".data", COFF::IMAGE_SCN_CNT_INITIALIZED_DATA | COFF::IMAGE_SCN_MEM_READ |
                    COFF::IMAGE_SCN_MEM_WRITE);
-  ReadOnlySection =
-      Ctx->getCOFFSection(".rdata", COFF::IMAGE_SCN_CNT_INITIALIZED_DATA |
-                                        COFF::IMAGE_SCN_MEM_READ);
+  // The DJGPP linker script collects .ro* into the text image. Its DOS
+  // loader does not load a separate orphan .rdata section.
+  ReadOnlySection = Ctx->getCOFFSection(
+      isDJGPP(T) ? ".rodata" : ".rdata",
+      COFF::IMAGE_SCN_CNT_INITIALIZED_DATA | COFF::IMAGE_SCN_MEM_READ);
 
   if (T.getArch() == Triple::x86_64 || T.getArch() == Triple::aarch64 ||
       T.getArch() == Triple::arm || T.getArch() == Triple::thumb) {

@@ -30,6 +30,7 @@
 #include "llvm/MC/TargetRegistry.h"
 #include "llvm/Support/ErrorHandling.h"
 #include "llvm/TargetParser/Host.h"
+#include "llvm/TargetParser/DJGPP.h"
 #include "llvm/TargetParser/Triple.h"
 #include "llvm/TargetParser/X86IA16CPU.h"
 #include <array>
@@ -600,7 +601,7 @@ static MCAsmInfo *createX86MCAsmInfo(const MCRegisterInfo &MRI,
       MAI = new X86MCAsmInfoMicrosoftMASM(TheTriple, Options);
     else
       MAI = new X86MCAsmInfoMicrosoft(TheTriple, Options);
-  } else if (TheTriple.isOSCygMing() ||
+  } else if (isDJGPP(TheTriple) || TheTriple.isOSCygMing() ||
              TheTriple.isWindowsItaniumEnvironment()) {
     MAI = new X86MCAsmInfoGNUCOFF(TheTriple, Options);
   } else {
