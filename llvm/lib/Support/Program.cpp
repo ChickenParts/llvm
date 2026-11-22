@@ -22,6 +22,7 @@ using namespace sys;
 //===          independent code.
 //===----------------------------------------------------------------------===//
 
+#ifndef __DJGPP__
 static bool Execute(ProcessInfo &PI, StringRef Program,
                     ArrayRef<StringRef> Args,
                     std::optional<ArrayRef<StringRef>> Env,
@@ -71,6 +72,7 @@ ProcessInfo sys::ExecuteNoWait(StringRef Program, ArrayRef<StringRef> Args,
 
   return PI;
 }
+#endif
 
 bool sys::commandLineFitsWithinSystemLimits(StringRef Program,
                                             ArrayRef<const char *> Args) {
@@ -97,7 +99,9 @@ void sys::printArg(raw_ostream &OS, StringRef Arg, bool Quote) {
 }
 
 // Include the platform-specific parts of this class.
-#ifdef LLVM_ON_UNIX
+#if defined(__DJGPP__)
+#include "DJGPP/Program.inc"
+#elif defined(LLVM_ON_UNIX)
 #include "Unix/Program.inc"
 #endif
 #ifdef _WIN32
