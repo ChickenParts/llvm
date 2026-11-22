@@ -6,6 +6,7 @@
 ; 16-bit offset and stored value change.
 declare void @llvm.x86.far.store.i16(i16, i16, i16)
 declare void @llvm.x86.int(i8 immarg)
+declare void @unknown_call()
 
 define void @two_stores_same_segment(i16 %segment, i16 %off0, i16 %off1,
                                      i16 %val0, i16 %val1) {
@@ -29,6 +30,35 @@ define void @reload_after_interrupt(i16 %segment, i16 %off0, i16 %off1,
 ; CHECK:       movw {{.*}}, %es:
   call void @llvm.x86.far.store.i16(i16 %segment, i16 %off0, i16 %val0)
   call void @llvm.x86.int(i8 33)
+  call void @llvm.x86.far.store.i16(i16 %segment, i16 %off1, i16 %val1)
+  ret void
+}
+
+define void @reload_after_call(i16 %segment, i16 %off0, i16 %off1,
+                               i16 %val0, i16 %val1) {
+; CHECK-LABEL: reload_after_call:
+; CHECK:       movw {{.*}}, %es
+; CHECK:       movw {{.*}}, %es:
+; CHECK:       callw unknown_call
+; CHECK:       movw {{.*}}, %es
+; CHECK:       movw {{.*}}, %es:
+  call void @llvm.x86.far.store.i16(i16 %segment, i16 %off0, i16 %val0)
+  call void @unknown_call()
+  call void @llvm.x86.far.store.i16(i16 %segment, i16 %off1, i16 %val1)
+  ret void
+}
+
+define void @reload_after_inline_asm(i16 %segment, i16 %off0, i16 %off1,
+                                    i16 %val0, i16 %val1) {
+; CHECK-LABEL: reload_after_inline_asm:
+; CHECK:       movw {{.*}}, %es
+; CHECK:       movw {{.*}}, %es:
+; CHECK:       #APP
+; CHECK:       #NO_APP
+; CHECK:       movw {{.*}}, %es
+; CHECK:       movw {{.*}}, %es:
+  call void @llvm.x86.far.store.i16(i16 %segment, i16 %off0, i16 %val0)
+  call void asm sideeffect "", "~{es}"()
   call void @llvm.x86.far.store.i16(i16 %segment, i16 %off1, i16 %val1)
   ret void
 }

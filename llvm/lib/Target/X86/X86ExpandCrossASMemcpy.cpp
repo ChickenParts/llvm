@@ -441,9 +441,9 @@ private:
                               "atomic access through an IA-16 huge pointer is not supported");
           continue;
         }
-        LI->setOperand(0, hugePointerForAccess(
-                              Builder, LI->getPointerOperand(), "huge.load"));
-        Changed = true;
+        // Keep the load in AS4 so SelectionDAG can retain huge-pointer carry
+        // when it splits a wide access. The far-memory lowering accepts the
+        // packed 16:16 representation directly.
         continue;
       }
 
@@ -462,9 +462,8 @@ private:
                                 "atomic access through an IA-16 huge pointer is not supported");
             continue;
           }
-          SI->setOperand(1, hugePointerForAccess(
-                                Builder, SI->getPointerOperand(), "huge.store"));
-          Changed = true;
+          // Keep the store in AS4; SelectionDAG must see that its address
+          // arithmetic is linear and can carry into the segment component.
         }
         continue;
       }

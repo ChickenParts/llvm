@@ -56,3 +56,12 @@ linked with the base fixture. An additional TU must define
 `int ia16_fastcc_extra_test(void)`; the base program calls it using the same
 WatCall convention and treats a zero result as failure. This lets backend
 acceptance checks reuse the same five-model Ninja build and DOS guest run.
+
+For far-member acceptance, use `--extra-source
+llvm/utils/ia16/fastcc-runtime/far-member-test.c` alone. It allocates a separate
+DOS memory block, checks fixed-segment far loads and stores across offset wrap,
+checks huge loads and stores across a 64 KB boundary, invalidates ES between
+member reads, and frees the block. Run fresh `-Oz` and `-O2` lanes. Integer
+conversions to `__huge` take a linear address; a packed `mkfp` integer is not
+that address. The fixture explicitly forms `(segment << 4) + offset` before
+converting it to a huge pointer.

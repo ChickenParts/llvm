@@ -77,7 +77,7 @@ define i16 @es_load_returned_ptr() {
 define i16 @es_outgoing_far_load(ptr addrspace(3) %p) {
 ; CHECK-LABEL: es_outgoing_far_load:
 ; CHECK: movw %es:(%bx), %di
-; CHECK: movw %es:(%bx), %ax
+; CHECK: movw %es:2(%bx), %ax
 ; CHECK: movw %ax, %es
 ; CHECK: {{l?callw.*es_external}}
   %v = load volatile i32, ptr addrspace(3) %p

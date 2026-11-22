@@ -1381,6 +1381,18 @@ def FAR_LOAD16 : PseudoI<(outs GR16:$dst), (ins GR16:$seg, GR16_ADDR:$off),
 def FAR_LOAD8 : PseudoI<(outs GR8:$dst), (ins GR16:$seg, GR16_ADDR:$off),
     [(set GR8:$dst, (int_x86_far_load_i8 GR16:$seg, GR16_ADDR:$off))]>,
     Requires<[In16BitMode]>;
+def FAR_LOAD16_DISP : PseudoI<(outs GR16:$dst),
+    (ins GR16:$seg, GR16_ADDR:$off, i16imm:$disp),
+    [(set GR16:$dst,
+      (int_x86_far_load_i16 GR16:$seg,
+                           (add GR16_ADDR:$off, (i16 imm:$disp))))]>,
+    Requires<[In16BitMode]>;
+def FAR_LOAD8_DISP : PseudoI<(outs GR8:$dst),
+    (ins GR16:$seg, GR16_ADDR:$off, i16imm:$disp),
+    [(set GR8:$dst,
+      (int_x86_far_load_i8 GR16:$seg,
+                          (add GR16_ADDR:$off, (i16 imm:$disp))))]>,
+    Requires<[In16BitMode]>;
 }
 let isPseudo = 1, Defs = [ES], mayStore = 1, hasSideEffects = 0,
     hasNoSchedulingInfo = 1 in {
@@ -1389,6 +1401,18 @@ def FAR_STORE16 : PseudoI<(outs), (ins GR16:$seg, GR16_ADDR:$off, GR16:$val),
     Requires<[In16BitMode]>;
 def FAR_STORE8 : PseudoI<(outs), (ins GR16:$seg, GR16_ADDR:$off, GR8:$val),
     [(int_x86_far_store_i8 GR16:$seg, GR16_ADDR:$off, GR8:$val)]>,
+    Requires<[In16BitMode]>;
+def FAR_STORE16_DISP : PseudoI<(outs),
+    (ins GR16:$seg, GR16_ADDR:$off, GR16:$val, i16imm:$disp),
+    [(int_x86_far_store_i16 GR16:$seg,
+                            (add GR16_ADDR:$off, (i16 imm:$disp)),
+                            GR16:$val)]>,
+    Requires<[In16BitMode]>;
+def FAR_STORE8_DISP : PseudoI<(outs),
+    (ins GR16:$seg, GR16_ADDR:$off, GR8:$val, i16imm:$disp),
+    [(int_x86_far_store_i8 GR16:$seg,
+                           (add GR16_ADDR:$off, (i16 imm:$disp)),
+                           GR8:$val)]>,
     Requires<[In16BitMode]>;
 }
 

@@ -292,6 +292,40 @@ static MachineInstr *findDefiningMOV16rm(MachineBasicBlock &MBB,
   return nullptr;
 }
 
+/// Return true when ES still contains the value in Seg. Calls and inline
+/// assembly are checked through their register masks, and any redefinition of
+/// the source register invalidates the cached value.
+static bool mayModifyES(const MachineInstr &MI,
+                        const X86RegisterInfo *TRI) {
+  switch (MI.getOpcode()) {
+  case X86::INT:
+  case X86::INT3:
+  case X86::INTO:
+    // A software interrupt handler may change segment registers even though
+    // the INT instruction itself has no explicit ES def in the machine model.
+    return true;
+  default:
+    return MI.modifiesRegister(X86::ES, TRI);
+  }
+}
+
+static bool isESLoadedFrom(MachineBasicBlock &MBB,
+                           MachineBasicBlock::iterator From, Register Seg,
+                           const X86RegisterInfo *TRI) {
+  bool SegmentModified = false;
+  for (auto It = From; It != MBB.begin();) {
+    --It;
+    MachineInstr &MI = *It;
+    if (mayModifyES(MI, TRI)) {
+      return MI.getOpcode() == X86::MOV16sr &&
+             MI.getOperand(0).getReg() == X86::ES &&
+             MI.getOperand(1).getReg() == Seg && !SegmentModified;
+    }
+    SegmentModified |= MI.modifiesRegister(Seg, TRI);
+  }
+  return false;
+}
+
 /// Check if two MOV16rm instructions load from adjacent memory locations
 /// (OffMI from [base+disp] and SegMI from [base+disp+2]), forming a
 /// far pointer load pattern suitable for LES/LDS.
@@ -1214,14 +1248,20 @@ bool X86ExpandPseudoImpl::expandMI(MachineBasicBlock &MBB,
     return true;
   }
   case X86::FAR_LOAD16:
-  case X86::FAR_LOAD8: {
+  case X86::FAR_LOAD8:
+  case X86::FAR_LOAD16_DISP:
+  case X86::FAR_LOAD8_DISP: {
     // Expand to: MOV ES, seg; MOV dst, ES:[off]
     // Peephole: if seg and off come from adjacent MOV16rm loads (a far pointer
     // load from memory), use LES16rm instead to combine them.
-    bool IsLoad8 = (Opcode == X86::FAR_LOAD8);
+    bool IsLoad8 = Opcode == X86::FAR_LOAD8 ||
+                   Opcode == X86::FAR_LOAD8_DISP;
+    bool HasDisp = Opcode == X86::FAR_LOAD16_DISP ||
+                   Opcode == X86::FAR_LOAD8_DISP;
     Register Dst = MBBI->getOperand(0).getReg();
     Register Seg = MBBI->getOperand(1).getReg();
     Register Off = MBBI->getOperand(2).getReg();
+    int64_t Disp = HasDisp ? MBBI->getOperand(3).getImm() : 0;
 
     MachineInstr *OffMI = findDefiningMOV16rm(MBB, MBBI, Off, TRI);
     MachineInstr *SegMI = findDefiningMOV16rm(MBB, MBBI, Seg, TRI);
@@ -1239,26 +1279,33 @@ bool X86ExpandPseudoImpl::expandMI(MachineBasicBlock &MBB,
       // Now do the actual far memory access using ES:[Off].
       BuildMI(MBB, MBBI, DL,
               TII->get(IsLoad8 ? X86::MOV8rm : X86::MOV16rm), Dst)
-          .addReg(Off).addImm(1).addReg(0).addImm(0).addReg(X86::ES);
+          .addReg(Off).addImm(1).addReg(0).addImm(Disp).addReg(X86::ES);
       // Erase the original MOV16rm instructions for seg and off.
       SegMI->eraseFromParent();
       OffMI->eraseFromParent();
     } else {
       // Default expansion: MOV ES, seg; MOV dst, ES:[off]
-      BuildMI(MBB, MBBI, DL, TII->get(X86::MOV16sr), X86::ES).addReg(Seg);
+      if (!isESLoadedFrom(MBB, MBBI, Seg, TRI))
+        BuildMI(MBB, MBBI, DL, TII->get(X86::MOV16sr), X86::ES).addReg(Seg);
       BuildMI(MBB, MBBI, DL,
               TII->get(IsLoad8 ? X86::MOV8rm : X86::MOV16rm), Dst)
-          .addReg(Off).addImm(1).addReg(0).addImm(0).addReg(X86::ES);
+          .addReg(Off).addImm(1).addReg(0).addImm(Disp).addReg(X86::ES);
     }
     MBB.erase(MBBI);
     return true;
   }
   case X86::FAR_STORE16:
-  case X86::FAR_STORE8: {
-    bool IsStore8 = (Opcode == X86::FAR_STORE8);
+  case X86::FAR_STORE8:
+  case X86::FAR_STORE16_DISP:
+  case X86::FAR_STORE8_DISP: {
+    bool IsStore8 = Opcode == X86::FAR_STORE8 ||
+                    Opcode == X86::FAR_STORE8_DISP;
+    bool HasDisp = Opcode == X86::FAR_STORE16_DISP ||
+                   Opcode == X86::FAR_STORE8_DISP;
     Register Seg = MBBI->getOperand(0).getReg();
     Register Off = MBBI->getOperand(1).getReg();
     Register Val = MBBI->getOperand(2).getReg();
+    int64_t Disp = HasDisp ? MBBI->getOperand(3).getImm() : 0;
 
     MachineInstr *OffMI = findDefiningMOV16rm(MBB, MBBI, Off, TRI);
     MachineInstr *SegMI = findDefiningMOV16rm(MBB, MBBI, Seg, TRI);
@@ -1276,16 +1323,17 @@ bool X86ExpandPseudoImpl::expandMI(MachineBasicBlock &MBB,
           .cloneMergedMemRefs({OffMI, SegMI});
       BuildMI(MBB, MBBI, DL,
               TII->get(IsStore8 ? X86::MOV8mr : X86::MOV16mr))
-          .addReg(Off).addImm(1).addReg(0).addImm(0).addReg(X86::ES)
+          .addReg(Off).addImm(1).addReg(0).addImm(Disp).addReg(X86::ES)
           .addReg(Val);
       SegMI->eraseFromParent();
       OffMI->eraseFromParent();
     } else {
       // Default expansion: MOV ES, seg; MOV val, ES:[off]
-      BuildMI(MBB, MBBI, DL, TII->get(X86::MOV16sr), X86::ES).addReg(Seg);
+      if (!isESLoadedFrom(MBB, MBBI, Seg, TRI))
+        BuildMI(MBB, MBBI, DL, TII->get(X86::MOV16sr), X86::ES).addReg(Seg);
       BuildMI(MBB, MBBI, DL,
               TII->get(IsStore8 ? X86::MOV8mr : X86::MOV16mr))
-          .addReg(Off).addImm(1).addReg(0).addImm(0).addReg(X86::ES)
+          .addReg(Off).addImm(1).addReg(0).addImm(Disp).addReg(X86::ES)
           .addReg(Val);
     }
     MBB.erase(MBBI);

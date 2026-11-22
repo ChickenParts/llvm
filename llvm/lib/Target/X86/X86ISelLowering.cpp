@@ -67,6 +67,7 @@
 #include <bitset>
 #include <cctype>
 #include <numeric>
+#include <utility>
 using namespace llvm;
 
 #define DEBUG_TYPE "x86-isel"
@@ -55643,11 +55644,62 @@ static SDValue combineLoad(SDNode *N, SelectionDAG &DAG,
     // models. Their actual DAG address remains a near, 16-bit SS offset.
     if (DAG.getDataLayout().getPointerSizeInBits(AS) == 32 &&
         Ptr.getValueType() == MVT::i32) {
+      // IA-16 far data pointers use a 16-bit offset in a fixed segment. Keep
+      // constant AS3 GEPs as an address displacement so they neither carry
+      // into the segment nor need a temporary offset register. AS4 huge
+      // pointers are normalized linear addresses, so their carries stay in
+      // the pointer value and are never folded here.
+      uint16_t FarDisp = 0;
+      if (AS == 3)
+        while (DAG.isBaseWithConstantOffset(Ptr)) {
+          auto *C = cast<ConstantSDNode>(Ptr.getOperand(1));
+          FarDisp += static_cast<uint16_t>(C->getAPIntValue().getZExtValue());
+          Ptr = Ptr.getOperand(0);
+        }
+
       // Split the i32 far pointer into segment (hi) and offset (lo).
       SDValue Off = DAG.getNode(ISD::EXTRACT_ELEMENT, dl, MVT::i16, Ptr,
                                 DAG.getIntPtrConstant(0, dl));
       SDValue Seg = DAG.getNode(ISD::EXTRACT_ELEMENT, dl, MVT::i16, Ptr,
                                 DAG.getIntPtrConstant(1, dl));
+      auto getFarAddress = [&](unsigned ByteOffset) {
+        if (AS == 3) {
+          uint16_t Disp = FarDisp + ByteOffset;
+          SDValue CurOff = Off;
+          if (Disp)
+            CurOff = DAG.getNode(ISD::ADD, dl, MVT::i16, Off,
+                                 DAG.getConstant(Disp, dl, MVT::i16));
+          return std::pair<SDValue, SDValue>(Seg, CurOff);
+        }
+        if (!ByteOffset)
+          return std::pair<SDValue, SDValue>(Seg, Off);
+
+        if (AS == 4) {
+          // Huge pointers describe a linear 20-bit address. Fold the split
+          // access displacement through offset >> 4 so a carry advances the
+          // segment every 16 bytes, including the 64KB offset boundary.
+          SDValue Off32 = DAG.getNode(ISD::ZERO_EXTEND, dl, MVT::i32, Off);
+          SDValue Sum = DAG.getNode(ISD::ADD, dl, MVT::i32, Off32,
+                                    DAG.getConstant(ByteOffset, dl, MVT::i32));
+          SDValue Carry = DAG.getNode(ISD::SRL, dl, MVT::i32, Sum,
+                                      DAG.getConstant(4, dl, MVT::i32));
+          SDValue CurOff32 = DAG.getNode(ISD::AND, dl, MVT::i32, Sum,
+                                         DAG.getConstant(0xf, dl, MVT::i32));
+          SDValue CurSeg = DAG.getNode(
+              ISD::ADD, dl, MVT::i16, Seg,
+              DAG.getNode(ISD::TRUNCATE, dl, MVT::i16, Carry));
+          SDValue CurOff = DAG.getNode(ISD::TRUNCATE, dl, MVT::i16, CurOff32);
+          return std::pair<SDValue, SDValue>(CurSeg, CurOff);
+        }
+
+        SDValue CurPtr = DAG.getNode(ISD::ADD, dl, MVT::i32, Ptr,
+                                     DAG.getConstant(ByteOffset, dl, MVT::i32));
+        SDValue CurOff = DAG.getNode(ISD::EXTRACT_ELEMENT, dl, MVT::i16,
+                                     CurPtr, DAG.getIntPtrConstant(0, dl));
+        SDValue CurSeg = DAG.getNode(ISD::EXTRACT_ELEMENT, dl, MVT::i16,
+                                     CurPtr, DAG.getIntPtrConstant(1, dl));
+        return std::pair<SDValue, SDValue>(CurSeg, CurOff);
+      };
 
       // An extending load reads MemVT bytes, not the width of its result.
       // Reading RegVT here consumes adjacent memory as the extension bits.
@@ -55675,11 +55727,12 @@ static SDValue combineLoad(SDNode *N, SelectionDAG &DAG,
         // i8 or i16: single far load.
         unsigned IID = (LoadBytes == 1) ? Intrinsic::x86_far_load_i8
                                           : Intrinsic::x86_far_load_i16;
+        auto [AccessSeg, AccessOff] = getFarAddress(0);
         SDValue Result = DAG.getNode(
             ISD::INTRINSIC_W_CHAIN, dl,
             DAG.getVTList(LoadBytes == 1 ? MVT::i8 : MVT::i16, MVT::Other),
             {Ld->getChain(), DAG.getTargetConstant(IID, dl, MVT::i32),
-             Seg, Off});
+             AccessSeg, AccessOff});
         SDValue Value = DAG.getNode(ISD::TRUNCATE, dl, BitsVT, Result);
         DAG.ReplaceAllUsesOfValueWith(SDValue(N, 0), Extend(Value));
         DAG.ReplaceAllUsesOfValueWith(SDValue(N, 1), Result.getValue(1));
@@ -55687,38 +55740,33 @@ static SDValue combineLoad(SDNode *N, SelectionDAG &DAG,
       }
 
       // Wide load (i32, i64, etc.): load sequential i16 words and reassemble.
-      SmallVector<SDValue, 5> Chains;
       SmallVector<SDValue, 4> Words;
       SDValue Chain = Ld->getChain();
       unsigned NumWords = LoadBytes / 2;
       unsigned Remainder = LoadBytes % 2;
 
       for (unsigned i = 0; i < NumWords; i++) {
-        SDValue CurOff = (i == 0)
-            ? Off
-            : DAG.getNode(ISD::ADD, dl, MVT::i16, Off,
-                          DAG.getConstant(i * 2, dl, MVT::i16));
+        auto [CurSeg, CurOff] = getFarAddress(i * 2);
         SDValue WordLoad = DAG.getNode(
             ISD::INTRINSIC_W_CHAIN, dl,
             DAG.getVTList(MVT::i16, MVT::Other),
             {Chain, DAG.getTargetConstant(Intrinsic::x86_far_load_i16, dl,
                                           MVT::i32),
-             Seg, CurOff});
+             CurSeg, CurOff});
         Words.push_back(WordLoad);
-        Chains.push_back(WordLoad.getValue(1));
+        Chain = WordLoad.getValue(1);
       }
 
       if (Remainder) {
-        SDValue CurOff = DAG.getNode(ISD::ADD, dl, MVT::i16, Off,
-                                     DAG.getConstant(NumWords * 2, dl, MVT::i16));
+        auto [CurSeg, CurOff] = getFarAddress(NumWords * 2);
         SDValue ByteLoad = DAG.getNode(
             ISD::INTRINSIC_W_CHAIN, dl,
             DAG.getVTList(MVT::i8, MVT::Other),
             {Chain, DAG.getTargetConstant(Intrinsic::x86_far_load_i8, dl,
                                           MVT::i32),
-             Seg, CurOff});
+             CurSeg, CurOff});
         Words.push_back(DAG.getNode(ISD::ZERO_EXTEND, dl, MVT::i16, ByteLoad));
-        Chains.push_back(ByteLoad.getValue(1));
+        Chain = ByteLoad.getValue(1);
       }
 
       // Reassemble the value from the loaded words.
@@ -55738,7 +55786,7 @@ static SDValue combineLoad(SDNode *N, SelectionDAG &DAG,
         }
       }
 
-      SDValue NewChain = DAG.getNode(ISD::TokenFactor, dl, MVT::Other, Chains);
+      SDValue NewChain = Chain;
       DAG.ReplaceAllUsesOfValueWith(SDValue(N, 0), Extend(Result));
       DAG.ReplaceAllUsesOfValueWith(SDValue(N, 1), NewChain);
       return SDValue(N, 0);
@@ -56419,10 +56467,59 @@ static SDValue combineStore(SDNode *N, SelectionDAG &DAG,
     // models. Their actual DAG address remains a near, 16-bit SS offset.
     if (DAG.getDataLayout().getPointerSizeInBits(AS) == 32 &&
         Ptr.getValueType() == MVT::i32) {
+      // AS3 uses a fixed segment and a wrapping 16-bit offset. Fold constant
+      // GEPs into the memory displacement. AS4 huge pointers carry through
+      // their normalized linear representation and must keep that arithmetic.
+      uint16_t FarDisp = 0;
+      if (AS == 3)
+        while (DAG.isBaseWithConstantOffset(Ptr)) {
+          auto *C = cast<ConstantSDNode>(Ptr.getOperand(1));
+          FarDisp += static_cast<uint16_t>(C->getAPIntValue().getZExtValue());
+          Ptr = Ptr.getOperand(0);
+        }
+
       SDValue Off = DAG.getNode(ISD::EXTRACT_ELEMENT, dl, MVT::i16, Ptr,
                                 DAG.getIntPtrConstant(0, dl));
       SDValue Seg = DAG.getNode(ISD::EXTRACT_ELEMENT, dl, MVT::i16, Ptr,
                                 DAG.getIntPtrConstant(1, dl));
+      auto getFarAddress = [&](unsigned ByteOffset) {
+        if (AS == 3) {
+          uint16_t Disp = FarDisp + ByteOffset;
+          SDValue CurOff = Off;
+          if (Disp)
+            CurOff = DAG.getNode(ISD::ADD, dl, MVT::i16, Off,
+                                 DAG.getConstant(Disp, dl, MVT::i16));
+          return std::pair<SDValue, SDValue>(Seg, CurOff);
+        }
+        if (!ByteOffset)
+          return std::pair<SDValue, SDValue>(Seg, Off);
+
+        if (AS == 4) {
+          // Huge pointers describe a linear 20-bit address. Fold the split
+          // access displacement through offset >> 4 so a carry advances the
+          // segment every 16 bytes, including the 64KB offset boundary.
+          SDValue Off32 = DAG.getNode(ISD::ZERO_EXTEND, dl, MVT::i32, Off);
+          SDValue Sum = DAG.getNode(ISD::ADD, dl, MVT::i32, Off32,
+                                    DAG.getConstant(ByteOffset, dl, MVT::i32));
+          SDValue Carry = DAG.getNode(ISD::SRL, dl, MVT::i32, Sum,
+                                      DAG.getConstant(4, dl, MVT::i32));
+          SDValue CurOff32 = DAG.getNode(ISD::AND, dl, MVT::i32, Sum,
+                                         DAG.getConstant(0xf, dl, MVT::i32));
+          SDValue CurSeg = DAG.getNode(
+              ISD::ADD, dl, MVT::i16, Seg,
+              DAG.getNode(ISD::TRUNCATE, dl, MVT::i16, Carry));
+          SDValue CurOff = DAG.getNode(ISD::TRUNCATE, dl, MVT::i16, CurOff32);
+          return std::pair<SDValue, SDValue>(CurSeg, CurOff);
+        }
+
+        SDValue CurPtr = DAG.getNode(ISD::ADD, dl, MVT::i32, Ptr,
+                                     DAG.getConstant(ByteOffset, dl, MVT::i32));
+        SDValue CurOff = DAG.getNode(ISD::EXTRACT_ELEMENT, dl, MVT::i16,
+                                     CurPtr, DAG.getIntPtrConstant(0, dl));
+        SDValue CurSeg = DAG.getNode(ISD::EXTRACT_ELEMENT, dl, MVT::i16,
+                                     CurPtr, DAG.getIntPtrConstant(1, dl));
+        return std::pair<SDValue, SDValue>(CurSeg, CurOff);
+      };
 
       // Split the stored memory representation, not the floating-point or
       // vector value itself. Truncating stores must first convert to MemVT.
@@ -56443,15 +56540,15 @@ static SDValue combineStore(SDNode *N, SelectionDAG &DAG,
                                         : Intrinsic::x86_far_store_i16;
         StoredVal = DAG.getZExtOrTrunc(
             StoredVal, dl, StoreBytes == 1 ? MVT::i8 : MVT::i16);
+        auto [AccessSeg, AccessOff] = getFarAddress(0);
         return DAG.getNode(
             ISD::INTRINSIC_VOID, dl, MVT::Other,
             {St->getChain(), DAG.getTargetConstant(IID, dl, MVT::i32),
-             Seg, Off, StoredVal});
+             AccessSeg, AccessOff, StoredVal});
       }
 
       // Wide store (i32, i64, etc.): split into sequential i16 far stores.
       // For odd-sized trailing byte, use i8 far store.
-      SmallVector<SDValue, 5> Chains;
       SDValue Chain = St->getChain();
       unsigned NumWords = StoreBytes / 2;
       unsigned Remainder = StoreBytes % 2;
@@ -56473,16 +56570,13 @@ static SDValue combineStore(SDNode *N, SelectionDAG &DAG,
           Word = DAG.getNode(ISD::TRUNCATE, dl, MVT::i16, Shifted);
         }
 
-        SDValue CurOff = (i == 0)
-            ? Off
-            : DAG.getNode(ISD::ADD, dl, MVT::i16, Off,
-                          DAG.getConstant(i * 2, dl, MVT::i16));
+        auto [CurSeg, CurOff] = getFarAddress(i * 2);
 
-        Chains.push_back(DAG.getNode(
+        Chain = DAG.getNode(
             ISD::INTRINSIC_VOID, dl, MVT::Other,
             {Chain, DAG.getTargetConstant(Intrinsic::x86_far_store_i16, dl,
                                           MVT::i32),
-             Seg, CurOff, Word}));
+             CurSeg, CurOff, Word});
       }
 
       if (Remainder) {
@@ -56491,16 +56585,15 @@ static SDValue combineStore(SDNode *N, SelectionDAG &DAG,
         SDValue Shifted = DAG.getNode(ISD::SRL, dl, VT, StoredVal,
                                       DAG.getConstant(ShiftAmt, dl, VT));
         SDValue Byte = DAG.getNode(ISD::TRUNCATE, dl, MVT::i8, Shifted);
-        SDValue CurOff = DAG.getNode(ISD::ADD, dl, MVT::i16, Off,
-                                     DAG.getConstant(NumWords * 2, dl, MVT::i16));
-        Chains.push_back(DAG.getNode(
+        auto [CurSeg, CurOff] = getFarAddress(NumWords * 2);
+        Chain = DAG.getNode(
             ISD::INTRINSIC_VOID, dl, MVT::Other,
             {Chain, DAG.getTargetConstant(Intrinsic::x86_far_store_i8, dl,
                                           MVT::i32),
-             Seg, CurOff, Byte}));
+             CurSeg, CurOff, Byte});
       }
 
-      return DAG.getNode(ISD::TokenFactor, dl, MVT::Other, Chains);
+      return Chain;
     }
   }
 
