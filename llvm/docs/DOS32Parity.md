@@ -120,3 +120,25 @@ process execution, memory mapping choices, signals and terminal output. Build
 the DOS executable and run the in-guest compiler workflow after those libraries
 link successfully. The reference probe qualifies part of the bootstrap
 environment. DOS-hosted Clang remains an open acceptance gate.
+
+## First DOS-hosted Clang acceptance
+
+After the DOS cross-bootstrap links the compiler, run its GO32 executable in
+the pinned MS-DOS guest:
+
+```sh
+ruby llvm/utils/dos32/host/run.rb \
+  "$DOS_CLANG" "$MSDOS_BOOT_IMAGE" "$CWSDPMI_EXE" "$MSDOS_GUEST_RUNNER" \
+  "$DOS32_BUILD/host-smoke"
+```
+
+The harness boots an untouched copy of the boot floppy and stages the compiler
+as `C:\CLANG.EXE` on a private FAT16 disk. It runs the guest headlessly with
+128 MB of RAM by default and verifies the DOS target reported by
+`--version`, the expansion of a macro with `-E`, and an i386 COFF object
+produced with `-c`. Use `--version-only` for the first launch and a fresh
+output directory for each run. The guest's serial output, compiler version
+and generated files remain in that directory.
+
+Run this smoke test before staging the DOS-side SDK and qualifying in-guest C
+and C++ linking and execution.
