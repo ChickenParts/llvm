@@ -15,15 +15,21 @@ def path(s)
 end
 rows = []
 arches = ARGV[2] == '--baseline' ? %w[8086] : %w[8086 i386 function386]
-arches.product(%w[O0 O2 Oz]).each do |arch, opt|
-  lane = "#{out}/#{arch}-#{opt}"
+models = ENV.fetch('IA16_MODELS', 'tiny small medium compact large').split
+valid_models = %w[tiny small medium compact large]
+abort "unsupported memory model in #{models.inspect}" unless
+  models.any? && (models - valid_models).empty?
+arches.product(models, %w[O0 O2 Oz]).each do |arch, model, opt|
+  lane = "#{out}/#{arch}-#{model}-#{opt}"
   FileUtils.mkdir_p(lane)
   cc = ["#{compiler}/bin/clang", '--target=ia16-none-elf', "-march=#{arch == 'i386' ? 'i386' : '8086'}",
-        '-mmemory-model=small', "-#{opt}", '-ffreestanding', '-fno-builtin',
+        "-mmemory-model=#{model}", "-#{opt}", '-ffreestanding', '-fno-builtin',
         '-fno-stack-protector', '-fno-asynchronous-unwind-tables',
         '-fstack-usage', '-mllvm', '-verify-machineinstrs']
   cc << '-DWIDE_FUNCTION' if arch == 'function386'
-  nasm_flags = arch == '8086' ? [] : ['-DWIDE']
+  nasm_flags = []
+  nasm_flags << '-DWIDE' unless arch == '8086'
+  nasm_flags << '-DDATA_FAR' if %w[compact large].include?(model)
   cc << '-DBASELINE' if ARGV[2] == '--baseline'
   File.write("#{lane}/build.ninja", <<~NINJA)
     rule compile
@@ -56,10 +62,29 @@ arches.product(%w[O0 O2 Oz]).each do |arch, opt|
           '-m', '16M', '-display', 'none', '-serial', 'none', '-monitor', 'none',
           '-no-reboot', '-device', 'isa-debug-exit,iobase=0xf4,iosize=0x04',
           '-drive', "file=#{lane}/runtime.img,format=raw,if=floppy", '-boot', 'a']
-  log, status = Open3.capture2e(*args)
+  log = nil
+  status = nil
+  Open3.popen2e(*args) do |input, stream, waiter|
+    input.close
+    owner = {pid: waiter.pid, image: "#{lane}/runtime.img", command: args,
+             state: 'running'}
+    File.write("#{lane}/guest-ownership.json", JSON.pretty_generate(owner) + "\n")
+    begin
+      log = stream.read
+      status = waiter.value
+    ensure
+      if waiter.alive?
+        Process.kill('TERM', waiter.pid)
+        waiter.join
+      end
+      owner[:state] = 'reaped'
+      File.write("#{lane}/guest-ownership.json", JSON.pretty_generate(owner) + "\n")
+    end
+  end
   File.write("#{lane}/qemu.log", args.shelljoin + "\n" + log)
-  abort "FAIL #{opt}: QEMU exit #{status.exitstatus}" unless status.exitstatus == 33
-  rows << {arch: arch, opt: opt, exit: 33, payload_bytes: payload.bytesize}
-  puts "PASS #{arch}-#{opt}: BIOS clobbers, foreign SS, IF=0/1, DF clear; #{arch == '8086' ? 'all four API cases' : 'compact upper-register preservation'}"
+  abort "FAIL #{arch}-#{model}-#{opt}: QEMU exit #{status.exitstatus}" unless status.exitstatus == 33
+  rows << {arch: arch, model: model, opt: opt, exit: 33,
+           payload_bytes: payload.bytesize}
+  puts "PASS #{arch}-#{model}-#{opt}: BIOS clobbers, foreign SS, IF=0/1, DF clear; #{arch == '8086' ? 'all five API cases' : 'compact upper-register preservation'}"
 end
 File.write("#{out}/results.json", JSON.pretty_generate(rows) + "\n")

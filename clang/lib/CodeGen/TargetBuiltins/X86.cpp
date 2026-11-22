@@ -1129,11 +1129,10 @@ static Value *EmitIA16IntCallOnStack(CodeGenFunction &CGF,
   return Call;
 }
 
-// A no-output INT call with explicit AX/BX inputs does not need a register
-// frame. Preserve the compiler-visible register state around BIOS code, whose
-// historical implementations may clobber every general register and both
-// data segments. All accesses are implicit stack operations, so the call also
-// works when SS differs from DS.
+// A no-output INT call has only AX and BX inputs. Make the BIOS's GPR effects
+// visible to register allocation, while preserving BP and the data segments
+// required by the C ABI. All saves are implicit stack operations, so the call
+// also works when SS differs from DS.
 static Value *EmitIA16IntCallAXBX(CodeGenFunction &CGF,
                                   ArrayRef<Value *> Ops) {
   auto &Builder = CGF.Builder;
@@ -1148,19 +1147,24 @@ static Value *EmitIA16IntCallAXBX(CodeGenFunction &CGF,
           "\n\tcld\n\tpopw %es\n\tpopw %ds\n\t"
           "popl %esi\n\tpopl %ebp\n\tpopl %edi\n\tpopl %edx\n\t"
           "popl %ecx\n\tpopl %ebx\n\tpopl %eax";
+    auto *FTy = llvm::FunctionType::get(CGF.VoidTy, {Int16Ty, Int16Ty}, false);
+    auto *IA = llvm::InlineAsm::get(
+        FTy, Asm, "{ax},{bx},~{memory},~{dirflag},~{fpsr},~{flags}",
+        /*hasSideEffects=*/true);
+    return Builder.CreateCall(IA, {Ops[1], Ops[2]});
   } else {
-    Asm = "pushw %ax\n\tpushw %bx\n\tpushw %cx\n\tpushw %dx\n\t"
-          "pushw %di\n\tpushw %bp\n\tpushw %ds\n\tpushw %es\n\t"
-          "pushw %si\n\tint $$" +
+    Asm = "pushw %bp\n\tpushw %ds\n\tpushw %es\n\tint $$" +
           std::to_string(Vector) +
-          "\n\tcld\n\t"
-          "popw %si\n\tpopw %es\n\tpopw %ds\n\tpopw %bp\n\t"
-          "popw %di\n\tpopw %dx\n\tpopw %cx\n\tpopw %bx\n\t"
-          "popw %ax";
+          "\n\tcld\n\tpopw %es\n\tpopw %ds\n\tpopw %bp";
   }
-  auto *FTy = llvm::FunctionType::get(CGF.VoidTy, {Int16Ty, Int16Ty}, false);
+
+  auto *ResultTy = llvm::StructType::get(CGF.getLLVMContext(),
+                                         {Int16Ty, Int16Ty});
+  auto *FTy = llvm::FunctionType::get(ResultTy, {Int16Ty, Int16Ty}, false);
   auto *IA = llvm::InlineAsm::get(
-      FTy, Asm, "{ax},{bx},~{memory},~{dirflag},~{fpsr},~{flags}",
+      FTy, Asm,
+      "={ax},={bx},0,1,~{cx},~{dx},~{si},~{di},~{memory},~{dirflag},"
+      "~{fpsr},~{flags}",
       /*hasSideEffects=*/true);
   return Builder.CreateCall(IA, {Ops[1], Ops[2]});
 }
@@ -1370,6 +1374,117 @@ static Value *EmitIA16RegisterCall(CodeGenFunction &CGF, bool FarCall,
           Builder.CreateAlignedLoad(Int16Ty, Src, llvm::Align(2)), Dst,
           llvm::Align(2));
     }
+  }
+  return Call;
+}
+
+// An ordinary INT call has a register-frame ABI, but keeping that frame as an
+// opaque memory image prevents the optimizer from dropping dead output fields.
+// Keep AX/BX/CX/DX/DI as true in/out operands. BP, SI, DS, ES, and returned
+// FLAGS use a small SS image because BP is also the frame pointer, SI holds the
+// image address, and the caller's segment registers must be restored before
+// generated C code can access memory again.
+static Value *EmitIA16IntCall(CodeGenFunction &CGF, ArrayRef<Value *> Ops) {
+  // The legacy lowering uses word pushes and preserves the existing behavior
+  // for functions that can use 32-bit GPRs. This fast lowering is specifically
+  // for the 8086 register profile.
+  if (isIA16GPR32Enabled(CGF))
+    return EmitIA16RegisterCall(CGF, /*FarCall=*/false, /*ChainCall=*/false,
+                                Ops);
+
+  auto &Builder = CGF.Builder;
+  auto *Int16Ty = CGF.Int16Ty;
+  auto *FrameTy = llvm::ArrayType::get(Int16Ty, 7);
+  RawAddress Frame = CGF.CreateTempAllocaWithoutCast(
+      FrameTy, CharUnits::fromQuantity(2), "ia16.intcall");
+  Value *Stack = Frame.getPointer();
+  auto slot = [&](unsigned I) {
+    return Builder.CreateConstGEP1_32(Int16Ty, Stack, I);
+  };
+  auto regField = [&](unsigned I) {
+    return Builder.CreateConstGEP1_32(Int16Ty, Ops[1], I);
+  };
+  auto copyInputToSlot = [&](unsigned Reg, unsigned Slot) {
+    Builder.CreateAlignedStore(
+        Builder.CreateAlignedLoad(Int16Ty, regField(Reg), llvm::Align(2)),
+        slot(Slot), llvm::Align(2));
+  };
+
+  // Stage only the four inputs which cannot be represented directly by the
+  // chosen fixed-register outputs. Slots 5 and 6 hold the caller's DS and ES
+  // while the BIOS runs; slots 0 through 4 become the corresponding outputs.
+  copyInputToSlot(/*BP=*/6, /*Slot=*/0);
+  copyInputToSlot(/*SI=*/4, /*Slot=*/1);
+  copyInputToSlot(/*DS=*/7, /*Slot=*/2);
+  copyInputToSlot(/*ES=*/8, /*Slot=*/3);
+
+  const unsigned Vector = cast<ConstantInt>(Ops[0])->getZExtValue();
+  std::string Asm =
+      "pushw %bp\n\tpushw %si\n\t"
+      // The private record is SS-relative, so these saves remain valid when
+      // the source register image lives in a different data segment.
+      "movw %ds, %ss:10(%si)\n\tmovw %es, %ss:12(%si)\n\t"
+      "movw %ss:0(%si), %bp\n\t"
+      "movw %ss:4(%si), %ds\n\tmovw %ss:6(%si), %es\n\t"
+      "movw %ss:2(%si), %si\n\tint $$" +
+      std::to_string(Vector) +
+      "\n\t"
+      // Snapshot only the five values which are staged instead of returned
+      // directly through register operands. AX is a scratch register.
+      "pushw %ax\n\tpushfw\n\tpushw %es\n\tpushw %ds\n\t"
+      "pushw %bp\n\tpushw %si\n\tmovw %sp, %bp\n\t"
+      // At this point the stack holds SI, BP, DS, ES, FLAGS, AX, and below
+      // them the saved image address (the original SI input) and caller BP.
+      "movw %ss:12(%bp), %si\n\t"
+      "movw %ss:0(%bp), %ax\n\tmovw %ax, %ss:2(%si)\n\t"
+      "movw %ss:2(%bp), %ax\n\tmovw %ax, %ss:0(%si)\n\t"
+      "movw %ss:4(%bp), %ax\n\tmovw %ax, %ss:4(%si)\n\t"
+      "movw %ss:6(%bp), %ax\n\tmovw %ax, %ss:6(%si)\n\t"
+      "movw %ss:8(%bp), %ax\n\tmovw %ax, %ss:8(%si)\n\t"
+      // The BIOS may replace DS and ES. Restore their caller values before
+      // leaving this one opaque asm operation.
+      "movw %ss:10(%si), %ax\n\tmovw %ax, %ds\n\t"
+      "movw %ss:12(%si), %ax\n\tmovw %ax, %es\n\t"
+      "movw %ss:10(%bp), %ax\n\t"
+      "leaw 12(%bp), %sp\n\tpopw %si\n\tpopw %bp\n\tcld";
+
+  SmallVector<llvm::Type *, 6> ParamTypes{Int16Ty, Int16Ty, Int16Ty,
+                                          Int16Ty, Int16Ty, Int16Ty};
+  SmallVector<Value *, 6> CallArgs{
+      Builder.CreatePtrToInt(Stack, Int16Ty),
+      Builder.CreateAlignedLoad(Int16Ty, regField(/*AX=*/0), llvm::Align(2)),
+      Builder.CreateAlignedLoad(Int16Ty, regField(/*BX=*/1), llvm::Align(2)),
+      Builder.CreateAlignedLoad(Int16Ty, regField(/*CX=*/2), llvm::Align(2)),
+      Builder.CreateAlignedLoad(Int16Ty, regField(/*DX=*/3), llvm::Align(2)),
+      Builder.CreateAlignedLoad(Int16Ty, regField(/*DI=*/5), llvm::Align(2))};
+  SmallVector<llvm::Type *, 6> ResultTypes{Int16Ty, Int16Ty, Int16Ty,
+                                           Int16Ty, Int16Ty, Int16Ty};
+  auto *ResultTy = llvm::StructType::get(CGF.getLLVMContext(), ResultTypes);
+  auto *FTy = llvm::FunctionType::get(ResultTy, ParamTypes, false);
+  // SI carries the private image address on entry and is restored to that
+  // value on exit. Tie its output to that input so LLVM sees the register
+  // definition while the BIOS SI output is staged in memory.
+  const std::string Constraints =
+      "={ax},={bx},={cx},={dx},={di},={si},5,0,1,2,3,4,"
+      "~{memory},~{dirflag},~{fpsr},~{flags}";
+  auto *IA = llvm::InlineAsm::get(FTy, Asm, Constraints,
+                                  /*hasSideEffects=*/true);
+  Value *Call = Builder.CreateCall(IA, CallArgs);
+
+  // These five returned words remain SSA values. Ordinary optimization can
+  // remove stores for any fields the caller does not observe.
+  const unsigned RegisterFields[] = {0, 1, 2, 3, 5};
+  for (unsigned I = 0; I != 5; ++I) {
+    Value *Result = Builder.CreateExtractValue(Call, I);
+    Builder.CreateAlignedStore(Result, regField(RegisterFields[I]),
+                               llvm::Align(2));
+  }
+
+  const unsigned StagedFields[] = {6, 4, 7, 8, 9};
+  for (unsigned I = 0; I != 5; ++I) {
+    Value *Result = Builder.CreateAlignedLoad(Int16Ty, slot(I), llvm::Align(2));
+    Builder.CreateAlignedStore(Result, regField(StagedFields[I]),
+                               llvm::Align(2));
   }
   return Call;
 }
@@ -3991,6 +4106,7 @@ Value *CodeGenFunction::EmitX86BuiltinExpr(unsigned BuiltinID,
   case X86::BI__builtin_ia16_intcall32:
     return EmitIA16IntCall32(*this, Ops);
   case X86::BI__builtin_ia16_intcall:
+    return EmitIA16IntCall(*this, Ops);
   case X86::BI__builtin_ia16_farcall:
   case X86::BI__builtin_ia16_intrchain:
     return EmitIA16RegisterCall(

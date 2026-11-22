@@ -305,10 +305,13 @@ typedef struct ia16_suspended_stack {
  * and BX and whose returned register state is not needed. __vector must be an
  * integer constant in [0, 255]. Registers other than AX and BX have
  * unspecified values on entry to the BIOS; returned GPRs and FLAGS are not
- * captured. The compiler preserves its caller-visible registers, including
- * 386+ high GPR halves when enabled, and DS/ES/SS:SP, and clears DF on return.
- * IF follows the BIOS's hardware IRET; returned FLAGS are not exposed as C
- * outputs. The target must preserve SS:SP. Memory effects are unrestricted.
+ * captured. On 8086, AX/BX/CX/DX/SI/DI are compiler-visible clobbers, so the
+ * compiler preserves C values that remain live and the function's C ABI
+ * callee-saved registers. BP, DS, ES, and SS:SP are physically preserved by
+ * the intrinsic. On 386+, the existing full-width save path also preserves
+ * all GPRs, including high halves. DF is cleared on return. IF follows the
+ * BIOS's hardware IRET; returned FLAGS are not exposed as C outputs. The
+ * target must preserve SS:SP. Memory effects are unrestricted.
  */
 #define __ia16_intcall_axbx(__vector, __ax, __bx)                             \
   __builtin_ia16_intcall_axbx((__vector), (__ax), (__bx))

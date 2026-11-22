@@ -7,7 +7,7 @@ cpu 8086
 %endif
 section .text
 global _start
-extern compact, discarded, used, escaped
+extern compact, discarded, used, escaped, segment_preserved
 _start:
  cli
  mov al,0xff
@@ -55,6 +55,12 @@ _start:
  pushf
  pop ax
  call check_preserved
+ call segment_preserved
+ cmp ax,1
+ jne fail
+ pushf
+ pop ax
+ call check_preserved
  call used
  cmp ax,1
  jne fail
@@ -64,12 +70,19 @@ _start:
  ; An escaping frame is addressed through DS, while the stack stays foreign.
  push cs
  pop ds
+%ifdef DATA_FAR
+ push cs
+%endif
  mov ax,frame
  push ax
  call escaped
  pushf
  pop ax
+%ifdef DATA_FAR
+ add sp,4
+%else
  add sp,2
+%endif
  push ax
  mov ax,ds
  mov dx,cs
@@ -123,7 +136,7 @@ success:
 %ifdef WIDE
  cmp word [cs:calls],2
 %else
- cmp word [cs:calls],8
+ cmp word [cs:calls],10
 %endif
  jne fail
  mov al,0x10
@@ -158,8 +171,10 @@ check_preserved:
  cmp ax,0x3000
  jne fail
  mov ax,es
+%ifndef DATA_FAR
  cmp ax,0x4000
  jne fail
+%endif
  mov ax,ss
  cmp ax,0x2000
  jne fail
