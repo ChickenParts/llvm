@@ -49,6 +49,11 @@ namespace llvm {
   /// read-only segment; all near data lives in DGROUP).
   class X86IA16ELFTargetObjectFile : public X86ELFTargetObjectFile {
   public:
+    bool shouldPutJumpTableInFunctionSection(bool UsesLabelDifference,
+                                             const Function &F) const override {
+      return true;
+    }
+
     void Initialize(MCContext &Ctx, const TargetMachine &TM) override;
 
     MCSection *SelectSectionForGlobal(const GlobalObject *GO, SectionKind Kind,

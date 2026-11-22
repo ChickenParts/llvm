@@ -1,16 +1,11 @@
-; IA-16 has no SIB byte, so the X86 codegen's preferred jump-table
-; dispatch `jmpw *table(%si,%si)` is unencodable in 16-bit ModRM and
-; gets silently mis-encoded as `*table(%bp)` with the index dropped —
-; corrupting the switch result at runtime.
-;
-; Regression test: a switch with enough cases to normally trigger a
-; jump table must instead lower to a compare/branch tree on ia16.
+; Explicitly disabling jump tables must retain compare/branch dispatch even
+; though native IA16 now supports legal table addressing.
 ; We check that no JT label, no JT_PIC opcode (jmpw *...), and no
 ; switch-lookup-table data symbol is emitted.
 
 ; RUN: llc -mtriple=ia16-pc-msdos -mcpu=8086 -O2 < %s | FileCheck %s
 
-define i16 @map(i16 %status) {
+define i16 @map(i16 %status) "no-jump-tables"="true" {
 entry:
   switch i16 %status, label %sw.default [
     i16 0, label %sw.bb0

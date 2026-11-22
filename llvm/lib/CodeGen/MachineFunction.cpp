@@ -1418,6 +1418,8 @@ unsigned MachineJumpTableInfo::getEntrySize(const DataLayout &TD) const {
   // The size of a jump table entry is 4 bytes unless the entry is just the
   // address of a block, in which case it is the pointer size.
   switch (getEntryKind()) {
+  case MachineJumpTableInfo::EK_Custom16:
+    return 2;
   case MachineJumpTableInfo::EK_BlockAddress:
     return TD.getPointerSize();
   case MachineJumpTableInfo::EK_GPRel64BlockAddress:
@@ -1439,6 +1441,8 @@ unsigned MachineJumpTableInfo::getEntryAlignment(const DataLayout &TD) const {
   // entry is just the address of a block, in which case it is the pointer
   // alignment.
   switch (getEntryKind()) {
+  case MachineJumpTableInfo::EK_Custom16:
+    return TD.getABIIntegerTypeAlignment(16).value();
   case MachineJumpTableInfo::EK_BlockAddress:
     return TD.getPointerABIAlignment(0).value();
   case MachineJumpTableInfo::EK_GPRel64BlockAddress:

@@ -399,6 +399,8 @@ X86TargetLowering::X86TargetLowering(const X86TargetMachine &TM,
     setOperationAction(ISD::MUL, MVT::i16, Expand);
 
   setOperationAction(ISD::BR_JT            , MVT::Other, Expand);
+  if (Subtarget.isIA16())
+    setOperationAction(ISD::BR_JT, MVT::Other, Custom);
   setOperationAction(ISD::BRCOND           , MVT::Other, Custom);
   for (auto VT : { MVT::f32, MVT::f64, MVT::f80, MVT::f128,
                    MVT::i8,  MVT::i16, MVT::i32, MVT::i64 }) {
@@ -19924,6 +19926,11 @@ SDValue X86TargetLowering::LowerJumpTable(SDValue Op, SelectionDAG &DAG) const {
   // In PIC mode (unless we're in RIPRel PIC mode) we add an offset to the
   // global base reg.
   unsigned char OpFlag = Subtarget.classifyLocalReference(nullptr);
+  if (Subtarget.isIA16())
+    // A switch table lives in the current code segment. Its entries contain
+    // offsets from the function, so materialize the table's ordinary 16-bit
+    // code-segment address instead of an IA16 data-segment offset expression.
+    OpFlag = X86II::MO_NO_FLAG;
 
   EVT PtrVT = Op.getValueType();
   SDValue Result = DAG.getTargetJumpTable(JT->getIndex(), PtrVT, OpFlag);
@@ -19932,7 +19939,7 @@ SDValue X86TargetLowering::LowerJumpTable(SDValue Op, SelectionDAG &DAG) const {
       DAG.getNode(getGlobalWrapperKind(nullptr, OpFlag), DL, PtrVT, Result);
 
   // With PIC, the address is actually $g + Offset.
-  if (OpFlag)
+  if (OpFlag && !Subtarget.isIA16())
     Result =
         DAG.getNode(ISD::ADD, DL, PtrVT,
                     DAG.getNode(X86ISD::GlobalBaseReg, SDLoc(), PtrVT), Result);
@@ -35359,6 +35366,29 @@ SDValue X86TargetLowering::LowerOperation(SDValue Op, SelectionDAG &DAG) const {
   case ISD::GC_TRANSITION_START:
   case ISD::GC_TRANSITION_END:  return LowerGC_TRANSITION(Op, DAG);
   case ISD::ADDRSPACECAST:      return LowerADDRSPACECAST(Op, DAG);
+  case ISD::BR_JT: {
+    assert(Subtarget.isIA16() && "Only IA16 custom-lowers BR_JT");
+    SDValue Chain = Op.getOperand(0);
+    SDValue Table = Op.getOperand(1);
+    SDValue Index = Op.getOperand(2);
+    SDLoc DL(Op);
+    Index = DAG.getNode(ISD::SHL, DL, MVT::i16, Index,
+                         DAG.getConstant(1, DL, MVT::i8));
+    SDValue Address = DAG.getNode(ISD::ADD, DL, MVT::i16, Table, Index);
+    // The table resides with its function and contains function-relative
+    // offsets, independently of the default data/code pointer widths.
+    SDValue Target = DAG.getLoad(MVT::i16, DL, Chain, Address,
+                                 MachinePointerInfo(7), Align(2));
+    SDValue FunctionOffset = DAG.getTargetGlobalAddress(
+        &DAG.getMachineFunction().getFunction(), DL, MVT::i16, 0,
+        X86II::MO_NO_FLAG);
+    FunctionOffset =
+        DAG.getNode(X86ISD::Wrapper, DL, MVT::i16, FunctionOffset);
+    SDValue Destination =
+        DAG.getNode(ISD::ADD, DL, MVT::i16, FunctionOffset, Target);
+    return DAG.getNode(ISD::BRIND, DL, MVT::Other, Target.getValue(1),
+                        Destination);
+  }
   case X86ISD::CVTPS2PH:        return LowerCVTPS2PH(Op, DAG);
   case ISD::PREFETCH:           return LowerPREFETCH(Op, Subtarget, DAG);
   case ISD::FLDEXP:             return LowerFLDEXP(Op, Subtarget, DAG);
@@ -37367,17 +37397,25 @@ bool X86TargetLowering::areJTsAllowed(const Function *Fn) const {
   if (Subtarget.useIndirectThunkBranches())
     return false;
 
-  // IA-16 has no SIB byte, so a jump table dispatched as
-  // `jmpw *table(%reg,%reg)` (the X86 codegen's preferred form) is
-  // unencodable in 16-bit ModRM and gets silently mis-encoded as
-  // `*table(%bp)` with the index dropped. Until the encoder either
-  // refuses or lowers this safely, force compare/branch trees on
-  // 16-bit X86.
-  if (Subtarget.isIA16())
-    return false;
+  if (Subtarget.isIA16()) {
+    BasicBlockSection BBSections = getTargetMachine().getBBSectionsType();
+    // IA16 table entries are 16-bit offsets from the function's code-segment
+    // address. OMF cannot represent the cross-section difference needed when
+    // basic-block sections split the dispatch blocks from the table's base.
+    // Disable switch tables when the command-line modes can split blocks.
+    if (BBSections == BasicBlockSection::All ||
+        BBSections == BasicBlockSection::List)
+      return false;
+  }
 
+  // IA16 address selection materializes scaled/two-register expressions
+  // explicitly before selecting an encodable 16-bit memory operand.
   // Otherwise, fallback on the generic logic.
   return TargetLowering::areJTsAllowed(Fn);
+}
+
+MVT X86TargetLowering::getJumpTableRegTy(const DataLayout &DL) const {
+  return Subtarget.isIA16() ? MVT::i16 : TargetLowering::getJumpTableRegTy(DL);
 }
 
 MVT X86TargetLowering::getPreferredSwitchConditionType(LLVMContext &Context,

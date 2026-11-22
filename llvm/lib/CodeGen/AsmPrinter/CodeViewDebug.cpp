@@ -3575,11 +3575,12 @@ void CodeViewDebug::collectDebugInfoForJumpTables(const MachineFunction *MF,
         const MCSymbol *Branch = getLabelBeforeInsn(&BranchMI);
         JumpTableEntrySize EntrySize;
         switch (JTI.getEntryKind()) {
+        case MachineJumpTableInfo::EK_Custom16:
         case MachineJumpTableInfo::EK_Custom32:
         case MachineJumpTableInfo::EK_GPRel32BlockAddress:
         case MachineJumpTableInfo::EK_GPRel64BlockAddress:
           llvm_unreachable(
-              "EK_Custom32, EK_GPRel32BlockAddress, and "
+              "EK_Custom16, EK_Custom32, EK_GPRel32BlockAddress, and "
               "EK_GPRel64BlockAddress should never be emitted for COFF");
         case MachineJumpTableInfo::EK_BlockAddress:
           // Each entry is an absolute address.

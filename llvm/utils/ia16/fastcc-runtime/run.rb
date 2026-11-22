@@ -269,5 +269,5 @@ manifest['emulator_exit'] = status&.exitstatus
 manifest['emulator_signal'] = status&.termsig
 manifest['stopped_after_guest_receipt'] = stopped_after_receipt
 save.call
-puts "#{passed ? 'PASS' : 'FAIL'}: WatCall runtime passed in #{options[:models].length} model(s)"
+puts "#{passed ? 'PASS' : 'FAIL'}: WatCall runtime #{passed ? 'passed' : 'failed'} in #{options[:models].length} model(s)"
 abort "guest acceptance failed; inspect #{out}" unless passed

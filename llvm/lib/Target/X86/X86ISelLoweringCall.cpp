@@ -599,6 +599,8 @@ bool X86TargetLowering::allowsMemoryAccess(LLVMContext &Context,
 /// current function.  The returned value is a member of the
 /// MachineJumpTableInfo::JTEntryKind enum.
 unsigned X86TargetLowering::getJumpTableEncoding() const {
+  if (Subtarget.isIA16())
+    return MachineJumpTableInfo::EK_Custom16;
   // In GOT pic mode, each entry in the jump table is emitted as a @GOTOFF
   // symbol.
   if (isPositionIndependent() && Subtarget.isPICStyleGOT())
@@ -649,6 +651,16 @@ const MCExpr *
 X86TargetLowering::LowerCustomJumpTableEntry(const MachineJumpTableInfo *MJTI,
                                              const MachineBasicBlock *MBB,
                                              unsigned uid,MCContext &Ctx) const{
+  if (Subtarget.isIA16()) {
+    const MCExpr *Block = MCSymbolRefExpr::create(MBB->getSymbol(), Ctx);
+    const Function &F = MBB->getParent()->getFunction();
+    MCSymbol *FunctionSymbol = getTargetMachine().getSymbol(&F);
+    // Keep entries relative to their own function. Both symbols are in the
+    // same input section, so ELF/OMF can fold the difference without requiring
+    // a cross-section subtraction relocation in a data directive.
+    return MCBinaryExpr::createSub(
+        Block, MCSymbolRefExpr::create(FunctionSymbol, Ctx), Ctx);
+  }
   assert(isPositionIndependent() && Subtarget.isPICStyleGOT());
   // In 32-bit ELF systems, our jump table entries are formed with @GOTOFF
   // entries.

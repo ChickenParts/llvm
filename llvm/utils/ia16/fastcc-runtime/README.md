@@ -38,6 +38,7 @@ ruby llvm/utils/ia16/fastcc-runtime/run.rb \
   --profile /path/to/ia16-dos-install/profile.sh \
   --extra-source llvm/utils/ia16/fastcc-runtime/size-checks.c \
   --extra-source llvm/test/CodeGen/X86/Inputs/ia16-dense-switch.c \
+  --extra-source llvm/utils/ia16/fastcc-runtime/jump-dispatch.c \
   --optflag=-Oz \
   --out /mnt/build/llvm/fastcc-runtime-size-oz
 ```

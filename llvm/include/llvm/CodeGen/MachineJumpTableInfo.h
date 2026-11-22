@@ -85,7 +85,11 @@ public:
 
     /// EK_Custom32 - Each entry is a 32-bit value that is custom lowered by the
     /// TargetLowering::LowerCustomJumpTableEntry hook.
-    EK_Custom32
+    EK_Custom32,
+
+    /// A target-defined 16-bit entry, independent of the default data pointer
+    /// width (for example a near code offset in a segmented memory model).
+    EK_Custom16
   };
 
 private:

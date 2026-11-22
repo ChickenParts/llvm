@@ -45,13 +45,11 @@ public:
   /// @{
   TTI::PopcntSupportKind getPopcntSupport(unsigned TyWidth) const override;
 
-  /// IA-16 has no SIB byte, so a `[label + reg*scale]` switch lookup table
-  /// load has no encodable form (the encoder silently picks `[bp+disp16]`
-  /// and drops the index, which corrupts the switch result).  Tell
-  /// SimplifyCFG not to lower switches to lookup tables on 16-bit targets;
-  /// they stay as compare/branch trees instead.
+  /// Native IA16 materializes scaled addresses before selecting a legal
+  /// single-register memory operand. The legacy .code16 mode still lacks
+  /// that target-specific addressing support.
   bool shouldBuildLookupTables() const override {
-    if (ST->is16Bit())
+    if (ST->is16Bit() && !ST->isIA16())
       return false;
     return BaseT::shouldBuildLookupTables();
   }
