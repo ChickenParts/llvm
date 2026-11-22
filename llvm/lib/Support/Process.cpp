@@ -124,3 +124,6 @@ bool Process::AreCoreFilesPrevented() { return coreFilesPrevented; }
 #ifdef _WIN32
 #include "Windows/Process.inc"
 #endif
+#ifdef __DJGPP__
+#include "DJGPP/Process.inc"
+#endif
