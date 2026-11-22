@@ -56,6 +56,21 @@ start:
         mov     ax, [0x80]
         mov     [child_psp_segment], ax
 
+        ; A leading empty entry is malformed, not an empty environment. The
+        ; child must refuse before it clears BSS or reaches the stack floor.
+        call    build_malformed_environment
+        mov     si, startup_name
+        mov     di, ordinary_tail
+        call    seed_sentinels
+        call    execute_child
+        call    print_child_status
+        cmp     ax, 0x00ff
+        jne     child_failed
+        mov     al, 0xa5
+        call    verify_sentinels
+        jc      sentinel_failed
+        call    build_environment
+
         ; Maximum environment and command-tail sizes with the real 88-byte
         ; executable path appended by DOS after eight nested 8.3 directories.
         mov     si, startup_name
@@ -218,6 +233,27 @@ build_environment:
         mov     word [di], 0x7878
         add     di, 2
         mov     byte [di], 13
+        ret
+
+build_malformed_environment:
+        push    ax
+        push    di
+        push    es
+        mov     ax, [environment_segment]
+        mov     es, ax
+        xor     di, di
+        mov     byte [es:di], 0
+        inc     di
+        mov     byte [es:di], 'X'
+        inc     di
+        mov     byte [es:di], '='
+        inc     di
+        mov     byte [es:di], '1'
+        inc     di
+        mov     word [es:di], 0
+        pop     es
+        pop     di
+        pop     ax
         ret
 
 prepare_over_child:

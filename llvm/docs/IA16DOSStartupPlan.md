@@ -28,6 +28,11 @@ and entry count, PSP tail length and CR, argument count, segment ranges and
 checked stack-cost arithmetic. DOS 2 path omission and null-environment
 semantics are preserved in the reference contract.
 
+An empty environment is valid only when its first two bytes are NUL. A leading
+empty entry followed by later strings is malformed and is refused. The Ruby
+reference preserves the assembly parser's backslash behavior before argument
+separators and at the PSP carriage return.
+
 The default limits are 4096 environment bytes and 128 nonempty entries, 260
 program-path bytes including NUL, a 126-byte PSP tail and 64 argument pointers
 including `argv[0]`. The default startup reserve is 1024 bytes; the first
@@ -49,9 +54,11 @@ The named `test-ia16-dos-startup` Ninja target builds and runs each of the five
 profiles through a genuine FreeDOS 1.4 `EXEC` parent. The guest pathname is 88
 bytes including NUL, produced from eight nested DOS 8.3 directories. The
 parent verifies ordinary quoted/escaped arguments, maximum environment and
-PSP tail inputs, `argv[0]`/`envp`, constructor stack sampling, cleared BSS and
-an untouched stack-floor sentinel. For each model it also verifies an exact
-stack fit and a one-byte-larger reserve refusal with both sentinels preserved.
+PSP tail inputs, `argv[0]`/`envp`, constructor stack sampling, and cleared BSS
+with an untouched stack-floor sentinel. It also passes a malformed leading-
+empty environment and requires status 255 with both sentinels unchanged. For
+each model it verifies an exact stack fit and a one-byte-larger reserve refusal
+with both sentinels preserved.
 
 The Ruby reference tests the exact 260-byte program-path limit and one byte
 over for all five models, along with the other parser and stack boundaries.
@@ -60,7 +67,10 @@ that this image generated a 260-byte DOS trailer. DOS 2 behavior is likewise
 covered by the reference tests, not by a DOS 2 guest. The generated manifest
 pins LLVM and Newlib revisions, compiler/linker and qualification tool hashes,
 runtime and fixture sources, per-profile objects, linker maps and images, and
-the FreeDOS image and kernel.
+the FreeDOS image and kernel. Default-configuration link maps assert that the
+tiny floor tracks `__heap_end_minimum` and MZ floors track `__stack_start`,
+with the default reserve and top encoding intact. Boundary guests use a
+computed floor to exercise exact fit and refusal.
 
 ## Acceptance
 

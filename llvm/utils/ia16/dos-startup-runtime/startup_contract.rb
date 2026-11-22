@@ -291,11 +291,13 @@ module IA16DOSStartup
         elsif byte == 92
           following = body.getbyte(cursor + 1)
           if following.nil?
+            argument << '\\'.b
             cursor = body.bytesize
             arguments << argument
             argument_finished = true
             break
           elsif [9, 32].include?(following)
+            argument << '\\'.b
             cursor += 2
             arguments << argument
             argument_finished = true
@@ -330,6 +332,7 @@ module IA16DOSStartup
       elsif byte == 92
         following = body.getbyte(cursor + 1)
         if following.nil?
+          argument << '\\'.b
           return [argument, body.bytesize]
         elsif following == 34
           argument << '"'.b

@@ -46,8 +46,15 @@ the parent passes ordinary quoted and escaped arguments and the maximum
 environment and command-tail case. Each child records a constructor stack
 sample before `main`. The parent plants a BSS byte and a stack-floor word
 before each EXEC, verifies successful startup clears BSS without touching the
-floor, and checks that a one-byte-larger reserve returns 255 with both
-sentinels unchanged. All five profiles run through this same guest contract.
+floor, checks that a malformed leading-empty environment returns 255 with both
+sentinels unchanged, and checks that a one-byte-larger reserve does the same.
+All five profiles run through this same guest contract.
+
+For each model, the runner also links a default-configuration artifact with no
+stack-floor or reserve overrides. Linker assertions verify that tiny uses
+`__heap_end_minimum`, MZ uses `__stack_start`, both retain the 1KB reserve, and
+the stack top uses the model's expected encoding. The exact-fit and refusal
+guests use a computed floor so they exercise the startup boundary.
 
 The runtime parser accepts a DOS 3+ pathname of up to 260 bytes including its
 NUL. The Ruby contract tests exercise the exact 260-byte input and one byte

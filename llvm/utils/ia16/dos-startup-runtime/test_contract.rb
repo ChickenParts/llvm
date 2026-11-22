@@ -33,9 +33,19 @@ class IA16DOSStartupContractTest < Minitest::Test
     assert_match(/^%include ["']exec-paths\.inc["']$/, parent)
   end
 
+  def test_exec_parent_checks_malformed_environment_before_copy
+    parent = File.read(File.join(__dir__, 'exec-parent.asm'))
+    assert_match(/call\s+build_malformed_environment[\s\S]*?call\s+execute_child[\s\S]*?cmp\s+ax,\s*0x00ff[\s\S]*?call\s+verify_sentinels/, parent)
+    assert_match(/build_malformed_environment:[\s\S]*?mov\s+byte\s+\[es:di\],\s*0[\s\S]*?mov\s+byte\s+\[es:di\],\s*'X'/,
+                 parent)
+  end
+
   def test_debug_exit_success_is_recorded_as_a_passed_guest
     runner = File.read(File.join(__dir__, 'run.rb'))
     assert_includes runner, "ownership['state'] = qemu_code == 33 ? 'passed' : 'exited'"
+    assert_includes runner, "'default' => default_config"
+    assert_includes runner, "'default' => default_assert"
+    assert_includes runner, 'default_stack_floor_symbol'
   end
 
   def test_all_profiles_accept_260_byte_path_and_reject_one_past
@@ -136,6 +146,10 @@ class IA16DOSStartupContractTest < Minitest::Test
     assert_contract_error(:program_path_trailer) do
       Contract.parse_environment("A=1\0\0".b, dos_major: 3)
     end
+
+    assert_contract_error(:environment_terminator) do
+      Contract.parse_environment("\0A=1\0\0".b, dos_major: 3)
+    end
   end
 
   def test_parser_preserves_quote_backslash_and_empty_argument_rules
@@ -144,6 +158,17 @@ class IA16DOSStartupContractTest < Minitest::Test
     assert_equal 6, parsed.argc
     assert_equal parsed.arguments.sum { |argument| argument.bytesize + 1 },
       parsed.scratch_bytes
+  end
+
+  def test_parser_preserves_backslashes_before_separators_and_tail_cr
+    outside_separator = Contract.parse_command_tail(psp_tail('alpha\\ beta'))
+    assert_equal ['alpha\\', 'beta'], outside_separator.arguments
+
+    outside_cr = Contract.parse_command_tail(psp_tail('alpha\\'))
+    assert_equal ['alpha\\'], outside_cr.arguments
+
+    inside_cr = Contract.parse_command_tail(psp_tail('"alpha\\'))
+    assert_equal ['alpha\\'], inside_cr.arguments
   end
 
   def test_rejects_early_cr_and_mismatched_psp_length

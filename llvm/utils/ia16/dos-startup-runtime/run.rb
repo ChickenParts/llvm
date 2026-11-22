@@ -248,7 +248,7 @@ def run_guest(manifest, output, qemu, disk, model)
   abort "#{model} guest exited #{qemu_code.inspect}; output #{output_text.inspect}; see #{qemu_log}" unless
     qemu_code == 33 && output_text.include?("STARTUP-PASS\r\n")
 
-  puts "PASS #{model}: genuine FreeDOS EXEC, normal arguments, maximum environment/tail, one-byte refusal; guest PID #{pid} exited and cleaned up"
+  puts "PASS #{model}: genuine FreeDOS EXEC, normal arguments, malformed-environment refusal, maximum environment/tail, one-byte refusal; guest PID #{pid} exited and cleaned up"
 end
 
 require File.join(newlib, 'libgloss/ia16/tools/generate-dos-clang-mz')
@@ -330,12 +330,22 @@ MODELS.each do |model|
 
   exact_config = profile_root / 'exact-config.ld'
   over_config = profile_root / 'over-config.ld'
+  default_config = profile_root / 'default-config.ld'
   File.write(exact_config, "__ia16_startup_stack_floor = #{floor};\n__ia16_startup_stack_reserve = #{reserve};\n")
   File.write(over_config, "__ia16_startup_stack_floor = #{floor};\n__ia16_startup_stack_reserve = #{reserve + 1};\n")
+  File.write(default_config, "/* use the linker-provided startup stack defaults */\n")
   exact_assert = profile_root / 'exact-assert.ld'
   over_assert = profile_root / 'over-assert.ld'
+  default_assert = profile_root / 'default-assert.ld'
   File.write(exact_assert, "ASSERT(__ia16_startup_stack_floor == #{floor}, \"exact floor mismatch\")\nASSERT(__ia16_startup_stack_reserve == #{reserve}, \"exact reserve mismatch\")\n")
   File.write(over_assert, "ASSERT(__ia16_startup_stack_floor == #{floor}, \"over floor mismatch\")\nASSERT(__ia16_startup_stack_reserve == #{reserve + 1}, \"over reserve mismatch\")\n")
+  default_floor_symbol = model == 'tiny' ? '__heap_end_minimum' : '__stack_start'
+  default_top = model == 'tiny' ? 0xfffe : 0
+  File.write(default_assert, [
+    "ASSERT(__ia16_startup_stack_floor == #{default_floor_symbol}, \"default floor source mismatch\")",
+    'ASSERT(__ia16_startup_stack_reserve == 0x400, "default reserve mismatch")',
+    "ASSERT(__ia16_startup_stack_top == #{default_top}, \"default stack top mismatch\")"
+  ].join("\n") + "\n")
 
   startup = profile_root / 'dos-c0.o'
   probe = profile_root / 'probe.o'
@@ -345,9 +355,11 @@ MODELS.each do |model|
   graph << "build #{ninja_escape(probe)}: probe_cc #{ninja_escape(source / 'probe.c')} | #{ninja_escape(clang)} #{ninja_escape(expected_path_header)}"
   graph << "  model = #{model}"
   graph << "  expected_path_header = #{ninja_escape(expected_path_header)}"
-  %w[exact over].each do |variant|
-    config = variant == 'exact' ? exact_config : over_config
-    assertion = variant == 'exact' ? exact_assert : over_assert
+  %w[default exact over].each do |variant|
+    config = { 'default' => default_config, 'exact' => exact_config,
+               'over' => over_config }.fetch(variant)
+    assertion = { 'default' => default_assert, 'exact' => exact_assert,
+                  'over' => over_assert }.fetch(variant)
     executable = profile_root / "#{variant}.#{image_extension.downcase}"
     map_path = profile_root / "#{variant}.map"
     graph << "build #{ninja_escape(executable)}: link_probe #{ninja_escape(startup)} #{ninja_escape(probe)} | #{ninja_escape(script)} #{ninja_escape(config)} #{ninja_escape(assertion)}"
@@ -357,7 +369,7 @@ MODELS.each do |model|
     graph << "  assert = #{ninja_escape(assertion)}"
     graph << "  map = #{ninja_escape(map_path)}"
   end
-  graph << "build #{ninja_escape(profile_root / 'profiles')} : phony #{ninja_escape(profile_root / "exact.#{image_extension.downcase}")} #{ninja_escape(profile_root / "over.#{image_extension.downcase}")}"
+  graph << "build #{ninja_escape(profile_root / 'profiles')} : phony #{%w[default exact over].map { |variant| ninja_escape(profile_root / "#{variant}.#{image_extension.downcase}") }.join(' ')}"
   profiles[model] = {
     'environment_entries' => account.environment_entries,
     'environment_bytes' => account.environment_bytes,
@@ -369,6 +381,9 @@ MODELS.each do |model|
     'reserve_bytes' => reserve,
     'one_byte_larger_reserve_bytes' => reserve + 1,
     'required_stack_bytes' => required,
+    'default_stack_floor_symbol' => default_floor_symbol,
+    'default_stack_reserve_bytes' => 0x400,
+    'default_stack_top' => default_top,
     'stack_top' => top == 65_536 ? 0 : top,
     'stack_floor' => floor,
     'data_segment' => data_segment,
@@ -414,6 +429,10 @@ MODELS.each do |model|
     'exec_path_include_sha256' => Digest::SHA256.file(model_dir / 'exec-paths.inc').hexdigest,
     'exact_config_sha256' => Digest::SHA256.file(model_dir / 'exact-config.ld').hexdigest,
     'over_config_sha256' => Digest::SHA256.file(model_dir / 'over-config.ld').hexdigest,
+    'default_config_sha256' => Digest::SHA256.file(model_dir / 'default-config.ld').hexdigest,
+    'default_assert_sha256' => Digest::SHA256.file(model_dir / 'default-assert.ld').hexdigest,
+    'default_image_sha256' => Digest::SHA256.file(model_dir / "default.#{exact_extension}").hexdigest,
+    'default_link_map_sha256' => Digest::SHA256.file(model_dir / 'default.map').hexdigest,
     'exact_image_sha256' => Digest::SHA256.file(model_dir / "exact.#{exact_extension}").hexdigest,
     'over_image_sha256' => Digest::SHA256.file(model_dir / "over.#{exact_extension}").hexdigest,
     'exact_link_map_sha256' => Digest::SHA256.file(exact_map).hexdigest,
