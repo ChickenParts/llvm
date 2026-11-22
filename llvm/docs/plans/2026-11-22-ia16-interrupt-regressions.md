@@ -26,7 +26,7 @@ timeouts; verify guest cleanup against the host-visible process list.
 - [x] #329: compile the original reproducer and relevant register-pressure/ABI
       cases across memory models and optimization levels. Check ordinary and
       386-compatible paths and run the maintained interrupt runtime matrix.
-- [ ] #330: compare the supplied old/new probe evidence and trace FLAGS input,
+- [x] #330: compare the supplied old/new probe evidence and trace FLAGS input,
       target entry, synthetic IRET frame, returned FLAGS and caller restoration.
       Do not assume that a missing push is responsible: the existing chaining
       helper already emits explicit FLAGS transfer instructions.
@@ -75,7 +75,18 @@ the `-D clang=...` parameter does not override this suite's configured compiler.
 The incorrect shared-tool run was retained as a failing baseline, not counted
 as candidate acceptance.
 
-## #330 investigation checkpoint
+## #329 shared publication
+
+Repair `167903f65bfa` is rebased onto `metachicken`, pushed and built in the
+shared compiler. The published tools pass the same 75 Clang tests, 30 repro
+compile configurations, full unchanged COMMAND.COM compile/link and all 45
+interrupt runtime configurations. All guests were reaped and all 19 target
+runtime queries remain valid. Staging BX adds seven bytes to each measured
+generic 8086 frame-call wrapper; scalar AX/BX calls and the 386 path are
+unchanged. The complete date function is 628 bytes versus 715 bytes with the
+available pre-batch compiler; that comparison includes other batch changes.
+
+## #330 investigation and compiler-free control
 
 The original unchanged INT2F probe reproduces the sole AX=1200h difference on
 the pinned MS-DOS 6.22 image: `F0094` with the preserved older compiler and
@@ -87,6 +98,25 @@ and caller restoration.
 A separate LLVM-owned, single-build MS-DOS probe produces both `F0080` and
 `F0094` while holding register-frame inputs constant and varying only stack
 padding. Only AF/PF vary in the sampled results; CF remains clear. This points
-to a layout-dependent DOS result rather than omitted FLAGS transfer. Retain
-and independently verify that diagnostic before final issue disposition;
-do not force historical flags in Clang or rewrite the consumer fixture.
+to a layout-dependent DOS result rather than omitted FLAGS transfer.
+
+The maintained diagnostic is in `llvm/utils/ia16/intrchain-runtime`. A separate
+NASM-only COM control constructs the exact synthetic IP:CS:FLAGS frame, sets
+live FLAGS to `0x0043`, supplies frame FLAGS `0x0243`, fixes the original GPR
+and segment inputs and captures returned FLAGS with PUSHF as the first return
+instruction. No Clang or LLVM linker participates in this raw control.
+
+Independent coordinator replay on the same DOS image confirms `0x0080` at
+actual handler-entry SP `0xFFD2` and `0x0094` at `0xFFD6`. Twelve entry-stack
+contexts produce `0x0080`, `0x0084`, `0x0090` and `0x0094`: AF and PF vary,
+while CF stays clear in these samples. This establishes that the reported
+values can arise without Clang lowering. It correlates the result with stack
+context (including memory around SP); it does not identify a particular DOS
+instruction or establish SP as the sole changing environmental input.
+
+Both the C diagnostic and raw control pass independent headless guest runs.
+The recorded consumer FLAGS snapshot is therefore unsuitable as sole evidence
+of a compiler transfer regression. No compiler patch to force a historical
+AF/PF value is justified, and the original consumer/fixture remains unchanged.
+An AF-positive deterministic synthetic-handler lane is being retained to
+strengthen the existing transfer-contract coverage separately.
