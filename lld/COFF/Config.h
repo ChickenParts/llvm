@@ -336,6 +336,7 @@ struct Configuration {
   bool appContainer = false;
   bool mergeDebugDirectory = true;
   bool mingw = false;
+  bool go32 = false;
   bool warnMissingOrderSymbol = true;
   bool warnLocallyDefinedImported = true;
   bool warnDebugInfoUnusable = true;

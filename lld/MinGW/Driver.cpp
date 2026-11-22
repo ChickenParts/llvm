@@ -146,7 +146,9 @@ static bool isI386Target(const opt::InputArgList &args,
                          const Triple &defaultTarget) {
   auto *a = args.getLastArg(OPT_m);
   if (a)
-    return StringRef(a->getValue()) == "i386pe";
+    return StringRef(a->getValue()) == "i386pe" ||
+           StringRef(a->getValue()) == "go32" ||
+           StringRef(a->getValue()) == "i386go32";
   return defaultTarget.getArch() == Triple::x86;
 }
 
@@ -196,6 +198,8 @@ bool link(ArrayRef<const char *> argsArr, llvm::raw_ostream &stdoutOS,
   }
 
   Triple defaultTarget(Triple::normalize(sys::getDefaultTargetTriple()));
+  StringRef emulation = args.getLastArgValue(OPT_m);
+  const bool isGo32 = emulation == "go32" || emulation == "i386go32";
 
   std::vector<std::string> linkArgs;
   auto add = [&](const Twine &s) { linkArgs.push_back(s.str()); };
@@ -205,7 +209,7 @@ bool link(ArrayRef<const char *> argsArr, llvm::raw_ostream &stdoutOS,
 
   if (auto *a = args.getLastArg(OPT_entry)) {
     StringRef s = a->getValue();
-    if (isI386Target(args, defaultTarget) && s.starts_with("_"))
+    if (!isGo32 && isI386Target(args, defaultTarget) && s.starts_with("_"))
       add("-entry:" + s.substr(1));
     else if (!s.empty())
       add("-entry:" + s);
@@ -213,7 +217,7 @@ bool link(ArrayRef<const char *> argsArr, llvm::raw_ostream &stdoutOS,
       add("-noentry");
   }
 
-  if (args.hasArg(OPT_major_os_version, OPT_minor_os_version,
+  if (!isGo32 && args.hasArg(OPT_major_os_version, OPT_minor_os_version,
                   OPT_major_subsystem_version, OPT_minor_subsystem_version)) {
     StringRef majOSVer = args.getLastArgValue(OPT_major_os_version, "6");
     StringRef minOSVer = args.getLastArgValue(OPT_minor_os_version, "0");
@@ -246,7 +250,7 @@ bool link(ArrayRef<const char *> argsArr, llvm::raw_ostream &stdoutOS,
     }
     add("-osversion:" + majOSVer + "." + minOSVer);
     add("-subsystem:" + subSysName + "," + majSubSysVer + "." + minSubSysVer);
-  } else if (args.hasArg(OPT_subs)) {
+  } else if (!isGo32 && args.hasArg(OPT_subs)) {
     StringRef subSys = args.getLastArgValue(OPT_subs, "default");
     StringRef subSysName, subSysVer;
     std::tie(subSysName, subSysVer) = subSys.split(':');
@@ -281,6 +285,14 @@ bool link(ArrayRef<const char *> argsArr, llvm::raw_ostream &stdoutOS,
     add("-out:a.dll");
   else
     add("-out:a.exe");
+
+  if (isGo32) {
+    add("-lldgo32");
+    if (!args.hasArg(OPT_entry))
+      add("-entry:start");
+    if (auto *a = args.getLastArg(OPT_go32_stub))
+      add("-stub:" + StringRef(a->getValue()));
+  }
 
   if (auto *a = args.getLastArg(OPT_pdb)) {
     add("-debug");
@@ -415,7 +427,7 @@ bool link(ArrayRef<const char *> argsArr, llvm::raw_ostream &stdoutOS,
 
   if (auto *a = args.getLastArg(OPT_m)) {
     StringRef s = a->getValue();
-    if (s == "i386pe")
+    if (s == "i386pe" || s == "go32" || s == "i386go32")
       add("-machine:x86");
     else if (s == "i386pep")
       add("-machine:x64");

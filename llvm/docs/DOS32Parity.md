@@ -87,6 +87,29 @@ invocation and writes a GNU linker map. Qualify the remaining C++ runtime,
 DPMI and system services under #332. Native LLD, broader COFF sections and
 archives, and specialty relocations remain in #331.
 
+## Native LLD C link checkpoint
+
+LLD accepts the GNU emulation names `i386go32` and `go32` for native DJGPP
+COFF linking. Select an SDK-provided GO32 MZ extender explicitly with
+`--go32-stub`; LLD checks the stub's declared MZ length and copies its bytes
+unchanged before writing the GO32 COFF body. This direct linker lane does not
+invoke GNU ld or `stubify`:
+
+```sh
+"$LLD" -m i386go32 --go32-stub="$GO32_STUB" \
+  -L"$DJGPP_ROOT/lib/gcc/i586-pc-msdosdjgpp/12.2.0" \
+  -L"$DJGPP_ROOT/i586-pc-msdosdjgpp/lib" \
+  "$DJGPP_ROOT/i586-pc-msdosdjgpp/lib/crt0.o" startup.o \
+  -lgcc -lc -lgcc -o program.exe
+```
+
+The first native gate linked the pinned SDK CRT, an original Clang-built C
+startup object and the SDK `libgcc`/`libc` archives. The emitted executable was
+recognized as GO32 v2.05 and passed the startup, arguments, environment and
+temporary-file probe under MS-DOS 6.22 with CWSDPMI r5. This checkpoint covers
+the direct C link path; C++ archives, broader COFF section and relocation
+coverage, and Clang driver selection remain open in #331.
+
 ```sh
 ruby llvm/utils/dos32/reference/run.rb \
   --clang "$CLANG" --sdk-include "$DJGPP_INCLUDE" \

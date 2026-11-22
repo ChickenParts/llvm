@@ -362,6 +362,10 @@ private:
 
 void lld::coff::writeResult(COFFLinkerContext &ctx) {
   llvm::TimeTraceScope timeScope("Write output(s)");
+  if (ctx.config.go32) {
+    writeGo32Result(ctx);
+    return;
+  }
   Writer(ctx).run();
 }
 

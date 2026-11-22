@@ -1694,6 +1694,7 @@ void LinkerDriver::linkerMain(ArrayRef<const char *> argsArr) {
   // Handle /lldmingw early, since it can potentially affect how other
   // options are handled.
   config->mingw = args.hasArg(OPT_lldmingw);
+  config->go32 = args.hasArg(OPT_lldgo32);
   if (config->mingw)
     ctx.e.errorLimitExceededMsg = "too many errors emitted, stopping now"
                                   " (use --error-limit=0 to see all errors)";
@@ -1952,6 +1953,18 @@ void LinkerDriver::linkerMain(ArrayRef<const char *> argsArr) {
         Fatal(ctx) << "unknown /machine argument: " << arg->getValue();
       setMachine(machine);
     }
+  }
+
+  if (config->go32) {
+    if (config->machine != I386)
+      Fatal(ctx) << "GO32 output requires i386 COFF inputs";
+    config->imageBase = 0;
+    for (StringRef name : {"etext", "_etext", "djgpp_first_ctor",
+                           "djgpp_last_ctor", "djgpp_first_dtor",
+                           "djgpp_last_dtor", "__environ", "_environ",
+                           "___EH_FRAME_BEGIN__", "___EH_FRAME_END__",
+                           "edata", "_edata", "end", "_end"})
+      ctx.symtab.addAbsolute(name, 0);
   }
 
   // Handle /nodefaultlib:<filename>
@@ -2552,7 +2565,10 @@ void LinkerDriver::linkerMain(ArrayRef<const char *> argsArr) {
   // Windows specific -- if no /subsystem is given, we need to infer
   // that from entry point name.  Must happen before /entry handling,
   // and after the early return when just writing an import library.
-  if (config->subsystem == IMAGE_SUBSYSTEM_UNKNOWN) {
+  if (config->go32) {
+    // The flat GO32 image has no Windows subsystem field.
+    config->subsystem = IMAGE_SUBSYSTEM_WINDOWS_CUI;
+  } else if (config->subsystem == IMAGE_SUBSYSTEM_UNKNOWN) {
     llvm::TimeTraceScope timeScope("Infer subsystem");
     config->subsystem = ctx.symtab.inferSubsystem();
     if (config->subsystem == IMAGE_SUBSYSTEM_UNKNOWN)
@@ -2565,9 +2581,13 @@ void LinkerDriver::linkerMain(ArrayRef<const char *> argsArr) {
     if (auto *arg = args.getLastArg(OPT_entry)) {
       if (!arg->getValue()[0])
         Fatal(ctx) << "missing entry point symbol name";
-      symtab.entry = symtab.addGCRoot(symtab.mangle(arg->getValue()), true);
+      StringRef entry = arg->getValue();
+      symtab.entry = symtab.addGCRoot(
+          config->go32 ? entry : symtab.mangle(entry), true);
     } else if (!symtab.entry && !config->noEntry) {
-      if (args.hasArg(OPT_dll)) {
+      if (config->go32) {
+        symtab.entry = symtab.addGCRoot("start", true);
+      } else if (args.hasArg(OPT_dll)) {
         StringRef s = DllDefaultEntryPoint(config->machine, config->mingw);
         symtab.entry = symtab.addGCRoot(s, true);
       } else if (config->driverWdm) {
@@ -2664,7 +2684,9 @@ void LinkerDriver::linkerMain(ArrayRef<const char *> argsArr) {
   }
 
   // Set default image base if /base is not given.
-  if (config->imageBase == uint64_t(-1))
+  if (config->go32)
+    config->imageBase = 0;
+  else if (config->imageBase == uint64_t(-1))
     config->imageBase = getDefaultImageBase();
 
   ctx.forEachSymtab([&](SymbolTable &symtab) {
