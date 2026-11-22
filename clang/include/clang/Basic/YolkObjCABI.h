@@ -73,7 +73,7 @@ typedef struct yolk_objc_ivar_descriptor_v1 {
 typedef struct yolk_objc_selector_reference_v1 {
   const char *name;
   const char *type_encoding;
-  uintptr_t canonical_sel;
+  void *canonical_sel; /* Canonical opaque SEL, published before dispatch. */
   uint64_t signature_hash;
 } yolk_objc_selector_reference_v1;
 
