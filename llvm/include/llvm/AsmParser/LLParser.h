@@ -23,8 +23,10 @@
 #include "llvm/IR/Instructions.h"
 #include "llvm/IR/ModuleSummaryIndex.h"
 #include "llvm/Support/ModRef.h"
+#include <cstdint>
 #include <map>
 #include <optional>
+#include <type_traits>
 
 namespace llvm {
   class Module;
@@ -302,7 +304,17 @@ namespace llvm {
       return false;
     }
     bool parseStringConstant(std::string &Result);
-    LLVM_ABI bool parseUInt32(unsigned &Val);
+    LLVM_ABI bool parseUInt32(uint32_t &Val);
+    template <typename T, std::enable_if_t<std::is_same_v<T, unsigned> &&
+                                               !std::is_same_v<T, uint32_t>,
+                                           int> = 0>
+    bool parseUInt32(T &Val) {
+      uint32_t TempVal = Val;
+      if (parseUInt32(TempVal))
+        return true;
+      Val = static_cast<T>(TempVal);
+      return false;
+    }
     bool parseUInt32(unsigned &Val, LocTy &Loc) {
       Loc = Lex.getLoc();
       return parseUInt32(Val);
