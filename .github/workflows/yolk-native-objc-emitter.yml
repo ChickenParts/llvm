@@ -170,8 +170,28 @@ jobs:
           fi
           echo "[yolk-typed] PASS: compiler-typed native sends/super/nil IR and ELF"
 
-      - name: Preserve exact-head diagnostics and evidence
+      - name: Record exact-head test evidence in the job log
         if: always()
+        shell: bash
+        run: |
+          set -euo pipefail
+          echo "checked_out_sha=$GITHUB_SHA"
+          echo "native_emitter_abi=yolk-1.0"
+          for file in yolk-native.ll yolk-native.o yolk-typed.ll yolk-typed.o \
+                      yolk-typed-undefined.txt yolk-sections.txt yolk-symbols.txt; do
+            if [[ -f "$file" ]]; then
+              sha256sum "$file"
+            else
+              echo "not_generated=$file"
+            fi
+          done
+
+      # Artifact storage is currently at its repository quota. The test steps
+      # above must remain mandatory, but uploading supplementary evidence is
+      # best effort. SHA-256 receipts are always preserved in the CI job log.
+      - name: Upload supplementary IR/ELF artifacts (best effort)
+        if: always()
+        continue-on-error: true
         uses: actions/upload-artifact@v4
         with:
           name: yolk-native-metadata-${{ github.run_id }}
@@ -184,4 +204,4 @@ jobs:
             yolk-sections.txt
             yolk-symbols.txt
           if-no-files-found: ignore
-          retention-days: 14
+          retention-days: 7
