@@ -1,0 +1,169 @@
+# SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+name: Yolk native Clang -> linked C23 metadata acceptance
+
+on:
+  push:
+    branches:
+      - 'wip/yolk-native-objc-linked-c23-*'
+    paths:
+      - '.github/workflows/yolk-native-linked-c23.yml'
+      - 'clang/include/clang/Basic/YolkObjCABI.h'
+      - 'clang/lib/CodeGen/CGObjCYolk.cpp'
+      - 'clang/test/CodeGenObjC/yolk-native-metadata.m'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: yolk-linked-c23-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  linked-image:
+    runs-on: [self-hosted, Linux, X64, foghorn]
+    timeout-minutes: 120
+    steps:
+      - name: Checkout exact compiler head
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+          clean: true
+          sparse-checkout: |
+            llvm
+            clang
+            cmake
+            third-party
+            libc
+          sparse-checkout-cone-mode: true
+
+      - name: Checkout pinned native Yolk C23 validator
+        uses: actions/checkout@v4
+        with:
+          repository: ChickenParts/Yolk
+          ref: 3701e0271b09f954c35d28b63925200c2b58b9f5
+          path: native-yolk
+          fetch-depth: 1
+          persist-credentials: false
+
+      - name: Verify compiler/runtime source contract
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git -C native-yolk rev-parse HEAD)" = \
+            '3701e0271b09f954c35d28b63925200c2b58b9f5'
+          cmp clang/include/clang/Basic/YolkObjCABI.h \
+              native-yolk/include/runtime/YolkObjCABI.h
+          printf 'compiler_sha=%s\n' "$GITHUB_SHA"
+          printf 'yolk_c23_sha=%s\n' "$(git -C native-yolk rev-parse HEAD)"
+          sha256sum clang/include/clang/Basic/YolkObjCABI.h
+          echo "[yolk-linked] PASS: matching exact ABI header in both repositories"
+
+      - name: Build native compiler from this commit
+        shell: bash
+        run: |
+          set -euo pipefail
+          cmake -S llvm -B build-yolk-linked -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DLLVM_ENABLE_PROJECTS=clang \
+            -DLLVM_TARGETS_TO_BUILD=X86 \
+            -DLLVM_ENABLE_ASSERTIONS=ON \
+            -DLLVM_INCLUDE_TESTS=OFF
+          ninja -C build-yolk-linked -j 4 \
+            tools/clang/lib/CodeGen/CMakeFiles/obj.clangCodeGen.dir/CGObjCYolk.cpp.o
+          cmake --build build-yolk-linked \
+            --target clang llvm-readelf llvm-nm --parallel 4
+          build-yolk-linked/bin/clang --version | head -n1
+
+      - name: Build native Objective-C object and inspect IR/ELF
+        shell: bash
+        run: |
+          set -euo pipefail
+          CC=build-yolk-linked/bin/clang
+          SRC=clang/test/CodeGenObjC/yolk-native-metadata.m
+          "$CC" -cc1 -triple x86_64-unknown-none -x objective-c \
+            -std=c23 -ffreestanding -fobjc-runtime=yolk-1.0 \
+            -emit-llvm -o yolk-emitted.ll "$SRC"
+          "$CC" -cc1 -triple x86_64-unknown-none -x objective-c \
+            -std=c23 -ffreestanding -fobjc-runtime=yolk-1.0 \
+            -emit-obj -o yolk-emitted.o "$SRC"
+          grep -F '.yolk.objc.module' yolk-emitted.ll
+          grep -F '.yolk.objc.class' yolk-emitted.ll
+          grep -F '.yolk.objc.ivar' yolk-emitted.ll
+          if grep -E '__objc_exec_class|objc_msg_lookup|objc_msgSend' \
+               yolk-emitted.ll; then
+            echo 'FAIL: foreign Objective-C runtime codegen detected' >&2
+            exit 1
+          fi
+          build-yolk-linked/bin/llvm-readelf -S yolk-emitted.o |
+            tee native-object-sections.log
+          grep -F '.yolk.objc' native-object-sections.log
+          build-yolk-linked/bin/llvm-nm -u yolk-emitted.o |
+            tee native-object-undefined.log
+          if grep -E '__objc_exec_class|objc_msg_lookup|objc_msgSend' \
+               native-object-undefined.log; then
+            echo 'FAIL: unexpected foreign runtime undefined symbol' >&2
+            exit 1
+          fi
+
+      - name: Link emitted native metadata to actual freestanding C23 validator
+        shell: bash
+        run: |
+          set -euo pipefail
+          CC=build-yolk-linked/bin/clang
+          INC=-Inative-yolk/include
+          "$CC" -x c -std=c23 -O2 -ffreestanding -fno-builtin \
+            -Wall -Wextra -Werror -pedantic-errors "$INC" \
+            -c native-yolk/kernel/runtime/yolk_native_validate.c \
+            -o yolk-validator.o
+          "$CC" -x c -std=c23 -O2 -Wall -Wextra -Werror \
+            -pedantic-errors "$INC" \
+            -c native-yolk/tests/yolk_native_linked_image_host_test.c \
+            -o linked-fixture.o
+          "$CC" -no-pie \
+            -Wl,-T,native-yolk/tests/yolk_native_linked_image.ld \
+            linked-fixture.o yolk-validator.o yolk-emitted.o \
+            -o yolk-native-linked
+          ./yolk-native-linked
+          build-yolk-linked/bin/llvm-readelf -S yolk-native-linked |
+            tee native-linked-sections.log
+          grep -F '.yolk_objc_modules' native-linked-sections.log
+          build-yolk-linked/bin/llvm-nm yolk-native-linked |
+            grep -E '__yolk_objc_modules_(start|end)'
+          echo '[yolk-linked] PASS: real Clang-emitted module accepted by C23 structural validator'
+
+      - name: Record immutable acceptance receipts
+        if: always()
+        shell: bash
+        run: |
+          set -euo pipefail
+          echo "compiler_head=$GITHUB_SHA"
+          echo "native_yolk_head=$(git -C native-yolk rev-parse HEAD)"
+          for file in yolk-emitted.ll yolk-emitted.o yolk-validator.o \
+                      yolk-native-linked native-linked-sections.log; do
+            if [[ -f "$file" ]]; then
+              sha256sum "$file"
+            else
+              echo "not_created=$file"
+            fi
+          done
+
+      # IR/ELF artifacts are supplementary. The repository may reach its
+      # GitHub Actions artifact-storage quota; mandatory acceptance is the
+      # linked execution step, and SHA256 evidence remains in job logs.
+      - name: Upload supplementary artifacts (best effort)
+        if: always()
+        continue-on-error: true
+        uses: actions/upload-artifact@v4
+        with:
+          name: yolk-linked-c23-${{ github.run_id }}
+          path: |
+            yolk-emitted.ll
+            yolk-emitted.o
+            yolk-native-linked
+            native-object-sections.log
+            native-linked-sections.log
+          retention-days: 7
+          if-no-files-found: ignore
