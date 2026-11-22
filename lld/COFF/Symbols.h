@@ -109,6 +109,7 @@ protected:
         writtenToSymtab(false), isUsedInRegularObj(false),
         pendingArchiveLoad(false), isGCRoot(false), isRuntimePseudoReloc(false),
         deferUndefined(false), canInline(true), isWeak(false), isAntiDep(false),
+        isGo32WeakReference(false), hasGo32StrongReference(false),
         nameSize(n.size()), nameData(n.empty() ? nullptr : n.data()) {
     assert((!n.empty() || k <= LastDefinedCOFFKind) &&
            "If the name is empty, the Symbol must be a DefinedCOFF.");
@@ -155,6 +156,20 @@ public:
 
   // True if the symbol is an anti-dependency.
   unsigned isAntiDep : 1;
+
+  // DJGPP GO32 COFF C_WEAKEXT references must not cause archive extraction by
+  // themselves, but a later strong reference to the same symbol must do so.
+  unsigned isGo32WeakReference : 1;
+  unsigned hasGo32StrongReference : 1;
+
+  void markGo32WeakReference() {
+    if (!hasGo32StrongReference)
+      isGo32WeakReference = true;
+  }
+  void markGo32StrongReference() {
+    hasGo32StrongReference = true;
+    isGo32WeakReference = false;
+  }
 
 protected:
   // Symbol name length. Assume symbol lengths fit in a 32-bit integer.
@@ -528,9 +543,13 @@ void replaceSymbol(Symbol *s, ArgT &&... arg) {
          "Not a Symbol");
   bool canInline = s->canInline;
   bool isUsedInRegularObj = s->isUsedInRegularObj;
+  bool isGo32WeakReference = s->isGo32WeakReference;
+  bool hasGo32StrongReference = s->hasGo32StrongReference;
   new (s) T(std::forward<ArgT>(arg)...);
   s->canInline = canInline;
   s->isUsedInRegularObj = isUsedInRegularObj;
+  s->isGo32WeakReference = isGo32WeakReference;
+  s->hasGo32StrongReference = hasGo32StrongReference;
 }
 } // namespace coff
 

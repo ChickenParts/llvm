@@ -101,9 +101,13 @@ Defined *Symbol::getDefined() {
 
 void Symbol::replaceKeepingName(Symbol *other, size_t size) {
   StringRef origName = getName();
+  bool isGo32WeakReference = this->isGo32WeakReference;
+  bool hasGo32StrongReference = this->hasGo32StrongReference;
   memcpy(this, other, size);
   nameData = origName.data();
   nameSize = origName.size();
+  this->isGo32WeakReference = isGo32WeakReference;
+  this->hasGo32StrongReference = hasGo32StrongReference;
 }
 
 COFFSymbolRef DefinedCOFF::getCOFFSymbol() {
@@ -148,6 +152,8 @@ bool Undefined::resolveWeakAlias() {
   // are dealing with and copy the correct number of bytes.
   StringRef name = getName();
   bool wasAntiDep = isAntiDep;
+  bool isGo32WeakReference = this->isGo32WeakReference;
+  bool hasGo32StrongReference = this->hasGo32StrongReference;
   if (isa<DefinedRegular>(d))
     memcpy(this, d, sizeof(DefinedRegular));
   else if (isa<DefinedAbsolute>(d))
@@ -158,6 +164,8 @@ bool Undefined::resolveWeakAlias() {
   nameData = name.data();
   nameSize = name.size();
   isAntiDep = wasAntiDep;
+  this->isGo32WeakReference = isGo32WeakReference;
+  this->hasGo32StrongReference = hasGo32StrongReference;
   return true;
 }
 

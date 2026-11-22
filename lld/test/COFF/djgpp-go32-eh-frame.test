@@ -1,0 +1,27 @@
+# RUN: llvm-mc -triple=i386-pc-msdosdjgpp -filetype=obj %s -o %t.o
+# RUN: ld.lld -m i386go32 --entry=start --Map=%t.map -o %t.exe %t.o
+# RUN: FileCheck %s --check-prefix=MAP < %t.map
+
+# The GO32 runtime scans .eh_frame as a record stream. Its zero-length end
+# marker means input alignment padding must not split the output stream.
+# MAP:      00001204 00000001 4 {{.*}}:(.data)
+# MAP-NEXT: 00001208 00000008 16 {{.*}}:(.eh_frame.first)
+# MAP-NEXT: 00001210 00000008 16 {{.*}}:(.eh_frame.second)
+
+        .section .text.start,"xr"
+        .globl start
+start:
+        retl
+
+        .data
+        .byte 1
+
+        .section .eh_frame.first,"dr"
+        .p2align 4
+        .long 4
+        .long 0
+
+        .section .eh_frame.second,"dr"
+        .p2align 4
+        .long 4
+        .long 0
