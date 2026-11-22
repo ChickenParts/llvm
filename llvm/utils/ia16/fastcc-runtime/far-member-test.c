@@ -4,6 +4,7 @@ typedef unsigned short word;
 typedef unsigned long dword;
 
 typedef volatile byte __far *far_bytes;
+typedef word __far *far_words;
 
 typedef struct {
   word prefix;
@@ -77,6 +78,67 @@ static void clobber_es(word segment) {
   __asm__ volatile("movw %0, %%es" : : "r"(segment) : "es");
 }
 
+/* The packed integer path must carry from offset into segment. Keep these
+   helpers externally visible and noinline so the caller cannot turn them into
+   typed far-pointer arithmetic. */
+__attribute__((noinline)) byte ia16_test_packed_far_load_add4(
+    unsigned long packed) {
+  return *(far_bytes)(packed + 4UL);
+}
+
+__attribute__((noinline)) void ia16_test_packed_far_store_add4(
+    unsigned long packed, byte value) {
+  *(far_bytes)(packed + 4UL) = value;
+}
+
+/* Keep the word load nonvolatile so optimizer narrowing exercises the
+   MachinePointerInfo byte delta on the high-byte access. */
+__attribute__((noinline)) byte ia16_test_packed_far_highbyte_add4(
+    unsigned long packed) {
+  word value = *(far_words)(packed + 4UL);
+  return (byte)(value >> 8);
+}
+
+__attribute__((noinline)) byte ia16_test_typed_far_load_add4(far_bytes base) {
+  return base[4];
+}
+
+__attribute__((noinline)) void ia16_test_typed_far_store_add4(
+    far_bytes base, byte value) {
+  base[4] = value;
+}
+
+#if defined(__COMPACT__) || defined(__LARGE__)
+typedef volatile byte *default_bytes;
+typedef word *default_words;
+
+__attribute__((noinline)) byte ia16_test_default_packed_load_add4(
+    unsigned long packed) {
+  return *(default_bytes)(packed + 4UL);
+}
+
+__attribute__((noinline)) void ia16_test_default_packed_store_add4(
+    unsigned long packed, byte value) {
+  *(default_bytes)(packed + 4UL) = value;
+}
+
+__attribute__((noinline)) byte ia16_test_default_packed_highbyte_add4(
+    unsigned long packed) {
+  word value = *(default_words)(packed + 4UL);
+  return (byte)(value >> 8);
+}
+
+__attribute__((noinline)) byte ia16_test_default_typed_load_add4(
+    default_bytes base) {
+  return base[4];
+}
+
+__attribute__((noinline)) void ia16_test_default_typed_store_add4(
+    default_bytes base, byte value) {
+  base[4] = value;
+}
+#endif
+
 static int check_reload_after_es_clobber(word segment) {
   far_bytes base = (far_bytes)(unsigned long)
       __builtin_ia16_mkfp(segment, 0x0100);
@@ -113,6 +175,10 @@ int ia16_fastcc_extra_test(void) {
       __builtin_ia16_mkfp(segment, 0xfffe);
   far_bytes one_paragraph_later = (far_bytes)(unsigned long)
       __builtin_ia16_mkfp((word)(segment + 1), 0);
+  far_bytes fixed_segment_two = (far_bytes)(unsigned long)
+      __builtin_ia16_mkfp(segment, 2);
+  far_bytes advanced_segment_two = (far_bytes)(unsigned long)
+      __builtin_ia16_mkfp((word)(segment + 1), 2);
   far_bytes one_64kb_later = (far_bytes)(unsigned long)
       __builtin_ia16_mkfp((word)(segment + 0x1000), 0);
   far_cross_record_ptr far_record = (far_cross_record_ptr)(unsigned long)
@@ -134,6 +200,52 @@ int ia16_fastcc_extra_test(void) {
       at_zero[0] != 0xb2 || at_zero[1] != 0xa1 ||
       one_paragraph_later[0] != 0xcc || one_paragraph_later[1] != 0xcc)
     goto fail;
+
+  /* A typed far GEP wraps only the offset, while packed integer addition
+     carries into the segment. These addresses differ by one paragraph. */
+  unsigned long packed_base =
+      (unsigned long)__builtin_ia16_mkfp(segment, 0xfffe);
+  fixed_segment_two[0] = 0x31;
+  advanced_segment_two[0] = 0x72;
+  far_bytes typed_base = (far_bytes)packed_base;
+  if (ia16_test_typed_far_load_add4(typed_base) != 0x31 ||
+      ia16_test_packed_far_load_add4(packed_base) != 0x72)
+    goto fail;
+  ia16_test_typed_far_store_add4(typed_base, 0x42);
+  if (fixed_segment_two[0] != 0x42 || advanced_segment_two[0] != 0x72)
+    goto fail;
+  ia16_test_packed_far_store_add4(packed_base, 0x84);
+  if (fixed_segment_two[0] != 0x42 || advanced_segment_two[0] != 0x84)
+    goto fail;
+
+  /* Narrowing a word load to its high byte must apply the generated +1
+     within the fixed segment. At seg:ffff it reads seg:0, not seg+1:0. */
+  unsigned long packed_boundary =
+      (unsigned long)__builtin_ia16_mkfp(segment, 0xfffb);
+  unsigned long packed_carry_boundary =
+      (unsigned long)__builtin_ia16_mkfp(segment, 0xfffe);
+  at_zero[0] = 0x2a;
+  one_64kb_later[0] = 0x9b;
+  advanced_segment_two[1] = 0x3b;
+  if (ia16_test_packed_far_highbyte_add4(packed_boundary) != 0x2a ||
+      ia16_test_packed_far_highbyte_add4(packed_carry_boundary) != 0x3b)
+    goto fail;
+
+#if defined(__COMPACT__) || defined(__LARGE__)
+  byte *default_base = (byte *)packed_base;
+  if (ia16_test_default_typed_load_add4(default_base) != 0x42 ||
+      ia16_test_default_packed_load_add4(packed_base) != 0x84)
+    goto fail;
+  ia16_test_default_typed_store_add4(default_base, 0x53);
+  if (fixed_segment_two[0] != 0x53 || advanced_segment_two[0] != 0x84)
+    goto fail;
+  ia16_test_default_packed_store_add4(packed_base, 0x95);
+  if (fixed_segment_two[0] != 0x53 || advanced_segment_two[0] != 0x95)
+    goto fail;
+  if (ia16_test_default_packed_highbyte_add4(packed_boundary) != 0x2a ||
+      ia16_test_default_packed_highbyte_add4(packed_carry_boundary) != 0x3b)
+    goto fail;
+#endif
 
   /* AS4 is linear: offset 14 plus the second word carries to segment+1. */
   at_boundary[0] = 0x44;

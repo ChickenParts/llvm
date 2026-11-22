@@ -58,7 +58,7 @@ and #328 `36644c719815`. All were pushed individually. Original consumers
 were not patched. Independent review found and corrected the jump-table
 addressing and split-block OMF issues before acceptance.
 
-Candidate regressions pass: 156 IA16 backend tests (including top-level tests),
+Candidate regressions pass: 157 IA16 backend tests (including top-level tests),
 74 Clang CodeGen/driver tests, 22 MC tests, 54 IA16/link-order/COMDAT linker
 tests, and eight adjacent ordinary X86 tests. The private LLD site configuration
 selects the candidate linker explicitly; an `ld.lld` lit parameter alone does
@@ -78,6 +78,15 @@ Runtime qualification:
   covering fixed-segment offset wrap, huge boundary loads/stores, ES clobbers
   and dynamically allocated DOS memory. Integer-to-huge conversion requires a
   linear address; feeding it a packed `mkfp` integer invalidates that test.
+* Final review added typed-GEP versus packed-integer carry cases. Typed AS3
+  and compact/large AS0 GEPs wrap only the offset; explicit packed integer
+  arithmetic retains its 32-bit carry. Generated narrowing/component offsets
+  are recovered from MachinePointerInfo and reapplied at offset width, rather
+  than folding arbitrary packed additions. The extended far fixture passes
+  all five models at Oz/O2, including narrowed high-byte reads with both an
+  underlying integer carry and an offset wrap. The original 45-byte member
+  repro remains unchanged. Publication was stopped before this correction;
+  the already completed shared build objects were retained.
 
 Measured complete functions under the reported small-model Oz flags:
 

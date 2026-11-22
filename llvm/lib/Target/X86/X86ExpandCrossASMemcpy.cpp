@@ -116,7 +116,8 @@ public:
       return false;
 
     const DataLayout &DL = F.getParent()->getDataLayout();
-    bool Changed = normalizeHugePointerOperations(F, DL);
+    bool Changed = normalizeFixedFarPointerGEPs(F, DL);
+    Changed |= normalizeHugePointerOperations(F, DL);
     Changed |= restoreStackMemsetAddressSpace(F, DL);
 
     SmallVector<MemIntrinsic *, 4> ToExpand;
@@ -291,6 +292,70 @@ private:
       Offset = Builder.CreateAdd(Offset, Scaled, "huge.gep.offset");
     }
     return Offset;
+  }
+
+  static bool normalizeFixedFarPointerGEPs(Function &F,
+                                           const DataLayout &DL) {
+    SmallVector<GetElementPtrInst *, 16> GEPs;
+    for (BasicBlock &BB : F)
+      for (Instruction &I : BB)
+        if (auto *GEP = dyn_cast<GetElementPtrInst>(&I)) {
+          Type *Ty = GEP->getType();
+          if (!Ty->isPointerTy())
+            continue;
+          unsigned AS = GEP->getPointerAddressSpace();
+          if ((AS != DefaultDataAS && AS != FarDataAS) ||
+              DL.getPointerSizeInBits(AS) != 32 ||
+              DL.getIndexSizeInBits(AS) != 16)
+            continue;
+          GEPs.push_back(GEP);
+        }
+
+    bool Changed = false;
+    for (GetElementPtrInst *GEP : GEPs) {
+      constexpr unsigned OffsetWidth = 16;
+      IntegerType *OffsetTy = IntegerType::get(F.getContext(), OffsetWidth);
+      SmallMapVector<Value *, APInt, 4> VariableOffsets;
+      APInt ConstantOffset(OffsetWidth, 0);
+      if (!GEP->collectOffset(DL, OffsetWidth, VariableOffsets,
+                              ConstantOffset))
+        continue;
+      if (ConstantOffset.isZero() && VariableOffsets.empty())
+        continue;
+
+      IRBuilder<> Builder(GEP);
+      Builder.SetCurrentDebugLocation(GEP->getDebugLoc());
+      Value *Offset = ConstantInt::get(OffsetTy, ConstantOffset);
+      for (const auto &[Index, Scale] : VariableOffsets) {
+        Value *Index16 = Builder.CreateSExtOrTrunc(
+            Index, OffsetTy, "far.gep.index16");
+        Value *Scaled = Builder.CreateMul(
+            Index16, ConstantInt::get(OffsetTy, Scale), "far.gep.scaled");
+        Offset = Builder.CreateAdd(Offset, Scaled, "far.gep.offset");
+      }
+
+      // AS3 and 32-bit default-data pointers in compact/large models use a
+      // fixed segment with a wrapping 16-bit offset. Keep that distinction
+      // explicit in IR so later far-memory lowering never mistakes an
+      // arbitrary packed integer add for a typed pointer GEP.
+      Value *PackedBase = Builder.CreatePtrToInt(
+          GEP->getPointerOperand(), Builder.getInt32Ty(), "far.gep.base");
+      Value *BaseSegment = Builder.CreateAnd(PackedBase, 0xffff0000,
+                                             "far.gep.segment");
+      Value *BaseOffset = Builder.CreateTrunc(PackedBase, OffsetTy,
+                                              "far.gep.base.offset");
+      Value *ResultOffset = Builder.CreateAdd(BaseOffset, Offset,
+                                              "far.gep.result.offset");
+      Value *PackedResult = Builder.CreateOr(
+          BaseSegment, Builder.CreateZExt(ResultOffset, Builder.getInt32Ty()),
+          "far.gep.packed");
+      Value *Result = Builder.CreateIntToPtr(PackedResult, GEP->getType(),
+                                             "far.gep.ptr");
+      GEP->replaceAllUsesWith(Result);
+      GEP->eraseFromParent();
+      Changed = true;
+    }
+    return Changed;
   }
 
   static Value *packedDataPointer(IRBuilder<> &Builder, Value *Ptr,

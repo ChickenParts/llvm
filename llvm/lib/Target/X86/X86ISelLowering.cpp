@@ -55644,18 +55644,21 @@ static SDValue combineLoad(SDNode *N, SelectionDAG &DAG,
     // models. Their actual DAG address remains a near, 16-bit SS offset.
     if (DAG.getDataLayout().getPointerSizeInBits(AS) == 32 &&
         Ptr.getValueType() == MVT::i32) {
-      // IA-16 far data pointers use a 16-bit offset in a fixed segment. Keep
-      // constant AS3 GEPs as an address displacement so they neither carry
-      // into the segment nor need a temporary offset register. AS4 huge
-      // pointers are normalized linear addresses, so their carries stay in
-      // the pointer value and are never folded here.
+      // Generic DAG load splitting can add a byte displacement to Ptr and
+      // record the same displacement in MachinePointerInfo. Undo only that
+      // recorded displacement in packed i32 arithmetic, then reapply it to
+      // the fixed segment's wrapping i16 offset below. This keeps the carry
+      // from an explicit packed-integer add while preventing a byte split
+      // from advancing the selector.
       uint16_t FarDisp = 0;
-      if (AS == 3)
-        while (DAG.isBaseWithConstantOffset(Ptr)) {
-          auto *C = cast<ConstantSDNode>(Ptr.getOperand(1));
-          FarDisp += static_cast<uint16_t>(C->getAPIntValue().getZExtValue());
-          Ptr = Ptr.getOperand(0);
-        }
+      if (AS == 3) {
+        int64_t MemoryOffset = Ld->getPointerInfo().Offset;
+        FarDisp = static_cast<uint16_t>(MemoryOffset);
+        if (MemoryOffset)
+          Ptr = DAG.getNode(
+              ISD::SUB, dl, MVT::i32, Ptr,
+              DAG.getConstant(MemoryOffset, dl, MVT::i32));
+      }
 
       // Split the i32 far pointer into segment (hi) and offset (lo).
       SDValue Off = DAG.getNode(ISD::EXTRACT_ELEMENT, dl, MVT::i16, Ptr,
@@ -56467,16 +56470,17 @@ static SDValue combineStore(SDNode *N, SelectionDAG &DAG,
     // models. Their actual DAG address remains a near, 16-bit SS offset.
     if (DAG.getDataLayout().getPointerSizeInBits(AS) == 32 &&
         Ptr.getValueType() == MVT::i32) {
-      // AS3 uses a fixed segment and a wrapping 16-bit offset. Fold constant
-      // GEPs into the memory displacement. AS4 huge pointers carry through
-      // their normalized linear representation and must keep that arithmetic.
+      // See the load path above: a nonzero MachinePointerInfo offset is a
+      // memory split performed by the DAG, not user packed-pointer arithmetic.
       uint16_t FarDisp = 0;
-      if (AS == 3)
-        while (DAG.isBaseWithConstantOffset(Ptr)) {
-          auto *C = cast<ConstantSDNode>(Ptr.getOperand(1));
-          FarDisp += static_cast<uint16_t>(C->getAPIntValue().getZExtValue());
-          Ptr = Ptr.getOperand(0);
-        }
+      if (AS == 3) {
+        int64_t MemoryOffset = St->getPointerInfo().Offset;
+        FarDisp = static_cast<uint16_t>(MemoryOffset);
+        if (MemoryOffset)
+          Ptr = DAG.getNode(
+              ISD::SUB, dl, MVT::i32, Ptr,
+              DAG.getConstant(MemoryOffset, dl, MVT::i32));
+      }
 
       SDValue Off = DAG.getNode(ISD::EXTRACT_ELEMENT, dl, MVT::i16, Ptr,
                                 DAG.getIntPtrConstant(0, dl));
