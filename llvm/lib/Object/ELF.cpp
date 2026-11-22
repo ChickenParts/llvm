@@ -268,7 +268,7 @@ uint32_t llvm::object::getELFRelativeRelocationType(uint32_t Machine) {
   return 0;
 }
 
-StringRef llvm::object::getELFSectionTypeName(uint32_t Machine, unsigned Type) {
+StringRef llvm::object::getELFSectionTypeName(uint32_t Machine, uint32_t Type) {
   switch (Machine) {
   case ELF::EM_ARM:
     switch (Type) {
