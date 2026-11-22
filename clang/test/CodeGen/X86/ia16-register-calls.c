@@ -29,7 +29,7 @@ void bios_axbx_i386(unsigned short ax, unsigned short bx) {
 // IR: alloca [7 x i16], align 2, addrspace(2)
 // IR: call{{.*}}{ i16, i16, i16, i16, i16, i16 } asm sideeffect
 // IR-SAME: int $$21
-// IR-SAME: "={ax},={bx},={cx},={dx},={di},={si},5,0,1,2,3,4,~{memory},~{dirflag},~{fpsr},~{flags}"
+// IR-SAME: "={ax},={bx},={cx},={dx},={di},={si},5,0,2,3,4,~{memory},~{dirflag},~{fpsr},~{flags}"
 // IR-LABEL: define{{.*}} void @driver_call(i32
 // IR: alloca [12 x i16], align 2, addrspace(2)
 // IR: call{{.*}} void asm sideeffect
@@ -49,6 +49,7 @@ void bios_axbx_i386(unsigned short ax, unsigned short bx) {
 // ASM-NEXT: movw %ss:(%si), %bp
 // ASM-NEXT: movw %ss:4(%si), %ds
 // ASM-NEXT: movw %ss:6(%si), %es
+// ASM-NEXT: movw %ss:8(%si), %bx
 // ASM-NEXT: movw %ss:2(%si), %si
 // ASM-NEXT: int $21
 // ASM: movw %ss:10(%si), %ax

@@ -1380,10 +1380,11 @@ static Value *EmitIA16RegisterCall(CodeGenFunction &CGF, bool FarCall,
 
 // An ordinary INT call has a register-frame ABI, but keeping that frame as an
 // opaque memory image prevents the optimizer from dropping dead output fields.
-// Keep AX/BX/CX/DX/DI as true in/out operands. BP, SI, DS, ES, and returned
-// FLAGS use a small SS image because BP is also the frame pointer, SI holds the
-// image address, and the caller's segment registers must be restored before
-// generated C code can access memory again.
+// Keep AX/BX/CX/DX/DI as SSA outputs. Stage the BX input in the private SS image
+// so a free address register remains available while LLVM prepares the other
+// fixed-register inputs. BP, SI, DS, ES, and returned FLAGS also use SS staging
+// because BP is the frame pointer, SI holds the image address, and the caller's
+// segment registers must be restored before generated C code accesses memory.
 static Value *EmitIA16IntCall(CodeGenFunction &CGF, ArrayRef<Value *> Ops) {
   // The legacy lowering uses word pushes and preserves the existing behavior
   // for functions that can use 32-bit GPRs. This fast lowering is specifically
@@ -1410,13 +1411,13 @@ static Value *EmitIA16IntCall(CodeGenFunction &CGF, ArrayRef<Value *> Ops) {
         slot(Slot), llvm::Align(2));
   };
 
-  // Stage only the four inputs which cannot be represented directly by the
-  // chosen fixed-register outputs. Slots 5 and 6 hold the caller's DS and ES
-  // while the BIOS runs; slots 0 through 4 become the corresponding outputs.
+  // Slots 0 through 3 hold BP, SI, DS, and ES inputs. Slot 4 holds the BX input
+  // until INT returns FLAGS there. Slots 5 and 6 preserve the caller's DS/ES.
   copyInputToSlot(/*BP=*/6, /*Slot=*/0);
   copyInputToSlot(/*SI=*/4, /*Slot=*/1);
   copyInputToSlot(/*DS=*/7, /*Slot=*/2);
   copyInputToSlot(/*ES=*/8, /*Slot=*/3);
+  copyInputToSlot(/*BX=*/1, /*Slot=*/4);
 
   const unsigned Vector = cast<ConstantInt>(Ops[0])->getZExtValue();
   std::string Asm =
@@ -1426,6 +1427,9 @@ static Value *EmitIA16IntCall(CodeGenFunction &CGF, ArrayRef<Value *> Ops) {
       "movw %ds, %ss:10(%si)\n\tmovw %es, %ss:12(%si)\n\t"
       "movw %ss:0(%si), %bp\n\t"
       "movw %ss:4(%si), %ds\n\tmovw %ss:6(%si), %es\n\t"
+      // Leave BX out of the tied input set so it can hold a spilled
+      // address-class input while the other fixed registers are prepared.
+      "movw %ss:8(%si), %bx\n\t"
       "movw %ss:2(%si), %si\n\tint $$" +
       std::to_string(Vector) +
       "\n\t"
@@ -1448,12 +1452,11 @@ static Value *EmitIA16IntCall(CodeGenFunction &CGF, ArrayRef<Value *> Ops) {
       "movw %ss:10(%bp), %ax\n\t"
       "leaw 12(%bp), %sp\n\tpopw %si\n\tpopw %bp\n\tcld";
 
-  SmallVector<llvm::Type *, 6> ParamTypes{Int16Ty, Int16Ty, Int16Ty,
-                                          Int16Ty, Int16Ty, Int16Ty};
-  SmallVector<Value *, 6> CallArgs{
+  SmallVector<llvm::Type *, 5> ParamTypes{Int16Ty, Int16Ty, Int16Ty,
+                                          Int16Ty, Int16Ty};
+  SmallVector<Value *, 5> CallArgs{
       Builder.CreatePtrToInt(Stack, Int16Ty),
       Builder.CreateAlignedLoad(Int16Ty, regField(/*AX=*/0), llvm::Align(2)),
-      Builder.CreateAlignedLoad(Int16Ty, regField(/*BX=*/1), llvm::Align(2)),
       Builder.CreateAlignedLoad(Int16Ty, regField(/*CX=*/2), llvm::Align(2)),
       Builder.CreateAlignedLoad(Int16Ty, regField(/*DX=*/3), llvm::Align(2)),
       Builder.CreateAlignedLoad(Int16Ty, regField(/*DI=*/5), llvm::Align(2))};
@@ -1465,7 +1468,7 @@ static Value *EmitIA16IntCall(CodeGenFunction &CGF, ArrayRef<Value *> Ops) {
   // value on exit. Tie its output to that input so LLVM sees the register
   // definition while the BIOS SI output is staged in memory.
   const std::string Constraints =
-      "={ax},={bx},={cx},={dx},={di},={si},5,0,1,2,3,4,"
+      "={ax},={bx},={cx},={dx},={di},={si},5,0,2,3,4,"
       "~{memory},~{dirflag},~{fpsr},~{flags}";
   auto *IA = llvm::InlineAsm::get(FTy, Asm, Constraints,
                                   /*hasSideEffects=*/true);

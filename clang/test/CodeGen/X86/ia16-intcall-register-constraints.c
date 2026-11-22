@@ -40,7 +40,7 @@ void axbx_only(void) {
 // IR-LABEL: define dso_local i16 @key()
 // IR: alloca [7 x i16], align 2, addrspace(2)
 // IR: call addrspace(0) { i16, i16, i16, i16, i16, i16 } asm sideeffect
-// IR-SAME: "={ax},={bx},={cx},={dx},={di},={si},5,0,1,2,3,4,~{memory},~{dirflag},~{fpsr},~{flags}"
+// IR-SAME: "={ax},={bx},={cx},={dx},={di},={si},5,0,2,3,4,~{memory},~{dirflag},~{fpsr},~{flags}"
 // A no-output AX/BX-only call exposes the BIOS register effects to register
 // allocation while retaining AX and BX as tied inputs.
 // AXBX-IR-LABEL: define dso_local void @axbx_only()
@@ -69,7 +69,7 @@ void axbx_only(void) {
 // AXBX-ASM: retw
 // IR-LABEL: define dso_local i16 @key_far_stack_cast()
 // IR: call addrspace(0) { i16, i16, i16, i16, i16, i16 } asm sideeffect
-// IR-SAME: "={ax},={bx},={cx},={dx},={di},={si},5,0,1,2,3,4,~{memory},~{dirflag},~{fpsr},~{flags}"
+// IR-SAME: "={ax},={bx},={cx},={dx},={di},={si},5,0,2,3,4,~{memory},~{dirflag},~{fpsr},~{flags}"
 // IR-LABEL: define dso_local void @full_frame(
 // IR: call addrspace(0) { i16, i16, i16, i16, i16, i16 } asm sideeffect
 
@@ -88,6 +88,9 @@ void axbx_only(void) {
 // ASM-LABEL: key:
 // ASM-NOT: memset.loop
 // ASM-NOT: rep movsw
+// Load the staged BX input while SI still points to the private SS image.
+// ASM: movw %ss:8(%si), %bx
+// ASM-NEXT: movw %ss:2(%si), %si
 // ASM: int $22
 // ASM-NOT: rep movsw
 // ASM: cld
