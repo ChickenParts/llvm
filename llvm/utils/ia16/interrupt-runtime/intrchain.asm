@@ -1,5 +1,13 @@
 bits 16
 cpu 8086
+%ifndef CHAIN_INPUT_FLAGS
+%define CHAIN_INPUT_FLAGS 0x0747
+%endif
+%ifndef CHAIN_RETURN_FLAGS
+%define CHAIN_RETURN_FLAGS 0x0446
+%endif
+%assign CHAIN_EXPECTED_LIVE_FLAGS (CHAIN_INPUT_FLAGS & 0x0cd5)
+%assign CHAIN_EXPECTED_FRAME_FLAGS (CHAIN_INPUT_FLAGS & 0x0fd5)
 section .start
 global _start
 extern chain_test
@@ -88,15 +96,15 @@ chain_target:
  jne fail_input
  mov ax,[cs:entry_flags]
  and ax,0x0fd5
- cmp ax,0x0445
+ cmp ax,CHAIN_EXPECTED_LIVE_FLAGS
  jne fail_target_flags
  push bp
  mov bp,sp
  mov ax,[ss:bp+6]
  and ax,0x0fd5
- cmp ax,0x0745
+ cmp ax,CHAIN_EXPECTED_FRAME_FLAGS
  jne fail_target_flags
- mov word [ss:bp+6],0x0446
+ mov word [ss:bp+6],CHAIN_RETURN_FLAGS
  pop bp
  mov ax,0x5000
  mov ds,ax

@@ -30,19 +30,19 @@ timeouts; verify guest cleanup against the host-visible process list.
       target entry, synthetic IRET frame, returned FLAGS and caller restoration.
       Do not assume that a missing push is responsible: the existing chaining
       helper already emits explicit FLAGS transfer instructions.
-- [ ] #330: add a failing compiler/runtime regression for the established cause.
-      Qualify local and opaque register images, both input flag states, returned
-      arithmetic flags, IF preservation, cleared DF and an unchanged stack.
-- [ ] Independently review both fixes, run the focused compiler suites, actual
+- [x] #330: qualify local and opaque register images, both input flag states,
+      returned arithmetic flags, IF preservation, cleared DF and an unchanged
+      stack. Retain a compiler-free DOS control; add no speculative compiler fix.
+- [x] Independently review the repair and diagnostics, run the compiler suites, actual
       reported reproducers and adjacent five-model runtime checks on a private
       candidate before updating the consumer compiler.
-- [ ] Commit and push each tested change; fetch and integrate by rebase onto
+- [x] Commit and push each tested change; fetch and integrate by rebase onto
       `metachicken`. No merge commits or unsolicited pull requests.
-- [ ] Incrementally update the shared compiler with its maintained Ninja targets,
+- [x] Incrementally update the shared compiler with its maintained Ninja targets,
       verify exact source revision and runtime discovery, repeat affected
       acceptance, report sanitized evidence and close only qualified issues.
 
-The shared compiler remains at the baseline until private qualification passes.
+The shared compiler was held at the baseline until private qualification passed.
 
 ## #329 private qualification
 
@@ -118,5 +118,16 @@ Both the C diagnostic and raw control pass independent headless guest runs.
 The recorded consumer FLAGS snapshot is therefore unsuitable as sole evidence
 of a compiler transfer regression. No compiler patch to force a historical
 AF/PF value is justified, and the original consumer/fixture remains unchanged.
-An AF-positive deterministic synthetic-handler lane is being retained to
-strengthen the existing transfer-contract coverage separately.
+The deterministic synthetic-handler fixture now accepts matching C/NASM FLAGS
+parameters while preserving its original defaults. Its Ruby/Ninja runner
+passes 27 headless configurations: direct SS, plain local and opaque SS
+pointers at O0/O2/Oz for default `0747 -> 0446`, AF-positive `0757 -> 0456`
+and AF-return-set `0747 -> 0456` profiles. The last profile verifies AF changes
+from clear on input to set on return, rather than forwarding the input bit.
+An initial deliberately mismatched AF input produced exit 83 before the C
+parameterization, confirming that the handler-entry assertion detects it.
+All 27 final configurations exit 33 and all owned guests are reaped.
+
+Consumer-oracle work is tracked separately in
+[ChickenDOS #178](https://github.com/ChickenParts/ChickenDOS/issues/178).
+The original source and fixture were not changed by this compiler work.

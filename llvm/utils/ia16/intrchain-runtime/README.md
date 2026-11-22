@@ -123,3 +123,10 @@ alone is causal, which DOS instruction determines the bits, or that the
 original consumer's exact handler-entry SP matches these controls. The C probe
 sampled SP before its helper; this NASM control reports the actual
 handler-entry SP. Neither diagnostic asserts a historical AF/PF value.
+
+The deterministic transfer suite is documented in
+[`../interrupt-runtime/README-intrchain.md`](../interrupt-runtime/README-intrchain.md).
+Its Ruby/Ninja runner covers three pointer forms at O0/O2/Oz, including an
+AF-clear input with an AF-set return. This tests the compiler contract separately
+from the observed DOS values. The consumer expectation is tracked in
+[ChickenDOS #178](https://github.com/ChickenParts/ChickenDOS/issues/178).
