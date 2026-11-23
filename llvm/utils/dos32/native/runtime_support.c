@@ -31,5 +31,7 @@ int main(void) {
   assert(now.tv_sec > 0);
   assert(BYTE_ORDER == LITTLE_ENDIAN && htobe32(0x11223344U) == 0x44332211U);
   assert(open("NOSUCH.BIN", O_RDONLY) == -1 && errno == ENOENT);
+  assert(fileno(stdin) == STDIN_FILENO && fileno(stdout) == STDOUT_FILENO &&
+         fileno(stderr) == STDERR_FILENO);
   return puts("DOS32 libc support OK") < 0;
 }

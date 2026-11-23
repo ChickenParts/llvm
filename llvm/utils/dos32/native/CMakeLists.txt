@@ -61,7 +61,7 @@ add_dos32_header(fcntl open)
 add_dos32_header(fenv ${dos32_fenv_functions})
 add_dos32_header(inttypes imaxabs imaxdiv strtoimax strtoumax)
 add_dos32_header(math fabs fabsf fabsl)
-add_dos32_header(stdio ${dos32_stdio_functions} remove snprintf vsnprintf)
+add_dos32_header(stdio ${dos32_stdio_functions} fileno remove snprintf vsnprintf)
 add_dos32_header(stdlib _Exit abort abs aligned_alloc atexit calloc div exit
                         free getenv labs ldiv llabs lldiv malloc realloc strtod
                         strtof strtol strtold strtoll strtoul strtoull)

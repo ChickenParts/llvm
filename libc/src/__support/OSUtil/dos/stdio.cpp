@@ -4,7 +4,9 @@
 
 #include "hdr/errno_macros.h"
 #include "src/__support/OSUtil/baremetal/io.h"
+#include "src/__support/common.h"
 #include "src/__support/libc_errno.h"
+#include "src/stdio/fileno.h"
 #include "src/unistd/read.h"
 #include "startup/dos/startup.h"
 
@@ -18,6 +20,10 @@ extern "C" {
 __llvm_libc_stdio_cookie __llvm_libc_stdin_cookie = {0};
 __llvm_libc_stdio_cookie __llvm_libc_stdout_cookie = {1};
 __llvm_libc_stdio_cookie __llvm_libc_stderr_cookie = {2};
+}
+
+LLVM_LIBC_FUNCTION(int, fileno, (::FILE * stream)) {
+  return reinterpret_cast<__llvm_libc_stdio_cookie *>(stream)->handle;
 }
 
 extern "C" ssize_t __llvm_libc_stdio_read(void *cookie, char *buffer,
