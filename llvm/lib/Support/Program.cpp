@@ -17,6 +17,9 @@
 using namespace llvm;
 using namespace sys;
 
+#ifdef LLVM_ON_DOS
+#include "DOS/Program.inc"
+#else
 //===----------------------------------------------------------------------===//
 //=== WARNING: Implementation here must contain only TRULY operating system
 //===          independent code.
@@ -71,6 +74,7 @@ ProcessInfo sys::ExecuteNoWait(StringRef Program, ArrayRef<StringRef> Args,
 
   return PI;
 }
+#endif
 
 bool sys::commandLineFitsWithinSystemLimits(StringRef Program,
                                             ArrayRef<const char *> Args) {
