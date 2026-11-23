@@ -2945,10 +2945,14 @@ static Constant *ConstantFoldScalarCall1(StringRef Name,
         return ConstantFoldFP(sin, APF, Ty);
       case Intrinsic::cos:
         return ConstantFoldFP(cos, APF, Ty);
+#if !defined(LLVM_ON_DOS) || defined(LLVM_HAVE_HOST_SINH)
       case Intrinsic::sinh:
         return ConstantFoldFP(sinh, APF, Ty);
+#endif
+#if !defined(LLVM_ON_DOS) || defined(LLVM_HAVE_HOST_COSH)
       case Intrinsic::cosh:
         return ConstantFoldFP(cosh, APF, Ty);
+#endif
       case Intrinsic::atan:
         // Implement optional behavior from C's Annex F for +/-0.0.
         if (U.isZero())
@@ -3113,6 +3117,7 @@ static Constant *ConstantFoldScalarCall1(StringRef Name,
       if (TLI->has(Func))
         return ConstantFoldFP(cos, APF, Ty);
       break;
+#if !defined(LLVM_ON_DOS) || defined(LLVM_HAVE_HOST_COSH)
     case LibFunc_cosh:
     case LibFunc_coshf:
     case LibFunc_cosh_finite:
@@ -3120,6 +3125,7 @@ static Constant *ConstantFoldScalarCall1(StringRef Name,
       if (TLI->has(Func))
         return ConstantFoldFP(cosh, APF, Ty);
       break;
+#endif
     case LibFunc_exp:
     case LibFunc_expf:
     case LibFunc_exp_finite:
@@ -3192,11 +3198,13 @@ static Constant *ConstantFoldScalarCall1(StringRef Name,
       break;
     case LibFunc_logl:
       return nullptr;
+#if !defined(LLVM_ON_DOS) || defined(LLVM_HAVE_HOST_ERF)
     case LibFunc_erf:
     case LibFunc_erff:
       if (TLI->has(Func))
         return ConstantFoldFP(erf, APF, Ty);
       break;
+#endif
     case LibFunc_nearbyint:
     case LibFunc_nearbyintf:
     case LibFunc_rint:
@@ -3220,6 +3228,7 @@ static Constant *ConstantFoldScalarCall1(StringRef Name,
       if (TLI->has(Func))
         return ConstantFoldFP(sin, APF, Ty);
       break;
+#if !defined(LLVM_ON_DOS) || defined(LLVM_HAVE_HOST_SINH)
     case LibFunc_sinh:
     case LibFunc_sinhf:
     case LibFunc_sinh_finite:
@@ -3227,6 +3236,7 @@ static Constant *ConstantFoldScalarCall1(StringRef Name,
       if (TLI->has(Func))
         return ConstantFoldFP(sinh, APF, Ty);
       break;
+#endif
     case LibFunc_sqrt:
     case LibFunc_sqrtf:
       if (!APF.isNegative() && TLI->has(Func))
@@ -3237,11 +3247,13 @@ static Constant *ConstantFoldScalarCall1(StringRef Name,
       if (TLI->has(Func))
         return ConstantFoldFP(tan, APF, Ty);
       break;
+#if !defined(LLVM_ON_DOS) || defined(LLVM_HAVE_HOST_TANH)
     case LibFunc_tanh:
     case LibFunc_tanhf:
       if (TLI->has(Func))
         return ConstantFoldFP(tanh, APF, Ty);
       break;
+#endif
     case LibFunc_trunc:
     case LibFunc_truncf:
       if (TLI->has(Func)) {

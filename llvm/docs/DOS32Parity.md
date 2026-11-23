@@ -175,6 +175,15 @@ It provides string streams and ordinary `char` filename-based file streams.
 Regular file streams currently pass bytes through, including CRLF pairs.
 Standard output and error retain DOS LF-to-CRLF conversion.
 
+The DOS-hosted `LLD.EXE` uses the ELF driver. On a headless 486 guest with
+MS-DOS 6.22, CWSDPMI, and 128 MB of memory, it reported its version and
+linked a fresh native MZ executable from an ELF object, the native SDK
+loader and crt0, LLVM libc, and compiler-rt. The resulting executable
+matched the Linux-hosted LLD output byte for byte and exited with status 37
+in the DOS guest. The linker command used native 8.3 names and a response
+file with `-m elf_i386 --oformat=binary --eh-frame-hdr --gc-sections` and
+the SDK's `dos32.ld` as its link script.
+
 The DOS32 `CLOCK_MONOTONIC` source reads the BIOS Data Area tick counter at
 `0040:006C` and its pending midnight flag at `0040:0070` through a DPMI data
 selector. It does not call INT 1Ah/AH=00, which would consume the flag DOS uses

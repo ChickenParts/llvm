@@ -89,7 +89,9 @@ static void PrintStack(raw_ostream &OS) {
   for (const PrettyStackTraceEntry *Entry = ReversedStack; Entry;
        Entry = Entry->getNextEntry()) {
     OS << ID++ << ".\t";
+#ifndef LLVM_ON_DOS
     sys::Watchdog W(5);
+#endif
     Entry->print(OS);
   }
   llvm::ReverseStackTrace(ReversedStack);

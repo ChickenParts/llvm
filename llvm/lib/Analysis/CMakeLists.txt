@@ -1,3 +1,16 @@
+if(LLVM_ON_DOS)
+  # Host libm folds are optional when the DOS SDK has no matching entry point.
+  foreach(function IN ITEMS cosh erf sinh tanh)
+    string(TOUPPER "${function}" function_upper)
+    set(probe "LLVM_HAVE_HOST_${function_upper}")
+    check_cxx_symbol_exists("${function}" "math.h" "${probe}")
+    if(${probe})
+      set_property(SOURCE ConstantFolding.cpp APPEND PROPERTY
+                   COMPILE_DEFINITIONS "${probe}")
+    endif()
+  endforeach()
+endif()
+
 if (LLVM_HAVE_MLIR_LOWERING)
   include(MLGOLower)
   mlgo_lower_models(
