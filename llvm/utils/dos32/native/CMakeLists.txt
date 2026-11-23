@@ -66,7 +66,7 @@ set(loader_object "${CMAKE_CURRENT_BINARY_DIR}/loader.o")
 add_custom_command(OUTPUT "${loader_object}"
   COMMAND "${CMAKE_ASM_COMPILER}" --target=i386-unknown-none-elf -march=i386
           "-DDOS32_PAYLOAD=\"${payload}\"" -c "${bootstrap}" -o "${loader_object}"
-  DEPENDS "${payload}" "${bootstrap}"
+  DEPENDS "${payload}" "${bootstrap}" "${libc}/startup/dos/startup.h"
   VERBATIM)
 add_custom_command(OUTPUT "${image}"
   COMMAND "${lld}" -m elf_i386 --oformat=binary --image-base=0 -Ttext=0

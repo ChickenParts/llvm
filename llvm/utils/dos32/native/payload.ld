@@ -2,11 +2,13 @@
 
 ENTRY(_start)
 SECTIONS {
-  .text 0 : { KEEP(*(.text._start)) *(.text .text.*) }
+  .dos32.header 0 : { KEEP(*(.dos32.header)) }
+  .text : { KEEP(*(.text._start)) *(.text .text.*) }
   .rodata : { *(.rodata .rodata.*) }
   .data : { *(.data .data.*) }
   .bss : { *(.bss .bss.* COMMON) }
-  ASSERT(_start == 0, "DOS32 entry point must be at payload offset zero")
-  ASSERT(. <= 0xc000, "DOS32 bootstrap image overlaps its 16 KB stack")
+  __dos32_stack_top = ALIGN(. + 0x10000, 0x1000);
+  ASSERT(SIZEOF(.dos32.header) == 12, "expected a DOS32 payload header")
+  ASSERT(__dos32_stack_top < 0x80000000, "DOS32 image is too large")
   /DISCARD/ : { *(.comment .eh_frame .note.GNU-stack) }
 }

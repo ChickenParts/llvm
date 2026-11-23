@@ -2,10 +2,12 @@
 
 #include "hdr/errno_macros.h"
 #include "src/__support/OSUtil/baremetal/io.h"
+#include "startup/dos/startup.h"
 #include <stdint.h>
 
 extern "C" {
-uint16_t __llvm_libc_dos_data_segment;
+uint16_t __llvm_libc_dos_transfer_segment;
+uint32_t __llvm_libc_dos_transfer_offset;
 }
 
 namespace LIBC_NAMESPACE_DECL {
@@ -29,16 +31,24 @@ struct __attribute__((packed)) RealModeRegisters {
 static_assert(sizeof(RealModeRegisters) == 50);
 
 ssize_t writeHandle(unsigned handle, const char *buffer, size_t size) {
-  uintptr_t offset = reinterpret_cast<uintptr_t>(buffer);
-  if (offset >= 0x10000 || size > 0xffff || size > 0x10000 - offset)
-    return -EFAULT;
+  // DOS accepts a real-mode buffer, while normal libc pointers refer to
+  // extended memory. FS retains the writable conventional loader selector.
+  auto destination = __llvm_libc_dos_transfer_offset;
+  auto count = size;
+  asm volatile("pushl %%es\n\t"
+               "pushl %%fs\n\t"
+               "popl %%es\n\t"
+               "rep movsb\n\t"
+               "popl %%es"
+               : "+D"(destination), "+S"(buffer), "+c"(count)
+               :
+               : "memory");
 
   RealModeRegisters registers{};
   registers.eax = 0x4000;
   registers.ebx = handle;
   registers.ecx = size;
-  registers.edx = offset;
-  registers.ds = __llvm_libc_dos_data_segment;
+  registers.ds = __llvm_libc_dos_transfer_segment;
 
   unsigned function = 0x0300;
   auto *frame = &registers;
@@ -61,8 +71,11 @@ extern "C" ssize_t __llvm_libc_stdio_write(void *cookie, const char *buffer,
   unsigned handle = static_cast<__llvm_libc_stdio_cookie *>(cookie)->handle;
   size_t consumed = 0;
   while (consumed != size) {
+    const size_t remaining = size - consumed;
+    const size_t limit =
+        remaining > DOS32_TRANSFER_SIZE ? consumed + DOS32_TRANSFER_SIZE : size;
     size_t end = consumed;
-    while (end != size && buffer[end] != '\n')
+    while (end != limit && buffer[end] != '\n')
       ++end;
     if (end != consumed) {
       ssize_t written = writeHandle(handle, buffer + consumed, end - consumed);
@@ -72,7 +85,7 @@ extern "C" ssize_t __llvm_libc_stdio_write(void *cookie, const char *buffer,
       if (consumed != end)
         return consumed;
     }
-    if (consumed != size) {
+    if (consumed != size && buffer[consumed] == '\n') {
       ssize_t written = writeHandle(handle, "\r\n", 2);
       if (written != 2)
         return consumed ? static_cast<ssize_t>(consumed)

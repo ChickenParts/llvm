@@ -36,19 +36,24 @@ ruby "$source_dir/run.rb" "$DOS32_BUILD/native/NATIVE.EXE" \
   "$DOS32_BUILD/native-guest"
 ```
 
-LLD links a static i386 ELF payload and an outer MZ image containing the
-runtime's DPMI startup stub. The program uses LLVM libc's `puts` and `_Exit`
-and compiler-rt's 64-bit unsigned division. The DOS write hook uses the
-inherited stdout handle and emits CRLF in text mode. The guest test checks
-the redirected bytes, exit status 37, zero-initialized storage, and a clean
-exit with status 125 when the DPMI provider is absent. The runner uses NASM
-for its independent serial reporter.
+LLD links a static i386 ELF payload inside an MZ executable. The loader
+finds the executable through the DOS environment pathname and streams the
+appended image from disk into DPMI extended memory. The image, BSS and stack
+share a 32-bit address space. The DOS write hook copies data through a 4 KB
+conventional-memory transfer buffer and emits CRLF on the inherited stdout
+handle.
 
-The bootstrap uses one 64 KB resident program segment, including a 16 KB
-stack. This is a startup and stdio checkpoint. Extended-memory allocation,
-arguments and environment, filesystem and subprocess services, and the C++
-runtime are required to host Clang. The native payload uses the generic i386
-ELF target in this checkpoint.
+The guest fixture uses LLVM libc's `puts` and `_Exit` and compiler-rt's 64-bit
+unsigned division. It checks initialized data, zero-initialized storage, and
+the stack above 1 MB, writes a line longer than the transfer buffer, and
+exits with status 37. The runner checks all stdout bytes, a clean exit with
+status 125 without a DPMI provider, and status 126 for a truncated overlay.
+The MZ prefix is under 6 KB, and the appended payload exceeds 1 MB. The
+runner uses NASM for its independent serial reporter.
+
+This is a startup and stdio checkpoint. Arguments and environment, heap
+allocation, filesystem and subprocess services, and the C++ runtime are
+required to host Clang. The native payload uses the generic i386 ELF target.
 
 ## Reference checkpoint
 

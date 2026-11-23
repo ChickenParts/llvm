@@ -11,10 +11,23 @@ output = File.expand_path(ARGV.last)
 abort "Output already exists: #{output}" if File.exist?(output) || File.symlink?(output)
 FileUtils.mkdir_p(output)
 
+# Read the DOS-declared resident image length and confirm that this fixture
+# exercises an overlay larger than conventional memory.
+bytes = File.size(program)
+magic, last_page, pages = File.binread(program, 6).unpack('v3')
+resident_bytes = (pages - 1) * 512 + (last_page.zero? ? 512 : last_page)
+unless magic == 0x5a4d && resident_bytes.positive? && resident_bytes < 65_536 &&
+       bytes - resident_bytes > 1_048_576
+  abort 'Expected a small MZ loader and an overlay larger than 1 MB'
+end
+
 # Keep the reporter independent of the runtime under test, including the
-# no-provider case. The DOS runner expects a short executable basename.
-exe = File.join(output, 'NATIVE.EXE')
+# no-provider case. Rename the EXE to test discovery through the DOS pathname.
+exe = File.join(output, 'DOSRUN.EXE')
+truncated = File.join(output, 'SHORT.EXE')
 FileUtils.cp(program, exe)
+FileUtils.cp(program, truncated)
+File.truncate(truncated, bytes - 1)
 marker_source = File.expand_path('../host/DOSMARK.asm', __dir__)
 ninja_source = marker_source.gsub('$', '$$').gsub(' ', '$ ').gsub(':', '$:')
 File.write(File.join(output, 'build.ninja'), <<~NINJA)
@@ -25,17 +38,24 @@ NINJA
 abort 'Building the DOS serial reporter failed' unless system('ninja', '-C', output, 'DOSMARK.COM')
 reporter = File.join(output, 'DOSMARK.COM')
 
-lanes = { 'no-provider' => 125, 'cwsdpmi' => 37 }
-lanes.each do |lane, status|
+alphabet = ('A'..'Z').to_a.join
+line = ''.ljust(4096 + 97, alphabet)
+stdout = "Hello from LLVM libc on DOS32\r\n#{line}\r\n"
+lanes = [
+  ['no-provider', exe, false, 125, ''],
+  ['cwsdpmi', exe, true, 37, stdout],
+  ['truncated', truncated, true, 126, '']
+]
+lanes.each do |lane, guest_exe, provider, status, expected|
   guest = File.join(output, lane)
   batch = ['DOSMARK DOS32NATIVE_BEGIN']
   stages = ['--stage', "#{reporter}=DOSMARK.COM"]
-  if lane == 'cwsdpmi'
+  if provider
     batch.concat(['SET TMP=A:', 'SET TEMP=A:', 'CWSDPMI -p'])
     stages.concat(['--stage', "#{dpmi}=CWSDPMI.EXE"])
   end
   batch.concat([
-    'NATIVE > OUTPUT.TXT',
+    "#{File.basename(guest_exe, '.EXE')} > OUTPUT.TXT",
     "IF ERRORLEVEL #{status + 1} GOTO FAIL",
     "IF NOT ERRORLEVEL #{status} GOTO FAIL",
     'DOSMARK DOS32NATIVE_DONE', 'GOTO END',
@@ -44,7 +64,7 @@ lanes.each do |lane, status|
   ])
   abort "Guest run failed: #{lane}" unless system(
     'ruby', runner, '--name', 'DOS32NATIVE', '--boot-image', boot,
-    '--program', exe, *stages, '--source', File.join(__dir__, 'probe.c'),
+    '--program', guest_exe, *stages, '--source', File.join(__dir__, 'probe.c'),
     '--out', guest, '--autoexec', batch.join('\n')
   )
   result = JSON.parse(File.read(File.join(guest, 'result.json')))
@@ -53,10 +73,9 @@ lanes.each do |lane, status|
     abort "Incomplete guest acceptance: #{lane}"
   end
 
-  stdout = File.join(guest, 'OUTPUT.TXT')
+  output_file = File.join(guest, 'OUTPUT.TXT')
   image = File.join(guest, 'dos32native.img')
-  abort "Extracting stdout failed: #{lane}" unless system('mcopy', '-i', image, '::OUTPUT.TXT', stdout)
-  expected = lane == 'cwsdpmi' ? "Hello from LLVM libc on DOS32\r\n" : ''
-  abort "Unexpected DOS stdout: #{lane}" unless File.binread(stdout) == expected
+  abort "Extracting stdout failed: #{lane}" unless system('mcopy', '-i', image, '::OUTPUT.TXT', output_file)
+  abort "Unexpected DOS stdout: #{lane}" unless File.binread(output_file) == expected
   puts "PASS #{lane}: exit status #{status} and stdout"
 end
