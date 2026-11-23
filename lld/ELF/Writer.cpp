@@ -29,10 +29,12 @@
 #include "llvm/ADT/STLExtras.h"
 #include "llvm/ADT/SmallPtrSet.h"
 #include "llvm/ADT/StringMap.h"
+#include "llvm/Config/llvm-config.h"
 #include "llvm/MC/OMFWriter.h"
 #include "llvm/Support/BLAKE3.h"
 #include "llvm/Support/Parallel.h"
 #include "llvm/Support/Path.h"
+#include "llvm/Support/Process.h"
 #include "llvm/Support/RandomNumberGenerator.h"
 #include "llvm/Support/TimeProfiler.h"
 #include "llvm/Support/xxhash.h"
@@ -1135,7 +1137,11 @@ static void maybeShuffle(Ctx &ctx,
       // reliably.
       std::reverse(matched.begin(), matched.end());
     } else {
+#ifdef LLVM_ON_DOS
+      std::mt19937 g(seed ? seed : sys::Process::GetRandomNumber());
+#else
       std::mt19937 g(seed ? seed : std::random_device()());
+#endif
       llvm::shuffle(matched.begin(), matched.end(), g);
     }
     size_t i = 0;

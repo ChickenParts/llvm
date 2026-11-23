@@ -49,6 +49,7 @@
 #include "llvm/Support/FormatAdapters.h"
 #include "llvm/Support/FormatVariadic.h"
 #include "llvm/Support/LEB128.h"
+#include "llvm/Support/Mutex.h"
 #include "llvm/Support/MemoryBuffer.h"
 #include "llvm/Support/Path.h"
 #include "llvm/Support/raw_ostream.h"
@@ -634,109 +635,109 @@ public:
 };
 
 class ThreadSafeState : public ThreadUnsafeDWARFContextState {
-  std::recursive_mutex Mutex;
+  sys::Mutex Mutex;
 
 public:
   ThreadSafeState(DWARFContext &DC, std::string &DWP) :
       ThreadUnsafeDWARFContextState(DC, DWP) {}
 
   DWARFUnitVector &getNormalUnits() override {
-    std::unique_lock<std::recursive_mutex> LockGuard(Mutex);
+    sys::ScopedLock LockGuard(Mutex);
     return ThreadUnsafeDWARFContextState::getNormalUnits();
   }
   DWARFUnitVector &getDWOUnits(bool Lazy) override {
-    std::unique_lock<std::recursive_mutex> LockGuard(Mutex);
+    sys::ScopedLock LockGuard(Mutex);
     // We need to not do lazy parsing when we need thread safety as
     // DWARFUnitVector, in lazy mode, will slowly add things to itself and
     // will cause problems in a multi-threaded environment.
     return ThreadUnsafeDWARFContextState::getDWOUnits(false);
   }
   const DWARFUnitIndex &getCUIndex() override {
-    std::unique_lock<std::recursive_mutex> LockGuard(Mutex);
+    sys::ScopedLock LockGuard(Mutex);
     return ThreadUnsafeDWARFContextState::getCUIndex();
   }
   const DWARFDebugAbbrev *getDebugAbbrevDWO() override {
-    std::unique_lock<std::recursive_mutex> LockGuard(Mutex);
+    sys::ScopedLock LockGuard(Mutex);
     return ThreadUnsafeDWARFContextState::getDebugAbbrevDWO();
   }
 
   const DWARFUnitIndex &getTUIndex() override {
-    std::unique_lock<std::recursive_mutex> LockGuard(Mutex);
+    sys::ScopedLock LockGuard(Mutex);
     return ThreadUnsafeDWARFContextState::getTUIndex();
   }
   DWARFGdbIndex &getGdbIndex() override {
-    std::unique_lock<std::recursive_mutex> LockGuard(Mutex);
+    sys::ScopedLock LockGuard(Mutex);
     return ThreadUnsafeDWARFContextState::getGdbIndex();
   }
   const DWARFDebugAbbrev *getDebugAbbrev() override {
-    std::unique_lock<std::recursive_mutex> LockGuard(Mutex);
+    sys::ScopedLock LockGuard(Mutex);
     return ThreadUnsafeDWARFContextState::getDebugAbbrev();
   }
   const DWARFDebugLoc *getDebugLoc() override {
-    std::unique_lock<std::recursive_mutex> LockGuard(Mutex);
+    sys::ScopedLock LockGuard(Mutex);
     return ThreadUnsafeDWARFContextState::getDebugLoc();
   }
   const DWARFDebugAranges *getDebugAranges() override {
-    std::unique_lock<std::recursive_mutex> LockGuard(Mutex);
+    sys::ScopedLock LockGuard(Mutex);
     return ThreadUnsafeDWARFContextState::getDebugAranges();
   }
   Expected<const DWARFDebugLine::LineTable *>
   getLineTableForUnit(DWARFUnit *U, function_ref<void(Error)> RecoverableErrorHandler) override {
-    std::unique_lock<std::recursive_mutex> LockGuard(Mutex);
+    sys::ScopedLock LockGuard(Mutex);
     return ThreadUnsafeDWARFContextState::getLineTableForUnit(U, RecoverableErrorHandler);
   }
   void clearLineTableForUnit(DWARFUnit *U) override {
-    std::unique_lock<std::recursive_mutex> LockGuard(Mutex);
+    sys::ScopedLock LockGuard(Mutex);
     return ThreadUnsafeDWARFContextState::clearLineTableForUnit(U);
   }
   Expected<const DWARFDebugFrame *>
   getDebugFrame(bool ParseCFIProgram) override {
-    std::unique_lock<std::recursive_mutex> LockGuard(Mutex);
+    sys::ScopedLock LockGuard(Mutex);
     return ThreadUnsafeDWARFContextState::getDebugFrame(ParseCFIProgram);
   }
   Expected<const DWARFDebugFrame *> getEHFrame(bool ParseCFIProgram) override {
-    std::unique_lock<std::recursive_mutex> LockGuard(Mutex);
+    sys::ScopedLock LockGuard(Mutex);
     return ThreadUnsafeDWARFContextState::getEHFrame(ParseCFIProgram);
   }
   const DWARFDebugMacro *getDebugMacinfo() override {
-    std::unique_lock<std::recursive_mutex> LockGuard(Mutex);
+    sys::ScopedLock LockGuard(Mutex);
     return ThreadUnsafeDWARFContextState::getDebugMacinfo();
   }
   const DWARFDebugMacro *getDebugMacinfoDWO() override {
-    std::unique_lock<std::recursive_mutex> LockGuard(Mutex);
+    sys::ScopedLock LockGuard(Mutex);
     return ThreadUnsafeDWARFContextState::getDebugMacinfoDWO();
   }
   const DWARFDebugMacro *getDebugMacro() override {
-    std::unique_lock<std::recursive_mutex> LockGuard(Mutex);
+    sys::ScopedLock LockGuard(Mutex);
     return ThreadUnsafeDWARFContextState::getDebugMacro();
   }
   const DWARFDebugMacro *getDebugMacroDWO() override {
-    std::unique_lock<std::recursive_mutex> LockGuard(Mutex);
+    sys::ScopedLock LockGuard(Mutex);
     return ThreadUnsafeDWARFContextState::getDebugMacroDWO();
   }
   const DWARFDebugNames &getDebugNames() override {
-    std::unique_lock<std::recursive_mutex> LockGuard(Mutex);
+    sys::ScopedLock LockGuard(Mutex);
     return ThreadUnsafeDWARFContextState::getDebugNames();
   }
   const AppleAcceleratorTable &getAppleNames() override {
-    std::unique_lock<std::recursive_mutex> LockGuard(Mutex);
+    sys::ScopedLock LockGuard(Mutex);
     return ThreadUnsafeDWARFContextState::getAppleNames();
   }
   const AppleAcceleratorTable &getAppleTypes() override {
-    std::unique_lock<std::recursive_mutex> LockGuard(Mutex);
+    sys::ScopedLock LockGuard(Mutex);
     return ThreadUnsafeDWARFContextState::getAppleTypes();
   }
   const AppleAcceleratorTable &getAppleNamespaces() override {
-    std::unique_lock<std::recursive_mutex> LockGuard(Mutex);
+    sys::ScopedLock LockGuard(Mutex);
     return ThreadUnsafeDWARFContextState::getAppleNamespaces();
   }
   const AppleAcceleratorTable &getAppleObjC() override {
-    std::unique_lock<std::recursive_mutex> LockGuard(Mutex);
+    sys::ScopedLock LockGuard(Mutex);
     return ThreadUnsafeDWARFContextState::getAppleObjC();
   }
   std::shared_ptr<DWARFContext>
   getDWOContext(StringRef AbsolutePath) override {
-    std::unique_lock<std::recursive_mutex> LockGuard(Mutex);
+    sys::ScopedLock LockGuard(Mutex);
     return ThreadUnsafeDWARFContextState::getDWOContext(AbsolutePath);
   }
 
@@ -744,7 +745,7 @@ public:
 
   const DenseMap<uint64_t, DWARFTypeUnit *> &
   getTypeUnitMap(bool IsDWO) override {
-    std::unique_lock<std::recursive_mutex> LockGuard(Mutex);
+    sys::ScopedLock LockGuard(Mutex);
     return ThreadUnsafeDWARFContextState::getTypeUnitMap(IsDWO);
   }
 };

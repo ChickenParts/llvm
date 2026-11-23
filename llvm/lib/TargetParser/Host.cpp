@@ -34,6 +34,20 @@
 #ifdef _WIN32
 #include "Windows/Host.inc"
 #endif
+#ifdef LLVM_ON_DOS
+#include "llvm/Config/config.h"
+#include <cstdlib>
+
+static std::string updateTripleOSVersion(std::string Triple) { return Triple; }
+
+std::string llvm::sys::getDefaultTargetTriple() {
+#ifdef LLVM_TARGET_TRIPLE_ENV
+  if (const char *EnvTriple = std::getenv(LLVM_TARGET_TRIPLE_ENV))
+    return EnvTriple;
+#endif
+  return LLVM_DEFAULT_TARGET_TRIPLE;
+}
+#endif
 #ifdef _MSC_VER
 #include <intrin.h>
 #endif

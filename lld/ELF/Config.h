@@ -28,10 +28,10 @@
 #include "llvm/Support/Endian.h"
 #include "llvm/Support/FileSystem.h"
 #include "llvm/Support/GlobPattern.h"
+#include "llvm/Support/Mutex.h"
 #include "llvm/Support/TarWriter.h"
 #include <atomic>
 #include <memory>
-#include <mutex>
 #include <optional>
 #include <vector>
 
@@ -763,7 +763,7 @@ struct Ctx : CommonLinkerContext {
   // Undefined diagnostics are collected in a vector and emitted once all of
   // them are known, so that some postprocessing on the list of undefined
   // symbols can happen before lld emits diagnostics.
-  std::mutex relocMutex;
+  llvm::sys::NonRecursiveMutex relocMutex;
   SmallVector<UndefinedDiag, 0> undefErrs;
   // Symbols in a non-prevailing COMDAT group which should be changed to an
   // Undefined.

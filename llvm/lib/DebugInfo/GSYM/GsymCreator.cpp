@@ -67,7 +67,7 @@ uint32_t GsymCreator::insertFile(StringRef Path, llvm::sys::path::Style Style) {
 }
 
 uint32_t GsymCreator::insertFileEntry(FileEntry FE) {
-  std::lock_guard<std::mutex> Guard(Mutex);
+  sys::NonRecursiveScopedLock Guard(Mutex);
   const auto NextIndex = Files.size();
   // Find FE in hash map and insert if not present.
   auto R = FileEntryToIndex.insert(std::make_pair(FE, NextIndex));
@@ -156,7 +156,7 @@ void GsymCreator::prepareMergedFunctions(OutputAggregator &Out) {
 }
 
 llvm::Error GsymCreator::finalize(OutputAggregator &Out) {
-  std::lock_guard<std::mutex> Guard(Mutex);
+  sys::NonRecursiveScopedLock Guard(Mutex);
   if (Finalized)
     return createStringError(std::errc::invalid_argument, "already finalized");
   Finalized = true;
@@ -290,7 +290,7 @@ gsym_strp_t GsymCreator::insertString(StringRef S, bool Copy) {
 
   // The hash can be calculated outside the lock.
   CachedHashStringRef CHStr(S);
-  std::lock_guard<std::mutex> Guard(Mutex);
+  sys::NonRecursiveScopedLock Guard(Mutex);
   if (Copy) {
     // We need to provide backing storage for the string if requested
     // since StringTableBuilder stores references to strings. Any string
@@ -318,13 +318,13 @@ StringRef GsymCreator::getString(gsym_strp_t Offset) {
 }
 
 void GsymCreator::addFunctionInfo(FunctionInfo &&FI) {
-  std::lock_guard<std::mutex> Guard(Mutex);
+  sys::NonRecursiveScopedLock Guard(Mutex);
   Funcs.emplace_back(std::move(FI));
 }
 
 void GsymCreator::forEachFunctionInfo(
     std::function<bool(FunctionInfo &)> const &Callback) {
-  std::lock_guard<std::mutex> Guard(Mutex);
+  sys::NonRecursiveScopedLock Guard(Mutex);
   for (auto &FI : Funcs) {
     if (!Callback(FI))
       break;
@@ -333,7 +333,7 @@ void GsymCreator::forEachFunctionInfo(
 
 void GsymCreator::forEachFunctionInfo(
     std::function<bool(const FunctionInfo &)> const &Callback) const {
-  std::lock_guard<std::mutex> Guard(Mutex);
+  sys::NonRecursiveScopedLock Guard(Mutex);
   for (const auto &FI : Funcs) {
     if (!Callback(FI))
       break;
@@ -341,7 +341,7 @@ void GsymCreator::forEachFunctionInfo(
 }
 
 size_t GsymCreator::getNumFunctionInfos() const {
-  std::lock_guard<std::mutex> Guard(Mutex);
+  sys::NonRecursiveScopedLock Guard(Mutex);
   return Funcs.size();
 }
 
@@ -505,7 +505,7 @@ uint64_t GsymCreator::copyFunctionInfo(const GsymCreator &SrcGC, size_t FuncIdx)
     // Fixup all strings and files in the copied inline information.
     fixupInlineInfo(SrcGC, *DstFI.Inline);
   }
-  std::lock_guard<std::mutex> Guard(Mutex);
+  sys::NonRecursiveScopedLock Guard(Mutex);
   Funcs.emplace_back(DstFI);
   return Funcs.back().cacheEncoding(*this);
 }

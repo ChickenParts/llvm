@@ -3,8 +3,13 @@ set(LLVM_LINK_COMPONENTS
   TargetParser
   )
 
+if(LLVM_ON_DOS)
+  set(dos32_layout "${LLVM_MAIN_SRC_DIR}/utils/dos32/native/host_layout.S")
+endif()
+
 add_lld_tool(lld
   lld.cpp
+  ${dos32_layout}
 
   SUPPORT_PLUGINS
   GENERATE_DRIVER
@@ -24,19 +29,23 @@ function(lld_target_link_libraries target type)
   target_link_libraries(${target} ${type} ${ARGN})
 endfunction()
 
-lld_target_link_libraries(lld
-  PRIVATE
-  lldCommon
-  lldCOFF
-  lldELF
-  lldMachO
-  lldMinGW
-  lldWasm
-  )
+if(LLVM_ON_DOS)
+  lld_target_link_libraries(lld PRIVATE lldCommon lldELF)
+else()
+  lld_target_link_libraries(lld
+    PRIVATE
+    lldCommon
+    lldCOFF
+    lldELF
+    lldMachO
+    lldMinGW
+    lldWasm
+    )
 
-if(NOT LLD_SYMLINKS_TO_CREATE)
-  set(LLD_SYMLINKS_TO_CREATE
-      lld-link ld.lld ld64.lld wasm-ld)
+  if(NOT LLD_SYMLINKS_TO_CREATE)
+    set(LLD_SYMLINKS_TO_CREATE
+        lld-link ld.lld ld64.lld wasm-ld)
+  endif()
 endif()
 
 foreach(link ${LLD_SYMLINKS_TO_CREATE})

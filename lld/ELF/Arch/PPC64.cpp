@@ -1198,7 +1198,7 @@ void PPC64::scanSectionImpl(InputSectionBase &sec, Relocs<RelTy> rels,
       // Record the TOC entry (.toc + addend) as not relaxable.
       if (sym.isSection() && isa<Defined>(sym) &&
           cast<Defined>(sym).section->name == ".toc") {
-        std::lock_guard<std::mutex> lock(ctx.relocMutex);
+        llvm::sys::NonRecursiveScopedLock lock(ctx.relocMutex);
         ctx.ppc64noTocRelax.insert({&sym, addend});
       }
       expr = R_GOTREL;

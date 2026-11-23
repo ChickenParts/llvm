@@ -28,6 +28,7 @@
 #include "llvm/Object/IRSymtab.h"
 #include "llvm/Support/Caching.h"
 #include "llvm/Support/Error.h"
+#include "llvm/Support/Mutex.h"
 #include "llvm/Support/StringSaver.h"
 #include "llvm/Support/ThreadPool.h"
 #include "llvm/Support/thread.h"
@@ -256,7 +257,7 @@ protected:
   bool ShouldEmitImportsFiles;
   DefaultThreadPool BackendThreadPool;
   std::optional<Error> Err;
-  std::mutex ErrMu;
+  sys::NonRecursiveMutex ErrMu;
 
 public:
   ThinBackendProc(

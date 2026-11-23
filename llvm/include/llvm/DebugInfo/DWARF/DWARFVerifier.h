@@ -18,9 +18,9 @@
 #include "llvm/DebugInfo/DWARF/DWARFUnitIndex.h"
 #include "llvm/DebugInfo/DWARF/LowLevel/DWARFExpression.h"
 #include "llvm/Support/Compiler.h"
+#include "llvm/Support/Mutex.h"
 #include <cstdint>
 #include <map>
-#include <mutex>
 #include <set>
 
 namespace llvm {
@@ -42,7 +42,7 @@ struct AggregationData {
 
 class OutputCategoryAggregator {
 private:
-  std::mutex WriteMutex;
+  sys::NonRecursiveMutex WriteMutex;
   std::map<std::string, AggregationData, std::less<>> Aggregation;
   uint64_t NumErrors = 0;
   bool IncludeDetail;
@@ -124,7 +124,7 @@ private:
   bool IsObjectFile;
   bool IsMachOObject;
   using ReferenceMap = std::map<uint64_t, std::set<uint64_t>>;
-  std::mutex AccessMutex;
+  sys::NonRecursiveMutex AccessMutex;
 
   raw_ostream &error() const;
   raw_ostream &warn() const;

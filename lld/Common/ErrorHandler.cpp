@@ -44,7 +44,7 @@ void ErrorHandler::initialize(llvm::raw_ostream &stdoutOS,
 }
 
 void ErrorHandler::flushStreams() {
-  std::lock_guard<std::mutex> lock(mu);
+  llvm::sys::NonRecursiveScopedLock lock(mu);
   outs().flush();
   errs().flush();
 }
@@ -225,14 +225,14 @@ void ErrorHandler::reportDiagnostic(StringRef location, Colors c,
 void ErrorHandler::log(const Twine &msg) {
   if (!verbose || disableOutput)
     return;
-  std::lock_guard<std::mutex> lock(mu);
+  llvm::sys::NonRecursiveScopedLock lock(mu);
   reportDiagnostic(logName, Colors::RESET, "", msg);
 }
 
 void ErrorHandler::message(const Twine &msg, llvm::raw_ostream &s) {
   if (disableOutput)
     return;
-  std::lock_guard<std::mutex> lock(mu);
+  llvm::sys::NonRecursiveScopedLock lock(mu);
   s << msg << "\n";
   s.flush();
 }
@@ -246,7 +246,7 @@ void ErrorHandler::warn(const Twine &msg) {
   if (suppressWarnings)
     return;
 
-  std::lock_guard<std::mutex> lock(mu);
+  llvm::sys::NonRecursiveScopedLock lock(mu);
   reportDiagnostic(getLocation(msg), Colors::MAGENTA, "warning", msg);
 }
 
@@ -269,7 +269,7 @@ void ErrorHandler::error(const Twine &msg) {
 
   bool exit = false;
   {
-    std::lock_guard<std::mutex> lock(mu);
+    llvm::sys::NonRecursiveScopedLock lock(mu);
 
     if (errorLimit == 0 || errorCount < errorLimit) {
       reportDiagnostic(getLocation(msg), Colors::RED, "error", msg);

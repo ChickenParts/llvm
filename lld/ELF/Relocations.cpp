@@ -689,7 +689,7 @@ bool elf::maybeReportUndefined(Ctx &ctx, Undefined &sym, InputSectionBase &sec,
 }
 
 bool RelocScan::maybeReportUndefined(Undefined &sym, uint64_t offset) {
-  std::lock_guard<std::mutex> lock(ctx.relocMutex);
+  llvm::sys::NonRecursiveScopedLock lock(ctx.relocMutex);
   return elf::maybeReportUndefined(ctx, sym, *sec, offset);
 }
 
@@ -950,7 +950,7 @@ void RelocScan::process(RelExpr expr, RelType type, uint64_t offset,
   // We were asked not to generate PLT entries for ifuncs. Instead, pass the
   // direct relocation on through.
   if (LLVM_UNLIKELY(isIfunc) && ctx.arg.zIfuncNoplt) {
-    std::lock_guard<std::mutex> lock(ctx.relocMutex);
+    llvm::sys::NonRecursiveScopedLock lock(ctx.relocMutex);
     sym.isExported = true;
     ctx.in.relaDyn->addSymbolReloc(type, *sec, offset, sym, addend, type);
     return;
@@ -1015,7 +1015,7 @@ void RelocScan::processAux(RelExpr expr, RelType type, uint64_t offset,
     if (rel != 0) {
       if (ctx.arg.emachine == EM_MIPS && rel == ctx.target->symbolicRel)
         rel = ctx.target->relativeRel;
-      std::lock_guard<std::mutex> lock(ctx.relocMutex);
+      llvm::sys::NonRecursiveScopedLock lock(ctx.relocMutex);
       if (LLVM_UNLIKELY(type == ctx.target->iRelSymbolicRel)) {
         if (sym.isPreemptible) {
           auto diag = Err(ctx);

@@ -701,7 +701,7 @@ Error DwarfTransformer::convert(uint32_t NumThreads, OutputAggregator &Out) {
     pool.wait();
 
     // Now convert all DWARF to GSYM in a thread pool.
-    std::mutex LogMutex;
+    sys::NonRecursiveMutex LogMutex;
     for (const auto &CU : DICtx.compile_units()) {
       DWARFDie Die = getDie(*CU);
       if (Die) {
@@ -713,7 +713,7 @@ Error DwarfTransformer::convert(uint32_t NumThreads, OutputAggregator &Out) {
                                      Out.IsQuiet());
           handleDie(ThreadOut, CUI, Die);
           // Print ThreadLogStorage lines into an actual stream under a lock
-          std::lock_guard<std::mutex> guard(LogMutex);
+          sys::NonRecursiveScopedLock guard(LogMutex);
           if (Out.GetOS()) {
             Out << storage;
           }

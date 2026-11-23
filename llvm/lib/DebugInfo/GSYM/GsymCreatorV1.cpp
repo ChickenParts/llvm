@@ -25,7 +25,7 @@ uint64_t GsymCreatorV1::calculateHeaderAndTableSize() const {
 }
 
 llvm::Error GsymCreatorV1::encode(FileWriter &O) const {
-  std::lock_guard<std::mutex> Guard(Mutex);
+  sys::NonRecursiveScopedLock Guard(Mutex);
   std::optional<uint64_t> BaseAddress;
   if (auto Err = validateForEncoding(BaseAddress))
     return Err;

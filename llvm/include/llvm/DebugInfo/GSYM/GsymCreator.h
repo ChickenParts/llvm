@@ -12,7 +12,6 @@
 #include "llvm/Support/Compiler.h"
 #include <functional>
 #include <memory>
-#include <mutex>
 #include <thread>
 
 #include "llvm/ADT/AddressRanges.h"
@@ -23,6 +22,7 @@
 #include "llvm/MC/StringTableBuilder.h"
 #include "llvm/Support/Endian.h"
 #include "llvm/Support/Error.h"
+#include "llvm/Support/Mutex.h"
 #include "llvm/Support/Path.h"
 
 namespace llvm {
@@ -135,7 +135,7 @@ class OutputAggregator;
 class GsymCreator {
 protected:
   // Private member variables require Mutex protections
-  mutable std::mutex Mutex;
+  mutable sys::NonRecursiveMutex Mutex;
   std::vector<FunctionInfo> Funcs;
   StringTableBuilder StrTab;
   StringSet<> StringStorage;

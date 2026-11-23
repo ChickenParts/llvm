@@ -2259,19 +2259,19 @@ static bool isFormatBinary(Ctx &ctx, StringRef s) {
 void LinkerDriver::loadFiles() {
   // BitcodeFile / fatLTO constructors call ctx.saver which is not thread-safe.
   // SharedFile and ObjFile constructors are safe without the mutex.
-  std::mutex mu;
+  llvm::sys::NonRecursiveMutex mu;
   auto makeFile = [&](MemoryBufferRef mb, file_magic magic, StringRef arPath,
                       uint64_t offset,
                       bool lazy) -> std::unique_ptr<InputFile> {
     if (magic == file_magic::bitcode) {
-      std::lock_guard<std::mutex> lk(mu);
+      llvm::sys::NonRecursiveScopedLock lk(mu);
       return std::make_unique<BitcodeFile>(ctx, mb, arPath, offset, lazy);
     }
     if (ctx.arg.fatLTOObjects) {
       Expected<MemoryBufferRef> fatLTOData =
           IRObjectFile::findBitcodeInMemBuffer(mb);
       if (!errorToBool(fatLTOData.takeError())) {
-        std::lock_guard<std::mutex> lk(mu);
+        llvm::sys::NonRecursiveScopedLock lk(mu);
         auto f = std::make_unique<BitcodeFile>(ctx, *fatLTOData, arPath, offset,
                                                lazy);
         f->obj->fatLTOObject(true);

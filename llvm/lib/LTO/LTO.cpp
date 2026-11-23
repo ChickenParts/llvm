@@ -1706,7 +1706,7 @@ public:
               AddStream, Cache, Task, BM, CombinedIndex, ImportList, ExportList,
               ResolvedODR, DefinedGlobals, ModuleMap);
           if (E) {
-            std::unique_lock<std::mutex> L(ErrMu);
+            sys::NonRecursiveScopedLock L(ErrMu);
             if (Err)
               Err = joinErrors(std::move(*Err), std::move(E));
             else
@@ -2004,7 +2004,7 @@ public:
               getThinLTOOutputFile(ModulePath, OldPrefix, NewPrefix);
           auto E = emitFiles(ImportList, Task, ModulePath, NewModulePath);
           if (E) {
-            std::unique_lock<std::mutex> L(ErrMu);
+            sys::NonRecursiveScopedLock L(ErrMu);
             if (Err)
               Err = joinErrors(std::move(*Err), std::move(E));
             else

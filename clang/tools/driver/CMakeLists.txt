@@ -39,11 +39,16 @@ if (CLANG_BOLT AND NOT LLVM_BUILD_INSTRUMENTED)
   endif()
 endif()
 
+if(LLVM_ON_DOS)
+  set(dos32_layout "${LLVM_MAIN_SRC_DIR}/utils/dos32/native/host_layout.S")
+endif()
+
 add_clang_tool(clang
   driver.cpp
   cc1_main.cpp
   cc1as_main.cpp
   cc1gen_reproducer_main.cpp
+  ${dos32_layout}
 
   DEPENDS
   intrinsics_gen

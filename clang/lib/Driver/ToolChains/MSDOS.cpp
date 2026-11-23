@@ -13,6 +13,7 @@
 #include "clang/Driver/InputInfo.h"
 #include "clang/Options/Options.h"
 #include "llvm/ADT/SmallString.h"
+#include "llvm/Config/llvm-config.h"
 #include "llvm/Option/ArgList.h"
 #include "llvm/Support/Path.h"
 #include "llvm/Support/VirtualFileSystem.h"
@@ -191,10 +192,15 @@ void constructNativeDOS32LinkJob(const Tool &Linker, Compilation &C,
     addRuntimeFile("libclang_rt.builtins-i386.a");
   }
 
-  C.addCommand(
-      std::make_unique<Command>(JA, Linker, ResponseFileSupport::AtFileCurCP(),
-                                Args.MakeArgString(TC.GetProgramPath("ld.lld")),
-                                CmdArgs, Inputs, Output));
+#ifdef LLVM_ON_DOS
+  constexpr const char *LinkerName = "lld.exe";
+#else
+  constexpr const char *LinkerName = "ld.lld";
+#endif
+  C.addCommand(std::make_unique<Command>(
+      JA, Linker, ResponseFileSupport::AtFileCurCP(),
+      Args.MakeArgString(TC.GetProgramPath(LinkerName)), CmdArgs, Inputs,
+      Output));
 }
 } // namespace
 

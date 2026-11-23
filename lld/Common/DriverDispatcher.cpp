@@ -14,6 +14,7 @@
 #include "llvm/ADT/SmallVector.h"
 #include "llvm/ADT/StringSwitch.h"
 #include "llvm/ADT/Twine.h"
+#include "llvm/Config/llvm-config.h"
 #include "llvm/Support/CommandLine.h"
 #include "llvm/Support/CrashRecoveryContext.h"
 #include "llvm/Support/Path.h"
@@ -114,6 +115,10 @@ parseFlavorWithoutMinGW(llvm::SmallVectorImpl<const char *> &argsV) {
   // Deduct the flavor from argv[0].
   StringRef arg0 = path::filename(argsV[0]);
   arg0.consume_back_insensitive(".exe");
+#ifdef LLVM_ON_DOS
+  if (arg0.equals_insensitive("lld"))
+    return Gnu;
+#endif
   Flavor f = parseProgname(arg0);
   if (f == Invalid) {
     err("lld is a generic driver.\n"

@@ -21,7 +21,9 @@
 #if LLVM_ON_UNIX
 #include <unistd.h>
 #endif
+#if LLVM_SUPPORTS_STD_THREADS
 #include <thread>
+#endif
 
 using namespace llvm;
 using namespace lld;
@@ -75,7 +77,7 @@ void lld::unlinkAsync(StringRef path) {
       sys::fs::remove(tmpName);
   }
   sys::fs::remove(path);
-#else
+#elif LLVM_SUPPORTS_STD_THREADS
   if (parallel::strategy.ThreadsRequested == 1)
     return;
 
@@ -107,6 +109,8 @@ void lld::unlinkAsync(StringRef path) {
   // if the main thread calls exit(2) while other thread is starting up.
   std::unique_lock<std::mutex> l(m);
   cv.wait(l, [&] { return started; });
+#else
+  sys::fs::remove(path);
 #endif
 }
 

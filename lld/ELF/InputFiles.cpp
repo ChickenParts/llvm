@@ -49,12 +49,12 @@ extern template void ObjFile<ELF64BE>::importCmseSymbols();
 
 // Returns "<internal>", "foo.a(bar.o)" or "baz.o".
 std::string elf::toStr(Ctx &ctx, const InputFile *f) {
-  static std::mutex mu;
+  static llvm::sys::NonRecursiveMutex mu;
   if (!f)
     return "<internal>";
 
   {
-    std::lock_guard<std::mutex> lock(mu);
+    llvm::sys::NonRecursiveScopedLock lock(mu);
     if (f->toStringCache.empty()) {
       if (f->archiveName.empty())
         f->toStringCache = f->getName();
@@ -1387,7 +1387,7 @@ void ObjFile<ELFT>::initSectionsAndLocalSyms(bool ignoreComdats) {
 // Called after all ObjFile::parse is called for all ObjFiles. This checks
 // duplicate symbols and may do symbol property merge in the future.
 template <class ELFT> void ObjFile<ELFT>::postParse() {
-  static std::mutex mu;
+  static llvm::sys::NonRecursiveMutex mu;
   ArrayRef<Elf_Sym> eSyms = this->getELFSyms<ELFT>();
   for (size_t i = firstGlobal, end = eSyms.size(); i != end; ++i) {
     const Elf_Sym &eSym = eSyms[i];
@@ -1433,7 +1433,7 @@ template <class ELFT> void ObjFile<ELFT>::postParse() {
                          sym.getName());
       }
       if (sym.file == this) {
-        std::lock_guard<std::mutex> lock(mu);
+        llvm::sys::NonRecursiveScopedLock lock(mu);
         ctx.nonPrevailingSyms.emplace_back(&sym, secIdx);
       }
       continue;
@@ -1446,7 +1446,7 @@ template <class ELFT> void ObjFile<ELFT>::postParse() {
 
     if (sym.binding == STB_WEAK || binding == STB_WEAK)
       continue;
-    std::lock_guard<std::mutex> lock(mu);
+    llvm::sys::NonRecursiveScopedLock lock(mu);
     ctx.duplicates.push_back({&sym, this, sec, eSym.st_value});
   }
 }

@@ -92,6 +92,16 @@ namespace llvm
 #endif
 
     using ScopedLock = SmartScopedLock<false>;
+
+    /// Non-recursive locking with a single-threaded fallback when the C++
+    /// standard library does not provide mutexes.
+#if LLVM_SUPPORTS_STD_THREADS
+    using NonRecursiveMutex = std::mutex;
+    using NonRecursiveScopedLock = std::lock_guard<NonRecursiveMutex>;
+#else
+    using NonRecursiveMutex = Mutex;
+    using NonRecursiveScopedLock = ScopedLock;
+#endif
   }
 }
 

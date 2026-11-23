@@ -1364,7 +1364,7 @@ void DWARFVerifier::verifyDebugNamesCULists(const DWARFDebugNames &AccelTable) {
       }
       uint64_t DuplicateCUOffset = 0;
       {
-        std::lock_guard<std::mutex> Lock(AccessMutex);
+        sys::NonRecursiveScopedLock Lock(AccessMutex);
         auto Iter = CUMap.find(Offset);
         if (Iter != CUMap.end())
           DuplicateCUOffset = Iter->second;
@@ -2359,7 +2359,7 @@ void OutputCategoryAggregator::Report(StringRef s,
 void OutputCategoryAggregator::Report(StringRef category,
                                       StringRef sub_category,
                                       function_ref<void(void)> detailCallback) {
-  std::lock_guard<std::mutex> Lock(WriteMutex);
+  sys::NonRecursiveScopedLock Lock(WriteMutex);
   ++NumErrors;
   std::string category_str = std::string(category);
   AggregationData &Agg = Aggregation[category_str];
