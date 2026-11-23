@@ -1396,7 +1396,7 @@ static Value *EmitIA16IntCall(CodeGenFunction &CGF, ArrayRef<Value *> Ops) {
   auto *Int16Ty = CGF.Int16Ty;
   const bool SSFrame =
       cast<llvm::PointerType>(Ops[1]->getType())->getAddressSpace() == 2;
-  auto *FrameTy = llvm::ArrayType::get(Int16Ty, SSFrame ? 6 : 7);
+  auto *FrameTy = llvm::ArrayType::get(Int16Ty, SSFrame ? 4 : 7);
   RawAddress Frame = CGF.CreateTempAllocaWithoutCast(
       FrameTy, CharUnits::fromQuantity(2), "ia16.intcall");
   Value *Stack = Frame.getPointer();
@@ -1414,8 +1414,8 @@ static Value *EmitIA16IntCall(CodeGenFunction &CGF, ArrayRef<Value *> Ops) {
 
   // Keep same-stack-segment inputs as scalar LLVM values. Generic constraints
   // preserve constant folding and render spilled inputs SS-relative, so only
-  // the four non-GPR outputs and the caller's segments need a private image.
-  // Other address spaces retain the complete private input image.
+  // the four non-GPR outputs need a private image; caller DS/ES are preserved
+  // on the stack. Other address spaces retain the complete private input image.
   if (!SSFrame) {
     copyInputToSlot(/*BP=*/6, /*Slot=*/0);
     copyInputToSlot(/*SI=*/4, /*Slot=*/1);
@@ -1428,16 +1428,13 @@ static Value *EmitIA16IntCall(CodeGenFunction &CGF, ArrayRef<Value *> Ops) {
   std::string Asm;
   if (SSFrame) {
     Asm =
-        "pushw %bp\n\tpushw %si\n\t"
-        "movw %ds, %ss:8(%si)\n\tmovw %es, %ss:10(%si)\n\t"
+        "pushw %bp\n\tpushw %si\n\tpushw %ds\n\tpushw %es\n\t"
         // Preserve the tied AX input while loading segment inputs. Generic
         // spilled operands are SS-relative, and BP remains their base until
         // every generic input has been consumed.
         "pushw %ax\n\t"
-        "movw $14, %ax\n\tpushw %ax\n\t"
-        "movw $15, %ax\n\tpushw %ax\n\t"
-        "popw %ax\n\tmovw %ax, %es\n\t"
-        "popw %ax\n\tmovw %ax, %ds\n\t"
+        "movw $14, %ax\n\tmovw %ax, %ds\n\t"
+        "movw $15, %ax\n\tmovw %ax, %es\n\t"
         "popw %ax\n\t"
         "movw $11, %bx\n\t"
         "movw $12, %si\n\t"
@@ -1460,23 +1457,19 @@ static Value *EmitIA16IntCall(CodeGenFunction &CGF, ArrayRef<Value *> Ops) {
         std::to_string(Vector) + "\n\t";
   }
 
-  Asm +=
-      // Snapshot BP, SI, DS, ES, FLAGS, and AX. SI remains a live output
-      // register; BP is staged and the caller's frame pointer is restored.
-      "pushw %ax\n\tpushfw\n\tpushw %es\n\tpushw %ds\n\t"
-      "pushw %bp\n\tpushw %si\n\tmovw %sp, %bp\n\t"
-      // At this point the stack holds SI, BP, DS, ES, FLAGS, and AX, followed
-      // by the saved image address and the caller's BP.
-      "movw %ss:12(%bp), %si\n\t"
-      "movw %ss:2(%bp), %ax\n\tmovw %ax, %ss:0(%si)\n\t";
+  // Snapshot BP, SI, DS, ES, FLAGS, and AX. SI remains a live output
+  // register; BP is staged and the caller's frame pointer is restored.
+  Asm += "pushw %ax\n\tpushfw\n\tpushw %es\n\tpushw %ds\n\t"
+         "pushw %bp\n\tpushw %si\n\tmovw %sp, %bp\n\t";
+  // At this point the stack holds SI, BP, DS, ES, FLAGS, and AX, followed by
+  // saved caller state and the private image address.
+  Asm += SSFrame ? "movw %ss:16(%bp), %si\n\t"
+                 : "movw %ss:12(%bp), %si\n\t";
+  Asm += "movw %ss:2(%bp), %ax\n\tmovw %ax, %ss:0(%si)\n\t";
   if (SSFrame) {
     Asm += "movw %ss:4(%bp), %ax\n\tmovw %ax, %ss:2(%si)\n\t"
            "movw %ss:6(%bp), %ax\n\tmovw %ax, %ss:4(%si)\n\t"
-           "movw %ss:8(%bp), %ax\n\tmovw %ax, %ss:6(%si)\n\t"
-           // The BIOS may replace DS and ES. Restore their caller values
-           // before leaving this one opaque asm operation.
-           "movw %ss:8(%si), %ax\n\tmovw %ax, %ds\n\t"
-           "movw %ss:10(%si), %ax\n\tmovw %ax, %es\n\t";
+           "movw %ss:8(%bp), %ax\n\tmovw %ax, %ss:6(%si)\n\t";
   } else {
     Asm += "movw %ss:4(%bp), %ax\n\tmovw %ax, %ss:4(%si)\n\t"
            "movw %ss:6(%bp), %ax\n\tmovw %ax, %ss:6(%si)\n\t"
@@ -1486,10 +1479,18 @@ static Value *EmitIA16IntCall(CodeGenFunction &CGF, ArrayRef<Value *> Ops) {
            "movw %ss:10(%si), %ax\n\tmovw %ax, %ds\n\t"
            "movw %ss:12(%si), %ax\n\tmovw %ax, %es\n\t";
   }
-  Asm +=
-      "movw %ss:10(%bp), %ax\n\t"
-      "movw %ss:0(%bp), %si\n\t"
-      "leaw 16(%bp), %sp\n\tmovw %ss:14(%bp), %bp\n\tcld";
+  if (SSFrame) {
+    // Restore caller segments from the saved stack words. The BIOS's DS/ES
+    // outputs have already been staged with SS-qualified accesses above.
+    Asm += "movw %ss:10(%bp), %ax\n\t"
+           "leaw 12(%bp), %sp\n\tpopw %es\n\tpopw %ds\n\t"
+           "popw %si\n\tmovw %ss:0(%bp), %si\n\t"
+           "popw %bp\n\tcld";
+  } else {
+    Asm += "movw %ss:10(%bp), %ax\n\t"
+           "movw %ss:0(%bp), %si\n\t"
+           "leaw 16(%bp), %sp\n\tmovw %ss:14(%bp), %bp\n\tcld";
+  }
 
   SmallVector<llvm::Type *, 10> ParamTypes{Int16Ty, Int16Ty, Int16Ty,
                                            Int16Ty, Int16Ty};
