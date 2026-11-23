@@ -13,6 +13,7 @@
 #include <stdint.h>
 
 extern "C" int dos_main(int argc, char **argv, char **envp) asm("main");
+extern "C" uint16_t __llvm_libc_dos_environment_segment;
 
 namespace LIBC_NAMESPACE_DECL {
 namespace {
@@ -20,10 +21,11 @@ namespace {
 struct StartupInfo {
   uint16_t path_offset;
   uint16_t environment_size;
+  uint16_t environment_segment;
   char tail[DOS32_PSP_TAIL_SIZE];
 };
 
-static_assert(sizeof(StartupInfo) == 4 + DOS32_PSP_TAIL_SIZE);
+static_assert(sizeof(StartupInfo) == 6 + DOS32_PSP_TAIL_SIZE);
 
 bool isSeparator(char c) { return c == ' ' || c == '\t'; }
 
@@ -81,6 +83,7 @@ extern "C" [[noreturn]] void __llvm_libc_dos_start(uint32_t info_offset) {
                : "+S"(info_offset), "+D"(info_destination), "+c"(info_size)
                :
                : "memory");
+  __llvm_libc_dos_environment_segment = info.environment_segment;
 
   const auto length = static_cast<unsigned char>(info.tail[0]);
   if (length > sizeof(info.tail) - 2 || info.tail[length + 1] != '\r')

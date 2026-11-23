@@ -7,6 +7,7 @@ require 'json'
 
 abort 'Usage: run.rb NATIVE_EXE BOOT_IMAGE CWSDPMI_EXE MSDOS_GUEST_RB OUTPUT' unless ARGV.length == 5
 program, boot, dpmi, runner = ARGV.first(4).map { |path| File.realpath(path) }
+child = File.realpath('CHILD.EXE', File.dirname(program))
 output = File.expand_path(ARGV.last)
 abort "Output already exists: #{output}" if File.exist?(output) || File.symlink?(output)
 FileUtils.mkdir_p(output)
@@ -55,6 +56,10 @@ lanes.each do |lane, guest_exe, provider, arguments, status, expected|
   if provider
     batch.concat(['SET TMP=A:', 'SET TEMP=A:', 'CWSDPMI -p'])
     stages.concat(['--stage', "#{dpmi}=CWSDPMI.EXE"])
+  end
+  if status == 37
+    batch << 'SET LLVM_DOS_CHILD=INHERITED'
+    stages.concat(['--stage', "#{child}=CHILD.EXE"])
   end
   batch.concat([
     "SET LLVM_DOS_TEST=#{arguments.empty? ? 'EMPTY' : 'QUOTED'}",

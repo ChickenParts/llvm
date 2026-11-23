@@ -289,8 +289,6 @@ protected_entry:
   .word 0
 data_selector:
   .word 0
-environment_segment:
-  .word 0
 environment_selector:
   .word 0
 private_paragraphs:
@@ -318,6 +316,8 @@ startup_info:
 path_offset:
   .word 0
 environment_size_bytes:
+  .word 0
+environment_segment:
   .word 0
 command_tail:
   .zero DOS32_PSP_TAIL_SIZE

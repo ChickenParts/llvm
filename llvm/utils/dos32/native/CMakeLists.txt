@@ -59,24 +59,31 @@ add_library(dos32_crt OBJECT "${libc}/startup/dos/start.S")
 target_link_libraries(dos32_crt PRIVATE dos32_flags)
 add_library(dos32_loader OBJECT "${libc}/startup/dos/loader.S")
 target_link_libraries(dos32_loader PRIVATE dos32_flags)
-add_library(dos32_probe OBJECT probe.c)
-target_include_directories(dos32_probe PRIVATE "${libc}/include")
-target_link_libraries(dos32_probe PRIVATE dos32_flags)
-
-set(image "${CMAKE_CURRENT_BINARY_DIR}/NATIVE.EXE")
 set(script "${CMAKE_CURRENT_SOURCE_DIR}/payload.ld")
-add_custom_command(OUTPUT "${image}"
-  BYPRODUCTS "${CMAKE_CURRENT_BINARY_DIR}/native.map"
-  COMMAND "${lld}" -m elf_i386 --oformat=binary -T "${script}"
-          -Map "${CMAKE_CURRENT_BINARY_DIR}/native.map" -o "${image}"
-          $<TARGET_OBJECTS:dos32_loader>
-          $<TARGET_OBJECTS:dos32_crt> $<TARGET_OBJECTS:dos32_probe>
-          "$<TARGET_FILE:dos32_runtime>"
-  DEPENDS dos32_runtime dos32_loader dos32_crt dos32_probe "${script}"
-          $<TARGET_OBJECTS:dos32_loader>
-          $<TARGET_OBJECTS:dos32_crt> $<TARGET_OBJECTS:dos32_probe> "${lld}"
-  VERBATIM)
-add_custom_target(dos32_native ALL DEPENDS "${image}")
+
+function(add_dos32_image target name source)
+  add_library(${target}_objects OBJECT ${source})
+  target_include_directories(${target}_objects PRIVATE "${libc}/include")
+  target_link_libraries(${target}_objects PRIVATE dos32_flags)
+  set(image "${CMAKE_CURRENT_BINARY_DIR}/${name}")
+  set(map "${CMAKE_CURRENT_BINARY_DIR}/${target}.map")
+  add_custom_command(OUTPUT "${image}"
+    BYPRODUCTS "${map}"
+    COMMAND "${lld}" -m elf_i386 --oformat=binary -T "${script}"
+            -Map "${map}" -o "${image}"
+            $<TARGET_OBJECTS:dos32_loader>
+            $<TARGET_OBJECTS:dos32_crt> $<TARGET_OBJECTS:${target}_objects>
+            "$<TARGET_FILE:dos32_runtime>"
+    DEPENDS dos32_runtime dos32_loader dos32_crt ${target}_objects "${script}"
+            $<TARGET_OBJECTS:dos32_loader>
+            $<TARGET_OBJECTS:dos32_crt> $<TARGET_OBJECTS:${target}_objects> "${lld}"
+    VERBATIM)
+  add_custom_target(${target} ALL DEPENDS "${image}")
+endfunction()
+
+add_dos32_image(dos32_native NATIVE.EXE probe.c)
+add_dos32_image(dos32_child CHILD.EXE child.c)
+add_dependencies(dos32_native dos32_child)
 
 # Install with the compiler resource directory as CMAKE_INSTALL_PREFIX.
 install(TARGETS dos32_runtime ARCHIVE DESTINATION lib/dos32)

@@ -63,6 +63,11 @@ The guest also tests `calloc`, `realloc`, and `free`, then round-trips an
 DOS handle positions, skips text conversion, and uses DOS 4.0 extended open
 for creation and truncation. New files receive normal DOS attributes.
 
+The main fixture also uses the runtime's synchronous DOS EXEC helper to run
+the separately linked `CHILD.EXE`. The child checks its pathname, quoted
+arguments and inherited environment, and the parent checks the exit status
+and the error for a missing executable.
+
 ## Link a C program with Clang
 
 Install the native runtime in Clang's resource directory using the standalone
@@ -89,8 +94,8 @@ exit handlers for teardown. Build the C++ lifetime probe with
 `--target=i386-pc-msdos -fno-exceptions` and run it under DPMI. It prints
 `CTOR`, `MAIN`, `ATEXIT`, and `DTOR` in that order and exits with status 37.
 
-Standard library headers, more filesystem and subprocess services, libc++,
-and exception unwinding are required to host Clang.
+Standard library headers, more filesystem services, LLVM's DOS process
+integration, libc++, and exception unwinding are required to host Clang.
 
 ## Reference checkpoint
 

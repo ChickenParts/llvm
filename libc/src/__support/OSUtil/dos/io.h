@@ -15,6 +15,13 @@ namespace dos {
 ssize_t writeHandle(unsigned handle, const char *buffer, size_t size);
 
 } // namespace dos
+
+// Execute an explicit DOS pathname synchronously with the inherited
+// environment. Return DOS's termination type and status in AH and AL, or
+// return -1 and set errno when DOS could not load the child.
+extern "C" int __llvm_libc_dos_exec_wait(const char *path,
+                                         const char *command_tail);
+
 } // namespace LIBC_NAMESPACE_DECL
 
 #endif // LLVM_LIBC_SRC___SUPPORT_OSUTIL_DOS_IO_H

@@ -12,6 +12,7 @@
 extern int puts(const char *);
 extern char **environ;
 extern int *__llvm_libc_errno(void);
+extern int __llvm_libc_dos_exec_wait(const char *, const char *);
 extern void *calloc(size_t, size_t);
 extern void *realloc(void *, size_t);
 extern void free(void *);
@@ -130,6 +131,12 @@ int main(int argc, char **argv, char **envp) {
   int file = check_file();
   if (file)
     return file;
+  if (__llvm_libc_dos_exec_wait("MISSING.EXE", "") != -1 ||
+      *__llvm_libc_errno() != ENOENT)
+    return 20;
+  if (__llvm_libc_dos_exec_wait("A:\\CHILD.EXE", " \"child arguments\" \"\"") !=
+      37)
+    return 21;
 
   const volatile unsigned char *padding = image.padding;
   char output[OUTPUT_SIZE + 1];

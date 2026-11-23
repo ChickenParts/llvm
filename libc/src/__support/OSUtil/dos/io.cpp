@@ -15,11 +15,13 @@
 #include "src/unistd/write.h"
 #include "startup/dos/startup.h"
 
+#include <stddef.h>
 #include <stdint.h>
 
 extern "C" {
 uint16_t __llvm_libc_dos_transfer_segment;
 uint32_t __llvm_libc_dos_transfer_offset;
+uint16_t __llvm_libc_dos_environment_segment;
 }
 
 namespace LIBC_NAMESPACE_DECL {
@@ -48,6 +50,10 @@ int dosError(unsigned code) {
     return EACCES;
   case 6:
     return EBADF;
+  case 8:
+    return ENOMEM;
+  case 11:
+    return ENOEXEC;
   case 19:
     return EROFS;
   case 39:
@@ -104,7 +110,79 @@ int fail(int error) {
 
 bool validHandle(int fd) { return static_cast<unsigned>(fd) <= UINT16_MAX; }
 
+struct FarPointer {
+  uint16_t offset;
+  uint16_t segment;
+};
+
+struct ExecParameters {
+  uint16_t environment;
+  FarPointer tail;
+  FarPointer first_fcb;
+  FarPointer second_fcb;
+};
+
+static_assert(sizeof(ExecParameters) == 14);
+
+struct ExecTransfer {
+  ExecParameters parameters;
+  char tail[DOS32_PSP_TAIL_SIZE];
+  char first_fcb[37];
+  char second_fcb[37];
+  char path[DOS32_TRANSFER_SIZE - sizeof(ExecParameters) - DOS32_PSP_TAIL_SIZE -
+            2 * 37];
+};
+
+static_assert(sizeof(ExecTransfer) == DOS32_TRANSFER_SIZE);
+
 } // namespace
+
+extern "C" int __llvm_libc_dos_exec_wait(const char *path,
+                                         const char *command_tail) {
+  ExecTransfer transfer{};
+  size_t path_length = 0;
+  for (; path[path_length]; ++path_length) {
+    if (path_length == sizeof(transfer.path) - 1)
+      return fail(EINVAL);
+    transfer.path[path_length] = path[path_length];
+  }
+  if (!path_length)
+    return fail(ENOENT);
+
+  size_t tail_length = 0;
+  for (; command_tail[tail_length]; ++tail_length) {
+    if (tail_length == sizeof(transfer.tail) - 2 ||
+        command_tail[tail_length] == '\r')
+      return fail(E2BIG);
+    transfer.tail[tail_length + 1] = command_tail[tail_length];
+  }
+  transfer.tail[0] = static_cast<char>(tail_length);
+  transfer.tail[tail_length + 1] = '\r';
+
+  const uint16_t segment = __llvm_libc_dos_transfer_segment;
+  // DPMI replaced the PSP's environment segment with a protected-mode
+  // selector. Real-mode DOS EXEC needs the original segment.
+  transfer.parameters.environment = __llvm_libc_dos_environment_segment;
+  transfer.parameters.tail = {offsetof(ExecTransfer, tail), segment};
+  transfer.parameters.first_fcb = {offsetof(ExecTransfer, first_fcb), segment};
+  transfer.parameters.second_fcb = {offsetof(ExecTransfer, second_fcb),
+                                    segment};
+  copyToTransfer(&transfer, offsetof(ExecTransfer, path) + path_length + 1);
+
+  RealModeRegisters exec{};
+  exec.eax = 0x4b00;
+  exec.edx = offsetof(ExecTransfer, path);
+  exec.ds = segment;
+  exec.es = segment;
+  const int result = callDOS(exec);
+  if (result < 0)
+    return fail(-result);
+
+  RealModeRegisters status{};
+  status.eax = 0x4d00;
+  const int child = callDOS(status);
+  return child < 0 ? fail(-child) : child;
+}
 
 ssize_t dos::writeHandle(unsigned handle, const char *buffer, size_t size) {
   copyToTransfer(buffer, size);
