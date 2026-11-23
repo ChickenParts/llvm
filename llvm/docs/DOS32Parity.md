@@ -72,8 +72,9 @@ and the error for a missing executable.
 
 Install the native runtime in Clang's resource directory using the standalone
 Ninja project. Use a Clang build with the native DOS32 driver and its matching
-LLD. The install step copies the startup object, MZ loader, linker script and
-runtime archive.
+LLD. The install step copies the startup object, MZ loader, linker script,
+runtime archive, and headers generated from LLVM libc's public API
+definitions. Header generation uses Python 3 and PyYAML.
 
 ```sh
 LLVM_TOOLS_DIR="$NATIVE_LLVM/bin"
@@ -94,8 +95,9 @@ exit handlers for teardown. Build the C++ lifetime probe with
 `--target=i386-pc-msdos -fno-exceptions` and run it under DPMI. It prints
 `CTOR`, `MAIN`, `ATEXIT`, and `DTOR` in that order and exits with status 37.
 
-Standard library headers, more filesystem services, LLVM's DOS process
-integration, libc++, and exception unwinding are required to host Clang.
+The C SDK provides `<stdio.h>`, `<stdlib.h>`, and `<errno.h>` for its
+current runtime entry points. More libc APIs, LLVM's DOS process integration,
+libc++, and exception unwinding are required to host Clang.
 
 ## Reference checkpoint
 

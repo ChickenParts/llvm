@@ -1,21 +1,17 @@
 // SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 
-#include <stddef.h>
+#include <errno.h>
 #include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
 
 #include "llvm-libc-macros/dos/fcntl-macros.h"
 #include "llvm-libc-macros/file-seek-macros.h"
-#include "llvm-libc-macros/generic-error-number-macros.h"
 #include "llvm-libc-types/off_t.h"
 #include "llvm-libc-types/ssize_t.h"
 
-extern int puts(const char *);
 extern char **environ;
-extern int *__llvm_libc_errno(void);
 extern int __llvm_libc_dos_exec_wait(const char *, const char *);
-extern void *calloc(size_t, size_t);
-extern void *realloc(void *, size_t);
-extern void free(void *);
 extern int open(const char *, int, ...);
 extern ssize_t read(int, void *, size_t);
 extern ssize_t write(int, const void *, size_t);
@@ -87,14 +83,14 @@ static int check_file(void) {
   for (size_t i = 4096; i < FILE_SIZE; ++i)
     buffer[i] = file_byte(i);
 
-  if (open("MISSING.BIN", O_RDONLY) != -1 || *__llvm_libc_errno() != ENOENT)
+  if (open("MISSING.BIN", O_RDONLY) != -1 || errno != ENOENT)
     return 10;
   int file = open("DATA.BIN", O_CREAT | O_EXCL | O_RDWR, 0666);
   if (file < 0 || write(file, buffer, FILE_SIZE) != FILE_SIZE ||
       write(file, buffer, 0) != 0 || close(file) != 0)
     return 11;
   if (open("DATA.BIN", O_CREAT | O_EXCL | O_RDWR, 0666) != -1 ||
-      *__llvm_libc_errno() != EEXIST)
+      errno != EEXIST)
     return 12;
   file = open("DATA.BIN", O_RDONLY);
   if (file < 0 || lseek(file, -37, SEEK_END) != 8192 ||
@@ -108,10 +104,10 @@ static int check_file(void) {
   for (size_t i = 0; i < FILE_SIZE; ++i)
     if (buffer[i] != file_byte(i))
       return 15;
-  if (close(file) != -1 || *__llvm_libc_errno() != EBADF)
+  if (close(file) != -1 || errno != EBADF)
     return 16;
   if (open("MISSING.BIN", O_WRONLY | O_TRUNC) != -1 ||
-      *__llvm_libc_errno() != ENOENT)
+      errno != ENOENT)
     return 17;
   file = open("TRUNC.BIN", O_WRONLY | O_CREAT, 0666);
   if (file < 0 || write(file, buffer, FILE_SIZE) != FILE_SIZE ||
@@ -131,8 +127,7 @@ int main(int argc, char **argv, char **envp) {
   int file = check_file();
   if (file)
     return file;
-  if (__llvm_libc_dos_exec_wait("MISSING.EXE", "") != -1 ||
-      *__llvm_libc_errno() != ENOENT)
+  if (__llvm_libc_dos_exec_wait("MISSING.EXE", "") != -1 || errno != ENOENT)
     return 20;
   if (__llvm_libc_dos_exec_wait("A:\\CHILD.EXE", " \"child arguments\" \"\"") !=
       37)
@@ -149,7 +144,9 @@ int main(int argc, char **argv, char **envp) {
   for (unsigned i = 0; i < OUTPUT_SIZE; ++i)
     output[i] = 'A' + i % 26;
   output[OUTPUT_SIZE] = '\0';
-  if (puts(image.greeting) < 0 || puts(output) < 0)
+  if (!stdin || !stdout || !stderr || program_invocation_name != argv[0] ||
+      !equal(program_invocation_short_name, "DOSRUN.EXE") ||
+      puts(image.greeting) < 0 || puts(output) < 0)
     return 3;
   return 37;
 }

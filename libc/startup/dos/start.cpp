@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 
+#include "src/errno/program_invocation_name.h"
+#include "src/errno/program_invocation_short_name.h"
 #include "src/stdlib/_Exit.h"
 #include "src/stdlib/atexit.h"
 #include "src/stdlib/exit.h"
@@ -128,6 +130,11 @@ extern "C" [[noreturn]] void __llvm_libc_dos_start(uint32_t info_offset) {
   // the tail. Provide room for argv[0] and the terminating null pointer.
   char *argv[DOS32_PSP_TAIL_SIZE / 2 + 1];
   argv[0] = environment + info.path_offset;
+  program_invocation_name = argv[0];
+  program_invocation_short_name = argv[0];
+  for (char *p = argv[0]; *p; ++p)
+    if (*p == '\\' || *p == '/' || *p == ':')
+      program_invocation_short_name = p + 1;
   const int argc = parseArgs(info.tail + 1, argv);
   // Register finalizers first so C++ destructors and atexit callbacks run
   // before the fini array, including when a constructor calls exit.

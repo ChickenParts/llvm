@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 
-extern "C" int puts(const char *);
-extern "C" int atexit(void (*)());
+#include <stdio.h>
+#include <stdlib.h>
 
 namespace {
 unsigned constructed;

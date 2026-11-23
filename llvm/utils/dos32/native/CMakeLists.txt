@@ -14,6 +14,34 @@ set(libc "${repo}/libc")
 set(builtins "${repo}/compiler-rt/lib/builtins")
 set(lld "${LLVM_TOOLS_DIR}/ld.lld")
 
+find_package(Python3 REQUIRED COMPONENTS Interpreter)
+set(hdrgen "${libc}/utils/hdrgen")
+file(GLOB hdrgen_sources CONFIGURE_DEPENDS "${hdrgen}/hdrgen/*.py")
+set(sdk_headers "${CMAKE_CURRENT_BINARY_DIR}/include")
+
+# Generate the public declarations for the entrypoints built below.
+function(add_dos32_header name)
+  set(output "${sdk_headers}/${name}.h")
+  set(spec "${libc}/include/${name}.yaml")
+  set(entrypoints ${ARGN})
+  list(TRANSFORM entrypoints PREPEND "--entry-point=")
+  add_custom_command(OUTPUT "${output}"
+    COMMAND "${CMAKE_COMMAND}" -E env PYTHONDONTWRITEBYTECODE=1
+            "${Python3_EXECUTABLE}" "${hdrgen}/main.py"
+            --output "${output}" --depfile "${output}.d"
+            --write-if-changed "${spec}" ${entrypoints}
+    DEPENDS "${spec}" "${hdrgen}/main.py" ${hdrgen_sources}
+    DEPFILE "${output}.d"
+    VERBATIM)
+  install(FILES "${output}" DESTINATION lib/dos32/include)
+  set(public_headers ${public_headers} "${output}" PARENT_SCOPE)
+endfunction()
+
+add_dos32_header(errno)
+add_dos32_header(stdio puts)
+add_dos32_header(stdlib _Exit atexit calloc exit free malloc realloc)
+add_custom_target(dos32_headers ALL DEPENDS ${public_headers})
+
 add_library(dos32_flags INTERFACE)
 target_compile_options(dos32_flags INTERFACE
   -march=i386 -Os -ffreestanding -fno-pic -fno-pie -fno-stack-protector
@@ -28,7 +56,11 @@ add_library(dos32_runtime STATIC
   "${libc}/src/__support/freelist_heap.cpp"
   "${libc}/src/__support/freetrie.cpp"
   "${libc}/src/errno/libc_errno.cpp"
+  "${libc}/src/errno/program_invocation_name.cpp"
+  "${libc}/src/errno/program_invocation_short_name.cpp"
   "${libc}/src/stdio/baremetal/puts.cpp"
+  "${libc}/src/stdio/baremetal/stderr.cpp"
+  "${libc}/src/stdio/baremetal/stdin.cpp"
   "${libc}/src/stdio/baremetal/stdout.cpp"
   "${libc}/src/stdlib/_Exit.cpp"
   "${libc}/src/stdlib/atexit.cpp"
@@ -63,7 +95,9 @@ set(script "${CMAKE_CURRENT_SOURCE_DIR}/payload.ld")
 
 function(add_dos32_image target name source)
   add_library(${target}_objects OBJECT ${source})
-  target_include_directories(${target}_objects PRIVATE "${libc}/include")
+  add_dependencies(${target}_objects dos32_headers)
+  target_include_directories(${target}_objects PRIVATE "${sdk_headers}"
+                                                       "${libc}/include")
   target_link_libraries(${target}_objects PRIVATE dos32_flags)
   set(image "${CMAKE_CURRENT_BINARY_DIR}/${name}")
   set(map "${CMAKE_CURRENT_BINARY_DIR}/${target}.map")
@@ -90,3 +124,8 @@ install(TARGETS dos32_runtime ARCHIVE DESTINATION lib/dos32)
 install(FILES $<TARGET_OBJECTS:dos32_crt> DESTINATION lib/dos32 RENAME crt0.o)
 install(FILES $<TARGET_OBJECTS:dos32_loader> DESTINATION lib/dos32 RENAME loader.o)
 install(FILES "${script}" DESTINATION lib/dos32 RENAME dos32.ld)
+install(FILES "${libc}/include/__llvm-libc-common.h"
+        DESTINATION lib/dos32/include)
+install(DIRECTORY "${libc}/include/llvm-libc-macros"
+                  "${libc}/include/llvm-libc-types"
+        DESTINATION lib/dos32/include FILES_MATCHING PATTERN "*.h")

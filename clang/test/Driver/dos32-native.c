@@ -6,6 +6,7 @@
 // RUN: not %clang --target=i386-pc-msdos -resource-dir %t/resource -### -shared %t/hello.c 2>&1 | FileCheck %s --check-prefix=SHARED
 
 // NATIVE: "-triple" "i386-pc-msdos"
+// NATIVE-SAME: "-nostdsysteminc"
 // NATIVE-SAME: "-target-cpu" "i386"
 // NATIVE-SAME: "-internal-isystem" "{{[^"]*}}resource{{[/\\]}}include"
 // NATIVE-SAME: "-internal-isystem" "{{[^"]*}}resource{{[/\\]}}lib{{[/\\]}}dos32{{[/\\]}}include"

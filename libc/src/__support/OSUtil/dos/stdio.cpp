@@ -13,6 +13,7 @@ struct __llvm_libc_stdio_cookie {
 };
 
 extern "C" {
+__llvm_libc_stdio_cookie __llvm_libc_stdin_cookie = {0};
 __llvm_libc_stdio_cookie __llvm_libc_stdout_cookie = {1};
 __llvm_libc_stdio_cookie __llvm_libc_stderr_cookie = {2};
 }

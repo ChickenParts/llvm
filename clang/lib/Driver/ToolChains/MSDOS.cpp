@@ -252,8 +252,13 @@ void MSDOSToolChain::addClangTargetOptions(
     Action::OffloadKind DeviceOffloadKind) const {
   if (llvm::isDJGPP(getTriple()))
     return;
-  if (getTriple().getArch() == llvm::Triple::x86)
+  if (getTriple().getArch() == llvm::Triple::x86) {
+    // The native DOS SDK supplies its include paths above. Disable cc1's
+    // generic /usr/local/include and /usr/include fallbacks.
+    if (!DriverArgs.hasArg(options::OPT_nostdinc, options::OPT_nostdlibinc))
+      CC1Args.push_back("-nostdsysteminc");
     return;
+  }
 
   // Default to -ffreestanding for DOS targets (no hosted C library).
   if (!DriverArgs.hasArg(options::OPT_ffreestanding,
