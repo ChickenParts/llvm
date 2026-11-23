@@ -184,6 +184,40 @@ in the DOS guest. The linker command used native 8.3 names and a response
 file with `-m elf_i386 --oformat=binary --eh-frame-hdr --gc-sections` and
 the SDK's `dos32.ld` as its link script.
 
+For a DOS FAT16 package, put `CLANG.EXE`, `CLANGXX.EXE`, and `LLD.EXE` in
+the same directory. Copy the compiler binary to `CLANGXX.EXE` for C++ driver
+mode on 8.3 media. Clang uses its integrated assembler for object output.
+Put `CRT0.O`, `LOADER.O`, `DOS32.LD`, `DOS32.A`, `I386.A`, `LIBCXX.A`,
+`LIBCXXAB.A`, and `UNWIND.A` from the SDK installation under
+`C:\SDK\LIB\DOS32`.
+
+Use the installed resource directory to generate a header payload and VFS
+overlay. The overlay retains the logical header names, including nested
+libc++ paths, and the physical files fit 8.3 names.
+
+```sh
+ruby llvm/utils/dos32/host/stage-resource-headers.rb \
+  "$DOS32_RESOURCE" 'C:\SDK' "$DOS32_BUILD/guest-headers"
+```
+
+Copy the resulting `HDRS` directory and `HDRS.OVL` to the root of the guest
+drive. After loading CWSDPMI with `CWSDPMI -p`, the following commands
+compile and link C and C++ programs.
+
+```bat
+CLANG.EXE -x c -resource-dir C:\SDK -ivfsoverlay C:\HDRS.OVL HELLO.C -o HELLO.EXE
+CLANGXX.EXE -resource-dir C:\SDK -ivfsoverlay C:\HDRS.OVL HELLO.CPP -o HELLOXX.EXE
+```
+
+The package was tested on a headless 486 guest with MS-DOS 6.22, CWSDPMI
+r5, and 256 MB of memory. Clang preprocessed C and emitted an ELF object.
+The packaged C and C++ drivers each invoked the DOS LLD and produced a
+program that returned 37. The C program used `<stdio.h>` and wrote the
+expected CRLF output. The C++ program used `<string>`, and a separate
+Clang/LLD test caught a thrown value after stack unwinding ran a destructor.
+Clang and LLD returned status 1 for malformed C and a missing input object,
+respectively.
+
 The DOS32 `CLOCK_MONOTONIC` source reads the BIOS Data Area tick counter at
 `0040:006C` and its pending midnight flag at `0040:0070` through a DPMI data
 selector. It does not call INT 1Ah/AH=00, which would consume the flag DOS uses

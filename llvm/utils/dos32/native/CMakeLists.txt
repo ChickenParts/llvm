@@ -63,8 +63,8 @@ set(dos32_ctype_functions isalnum isalpha isblank iscntrl isdigit isgraph
                          islower isprint ispunct isspace isupper isxdigit
                          tolower toupper)
 set(dos32_math_functions
-    acos asin atan atan2 ceil ceilf cos exp fabs fabsf fabsl floor log log10
-    log1p log2 log2f logb modf pow rint round sin sqrt tan)
+    acos asin atan atan2 ceil ceilf cos exp exp2 fabs fabsf fabsl floor ldexp
+    log log10 log1p log2 log2f logb lround modf pow rint round sin sqrt tan)
 set(dos32_stdio_functions fclose feof ferror fflush fgetc fgets fopen fprintf
                           fputc fputs fread fseek fseeko ftell ftello fwrite
                           getc getchar printf putc putchar puts ungetc vfprintf
@@ -247,6 +247,7 @@ add_dependencies(dos32_native dos32_child)
 
 # Install with the compiler resource directory as CMAKE_INSTALL_PREFIX.
 install(TARGETS dos32_runtime ARCHIVE DESTINATION lib/dos32)
+install(FILES "$<TARGET_FILE:dos32_runtime>" DESTINATION lib/dos32 RENAME DOS32.A)
 install(FILES $<TARGET_OBJECTS:dos32_crt> DESTINATION lib/dos32 RENAME crt0.o)
 install(FILES $<TARGET_OBJECTS:dos32_loader> DESTINATION lib/dos32 RENAME loader.o)
 install(FILES "${script}" DESTINATION lib/dos32 RENAME dos32.ld)

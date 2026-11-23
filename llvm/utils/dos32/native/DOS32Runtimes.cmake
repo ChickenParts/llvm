@@ -71,5 +71,12 @@ ExternalProject_Add(dos32_cxx
   INSTALL_COMMAND "")
 
 install(FILES "${dos32_builtins}" ${dos32_cxx_archives} DESTINATION lib/dos32)
+install(FILES "${dos32_builtins}" DESTINATION lib/dos32 RENAME I386.A)
+install(FILES "${dos32_runtime_build}/lib/libc++.a" DESTINATION lib/dos32
+        RENAME LIBCXX.A)
+install(FILES "${dos32_runtime_build}/lib/libc++abi.a" DESTINATION lib/dos32
+        RENAME LIBCXXAB.A)
+install(FILES "${dos32_runtime_build}/lib/libunwind.a" DESTINATION lib/dos32
+        RENAME UNWIND.A)
 install(DIRECTORY "${dos32_runtime_build}/include/c++"
         DESTINATION lib/dos32/include)

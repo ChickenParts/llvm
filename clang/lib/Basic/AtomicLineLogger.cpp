@@ -122,7 +122,7 @@ AtomicLineLogger::AtomicLineLogger(StringRef LogFilePath) {
 }
 
 bool AtomicLineLogger::enable(StringRef RequestedLogPath) {
-  std::lock_guard<std::mutex> Lock(EnableMtx);
+  llvm::sys::NonRecursiveScopedLock Lock(EnableMtx);
   switch (PathSource) {
   case LogPathSource::None:
     PathSource = LogPathSource::EnableMethod;

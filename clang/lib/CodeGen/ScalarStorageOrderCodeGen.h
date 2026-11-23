@@ -12,6 +12,7 @@
 #include "CGRecordLayout.h"
 #include "CodeGenFunction.h"
 #include "clang/AST/ScalarStorageOrder.h"
+#include "llvm/Config/llvm-config.h"
 #include <map>
 #include <utility>
 
@@ -28,9 +29,9 @@ inline bool recordLayoutUsesBigEndian(const ASTContext &Context,
 /// A CGBitFieldInfo is cached by FieldDecl and therefore by RecordDecl. When a
 /// typedef gives that record a different effective order, mirror the logical
 /// extraction offset while retaining the shared storage size and location.
-/// References returned from the thread-local map are stable for the lifetime of
-/// the compilation thread, which is required because LValue stores a pointer to
-/// the descriptor.
+/// References returned from the map are stable for the lifetime of the
+/// compilation thread, which is required because LValue stores a pointer to the
+/// descriptor.
 inline const CGBitFieldInfo &
 adjustScalarStorageOrderBitFieldInfo(const ASTContext &Context,
                                      QualType ObjectType,
@@ -50,7 +51,11 @@ adjustScalarStorageOrderBitFieldInfo(const ASTContext &Context,
     const ASTContext *Context = nullptr;
     std::map<CacheKey, CGBitFieldInfo> Entries;
   };
+#if defined(LLVM_ON_DOS) && !LLVM_ENABLE_THREADS
+  static CacheState Cache;
+#else
   static thread_local CacheState Cache;
+#endif
 
   // Clang tools can compile many translation units in one process. Bound the
   // stable-node cache to the current ASTContext, and refresh an existing node

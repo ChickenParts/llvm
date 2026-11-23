@@ -13,6 +13,7 @@
 #include "clang/Driver/InputInfo.h"
 #include "clang/Options/Options.h"
 #include "llvm/ADT/SmallString.h"
+#include "llvm/ADT/StringSwitch.h"
 #include "llvm/Config/llvm-config.h"
 #include "llvm/Option/ArgList.h"
 #include "llvm/Support/Path.h"
@@ -156,6 +157,17 @@ void constructNativeDOS32LinkJob(const Tool &Linker, Compilation &C,
   ArgStringList CmdArgs{"-m", "elf_i386", "-o", Output.getFilename()};
   auto addRuntimeFile = [&](StringRef Name) {
     llvm::SmallString<128> Path(Resource);
+#ifdef LLVM_ON_DOS
+    // These archives have short aliases in the native SDK. LLD opens their
+    // physical paths directly, outside Clang's header VFS overlays.
+    Name = llvm::StringSwitch<StringRef>(Name)
+               .Case("libc++.a", "LIBCXX.A")
+               .Case("libc++abi.a", "LIBCXXAB.A")
+               .Case("libunwind.a", "UNWIND.A")
+               .Case("libdos32_runtime.a", "DOS32.A")
+               .Case("libclang_rt.builtins-i386.a", "I386.A")
+               .Default(Name);
+#endif
     llvm::sys::path::append(Path, Name);
     if (!TC.getVFS().exists(Path))
       D.Diag(diag::err_drv_no_such_file) << Path.str();

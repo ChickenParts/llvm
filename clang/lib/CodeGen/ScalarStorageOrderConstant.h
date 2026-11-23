@@ -27,6 +27,7 @@
 #include "llvm/ADT/SmallVector.h"
 #include "llvm/Analysis/ConstantFolding.h"
 #include "llvm/IR/Constants.h"
+#include "llvm/Support/Compiler.h"
 #include <cassert>
 #include <cstdint>
 
@@ -38,7 +39,7 @@ struct ConstantAggregateViewState {
 };
 
 inline ConstantAggregateViewState &constantAggregateViewState() {
-  static thread_local ConstantAggregateViewState State;
+  static LLVM_THREAD_LOCAL ConstantAggregateViewState State;
   return State;
 }
 

@@ -241,7 +241,7 @@ struct PointerConversionState {
 };
 
 inline PointerConversionState &pointerConversionState() {
-  static thread_local PointerConversionState State;
+  static LLVM_THREAD_LOCAL PointerConversionState State;
   return State;
 }
 
@@ -458,7 +458,7 @@ struct PointerOrderCheckState {
 };
 
 inline PointerOrderCheckState &pointerOrderCheckState() {
-  static thread_local PointerOrderCheckState State;
+  static LLVM_THREAD_LOCAL PointerOrderCheckState State;
   return State;
 }
 

@@ -23,6 +23,7 @@
 #include "llvm/IR/DerivedTypes.h"
 #include "llvm/IR/Type.h"
 #include "llvm/IR/Value.h"
+#include "llvm/Support/Compiler.h"
 #include <cstdint>
 #include <utility>
 
@@ -33,7 +34,7 @@ struct PendingScalarStorageOrderType {
 };
 
 inline PendingScalarStorageOrderType &pendingScalarStorageOrderType() {
-  static thread_local PendingScalarStorageOrderType State;
+  static LLVM_THREAD_LOCAL PendingScalarStorageOrderType State;
   return State;
 }
 

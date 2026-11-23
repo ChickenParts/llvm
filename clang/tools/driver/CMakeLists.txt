@@ -84,10 +84,16 @@ endif()
 add_dependencies(clang clang-resource-headers)
 
 if(NOT CLANG_LINKS_TO_CREATE)
-  set(CLANG_LINKS_TO_CREATE clang++ clang-cl clang-cpp)
+  if(LLVM_ON_DOS)
+    set(CLANG_LINKS_TO_CREATE clangxx)
+  else()
+    set(CLANG_LINKS_TO_CREATE clang++ clang-cl clang-cpp)
+  endif()
 endif()
 
-set(HLSL_LINK clang-dxc)
+if(NOT LLVM_ON_DOS)
+  set(HLSL_LINK clang-dxc)
+endif()
 
 foreach(link ${CLANG_LINKS_TO_CREATE} ${HLSL_LINK})
   add_clang_symlink(${link} clang)

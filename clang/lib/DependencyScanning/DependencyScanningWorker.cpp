@@ -22,10 +22,15 @@
 #include "llvm/Option/Option.h"
 #include "llvm/Support/AdvisoryLock.h"
 #include "llvm/Support/CrashRecoveryContext.h"
+#include "llvm/Support/Mutex.h"
+#include "llvm/Support/Threading.h"
 #include "llvm/Support/VirtualFileSystem.h"
 #include "llvm/TargetParser/Host.h"
-#include <mutex>
+#include <vector>
+
+#if LLVM_ENABLE_THREADS && LLVM_SUPPORTS_STD_THREADS
 #include <thread>
+#endif
 
 using namespace clang;
 using namespace dependencies;
@@ -506,29 +511,47 @@ initializeScanInstanceDependencyCollector(
 }
 
 namespace {
-/// Manages (and terminates) the asynchronous compilation of modules.
+/// Queues module compilations during prescan and runs them before returning.
+/// Threaded builds execute the queued compilations concurrently.
 class AsyncModuleCompiles {
-  std::mutex Mutex;
+#if LLVM_ENABLE_THREADS && LLVM_SUPPORTS_STD_THREADS
+  llvm::sys::NonRecursiveMutex Mutex;
+#endif
   bool Stop = false;
   // FIXME: Have the service own a thread pool and use that instead.
+#if LLVM_ENABLE_THREADS && LLVM_SUPPORTS_STD_THREADS
   std::vector<std::thread> Compiles;
+#else
+  std::vector<llvm::unique_function<void()>> Compiles;
+#endif
 
 public:
   /// Registers the module compilation, unless this instance is about to be
   /// destroyed.
   void add(llvm::unique_function<void()> Compile) {
-    std::lock_guard<std::mutex> Lock(Mutex);
+#if LLVM_ENABLE_THREADS && LLVM_SUPPORTS_STD_THREADS
+    llvm::sys::NonRecursiveScopedLock Lock(Mutex);
     if (!Stop)
       Compiles.emplace_back(std::move(Compile));
+#else
+    if (!Stop)
+      Compiles.emplace_back(std::move(Compile));
+#endif
   }
 
   ~AsyncModuleCompiles() {
+#if LLVM_ENABLE_THREADS && LLVM_SUPPORTS_STD_THREADS
     {
-      std::lock_guard<std::mutex> Lock(Mutex);
+      llvm::sys::NonRecursiveScopedLock Lock(Mutex);
       Stop = true;
     }
     for (std::thread &Compile : Compiles)
       Compile.join();
+#else
+    Stop = true;
+    for (auto &Compile : Compiles)
+      Compile();
+#endif
   }
 };
 

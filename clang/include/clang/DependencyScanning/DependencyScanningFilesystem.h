@@ -15,12 +15,15 @@
 #include "llvm/ADT/StringMap.h"
 #include "llvm/Support/Allocator.h"
 #include "llvm/Support/ErrorOr.h"
+#include "llvm/Support/Mutex.h"
 #include "llvm/Support/VirtualFileSystem.h"
-#include <condition_variable>
 #include <memory>
-#include <mutex>
 #include <optional>
 #include <variant>
+
+#if LLVM_ENABLE_THREADS && LLVM_SUPPORTS_STD_THREADS
+#include <condition_variable>
+#endif
 
 namespace clang {
 namespace dependencies {
@@ -40,7 +43,7 @@ struct CachedFileContents {
   std::unique_ptr<llvm::MemoryBuffer> Original;
 
   /// The mutex that must be locked before mutating directive tokens.
-  std::mutex ValueLock;
+  llvm::sys::NonRecursiveMutex ValueLock;
   SmallVector<dependency_directives_scan::Token, 10> DepDirectiveTokens;
   /// Accessor to the directive tokens that's atomic to avoid data races.
   /// \p CachedFileContents has ownership of the pointer.
@@ -162,26 +165,30 @@ public:
   /// uncached-negative error shared with overlapping waiters but not
   /// persisted in the shard.
   struct InProgressEntry {
-    std::mutex Mutex;
+    llvm::sys::NonRecursiveMutex Mutex;
+#if LLVM_ENABLE_THREADS && LLVM_SUPPORTS_STD_THREADS
     std::condition_variable CondVar;
+#endif
     bool Done = false;
     llvm::ErrorOr<const CachedFileSystemEntry *> Result = std::error_code{};
 
     /// Publishes the producer's outcome to this slot and wakes all waiters.
     void publish(llvm::ErrorOr<const CachedFileSystemEntry *> R) {
       {
-        std::lock_guard<std::mutex> EntryLock(Mutex);
+        llvm::sys::NonRecursiveScopedLock EntryLock(Mutex);
         assert(!Done && "slot already published");
         Result = R;
         Done = true;
       }
+#if LLVM_ENABLE_THREADS && LLVM_SUPPORTS_STD_THREADS
       CondVar.notify_all();
+#endif
     }
   };
 
   struct CacheShard {
     /// The mutex that needs to be locked before mutation of any member.
-    mutable std::mutex CacheLock;
+    mutable llvm::sys::NonRecursiveMutex CacheLock;
 
     /// Cache state per filename: resolved entry, real path, and an in-flight
     /// slot (if any). \c InProgress is reset on publish.

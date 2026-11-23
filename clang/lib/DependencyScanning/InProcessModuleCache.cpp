@@ -19,6 +19,10 @@
 #include "llvm/Support/MemoryBuffer.h"
 #include "llvm/Support/Path.h"
 
+#if LLVM_ENABLE_THREADS && LLVM_SUPPORTS_STD_THREADS
+#include <mutex>
+#endif
+
 using namespace clang;
 using namespace dependencies;
 
@@ -47,7 +51,7 @@ public:
   ReaderWriterLock(ModuleCacheEntry &Entry) : Entry(Entry) {}
 
   Expected<bool> tryLock() override {
-    std::lock_guard<std::mutex> Lock(Entry.Mutex);
+    llvm::sys::NonRecursiveScopedLock Lock(Entry.Mutex);
     if (Entry.Locked)
       return false;
     Entry.Locked = true;
@@ -58,7 +62,8 @@ public:
   llvm::WaitForUnlockResult
   waitForUnlockFor(std::chrono::seconds MaxSeconds) override {
     assert(!OwnedGeneration);
-    std::unique_lock<std::mutex> Lock(Entry.Mutex);
+#if LLVM_ENABLE_THREADS && LLVM_SUPPORTS_STD_THREADS
+    std::unique_lock<llvm::sys::NonRecursiveMutex> Lock(Entry.Mutex);
     unsigned CurrentGeneration = Entry.Generation;
     bool Success = Entry.CondVar.wait_for(Lock, MaxSeconds, [&] {
       // We check not only Locked, but also Generation to break the wait in case
@@ -67,28 +72,41 @@ public:
     });
     return Success ? llvm::WaitForUnlockResult::Success
                    : llvm::WaitForUnlockResult::Timeout;
+#else
+    // There can be no other in-process thread to release the lock in a
+    // single-threaded build. Report a timeout so the caller can use its
+    // existing retry-and-rebuild path instead of waiting on a nonexistent
+    // condition variable.
+    llvm::sys::NonRecursiveScopedLock Lock(Entry.Mutex);
+    return Entry.Locked ? llvm::WaitForUnlockResult::Timeout
+                        : llvm::WaitForUnlockResult::Success;
+#endif
   }
 
   std::error_code unsafeUnlock() override {
     {
-      std::lock_guard<std::mutex> Lock(Entry.Mutex);
+      llvm::sys::NonRecursiveScopedLock Lock(Entry.Mutex);
       Entry.Generation += 1;
       Entry.Locked = false;
     }
+#if LLVM_ENABLE_THREADS && LLVM_SUPPORTS_STD_THREADS
     Entry.CondVar.notify_all();
+#endif
     return {};
   }
 
   ~ReaderWriterLock() override {
     if (OwnedGeneration) {
       {
-        std::lock_guard<std::mutex> Lock(Entry.Mutex);
+        llvm::sys::NonRecursiveScopedLock Lock(Entry.Mutex);
         // Avoid stomping over the state managed by someone else after
         // unsafeUnlock() and successful tryLock().
         if (*OwnedGeneration == Entry.Generation)
           Entry.Locked = false;
       }
+#if LLVM_ENABLE_THREADS && LLVM_SUPPORTS_STD_THREADS
       Entry.CondVar.notify_all();
+#endif
     }
   }
 };
@@ -103,7 +121,7 @@ class InProcessModuleCache : public ModuleCache {
   InMemoryModuleCache InMemory;
 
   ModuleCacheEntry &getOrCreateEntry(StringRef Filename) {
-    std::lock_guard<std::mutex> Lock(Entries.Mutex);
+    llvm::sys::NonRecursiveScopedLock Lock(Entries.Mutex);
     auto &Entry = Entries.Map[Filename];
     if (!Entry)
       Entry = std::make_unique<ModuleCacheEntry>();
@@ -149,7 +167,7 @@ public:
   std::error_code write(StringRef Path, llvm::MemoryBufferRef Buffer,
                         off_t &Size, time_t &ModTime) override {
     ModuleCacheEntry &Entry = getOrCreateEntry(Path);
-    std::lock_guard<std::mutex> Lock(Entry.Mutex);
+    llvm::sys::NonRecursiveScopedLock Lock(Entry.Mutex);
     Logger.log() << "pcm_write: " << Path;
     if (Entry.State == ModuleCacheEntry::S_Written) {
       assert(Entry.WrittenBuffer && "Wrote PCM with no contents");
@@ -172,7 +190,7 @@ public:
   read(StringRef FileName, off_t &Size, time_t &ModTime) override {
     Logger.log() << "pcm_read_disk: " << FileName;
     ModuleCacheEntry &Entry = getOrCreateEntry(FileName);
-    std::lock_guard<std::mutex> Lock(Entry.Mutex);
+    llvm::sys::NonRecursiveScopedLock Lock(Entry.Mutex);
     if (Entry.State == ModuleCacheEntry::S_Unknown) {
       // This is a compiler-internal input/output, let's bypass the sandbox.
       auto BypassSandbox = llvm::sys::sandbox::scopedDisable();

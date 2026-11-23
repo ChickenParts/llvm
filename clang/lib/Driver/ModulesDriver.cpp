@@ -35,11 +35,17 @@
 #include "llvm/Support/Casting.h"
 #include "llvm/Support/GraphWriter.h"
 #include "llvm/Support/JSON.h"
+#include "llvm/Support/Mutex.h"
 #include "llvm/Support/Path.h"
 #include "llvm/Support/PrettyStackTrace.h"
 #include "llvm/Support/ThreadPool.h"
 #include "llvm/Support/VirtualFileSystem.h"
 #include <utility>
+
+#if LLVM_ENABLE_THREADS && LLVM_SUPPORTS_STD_THREADS
+#include <condition_variable>
+#include <mutex>
+#endif
 
 namespace deps = clang::dependencies;
 
@@ -260,8 +266,12 @@ public:
   /// The worker bundle automatically released back to the pool when the
   /// pointer is destroyed. The pool has to outlive the leased worker bundle.
   [[nodiscard]] auto scopedAcquire() {
-    std::unique_lock<std::mutex> UL(Lock);
+#if LLVM_ENABLE_THREADS && LLVM_SUPPORTS_STD_THREADS
+    std::unique_lock<llvm::sys::NonRecursiveMutex> UL(Lock);
     CV.wait(UL, [&] { return !AvailableSlots.empty(); });
+#else
+    assert(!AvailableSlots.empty() && "no worker available in serial scan");
+#endif
     const size_t Index = AvailableSlots.pop_back_val();
     auto ReleaseHandle = [this, Index](WorkerBundle *) { release(Index); };
     return std::unique_ptr<WorkerBundle, decltype(ReleaseHandle)>(
@@ -271,11 +281,15 @@ public:
 private:
   /// Releases the worker bundle at \c Index back into the pool.
   void release(size_t Index) {
+#if LLVM_ENABLE_THREADS && LLVM_SUPPORTS_STD_THREADS
     {
-      std::scoped_lock<std::mutex> SL(Lock);
+      llvm::sys::NonRecursiveScopedLock SL(Lock);
       AvailableSlots.push_back(Index);
     }
     CV.notify_one();
+#else
+    AvailableSlots.push_back(Index);
+#endif
   }
 
   /// A scanning worker with its associated context.
@@ -288,8 +302,10 @@ private:
     llvm::DenseSet<deps::ModuleID> SeenModules;
   };
 
-  std::mutex Lock;
+  llvm::sys::NonRecursiveMutex Lock;
+#if LLVM_ENABLE_THREADS && LLVM_SUPPORTS_STD_THREADS
   std::condition_variable CV;
+#endif
   SmallVector<size_t> AvailableSlots;
   SmallVector<WorkerBundle, 0> Slots;
 };
@@ -305,7 +321,7 @@ createOptimalThreadAndWorkerPool(
   // TODO: Benchmark: Determine the optimal number of worker threads for a
   // given number of inputs. How many inputs are required for multi-threading
   // to be beneficial? How many inputs should each thread scan at least?
-#if LLVM_ENABLE_THREADS
+#if LLVM_ENABLE_THREADS && LLVM_SUPPORTS_STD_THREADS
   std::unique_ptr<llvm::ThreadPoolInterface> ThreadPool;
   size_t WorkerCount;
 
@@ -356,7 +372,7 @@ struct StdlibModuleScanScheduler {
   SmallVector<size_t, 2> getNewScanInputs(ArrayRef<std::string> NamedModuleDeps,
                                           StringRef Triple) {
     SmallVector<size_t, 2> NewScanInputs;
-    std::scoped_lock<std::mutex> Guard(Lock);
+    llvm::sys::NonRecursiveScopedLock Guard(Lock);
     for (const auto &ModuleName : NamedModuleDeps) {
       const auto It = StdlibModuleScanIndexByID.find({ModuleName, Triple});
       if (It == StdlibModuleScanIndexByID.end())
@@ -374,7 +390,7 @@ struct StdlibModuleScanScheduler {
 private:
   const llvm::DenseMap<ModuleNameAndTriple, size_t> &StdlibModuleScanIndexByID;
   llvm::SmallDenseSet<size_t> ScheduledScanInputs;
-  std::mutex Lock;
+  llvm::sys::NonRecursiveMutex Lock;
 };
 
 /// Collects diagnostics in a form that can be retained until after their

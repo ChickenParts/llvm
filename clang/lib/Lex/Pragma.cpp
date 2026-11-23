@@ -39,6 +39,7 @@
 #include "llvm/ADT/StringRef.h"
 #include "llvm/Support/Compiler.h"
 #include "llvm/Support/ErrorHandling.h"
+#include "llvm/Support/Threading.h"
 #include "llvm/Support/Timer.h"
 #include <algorithm>
 #include <cassert>
@@ -1121,8 +1122,10 @@ struct PragmaDebugHandler : public PragmaHandler {
         Crasher.setAnnotationRange(SourceRange(Tok.getLocation()));
         PP.EnterToken(Crasher, /*IsReinject*/ false);
       }
+#if LLVM_SUPPORTS_STD_THREADS
     } else if (II->isStr("sleep")) {
       std::this_thread::sleep_for(std::chrono::milliseconds(100));
+#endif
     } else if (II->isStr("dump")) {
       Token DumpAnnot;
       DumpAnnot.startToken();

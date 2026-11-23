@@ -17,9 +17,9 @@
 
 #include "clang/Basic/LLVM.h"
 #include "llvm/ADT/SmallString.h"
+#include "llvm/Support/Mutex.h"
 #include "llvm/Support/raw_ostream.h"
 #include <atomic>
-#include <mutex>
 #include <optional>
 #include <string>
 
@@ -64,7 +64,7 @@ class AtomicLineLogger {
   std::atomic<int> FD{-1};
   std::string LogPath;
   std::atomic<uint64_t> DroppedLines{0};
-  std::mutex EnableMtx;
+  llvm::sys::NonRecursiveMutex EnableMtx;
   enum class LogPathSource {
     None,
     Constructor, // The path is from the constructor.

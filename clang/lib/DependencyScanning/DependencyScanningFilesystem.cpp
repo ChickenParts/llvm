@@ -12,6 +12,10 @@
 #include "llvm/Support/Threading.h"
 #include <optional>
 
+#if LLVM_ENABLE_THREADS && LLVM_SUPPORTS_STD_THREADS
+#include <mutex>
+#endif
+
 using namespace clang;
 using namespace dependencies;
 
@@ -54,7 +58,7 @@ bool DependencyScanningWorkerFilesystem::ensureDirectiveTokensArePopulated(
   if (Contents->DepDirectives.load())
     return true;
 
-  std::lock_guard<std::mutex> GuardLock(Contents->ValueLock);
+  llvm::sys::NonRecursiveScopedLock GuardLock(Contents->ValueLock);
 
   // Double-checked locking.
   if (Contents->DepDirectives.load())
@@ -114,7 +118,7 @@ DependencyScanningFilesystemSharedCache::getOutOfDateEntries(
   std::vector<OutOfDateEntry> InvalidDiagInfo;
   for (unsigned i = 0; i < NumShards; i++) {
     const CacheShard &Shard = CacheShards[i];
-    std::lock_guard<std::mutex> LockGuard(Shard.CacheLock);
+    llvm::sys::NonRecursiveScopedLock LockGuard(Shard.CacheLock);
     for (const auto &[Path, State] : Shard.CacheByFilename) {
       const CachedFileSystemEntry *Entry = State.Entry;
       // Skip slots without a resolved entry: real-path-only entries from
@@ -167,10 +171,11 @@ using SlotAcquisitionResult = std::variant<SlotResolved, SlotProducer>;
 /// \p K; otherwise installs a fresh \c InProgressEntry and returns it as a
 /// producer slot.
 template <typename Map, typename Key>
-SlotAcquisitionResult acquireSlot(std::mutex &CacheLock, Map &M, const Key &K) {
+SlotAcquisitionResult acquireSlot(llvm::sys::NonRecursiveMutex &CacheLock,
+                                  Map &M, const Key &K) {
   std::shared_ptr<InProgressEntry> Pending;
   {
-    std::lock_guard<std::mutex> ShardLock(CacheLock);
+    llvm::sys::NonRecursiveScopedLock ShardLock(CacheLock);
     auto &State = M[K];
 
     // Cache hit.
@@ -188,8 +193,12 @@ SlotAcquisitionResult acquireSlot(std::mutex &CacheLock, Map &M, const Key &K) {
   }
 
   // Wait off the shard lock so unrelated keys in this shard aren't blocked.
-  std::unique_lock<std::mutex> EntryLock(Pending->Mutex);
+#if LLVM_ENABLE_THREADS && LLVM_SUPPORTS_STD_THREADS
+  std::unique_lock<llvm::sys::NonRecursiveMutex> EntryLock(Pending->Mutex);
   Pending->CondVar.wait(EntryLock, [&] { return Pending->Done; });
+#else
+  assert(Pending->Done && "in-progress cache entry requires concurrent wait");
+#endif
   return SlotResolved{Pending->Result};
 }
 } // namespace
@@ -198,7 +207,7 @@ const CachedRealPath *
 DependencyScanningFilesystemSharedCache::CacheShard::findRealPathByFilename(
     StringRef Filename) const {
   assert(llvm::sys::path::is_absolute_gnu(Filename));
-  std::lock_guard<std::mutex> LockGuard(CacheLock);
+  llvm::sys::NonRecursiveScopedLock LockGuard(CacheLock);
   auto It = CacheByFilename.find(Filename);
   return It == CacheByFilename.end() ? nullptr : It->getValue().RealPath;
 }
@@ -206,7 +215,7 @@ DependencyScanningFilesystemSharedCache::CacheShard::findRealPathByFilename(
 const CachedRealPath &DependencyScanningFilesystemSharedCache::CacheShard::
     getOrEmplaceRealPathForFilename(StringRef Filename,
                                     llvm::ErrorOr<llvm::StringRef> RealPath) {
-  std::lock_guard<std::mutex> LockGuard(CacheLock);
+  llvm::sys::NonRecursiveScopedLock LockGuard(CacheLock);
 
   const CachedRealPath *&StoredRealPath = CacheByFilename[Filename].RealPath;
   if (!StoredRealPath) {
@@ -254,7 +263,7 @@ DependencyScanningWorkerFilesystem::resolveUIDThroughSharedCache(
   // to retry the open.
   const CachedFileSystemEntry *SharedEntry;
   {
-    std::lock_guard<std::mutex> ShardLock(UIDShard.CacheLock);
+    llvm::sys::NonRecursiveScopedLock ShardLock(UIDShard.CacheLock);
     auto &State = UIDShard.EntriesByUID[Stat.getUniqueID()];
     assert(!State.Entry && "UID slot already published an entry");
     if (TEntry) {
@@ -309,7 +318,7 @@ DependencyScanningWorkerFilesystem::resolveFilenameThroughSharedCache(
   // section. The cached-negative case allocates here so allocate+bind+reset
   // share one shard-lock acquisition.
   {
-    std::lock_guard<std::mutex> ShardLock(FilenameShard.CacheLock);
+    llvm::sys::NonRecursiveScopedLock ShardLock(FilenameShard.CacheLock);
     auto &State = FilenameShard.CacheByFilename[FilenameForLookup];
     assert(!State.Entry && "filename slot already published an entry");
     if (ShouldCacheNegativeStat) {

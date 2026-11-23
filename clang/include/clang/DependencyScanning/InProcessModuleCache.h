@@ -12,11 +12,15 @@
 #include "clang/Basic/AtomicLineLogger.h"
 #include "clang/Serialization/ModuleCache.h"
 #include "llvm/ADT/StringMap.h"
+#include "llvm/Support/Mutex.h"
 
 #include <atomic>
-#include <condition_variable>
 #include <memory>
+
+#if LLVM_ENABLE_THREADS && LLVM_SUPPORTS_STD_THREADS
+#include <condition_variable>
 #include <mutex>
+#endif
 
 namespace llvm {
 class MemoryBuffer;
@@ -26,8 +30,10 @@ namespace clang {
 namespace dependencies {
 
 struct ModuleCacheEntry {
-  std::mutex Mutex;
+  llvm::sys::NonRecursiveMutex Mutex;
+#if LLVM_ENABLE_THREADS && LLVM_SUPPORTS_STD_THREADS
   std::condition_variable CondVar;
+#endif
   bool Locked = false;
   unsigned Generation = 0;
 
@@ -47,7 +53,7 @@ struct ModuleCacheEntry {
 };
 
 struct ModuleCacheEntries {
-  std::mutex Mutex;
+  llvm::sys::NonRecursiveMutex Mutex;
   llvm::StringMap<std::unique_ptr<ModuleCacheEntry>> Map;
 
   /// Flushes all PCMs built in-process to disk.

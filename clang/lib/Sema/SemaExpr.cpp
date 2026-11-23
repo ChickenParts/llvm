@@ -82,7 +82,7 @@ struct ArraySubscriptConversionState {
 };
 
 inline ArraySubscriptConversionState &arraySubscriptConversionState() {
-  static thread_local ArraySubscriptConversionState State;
+  static LLVM_THREAD_LOCAL ArraySubscriptConversionState State;
   return State;
 }
 
@@ -149,7 +149,7 @@ struct CallArgumentConversionState {
 };
 
 inline CallArgumentConversionState &callArgumentConversionState() {
-  static thread_local CallArgumentConversionState State;
+  static LLVM_THREAD_LOCAL CallArgumentConversionState State;
   return State;
 }
 
