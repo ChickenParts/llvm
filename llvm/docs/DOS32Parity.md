@@ -57,8 +57,14 @@ tail, and copies DOS environment strings into extended memory for `envp` and
 empty quoted argument and literal DOS path separators. The LLVM libc allocator
 uses a 256 KB heap reserved in the DPMI image.
 
-The native payload uses the generic i386 ELF target. Filesystem and subprocess
-services and the C++ runtime are required to host Clang.
+The guest also tests \`calloc\`, \`realloc\`, and \`free\`, then round-trips an
+8,229-byte binary file through \`open\`, \`write\`, \`lseek\`, \`read\`, and
+\`close\`. The runner checks the file bytes on the host. The file API uses
+DOS handle positions, skips text conversion, and uses DOS 4.0 extended open
+for creation and truncation. New files receive normal DOS attributes.
+
+The native payload uses the generic i386 ELF target. A complete filesystem API,
+subprocess services, and the C++ runtime are required to host Clang.
 
 ## Reference checkpoint
 

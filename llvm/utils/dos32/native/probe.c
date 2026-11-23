@@ -1,13 +1,30 @@
 // SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 
+#include <stddef.h>
 #include <stdint.h>
+
+#include "llvm-libc-macros/dos/fcntl-macros.h"
+#include "llvm-libc-macros/file-seek-macros.h"
+#include "llvm-libc-macros/generic-error-number-macros.h"
+#include "llvm-libc-types/off_t.h"
+#include "llvm-libc-types/ssize_t.h"
 
 extern int puts(const char *);
 extern char **environ;
+extern int *__llvm_libc_errno(void);
+extern void *calloc(size_t, size_t);
+extern void *realloc(void *, size_t);
+extern void free(void *);
+extern int open(const char *, int, ...);
+extern ssize_t read(int, void *, size_t);
+extern ssize_t write(int, const void *, size_t);
+extern off_t lseek(int, off_t, int);
+extern int close(int);
 
 enum {
   PADDING_SIZE = 0x100000 + 17,
   OUTPUT_SIZE = 4096 + 97,
+  FILE_SIZE = 2 * 4096 + 37,
 };
 
 static const struct {
@@ -47,10 +64,72 @@ static int check_startup(int argc, char **argv, char **envp) {
   return 7;
 }
 
+static unsigned char file_byte(size_t index) {
+  return (unsigned char)(index * 29 + index / 257);
+}
+
+static int check_file(void) {
+  unsigned char *buffer = calloc(4096, 1);
+  if (!buffer || (uintptr_t)buffer <= 0x100000)
+    return 8;
+  for (size_t i = 0; i < 4096; ++i) {
+    if (buffer[i] != 0)
+      return 8;
+    buffer[i] = file_byte(i);
+  }
+  buffer = realloc(buffer, FILE_SIZE);
+  if (!buffer)
+    return 9;
+  for (size_t i = 0; i < 4096; ++i)
+    if (buffer[i] != file_byte(i))
+      return 9;
+  for (size_t i = 4096; i < FILE_SIZE; ++i)
+    buffer[i] = file_byte(i);
+
+  if (open("MISSING.BIN", O_RDONLY) != -1 || *__llvm_libc_errno() != ENOENT)
+    return 10;
+  int file = open("DATA.BIN", O_CREAT | O_EXCL | O_RDWR, 0666);
+  if (file < 0 || write(file, buffer, FILE_SIZE) != FILE_SIZE ||
+      write(file, buffer, 0) != 0 || close(file) != 0)
+    return 11;
+  if (open("DATA.BIN", O_CREAT | O_EXCL | O_RDWR, 0666) != -1 ||
+      *__llvm_libc_errno() != EEXIST)
+    return 12;
+  file = open("DATA.BIN", O_RDONLY);
+  if (file < 0 || lseek(file, -37, SEEK_END) != 8192 ||
+      lseek(file, -8192, SEEK_CUR) != 0 || lseek(file, 0, SEEK_SET) != 0)
+    return 13;
+  for (size_t i = 0; i < FILE_SIZE; ++i)
+    buffer[i] = 0;
+  if (read(file, buffer, FILE_SIZE) != FILE_SIZE ||
+      read(file, buffer, 1) != 0 || close(file) != 0)
+    return 14;
+  for (size_t i = 0; i < FILE_SIZE; ++i)
+    if (buffer[i] != file_byte(i))
+      return 15;
+  if (close(file) != -1 || *__llvm_libc_errno() != EBADF)
+    return 16;
+  if (open("MISSING.BIN", O_WRONLY | O_TRUNC) != -1 ||
+      *__llvm_libc_errno() != ENOENT)
+    return 17;
+  file = open("TRUNC.BIN", O_WRONLY | O_CREAT, 0666);
+  if (file < 0 || write(file, buffer, FILE_SIZE) != FILE_SIZE ||
+      close(file) != 0)
+    return 18;
+  file = open("TRUNC.BIN", O_WRONLY | O_TRUNC);
+  if (file < 0 || lseek(file, 0, SEEK_END) != 0 || close(file) != 0)
+    return 19;
+  free(buffer);
+  return 0;
+}
+
 int main(int argc, char **argv, char **envp) {
   int startup = check_startup(argc, argv, envp);
   if (startup)
     return startup;
+  int file = check_file();
+  if (file)
+    return file;
 
   const volatile unsigned char *padding = image.padding;
   char output[OUTPUT_SIZE + 1];

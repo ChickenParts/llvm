@@ -41,6 +41,7 @@ reporter = File.join(output, 'DOSMARK.COM')
 alphabet = ('A'..'Z').to_a.join
 line = ''.ljust(4096 + 97, alphabet)
 stdout = "Hello from LLVM libc on DOS32\r\n#{line}\r\n"
+data = Array.new(8192 + 37) { |index| (index * 29 + index / 257) & 0xff }.pack('C*')
 lanes = [
   ['no-provider', exe, false, '', 125, ''],
   ['cwsdpmi', exe, true, '', 37, stdout],
@@ -79,5 +80,10 @@ lanes.each do |lane, guest_exe, provider, arguments, status, expected|
   image = File.join(guest, 'dos32native.img')
   abort "Extracting stdout failed: #{lane}" unless system('mcopy', '-i', image, '::OUTPUT.TXT', output_file)
   abort "Unexpected DOS stdout: #{lane}" unless File.binread(output_file) == expected
+  if status == 37
+    data_file = File.join(guest, 'DATA.BIN')
+    abort "Extracting binary output failed: #{lane}" unless system('mcopy', '-i', image, '::DATA.BIN', data_file)
+    abort "Unexpected DOS binary output: #{lane}" unless File.binread(data_file) == data
+  end
   puts "PASS #{lane}: exit status #{status} and stdout"
 end

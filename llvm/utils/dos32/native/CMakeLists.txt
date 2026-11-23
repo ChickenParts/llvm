@@ -31,12 +31,17 @@ add_library(dos32_runtime STATIC
   "${libc}/src/stdio/baremetal/puts.cpp"
   "${libc}/src/stdio/baremetal/stdout.cpp"
   "${libc}/src/stdlib/_Exit.cpp"
+  "${libc}/src/stdlib/baremetal/calloc.cpp"
+  "${libc}/src/stdlib/baremetal/free.cpp"
   "${libc}/src/stdlib/baremetal/malloc.cpp"
+  "${libc}/src/stdlib/baremetal/realloc.cpp"
+  "${libc}/src/string/memcpy.cpp"
   "${libc}/src/string/memset.cpp"
   "${libc}/src/unistd/environ.cpp"
   "${libc}/startup/dos/start.cpp"
   "${builtins}/udivdi3.c"
   "${builtins}/udivmoddi4.c"
+  "${libc}/src/__support/OSUtil/dos/io.cpp"
   "${libc}/src/__support/OSUtil/dos/stdio.cpp")
 target_compile_features(dos32_runtime PRIVATE cxx_std_17)
 target_compile_definitions(dos32_runtime PRIVATE
@@ -48,6 +53,7 @@ target_link_libraries(dos32_runtime PRIVATE dos32_flags)
 add_library(dos32_crt OBJECT "${libc}/startup/dos/start.S")
 target_link_libraries(dos32_crt PRIVATE dos32_flags)
 add_library(dos32_probe OBJECT probe.c)
+target_include_directories(dos32_probe PRIVATE "${libc}/include")
 target_link_libraries(dos32_probe PRIVATE dos32_flags)
 
 set(elf "${CMAKE_CURRENT_BINARY_DIR}/native.elf")
