@@ -19,19 +19,37 @@
 #include "llvm/Config/llvm-config.h" // for LLVM_ON_UNIX
 #include "llvm/Support/Compiler.h"
 #include <optional>
+#include <version>
 
-#if defined(_MSC_VER)
+// LLVM_ENABLE_THREADS controls whether LLVM uses threads, while this macro
+// records whether the C++ standard library exposes its threading facilities.
+// These differ for builds such as LLVM_ENABLE_THREADS=OFF on Linux, where
+// std::mutex remains available, and cross builds using a no-threads libc++.
+#if defined(_LIBCPP_VERSION)
+#if defined(_LIBCPP_HAS_THREADS) && _LIBCPP_HAS_THREADS
+#define LLVM_SUPPORTS_STD_THREADS 1
+#else
+#define LLVM_SUPPORTS_STD_THREADS 0
+#endif
+#elif defined(_MSC_VER) ||                                                 \
+    (defined(__STDCPP_THREADS__) && __STDCPP_THREADS__)
+#define LLVM_SUPPORTS_STD_THREADS 1
+#else
+#define LLVM_SUPPORTS_STD_THREADS 0
+#endif
+
+#if LLVM_SUPPORTS_STD_THREADS && defined(_MSC_VER)
 // MSVC's call_once implementation worked since VS 2015, which is the minimum
 // supported version as of this writing.
 #define LLVM_THREADING_USE_STD_CALL_ONCE 1
-#elif defined(LLVM_ON_UNIX) &&                                                 \
+#elif LLVM_SUPPORTS_STD_THREADS && defined(LLVM_ON_UNIX) &&                   \
     (defined(_LIBCPP_VERSION) ||                                               \
      !(defined(__NetBSD__) || defined(__OpenBSD__) || defined(__powerpc__)))
 // std::call_once from libc++ is used on all Unix platforms. Other
 // implementations like libstdc++ are known to have problems on NetBSD,
 // OpenBSD and PowerPC.
 #define LLVM_THREADING_USE_STD_CALL_ONCE 1
-#elif defined(LLVM_ON_UNIX) &&                                                 \
+#elif LLVM_SUPPORTS_STD_THREADS && defined(LLVM_ON_UNIX) &&                   \
     (defined(__powerpc__) && defined(__LITTLE_ENDIAN__))
 #define LLVM_THREADING_USE_STD_CALL_ONCE 1
 #else

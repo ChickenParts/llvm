@@ -17,10 +17,12 @@
 #include "llvm/Support/Threading.h"
 
 #include <algorithm>
+#if LLVM_ENABLE_THREADS && LLVM_SUPPORTS_STD_THREADS
 #include <atomic>
 #include <condition_variable>
-#include <functional>
 #include <mutex>
+#endif
+#include <functional>
 
 namespace llvm {
 
@@ -31,7 +33,7 @@ namespace parallel {
 // initialized before the first use of parallel routines.
 LLVM_ABI extern ThreadPoolStrategy strategy;
 
-#if LLVM_ENABLE_THREADS
+#if LLVM_ENABLE_THREADS && LLVM_SUPPORTS_STD_THREADS
 LLVM_ABI size_t getThreadCount();
 #else
 inline size_t getThreadCount() { return 1; }
@@ -39,30 +41,61 @@ inline size_t getThreadCount() { return 1; }
 
 namespace detail {
 class Latch {
+#if LLVM_ENABLE_THREADS && LLVM_SUPPORTS_STD_THREADS
   std::atomic<uint32_t> Count;
   mutable std::mutex Mutex;
   mutable std::condition_variable Cond;
+#else
+  uint32_t Count;
+#endif
 
 public:
   explicit Latch(uint32_t Count = 0) : Count(Count) {}
-  ~Latch() { assert(Count.load(std::memory_order_relaxed) == 0); }
+  ~Latch() {
+#if LLVM_ENABLE_THREADS && LLVM_SUPPORTS_STD_THREADS
+    assert(Count.load(std::memory_order_relaxed) == 0);
+#else
+    assert(Count == 0);
+#endif
+  }
 
-  void inc() { Count.fetch_add(1, std::memory_order_relaxed); }
+  void inc() {
+#if LLVM_ENABLE_THREADS && LLVM_SUPPORTS_STD_THREADS
+    Count.fetch_add(1, std::memory_order_relaxed);
+#else
+    ++Count;
+#endif
+  }
 
   // dec() must hold Mutex so that sync() cannot observe Count==0 and
   // destroy the Latch while dec() is still running.
   void dec() {
+#if LLVM_ENABLE_THREADS && LLVM_SUPPORTS_STD_THREADS
     std::lock_guard<std::mutex> lock(Mutex);
     // fetch_sub returns the previous value; == 1 means Count is now 0.
     if (Count.fetch_sub(1, std::memory_order_acq_rel) == 1)
       Cond.notify_all();
+#else
+    assert(Count > 0);
+    --Count;
+#endif
   }
 
-  uint32_t getCount() const { return Count.load(std::memory_order_acquire); }
+  uint32_t getCount() const {
+#if LLVM_ENABLE_THREADS && LLVM_SUPPORTS_STD_THREADS
+    return Count.load(std::memory_order_acquire);
+#else
+    return Count;
+#endif
+  }
 
   void sync() const {
+#if LLVM_ENABLE_THREADS && LLVM_SUPPORTS_STD_THREADS
     std::unique_lock<std::mutex> lock(Mutex);
     Cond.wait(lock, [&] { return Count.load(std::memory_order_relaxed) == 0; });
+#else
+    assert(Count == 0);
+#endif
   }
 };
 } // namespace detail
@@ -83,7 +116,7 @@ public:
 
 namespace detail {
 
-#if LLVM_ENABLE_THREADS
+#if LLVM_ENABLE_THREADS && LLVM_SUPPORTS_STD_THREADS
 const ptrdiff_t MinParallelSize = 1024;
 
 /// Inclusive median.
@@ -193,7 +226,7 @@ template <class RandomAccessIterator,
               typename std::iterator_traits<RandomAccessIterator>::value_type>>
 void parallelSort(RandomAccessIterator Start, RandomAccessIterator End,
                   const Comparator &Comp = Comparator()) {
-#if LLVM_ENABLE_THREADS
+#if LLVM_ENABLE_THREADS && LLVM_SUPPORTS_STD_THREADS
   if (parallel::strategy.ThreadsRequested != 1) {
     parallel::detail::parallel_sort(Start, End, Comp);
     return;
@@ -215,7 +248,7 @@ template <class IterTy, class ResultTy, class ReduceFuncTy,
 ResultTy parallelTransformReduce(IterTy Begin, IterTy End, ResultTy Init,
                                  ReduceFuncTy Reduce,
                                  TransformFuncTy Transform) {
-#if LLVM_ENABLE_THREADS
+#if LLVM_ENABLE_THREADS && LLVM_SUPPORTS_STD_THREADS
   if (parallel::strategy.ThreadsRequested != 1) {
     return parallel::detail::parallel_transform_reduce(Begin, End, Init, Reduce,
                                                        Transform);

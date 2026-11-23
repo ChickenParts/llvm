@@ -16,7 +16,9 @@
 #include "llvm/Config/llvm-config.h"
 
 #include "llvm/ADT/ScopeExit.h"
+#if LLVM_ENABLE_THREADS && LLVM_SUPPORTS_STD_THREADS
 #include "llvm/Support/ExponentialBackoff.h"
+#endif
 #include "llvm/Support/FormatVariadic.h"
 #include "llvm/Support/Threading.h"
 #include "llvm/Support/raw_ostream.h"
@@ -33,7 +35,7 @@ ThreadPoolInterface::~ThreadPoolInterface() = default;
 // queue, and functions called to work only on tasks from one group take that
 // pointer.
 
-#if LLVM_ENABLE_THREADS
+#if LLVM_ENABLE_THREADS && LLVM_SUPPORTS_STD_THREADS
 
 StdThreadPool::StdThreadPool(ThreadPoolStrategy S)
     : Strategy(S), MaxThreadCount(S.compute_thread_count()) {

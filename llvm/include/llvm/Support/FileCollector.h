@@ -12,8 +12,11 @@
 #include "llvm/ADT/StringMap.h"
 #include "llvm/ADT/StringSet.h"
 #include "llvm/Support/Compiler.h"
+#include "llvm/Support/Mutex.h"
 #include "llvm/Support/VirtualFileSystem.h"
+#if LLVM_SUPPORTS_STD_THREADS
 #include <mutex>
+#endif
 #include <string>
 
 namespace llvm {
@@ -29,6 +32,14 @@ public:
   void addDirectory(const Twine &Dir);
 
 protected:
+#if LLVM_SUPPORTS_STD_THREADS
+  using MutexTy = std::mutex;
+  using ScopedLockTy = std::lock_guard<MutexTy>;
+#else
+  using MutexTy = sys::Mutex;
+  using ScopedLockTy = sys::ScopedLock;
+#endif
+
   bool markAsSeen(StringRef Path) {
     if (Path.empty())
       return false;
@@ -43,7 +54,7 @@ protected:
                    std::error_code &EC) = 0;
 
   /// Synchronizes access to internal data structures.
-  std::mutex Mutex;
+  MutexTy Mutex;
 
   /// Tracks already seen files so they can be skipped.
   StringSet<> Seen;

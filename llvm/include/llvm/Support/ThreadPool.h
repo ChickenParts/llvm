@@ -22,15 +22,135 @@
 #include "llvm/Support/Threading.h"
 #include "llvm/Support/thread.h"
 
+#if LLVM_SUPPORTS_STD_THREADS
 #include <future>
+#else
+#include <exception>
+#include <memory>
+#include <optional>
+#include <type_traits>
+#endif
 
+#if LLVM_ENABLE_THREADS && LLVM_SUPPORTS_STD_THREADS
 #include <condition_variable>
+#endif
 #include <deque>
 #include <functional>
+#if LLVM_ENABLE_THREADS && LLVM_SUPPORTS_STD_THREADS
 #include <mutex>
+#endif
 #include <utility>
 
 namespace llvm {
+
+namespace detail {
+
+#if LLVM_SUPPORTS_STD_THREADS
+template <typename T> using ThreadPoolFuture = std::shared_future<T>;
+#else
+/// A deferred future for single-threaded builds whose standard library does
+/// not provide the future facilities. Calling wait() or get() runs the task;
+/// the executor's queued completion task can also run it later.
+template <typename T> class ThreadPoolFuture {
+  static_assert(!std::is_void_v<T>);
+  using ValueTy =
+      std::conditional_t<std::is_reference_v<T>,
+                         std::reference_wrapper<std::remove_reference_t<T>>, T>;
+
+  struct State {
+    llvm::unique_function<T()> Task;
+    std::optional<ValueTy> Value;
+    bool Ready = false;
+    std::exception_ptr Exception;
+
+    explicit State(llvm::unique_function<T()> Task) : Task(std::move(Task)) {}
+
+    void wait() {
+      if (Ready)
+        return;
+      auto RunTask = std::move(Task);
+#if defined(__cpp_exceptions) || defined(_CPPUNWIND)
+      try {
+#endif
+        if constexpr (std::is_reference_v<T>) {
+          Value.emplace(std::ref(RunTask()));
+        } else {
+          Value.emplace(RunTask());
+        }
+#if defined(__cpp_exceptions) || defined(_CPPUNWIND)
+      } catch (...) {
+        Exception = std::current_exception();
+      }
+#endif
+      Ready = true;
+    }
+  };
+
+  std::shared_ptr<State> S;
+
+public:
+  explicit ThreadPoolFuture(llvm::unique_function<T()> Task)
+      : S(std::make_shared<State>(std::move(Task))) {}
+
+  void wait() const { S->wait(); }
+
+  decltype(auto) get() const {
+    wait();
+#if defined(__cpp_exceptions) || defined(_CPPUNWIND)
+    if (S->Exception)
+      std::rethrow_exception(S->Exception);
+#endif
+    if constexpr (std::is_reference_v<T>)
+      return S->Value->get();
+    else
+      return static_cast<const T &>(*S->Value);
+  }
+};
+
+template <> class ThreadPoolFuture<void> {
+  struct State {
+    llvm::unique_function<void()> Task;
+    bool Ready = false;
+    std::exception_ptr Exception;
+
+    explicit State(llvm::unique_function<void()> Task)
+        : Task(std::move(Task)) {}
+
+    void wait() {
+      if (Ready)
+        return;
+      auto RunTask = std::move(Task);
+#if defined(__cpp_exceptions) || defined(_CPPUNWIND)
+      try {
+#endif
+        RunTask();
+#if defined(__cpp_exceptions) || defined(_CPPUNWIND)
+      } catch (...) {
+        Exception = std::current_exception();
+      }
+#endif
+      Ready = true;
+    }
+  };
+
+  std::shared_ptr<State> S;
+
+public:
+  explicit ThreadPoolFuture(llvm::unique_function<void()> Task)
+      : S(std::make_shared<State>(std::move(Task))) {}
+
+  void wait() const { S->wait(); }
+  void get() const {
+    wait();
+#if defined(__cpp_exceptions) || defined(_CPPUNWIND)
+    if (S->Exception)
+      std::rethrow_exception(S->Exception);
+#endif
+  }
+};
+#endif
+
+} // namespace detail
 
 class ThreadPoolTaskGroup;
 
@@ -94,14 +214,14 @@ public:
   /// Asynchronous submission of a task to the pool. The returned future can be
   /// used to wait for the task to finish and is *non-blocking* on destruction.
   template <typename Func>
-  auto async(Func &&F) -> std::shared_future<decltype(F())> {
+  auto async(Func &&F) -> detail::ThreadPoolFuture<decltype(F())> {
     return asyncImpl(
         llvm::unique_function<decltype(F())()>(std::forward<Func>(F)), nullptr);
   }
 
   template <typename Func>
   auto async(ThreadPoolTaskGroup &Group, Func &&F)
-      -> std::shared_future<decltype(F())> {
+      -> detail::ThreadPoolFuture<decltype(F())> {
     return asyncImpl(
         llvm::unique_function<decltype(F())()>(std::forward<Func>(F)), &Group);
   }
@@ -110,15 +230,20 @@ private:
   /// Asynchronous submission of a task to the pool. The returned future can be
   /// used to wait for the task to finish and is *non-blocking* on destruction.
   template <typename ResTy>
-  std::shared_future<ResTy> asyncImpl(llvm::unique_function<ResTy()> Task,
-                                      ThreadPoolTaskGroup *Group) {
+  detail::ThreadPoolFuture<ResTy> asyncImpl(llvm::unique_function<ResTy()> Task,
+                                            ThreadPoolTaskGroup *Group) {
+#if LLVM_SUPPORTS_STD_THREADS
     auto Future = std::async(std::launch::deferred, std::move(Task)).share();
     asyncEnqueue([Future]() { Future.wait(); }, Group);
+#else
+    detail::ThreadPoolFuture<ResTy> Future(std::move(Task));
+    asyncEnqueue([Future]() { Future.wait(); }, Group);
+#endif
     return Future;
   }
 };
 
-#if LLVM_ENABLE_THREADS
+#if LLVM_ENABLE_THREADS && LLVM_SUPPORTS_STD_THREADS
 /// A ThreadPool implementation using std::threads.
 ///
 /// The pool keeps a vector of threads alive, waiting on a condition variable
@@ -256,7 +381,7 @@ private:
       Tasks;
 };
 
-#if LLVM_ENABLE_THREADS
+#if LLVM_ENABLE_THREADS && LLVM_SUPPORTS_STD_THREADS
 using DefaultThreadPool = StdThreadPool;
 #else
 using DefaultThreadPool = SingleThreadExecutor;

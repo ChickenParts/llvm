@@ -14,19 +14,24 @@
 #include "llvm/Config/config.h"
 #include "llvm/Support/Threading.h"
 #include <cassert>
+#if LLVM_SUPPORTS_STD_THREADS
 #include <mutex>
+#endif
 using namespace llvm;
 
 static const ManagedStaticBase *StaticList = nullptr;
 
+#if LLVM_SUPPORTS_STD_THREADS
 static std::recursive_mutex *getManagedStaticMutex() {
   static std::recursive_mutex m;
   return &m;
 }
+#endif
 
 void ManagedStaticBase::RegisterManagedStatic(void *(*Creator)(),
                                               void (*Deleter)(void*)) const {
   assert(Creator);
+#if LLVM_SUPPORTS_STD_THREADS
   if (llvm_is_multithreaded()) {
     std::lock_guard<std::recursive_mutex> Lock(*getManagedStaticMutex());
 
@@ -40,7 +45,10 @@ void ManagedStaticBase::RegisterManagedStatic(void *(*Creator)(),
       Next = StaticList;
       StaticList = this;
     }
-  } else {
+    return;
+  }
+#endif
+  {
     assert(!Ptr && !DeleterFn && !Next &&
            "Partially initialized ManagedStatic!?");
     Ptr = Creator();

@@ -11,9 +11,12 @@
 
 #include "llvm/Support/Allocator.h"
 #include "llvm/Support/Compiler.h"
+#include "llvm/Support/Mutex.h"
 #include "llvm/Support/raw_ostream.h"
 #include <memory>
+#if LLVM_SUPPORTS_STD_THREADS
 #include <mutex>
+#endif
 #include <vector>
 
 namespace llvm {
@@ -33,9 +36,17 @@ LLVM_ABI unsigned claimPerThreadAllocatorId();
 template <typename AllocatorTy>
 class PerThreadAllocator
     : public AllocatorBase<PerThreadAllocator<AllocatorTy>> {
+#if LLVM_SUPPORTS_STD_THREADS
+  using MutexTy = std::mutex;
+  using ScopedLockTy = std::lock_guard<MutexTy>;
+#else
+  using MutexTy = sys::Mutex;
+  using ScopedLockTy = sys::ScopedLock;
+#endif
+
   // Heap-allocated so that the class stays movable while holding a mutex.
   struct State {
-    std::mutex Mutex;
+    MutexTy Mutex;
     std::vector<std::unique_ptr<AllocatorTy>> Allocators;
   };
 
@@ -81,7 +92,7 @@ public:
       // different threads' bump pointers do not share a cache line.
       auto New = std::make_unique<AllocatorTy>();
       A = New.get();
-      std::lock_guard<std::mutex> Lock(S->Mutex);
+      ScopedLockTy Lock(S->Mutex);
       S->Allocators.push_back(std::move(New));
     }
     return *A;
@@ -89,7 +100,7 @@ public:
 
   /// Return the number of sub-allocators, i.e. threads that have allocated.
   size_t getNumberOfAllocators() const {
-    std::lock_guard<std::mutex> Lock(S->Mutex);
+    ScopedLockTy Lock(S->Mutex);
     return S->Allocators.size();
   }
   /// @}

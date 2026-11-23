@@ -9,24 +9,28 @@
 #include "llvm/Support/Parallel.h"
 #include "llvm/ADT/ScopeExit.h"
 #include "llvm/Config/llvm-config.h"
+#if LLVM_ENABLE_THREADS && LLVM_SUPPORTS_STD_THREADS
 #include "llvm/Support/ExponentialBackoff.h"
+#endif
 #include "llvm/Support/Jobserver.h"
 #include "llvm/Support/ManagedStatic.h"
 #include "llvm/Support/Threading.h"
 
+#include <memory>
+#include <vector>
+#if LLVM_ENABLE_THREADS && LLVM_SUPPORTS_STD_THREADS
 #include <atomic>
 #include <future>
-#include <memory>
 #include <mutex>
 #include <thread>
-#include <vector>
+#endif
 
 using namespace llvm;
 using namespace llvm::parallel;
 
 llvm::ThreadPoolStrategy parallel::strategy;
 
-#if LLVM_ENABLE_THREADS
+#if LLVM_ENABLE_THREADS && LLVM_SUPPORTS_STD_THREADS
 
 static thread_local unsigned threadIndex = UINT_MAX;
 
@@ -223,7 +227,7 @@ size_t parallel::getThreadCount() {
 
 TaskGroup::TaskGroup()
     : Parallel(
-#if LLVM_ENABLE_THREADS
+#if LLVM_ENABLE_THREADS && LLVM_SUPPORTS_STD_THREADS
           strategy.ThreadsRequested != 1
 #else
           false
@@ -232,7 +236,7 @@ TaskGroup::TaskGroup()
 }
 
 TaskGroup::~TaskGroup() {
-#if LLVM_ENABLE_THREADS
+#if LLVM_ENABLE_THREADS && LLVM_SUPPORTS_STD_THREADS
   // In a nested TaskGroup (threadIndex != -1u), actively help drain the queue.
   bool IsNested = threadIndex != UINT_MAX;
   if (Parallel && IsNested)
@@ -242,7 +246,7 @@ TaskGroup::~TaskGroup() {
 }
 
 void TaskGroup::spawn(std::function<void()> F) {
-#if LLVM_ENABLE_THREADS
+#if LLVM_ENABLE_THREADS && LLVM_SUPPORTS_STD_THREADS
   if (Parallel) {
     L.inc();
     getDefaultExecutor()->add(std::move(F), L);
@@ -254,7 +258,7 @@ void TaskGroup::spawn(std::function<void()> F) {
 
 void llvm::parallelFor(size_t Begin, size_t End,
                        function_ref<void(size_t)> Fn) {
-#if LLVM_ENABLE_THREADS
+#if LLVM_ENABLE_THREADS && LLVM_SUPPORTS_STD_THREADS
   if (strategy.ThreadsRequested != 1) {
     size_t NumItems = End - Begin;
     if (NumItems == 0)
