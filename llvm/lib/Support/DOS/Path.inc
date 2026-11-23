@@ -482,6 +482,25 @@ file_t getStdinHandle() { return 0; }
 file_t getStdoutHandle() { return 1; }
 file_t getStderrHandle() { return 2; }
 
+Expected<size_t> readNativeFile(file_t FD, MutableArrayRef<char> Buffer) {
+  sandbox::violationIfEnabled();
+  size_t Size = std::min<size_t>(Buffer.size(), INT32_MAX);
+  ssize_t NumRead = ::read(FD, Buffer.data(), Size);
+  if (NumRead < 0)
+    return errorCodeToError(errnoAsErrorCode());
+  return NumRead;
+}
+
+Expected<size_t> readNativeFileSlice(file_t FD, MutableArrayRef<char> Buffer,
+                                     uint64_t Offset) {
+  sandbox::violationIfEnabled();
+  if (Offset > INT32_MAX)
+    return errorCodeToError(make_error_code(errc::file_too_large));
+  if (::lseek(FD, static_cast<off_t>(Offset), SEEK_SET) < 0)
+    return errorCodeToError(errnoAsErrorCode());
+  return readNativeFile(FD, Buffer);
+}
+
 std::error_code tryLockFile(int, std::chrono::milliseconds, LockKind) {
   return make_error_code(errc::function_not_supported);
 }

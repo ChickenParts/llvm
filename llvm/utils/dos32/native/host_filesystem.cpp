@@ -54,6 +54,21 @@ int main() {
   if (::read(FD, Readback, sizeof(Payload) - 1) != sizeof(Payload) - 1 ||
       std::memcmp(Readback, Payload, sizeof(Payload) - 1) != 0)
     return fail(7, "readback");
+  auto AtEOF = fs::readNativeFile(FD, Readback);
+  if (!AtEOF) {
+    llvm::consumeError(AtEOF.takeError());
+    return fail(43, "native-read-eof-error");
+  }
+  if (*AtEOF != 0)
+    return fail(43, "native-read-eof");
+  auto Slice = fs::readNativeFileSlice(FD, Readback, 4);
+  if (!Slice) {
+    llvm::consumeError(Slice.takeError());
+    return fail(44, "native-read-slice-error");
+  }
+  if (*Slice != sizeof(Payload) - 5 ||
+      std::memcmp(Readback, Payload + 4, *Slice) != 0)
+    return fail(44, "native-read-slice");
   if (::close(FD) != 0)
     return fail(8, "close-write");
 
