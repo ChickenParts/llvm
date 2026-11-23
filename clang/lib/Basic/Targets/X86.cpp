@@ -535,6 +535,9 @@ void X86TargetInfo::getTargetDefines(const LangOptions &Opts,
     }
   } else {
     DefineStd(Builder, "i386", Opts);
+    if (getTriple().getArch() == llvm::Triple::x86 &&
+        getTriple().getOS() == llvm::Triple::MSDOS)
+      DefineStd(Builder, "MSDOS", Opts);
   }
 
   if (getTriple().isLFI()) {

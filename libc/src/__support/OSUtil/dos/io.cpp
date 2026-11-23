@@ -13,6 +13,8 @@
 #include "src/stdio/remove.h"
 #include "src/time/time_utils.h"
 #include "src/unistd/close.h"
+#include "src/unistd/getcwd.h"
+#include "src/unistd/isatty.h"
 #include "src/unistd/lseek.h"
 #include "src/unistd/read.h"
 #include "src/unistd/write.h"
@@ -247,6 +249,66 @@ LLVM_LIBC_FUNCTION(int, close, (int fd)) {
   registers.ebx = fd;
   const int result = callDOS(registers);
   return result < 0 ? fail(-result) : 0;
+}
+
+LLVM_LIBC_FUNCTION(int, isatty, (int fd)) {
+  if (!validHandle(fd)) {
+    fail(EBADF);
+    return 0;
+  }
+  RealModeRegisters info{};
+  info.eax = 0x4400;
+  info.ebx = fd;
+  const int result = callDOS(info);
+  if (result < 0) {
+    fail(-result);
+    return 0;
+  }
+  // Character devices with the console input or output attributes.
+  if ((info.edx & 0x80) && (info.edx & 3))
+    return 1;
+  fail(ENOTTY);
+  return 0;
+}
+
+LLVM_LIBC_FUNCTION(char *, getcwd, (char *buffer, size_t size)) {
+  if (!buffer || size == 0) {
+    fail(EINVAL);
+    return nullptr;
+  }
+
+  RealModeRegisters drive{};
+  drive.eax = 0x1900;
+  const int result = callDOS(drive);
+  if (result < 0) {
+    fail(-result);
+    return nullptr;
+  }
+  RealModeRegisters directory{};
+  directory.eax = 0x4700;
+  directory.ds = __llvm_libc_dos_transfer_segment;
+  const int status = callDOS(directory);
+  if (status < 0) {
+    fail(-status);
+    return nullptr;
+  }
+
+  // DOS returns at most 63 characters without a drive or leading separator.
+  char path[64];
+  copyFromTransfer(path, sizeof(path));
+  size_t length = 0;
+  while (length < sizeof(path) && path[length])
+    ++length;
+  if (length == sizeof(path) || size < length + 4) {
+    fail(ERANGE);
+    return nullptr;
+  }
+  buffer[0] = 'A' + (result & 0xff);
+  buffer[1] = ':';
+  buffer[2] = '\\';
+  for (size_t i = 0; i <= length; ++i)
+    buffer[i + 3] = path[i];
+  return buffer;
 }
 
 LLVM_LIBC_FUNCTION(int, remove, (const char *path)) {

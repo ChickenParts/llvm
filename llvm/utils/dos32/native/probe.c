@@ -4,19 +4,12 @@
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <unistd.h>
 
 #include "llvm-libc-macros/dos/fcntl-macros.h"
-#include "llvm-libc-macros/file-seek-macros.h"
-#include "llvm-libc-types/off_t.h"
-#include "llvm-libc-types/ssize_t.h"
 
-extern char **environ;
 extern int __llvm_libc_dos_exec_wait(const char *, const char *);
 extern int open(const char *, int, ...);
-extern ssize_t read(int, void *, size_t);
-extern ssize_t write(int, const void *, size_t);
-extern off_t lseek(int, off_t, int);
-extern int close(int);
 
 enum {
   PADDING_SIZE = 0x100000 + 17,
@@ -96,6 +89,8 @@ static int check_file(void) {
   if (file < 0 || lseek(file, -37, SEEK_END) != 8192 ||
       lseek(file, -8192, SEEK_CUR) != 0 || lseek(file, 0, SEEK_SET) != 0)
     return 13;
+  if (isatty(file) != 0 || errno != ENOTTY)
+    return 25;
   for (size_t i = 0; i < FILE_SIZE; ++i)
     buffer[i] = 0;
   if (read(file, buffer, FILE_SIZE) != FILE_SIZE ||
@@ -126,6 +121,10 @@ int main(int argc, char **argv, char **envp) {
   int startup = check_startup(argc, argv, envp);
   if (startup)
     return startup;
+  char directory[4];
+  if (!getcwd(directory, sizeof(directory)) || !equal(directory, "A:\\") ||
+      getcwd(directory, 3) != NULL || errno != ERANGE)
+    return 24;
   const char *mode = getenv("LLVM_DOS_TEST");
   if (!mode || !equal(mode, argc == 1 ? "EMPTY" : "QUOTED"))
     return 23;

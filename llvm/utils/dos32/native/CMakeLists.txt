@@ -22,6 +22,9 @@ set(sdk_headers "${CMAKE_CURRENT_BINARY_DIR}/include")
 function(add_dos32_header name)
   set(output "${sdk_headers}/${name}.h")
   set(spec "${libc}/include/${name}.yaml")
+  if(EXISTS "${libc}/include/dos/${name}.yaml")
+    set(spec "${libc}/include/dos/${name}.yaml")
+  endif()
   set(entrypoints ${ARGN})
   list(TRANSFORM entrypoints PREPEND "--entry-point=")
   add_custom_command(OUTPUT "${output}"
@@ -32,7 +35,8 @@ function(add_dos32_header name)
     DEPENDS "${spec}" "${hdrgen}/main.py" ${hdrgen_sources}
     DEPFILE "${output}.d"
     VERBATIM)
-  install(FILES "${output}" DESTINATION lib/dos32/include)
+  get_filename_component(subdirectory "${name}" DIRECTORY)
+  install(FILES "${output}" DESTINATION "lib/dos32/include/${subdirectory}")
   set(public_headers ${public_headers} "${output}" PARENT_SCOPE)
 endfunction()
 
@@ -51,7 +55,9 @@ set(dos32_stdio_functions feof ferror fflush fgetc fprintf fputc fputs fread
                           vfprintf vprintf)
 add_dos32_header(assert __assert_fail)
 add_dos32_header(ctype ${dos32_ctype_functions})
+add_dos32_header(endian)
 add_dos32_header(errno)
+add_dos32_header(fcntl open)
 add_dos32_header(fenv ${dos32_fenv_functions})
 add_dos32_header(inttypes imaxabs imaxdiv strtoimax strtoumax)
 add_dos32_header(math fabs fabsf fabsl)
@@ -61,7 +67,9 @@ add_dos32_header(stdlib _Exit abort abs aligned_alloc atexit calloc div exit
                         strtof strtol strtold strtoll strtoul strtoull)
 add_dos32_header(string ${dos32_string_functions})
 add_dos32_header(strings bcmp)
+add_dos32_header(sys/types)
 add_dos32_header(time gmtime gmtime_r timespec_get)
+add_dos32_header(unistd close getcwd getopt isatty lseek read write)
 add_custom_target(dos32_headers ALL DEPENDS ${public_headers})
 include(DOS32Runtimes.cmake)
 
@@ -123,6 +131,7 @@ add_library(dos32_runtime STATIC
   "${libc}/src/time/time_utils.cpp"
   "${libc}/src/time/baremetal/timespec_get.cpp"
   "${libc}/src/unistd/environ.cpp"
+  "${libc}/src/unistd/getopt.cpp"
   "${libc}/startup/baremetal/fini.cpp"
   "${libc}/startup/baremetal/init.cpp"
   "${libc}/startup/dos/start.cpp"

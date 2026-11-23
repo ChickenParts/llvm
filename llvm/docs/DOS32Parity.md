@@ -112,8 +112,19 @@ zone database. The C clock interprets the DOS wall clock as UTC.
 
 The guest probe allocates a `std::string`, throws from a second object file,
 checks the intervening destructor, and returns status 37. The MZ payload
-retains the static unwind tables and exception data. DOS-hosted Clang also
-requires LLVM Support backends for filesystem, process, memory, and signals.
+retains the static unwind tables and exception data.
+
+## DOS-hosted compiler bring-up
+
+The native target defines `__MSDOS__`. Its SDK supplies `<endian.h>`,
+`<sys/types.h>`, and the implemented descriptor and working-directory
+functions through `<fcntl.h>` and `<unistd.h>`. LLVM uses DOS drive-letter
+and backslash rules for native paths.
+
+An X86-only Clang and LLD cross-build configures with native Linux TableGen
+tools and the DOS32 SDK. The LLVM Support compile then reaches the missing
+DOS file-status representation in `FileSystem.h`. DOS-hosted Clang also
+requires the filesystem, process, memory, and signals backends.
 
 ## Reference checkpoint
 

@@ -1,12 +1,16 @@
 // SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 
 #include <assert.h>
+#include <endian.h>
+#include <errno.h>
 #include <fenv.h>
+#include <fcntl.h>
 #include <inttypes.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
+#include <unistd.h>
 
 int main(void) {
   char formatted[32];
@@ -25,5 +29,7 @@ int main(void) {
   assert(timespec_get(&now, TIME_UTC) == TIME_UTC);
   assert(now.tv_nsec >= 0 && now.tv_nsec < 1000000000);
   assert(now.tv_sec > 0);
+  assert(BYTE_ORDER == LITTLE_ENDIAN && htobe32(0x11223344U) == 0x44332211U);
+  assert(open("NOSUCH.BIN", O_RDONLY) == -1 && errno == ENOENT);
   return puts("DOS32 libc support OK") < 0;
 }

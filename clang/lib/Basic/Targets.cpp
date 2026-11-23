@@ -125,7 +125,6 @@ public:
   void getTargetDefines(const LangOptions &Opts,
                         MacroBuilder &Builder) const override {
     X86_32TargetInfo::getTargetDefines(Opts, Builder);
-    DefineStd(Builder, "MSDOS", Opts);
     DefineStd(Builder, "GO32", Opts);
     Builder.defineMacro("__DJGPP__", "2");
     Builder.defineMacro("__DJGPP", "2");

@@ -1,4 +1,5 @@
 // RUN: split-file %s %t
+// RUN: %clang --target=i386-pc-msdos -E -dM %t/hello.c | FileCheck %s --check-prefix=MACROS --implicit-check-not=__DJGPP__ --implicit-check-not=__GO32__
 // RUN: %clang --target=i386-pc-msdos -resource-dir %t/resource -### %t/hello.c -o HELLO.EXE 2>&1 | FileCheck %s --check-prefix=NATIVE --implicit-check-not=elf_ia16 --implicit-check-not=djgpp --implicit-check-not=libgcc --implicit-check-not=-ffreestanding --implicit-check-not=/usr/include --implicit-check-not=/usr/local/include
 // RUN: %clang --target=i386-pc-msdos -resource-dir %t/resource -### -r %t/hello.c -o combined.o 2>&1 | FileCheck %s --check-prefix=RELOC --implicit-check-not=loader.o --implicit-check-not=crt0.o --implicit-check-not=libdos32_runtime.a
 // RUN: %clang --target=i386-pc-msdos -resource-dir %t/resource -### -nostdlib %t/hello.c -o NOCRT.EXE 2>&1 | FileCheck %s --check-prefix=NOCRT --implicit-check-not=crt0.o --implicit-check-not=libdos32_runtime.a
@@ -6,6 +7,7 @@
 // RUN: not %clang --target=i386-pc-msdos -resource-dir %t/missing -### %t/hello.c 2>&1 | FileCheck %s --check-prefix=MISSING
 // RUN: not %clang --target=i386-pc-msdos -resource-dir %t/resource -### -shared %t/hello.c 2>&1 | FileCheck %s --check-prefix=SHARED
 
+// MACROS: #define __MSDOS__ 1
 // NATIVE: "-triple" "i386-pc-msdos"
 // NATIVE-SAME: "-nostdsysteminc"
 // NATIVE-SAME: "-target-cpu" "i386"
@@ -19,6 +21,7 @@
 // CXX: "-internal-isystem" "{{[^"]*}}dos32{{[/\\]}}include{{[/\\]}}c++{{[/\\]}}v1"
 // CXX: "{{[^"]*}}ld.lld{{(\.exe)?}}"
 // CXX-SAME: "{{[^"]*}}libc++.a" "{{[^"]*}}libc++abi.a" "{{[^"]*}}libunwind.a" "{{[^"]*}}libdos32_runtime.a"
+// CXX-SAME: "{{[^"]*}}libclang_rt.builtins-i386.a"
 // MISSING: error: no such file or directory: '{{.*}}dos32.ld'
 // MISSING: error: no such file or directory: '{{.*}}loader.o'
 // MISSING: error: no such file or directory: '{{.*}}crt0.o'

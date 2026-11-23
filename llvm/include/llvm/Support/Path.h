@@ -39,7 +39,8 @@ constexpr bool is_style_posix(Style S) {
     return true;
   if (S != Style::native)
     return false;
-#if defined(_WIN32)
+#if defined(_WIN32) || (defined(__MSDOS__) && defined(__i386__) &&              \
+                        !defined(__DJGPP__) && !defined(__ia16__))
   return false;
 #else
   return true;
