@@ -350,4 +350,9 @@ rm_stack_top:
   .balign 16
 overlay:
 
+.section .dos32.header,"a",@progbits
+.long DOS32_PAYLOAD_MAGIC
+.long _start
+.long __dos32_stack_top
+
 .section .note.GNU-stack,"",@progbits

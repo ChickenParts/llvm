@@ -33,6 +33,8 @@ SECTIONS {
   }
   .data : AT(__dos32_prefix_size + ADDR(.data)) {
     *(.data .data.* .got .got.plt)
+    /* Materialize the final alignment padding even in a no-CRT link. */
+    BYTE(0)
   }
   __dos32_payload_size = ADDR(.data) + SIZEOF(.data);
   .bss : { *(.bss .bss.* COMMON) }
