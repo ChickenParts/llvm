@@ -13,10 +13,13 @@
 #define LLVM_EXPONENTIALBACKOFF_H
 
 #include "llvm/ADT/STLExtras.h"
+#include "llvm/Config/llvm-config.h"
 #include "llvm/Support/Compiler.h"
 #include "llvm/Support/Error.h"
 #include <chrono>
+#if !defined(LLVM_ON_DOS)
 #include <random>
+#endif
 
 namespace llvm {
 
@@ -57,7 +60,9 @@ private:
   duration MinWait;
   duration MaxWait;
   time_point EndTime;
+#if !defined(LLVM_ON_DOS)
   std::random_device RandDev;
+#endif
   int64_t CurrentMultiplier = 1;
 };
 

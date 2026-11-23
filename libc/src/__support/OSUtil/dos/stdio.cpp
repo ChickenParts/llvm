@@ -3,6 +3,7 @@
 #include "io.h"
 
 #include "hdr/errno_macros.h"
+#include "src/__support/File/file.h"
 #include "src/__support/OSUtil/baremetal/io.h"
 #include "src/__support/common.h"
 #include "src/__support/libc_errno.h"
@@ -23,7 +24,7 @@ __llvm_libc_stdio_cookie __llvm_libc_stderr_cookie = {2};
 }
 
 LLVM_LIBC_FUNCTION(int, fileno, (::FILE * stream)) {
-  return reinterpret_cast<__llvm_libc_stdio_cookie *>(stream)->handle;
+  return get_fileno(reinterpret_cast<File *>(stream));
 }
 
 extern "C" ssize_t __llvm_libc_stdio_read(void *cookie, char *buffer,

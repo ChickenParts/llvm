@@ -145,7 +145,11 @@ An X86-only Clang and LLD cross-build configures with the DOS32 SDK and
 Linux TableGen tools. The DOS CMake platform selects `clang.exe` and
 `lld.exe` as executable names. Configure with `ClangDOSHost.cmake`, set
 `LLVM_HOST_TRIPLE=i386-pc-msdos` and `LLVM_TARGETS_TO_BUILD=X86`, and use
-`LLVM_NATIVE_TOOL_DIR` for TableGen. The DOS `Program` backend looks up
+`LLVM_NATIVE_TOOL_DIR` for TableGen. Set `LLVM_ENABLE_THREADS=OFF` and
+`LLVM_INCLUDE_BENCHMARKS=OFF` for the threadless profile. Pass the staged
+SDK's Clang resource directory using `-resource-dir` in both C and C++
+compiler flags. The hosted CMake configuration links its capability probes
+against this SDK. The DOS `Program` backend looks up
 executables, passes arguments to synchronous EXEC, and reports the child
 exit status. The 126-byte DOS command-tail limit triggers Clang's existing
 response-file path for longer external jobs.
@@ -165,6 +169,29 @@ time-zone information, is treated as UTC. The DOS32 build omits Unix-domain
 socket streams and builds the `std::wstring` conversion adapters only when the
 host C++ library provides those types. The compiler's UTF-8, UTF-16, and UTF-32
 conversions remain available.
+
+The SDK builds libc++ streams with the C locale and narrow character support.
+It provides string streams and ordinary `char` filename-based file streams.
+Regular file streams currently pass bytes through, including CRLF pairs.
+Standard output and error retain DOS LF-to-CRLF conversion.
+
+The DOS32 `CLOCK_MONOTONIC` source reads the BIOS Data Area tick counter at
+`0040:006C` and its pending midnight flag at `0040:0070` through a DPMI data
+selector. It does not call INT 1Ah/AH=00, which would consume the flag DOS uses
+to advance its date. The PIT-derived counter advances at about 18.2 Hz, so its
+resolution is about 55 ms. This is suitable for elapsed-time deadlines and
+profiling at DOS scale, not sub-tick measurements.
+
+The BIOS provides only a one-bit midnight indication. Another DOS time service
+can clear it before LLVM samples the counter, and sparse sampling across more
+than one day cannot recover the number of elapsed wraps. When the counter moves
+backward without a pending midnight flag, LLVM reanchors the counter and drops
+that interval rather than treating an arbitrary reset as a full day. A DOS or
+BIOS time adjustment that moves the counter forward is indistinguishable from
+a long gap between samples. The clock therefore remains nondecreasing during
+ordinary runs, but cannot promise accurate elapsed time across those resets or
+long sampling gaps. `CLOCK_REALTIME` remains the separate DOS wall clock and
+continues to be interpreted as UTC by this runtime.
 
 ## Reference checkpoint
 

@@ -53,8 +53,8 @@ function(add_dos32_header name)
 endfunction()
 
 set(dos32_string_functions
-    memchr memcmp memcpy memmove memset strcat strchr strcmp strcoll strcpy
-    strcspn strerror strlen strncat strncmp strncpy strpbrk strrchr strspn
+    memchr memcmp memcpy memmove memset strcat strchr strcmp strcoll strcpy strdup
+    strcspn strerror strlen strnlen strncat strncmp strncpy strpbrk strrchr strspn
     strstr strtok strxfrm)
 set(dos32_fenv_functions
     feclearexcept fegetenv fegetexceptflag fegetround feholdexcept
@@ -62,9 +62,13 @@ set(dos32_fenv_functions
 set(dos32_ctype_functions isalnum isalpha isblank iscntrl isdigit isgraph
                          islower isprint ispunct isspace isupper isxdigit
                          tolower toupper)
-set(dos32_stdio_functions feof ferror fflush fgetc fprintf fputc fputs fread
-                          fwrite getc getchar printf putchar puts ungetc
-                          vfprintf vprintf)
+set(dos32_math_functions
+    acos asin atan atan2 ceil ceilf cos exp fabs fabsf fabsl floor log log10
+    log1p log2 log2f logb modf pow rint round sin sqrt tan)
+set(dos32_stdio_functions fclose feof ferror fflush fgetc fgets fopen fprintf
+                          fputc fputs fread fseek fseeko ftell ftello fwrite
+                          getc getchar printf putc putchar puts ungetc vfprintf
+                          vprintf)
 add_dos32_header(assert __assert_fail)
 add_dos32_header(ctype ${dos32_ctype_functions})
 add_dos32_header(endian)
@@ -72,17 +76,21 @@ add_dos32_header(errno)
 add_dos32_header(fcntl open)
 add_dos32_header(fenv ${dos32_fenv_functions})
 add_dos32_header(inttypes imaxabs imaxdiv strtoimax strtoumax)
-add_dos32_header(math fabs fabsf fabsl)
+add_dos32_header(locale duplocale freelocale localeconv newlocale setlocale
+                        uselocale)
+add_dos32_header(math ${dos32_math_functions})
 add_dos32_header(setjmp longjmp setjmp)
-add_dos32_header(stdio ${dos32_stdio_functions} fileno remove snprintf vsnprintf)
+add_dos32_header(stdio ${dos32_stdio_functions} asprintf fdopen fileno remove
+                        setbuf setvbuf snprintf sscanf vsnprintf)
 add_dos32_header(stdlib _Exit abort abs aligned_alloc atexit calloc div exit
-                        free getenv labs ldiv llabs lldiv malloc qsort realloc
+                        atoi free getenv labs ldiv llabs lldiv malloc qsort realloc
                         strtod strtof strtol strtold strtoll strtoul strtoull)
 add_dos32_header(string ${dos32_string_functions})
 add_dos32_header(strings bcmp)
 add_dos32_header(sys/stat stat fstat lstat)
 add_dos32_header(sys/types)
-add_dos32_header(time gmtime gmtime_r localtime_r strftime timespec_get)
+add_dos32_header(time gmtime gmtime_r localtime localtime_r strftime time
+                       timespec_get)
 add_dos32_header(unistd close getcwd getopt isatty lseek read write)
 add_custom_target(dos32_headers ALL DEPENDS ${public_headers})
 include(DOS32Runtimes.cmake)
@@ -102,6 +110,8 @@ add_library(dos32_runtime STATIC
   "${libc}/src/__support/OSUtil/baremetal/exit.cpp"
   "${libc}/src/__support/OSUtil/baremetal/io.cpp"
   "${libc}/src/__support/StringUtil/error_to_string.cpp"
+  "${libc}/src/__support/File/file.cpp"
+  "${libc}/src/__support/File/dos/file.cpp"
   "${libc}/src/__support/freelist.cpp"
   "${libc}/src/__support/freelist_heap.cpp"
   "${libc}/src/__support/freetrie.cpp"
@@ -111,15 +121,26 @@ add_library(dos32_runtime STATIC
   "${libc}/src/errno/program_invocation_short_name.cpp"
   "${libc}/src/setjmp/x86_64/longjmp.cpp"
   "${libc}/src/setjmp/x86_64/setjmp.cpp"
-  "${libc}/src/stdio/baremetal/file_internal.cpp"
-  "${libc}/src/stdio/baremetal/stderr.cpp"
-  "${libc}/src/stdio/baremetal/stdin.cpp"
-  "${libc}/src/stdio/baremetal/stdout.cpp"
   "${libc}/src/stdio/snprintf.cpp"
+  "${libc}/src/stdio/snprintf_modular.cpp"
+  "${libc}/src/stdio/asprintf.cpp"
+  "${libc}/src/stdio/dos/printf_modular.cpp"
+  "${libc}/src/stdio/dos/fdopen.cpp"
+  "${libc}/src/stdio/sscanf.cpp"
+  "${libc}/src/stdio/setbuf.cpp"
+  "${libc}/src/stdio/setvbuf.cpp"
   "${libc}/src/stdio/vsnprintf.cpp"
+  "${libc}/src/locale/locale.cpp"
+  "${libc}/src/locale/localeconv.cpp"
+  "${libc}/src/locale/duplocale.cpp"
+  "${libc}/src/locale/freelocale.cpp"
+  "${libc}/src/locale/newlocale.cpp"
+  "${libc}/src/locale/setlocale.cpp"
+  "${libc}/src/locale/uselocale.cpp"
   "${libc}/src/stdlib/_Exit.cpp"
   "${libc}/src/stdlib/abort.cpp"
   "${libc}/src/stdlib/abs.cpp"
+  "${libc}/src/stdlib/atoi.cpp"
   "${libc}/src/stdlib/atexit.cpp"
   "${libc}/src/stdlib/div.cpp"
   "${libc}/src/stdlib/environ_internal.cpp"
@@ -145,10 +166,13 @@ add_library(dos32_runtime STATIC
   "${libc}/src/strings/bcmp.cpp"
   "${libc}/src/time/gmtime.cpp"
   "${libc}/src/time/gmtime_r.cpp"
+  "${libc}/src/time/localtime.cpp"
   "${libc}/src/time/localtime_r.cpp"
   "${libc}/src/time/strftime.cpp"
+  "${libc}/src/time/time.cpp"
   "${libc}/src/time/time_utils.cpp"
-  "${libc}/src/time/baremetal/timespec_get.cpp"
+  "${libc}/src/__support/time/dos/clock_gettime.cpp"
+  "${libc}/src/time/dos/timespec_get.cpp"
   "${libc}/src/unistd/environ.cpp"
   "${libc}/src/unistd/getopt.cpp"
   "${libc}/startup/baremetal/fini.cpp"
@@ -166,9 +190,9 @@ foreach(name IN LISTS dos32_ctype_functions)
   target_sources(dos32_runtime PRIVATE "${libc}/src/ctype/${name}.cpp")
 endforeach()
 foreach(name IN LISTS dos32_stdio_functions)
-  target_sources(dos32_runtime PRIVATE "${libc}/src/stdio/baremetal/${name}.cpp")
+  target_sources(dos32_runtime PRIVATE "${libc}/src/stdio/generic/${name}.cpp")
 endforeach()
-foreach(name IN ITEMS fabs fabsf fabsl)
+foreach(name IN LISTS dos32_math_functions)
   target_sources(dos32_runtime PRIVATE "${libc}/src/math/generic/${name}.cpp")
 endforeach()
 foreach(name IN ITEMS imaxabs imaxdiv strtoimax strtoumax)
