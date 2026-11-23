@@ -122,7 +122,8 @@ functions through `<fcntl.h>` and `<unistd.h>`. LLVM uses DOS drive-letter
 and backslash rules for native paths.
 
 An X86-only Clang and LLD cross-build configures with the DOS32 SDK and
-Linux TableGen tools. Configure with `ClangDOSHost.cmake`, set
+Linux TableGen tools. The DOS CMake platform selects `clang.exe` and
+`lld.exe` as executable names. Configure with `ClangDOSHost.cmake`, set
 `LLVM_HOST_TRIPLE=i386-pc-msdos` and `LLVM_TARGETS_TO_BUILD=X86`, and use
 `LLVM_NATIVE_TOOL_DIR` for TableGen. The DOS `Program` backend looks up
 executables, passes arguments to synchronous EXEC, and reports the child
@@ -132,9 +133,10 @@ response-file path for longer external jobs.
 The `host_program.cpp` guest fixture builds against the cross-build's
 `Program.cpp.obj` and `StringRef.cpp.obj`. It verifies executable lookup,
 quoted arguments, exit status, the command-tail boundary, and response-file
-bytes. DOS-hosted
-Clang still needs the remaining filesystem, process, memory and signals
-services from LLVM Support.
+bytes. DOS-hosted Clang still needs filesystem, process, memory and signals
+services from LLVM Support. The broader Support build also exposes dependencies
+on wide characters, a steady clock, and threading types in the single-threaded
+profile.
 
 ## Reference checkpoint
 

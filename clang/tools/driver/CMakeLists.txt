@@ -67,9 +67,7 @@ clang_target_link_libraries(clang
   clangSerialization
   )
 
-if(WIN32 AND NOT CYGWIN)
-  # Prevent versioning if the buildhost is targeting for Win32.
-else()
+if(NOT (WIN32 AND NOT CYGWIN) AND NOT LLVM_ON_DOS)
   set_target_properties(clang PROPERTIES VERSION ${CLANG_EXECUTABLE_VERSION})
 endif()
 
