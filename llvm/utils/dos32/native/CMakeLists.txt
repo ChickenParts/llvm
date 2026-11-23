@@ -17,6 +17,18 @@ find_package(Python3 REQUIRED COMPONENTS Interpreter)
 set(hdrgen "${libc}/utils/hdrgen")
 file(GLOB hdrgen_sources CONFIGURE_DEPENDS "${hdrgen}/hdrgen/*.py")
 set(sdk_headers "${CMAKE_CURRENT_BINARY_DIR}/include")
+file(MAKE_DIRECTORY "${sdk_headers}")
+configure_file("${libc}/include/__llvm-libc-common.h"
+               "${sdk_headers}/__llvm-libc-common.h" COPYONLY)
+file(GLOB_RECURSE sdk_header_sources CONFIGURE_DEPENDS
+     "${libc}/include/llvm-libc-macros/*.h"
+     "${libc}/include/llvm-libc-types/*.h")
+foreach(source IN LISTS sdk_header_sources)
+  file(RELATIVE_PATH relative "${libc}/include" "${source}")
+  get_filename_component(destination_dir "${sdk_headers}/${relative}" DIRECTORY)
+  file(MAKE_DIRECTORY "${destination_dir}")
+  configure_file("${source}" "${sdk_headers}/${relative}" COPYONLY)
+endforeach()
 
 # Generate the public declarations for the entrypoints built below.
 function(add_dos32_header name)
@@ -67,6 +79,7 @@ add_dos32_header(stdlib _Exit abort abs aligned_alloc atexit calloc div exit
                         strtof strtol strtold strtoll strtoul strtoull)
 add_dos32_header(string ${dos32_string_functions})
 add_dos32_header(strings bcmp)
+add_dos32_header(sys/stat stat fstat lstat)
 add_dos32_header(sys/types)
 add_dos32_header(time gmtime gmtime_r timespec_get)
 add_dos32_header(unistd close getcwd getopt isatty lseek read write)
@@ -178,6 +191,9 @@ function(add_dos32_image target name source)
   target_include_directories(${target}_objects PRIVATE "${sdk_headers}"
                                                        "${libc}/include")
   target_link_libraries(${target}_objects PRIVATE dos32_flags)
+  if(target STREQUAL "dos32_native")
+    target_compile_definitions(${target}_objects PRIVATE __MSDOS__)
+  endif()
   set(image "${CMAKE_CURRENT_BINARY_DIR}/${name}")
   set(map "${CMAKE_CURRENT_BINARY_DIR}/${target}.map")
   add_custom_command(OUTPUT "${image}"

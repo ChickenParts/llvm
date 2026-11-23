@@ -68,6 +68,12 @@ the separately linked `CHILD.EXE`. The child checks its pathname, quoted
 arguments and inherited environment, and the parent checks the exit status
 and the error for a missing executable.
 
+The C runtime provides `stat`, `lstat`, and `fstat` for DOS files and
+directories. The fixture checks file size and timestamps, missing paths,
+invalid handles, and preservation of the open file position across `fstat`.
+The metadata API uses FAT attributes and timestamps. DOS exposes no POSIX
+owner or inode identity through these calls.
+
 ## Link a C program with Clang
 
 Install the native runtime in Clang's resource directory using the standalone
