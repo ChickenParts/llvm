@@ -28,15 +28,21 @@ unsigned short key_far_stack_cast(void) {
   return regs.ax;
 }
 
+unsigned short bp_si_result(void) {
+  ia16_regs_t regs = {.ax = 0};
+  __ia16_intcall(0x15, (ss_regs_ptr)&regs);
+  return regs.bp ^ regs.si;
+}
+
 void full_frame(far_regs_ptr regs) { __ia16_intcall(0x15, regs); }
 
 void axbx_only(void) {
   __ia16_intcall_axbx(0x16, 0x1111, 0x2222);
 }
 
-// The frame address remains SS-relative. AX/BX/CX/DX/DI use tied register
-// operands; BP/SI/DS/ES/FLAGS use SS staging. Memory clobbers describe the
-// unrestricted BIOS memory effects, and dead output stores remain optimizable.
+// AX/BX/CX/DX/DI/SI outputs are exposed as register values. BP/DS/ES/FLAGS
+// remain SS-staged; BP is also restored before generated C code uses its frame
+// pointer. Memory clobbers describe unrestricted BIOS memory effects.
 // IR-LABEL: define dso_local i16 @key()
 // IR: alloca [7 x i16], align 2, addrspace(2)
 // IR: call addrspace(0) { i16, i16, i16, i16, i16, i16 } asm sideeffect
@@ -70,6 +76,12 @@ void axbx_only(void) {
 // IR-LABEL: define dso_local i16 @key_far_stack_cast()
 // IR: call addrspace(0) { i16, i16, i16, i16, i16, i16 } asm sideeffect
 // IR-SAME: "={ax},={bx},={cx},={dx},={di},={si},5,0,2,3,4,~{memory},~{dirflag},~{fpsr},~{flags}"
+// IR-LABEL: define dso_local i16 @bp_si_result()
+// IR: call addrspace(0) { i16, i16, i16, i16, i16, i16 } asm sideeffect
+// IR-SAME: "={ax},={bx},={cx},={dx},={di},={si},5,0,2,3,4,~{memory},~{dirflag},~{fpsr},~{flags}"
+// IR: [[SI:%.*]] = extractvalue { i16, i16, i16, i16, i16, i16 } {{.*}}, 5
+// IR: [[BP:%.*]] = load i16, ptr addrspace(2) %ia16.intcall, align 2
+// IR: xor i16 [[BP]], [[SI]]
 // IR-LABEL: define dso_local void @full_frame(
 // IR: call addrspace(0) { i16, i16, i16, i16, i16, i16 } asm sideeffect
 
