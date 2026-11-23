@@ -28,6 +28,8 @@ unsigned short key_far_stack_cast(void) {
   return regs.ax;
 }
 
+void ss_frame(ss_regs_ptr regs) { __ia16_intcall(0x15, regs); }
+
 unsigned short bp_si_result(void) {
   ia16_regs_t regs = {.ax = 0};
   __ia16_intcall(0x15, (ss_regs_ptr)&regs);
@@ -40,10 +42,30 @@ void axbx_only(void) {
   __ia16_intcall_axbx(0x16, 0x1111, 0x2222);
 }
 
-// AX/BX/CX/DX/DI/SI outputs are exposed as register values. BP/DS/ES/FLAGS
-// remain SS-staged; BP is also restored before generated C code uses its frame
+// AX/BX/CX/DX/DI/SI outputs are exposed as register values. The SS-frame path
+// keeps its five remaining inputs scalar and uses a six-word private record
+// only for BP/DS/ES/FLAGS outputs and the caller's segments. BP/DS/ES/FLAGS
+// remain SS-staged; BP is restored before generated C code uses its frame
 // pointer. Memory clobbers describe unrestricted BIOS memory effects.
 // IR-LABEL: define dso_local i16 @key()
+// IR: alloca [6 x i16], align 2, addrspace(2)
+// IR: call addrspace(0) { i16, i16, i16, i16, i16, i16 } asm sideeffect
+// IR-SAME: "=&{ax},=&{bx},=&{cx},=&{dx},=&{di},=&{si},5,0,2,3,4,imr,imr,imr,imr,imr,~{memory},~{dirflag},~{fpsr},~{flags}"
+// IR-LABEL: define dso_local i16 @key_far_stack_cast()
+// IR: call addrspace(0) { i16, i16, i16, i16, i16, i16 } asm sideeffect
+// IR-SAME: "=&{ax},=&{bx},=&{cx},=&{dx},=&{di},=&{si},5,0,2,3,4,imr,imr,imr,imr,imr,~{memory},~{dirflag},~{fpsr},~{flags}"
+// IR-LABEL: define dso_local void @ss_frame(
+// IR: call addrspace(0) { i16, i16, i16, i16, i16, i16 } asm sideeffect
+// IR-SAME: "=&{ax},=&{bx},=&{cx},=&{dx},=&{di},=&{si},5,0,2,3,4,imr,imr,imr,imr,imr,~{memory},~{dirflag},~{fpsr},~{flags}"
+// IR-LABEL: define dso_local i16 @bp_si_result()
+// IR: call addrspace(0) { i16, i16, i16, i16, i16, i16 } asm sideeffect
+// IR-SAME: "=&{ax},=&{bx},=&{cx},=&{dx},=&{di},=&{si},5,0,2,3,4,imr,imr,imr,imr,imr,~{memory},~{dirflag},~{fpsr},~{flags}"
+// IR: [[SI:%.*]] = extractvalue { i16, i16, i16, i16, i16, i16 } {{.*}}, 5
+// IR: [[BP:%.*]] = load i16, ptr addrspace(2) %ia16.intcall, align 2
+// IR: xor i16 [[BP]], [[SI]]
+// The far-frame fallback still snapshots all five inputs into its seven-word
+// private image before entering the opaque operation.
+// IR-LABEL: define dso_local void @full_frame(
 // IR: alloca [7 x i16], align 2, addrspace(2)
 // IR: call addrspace(0) { i16, i16, i16, i16, i16, i16 } asm sideeffect
 // IR-SAME: "={ax},={bx},={cx},={dx},={di},={si},5,0,2,3,4,~{memory},~{dirflag},~{fpsr},~{flags}"
@@ -73,18 +95,6 @@ void axbx_only(void) {
 // AXBX-ASM: popw %ds
 // AXBX-ASM: popw %bp
 // AXBX-ASM: retw
-// IR-LABEL: define dso_local i16 @key_far_stack_cast()
-// IR: call addrspace(0) { i16, i16, i16, i16, i16, i16 } asm sideeffect
-// IR-SAME: "={ax},={bx},={cx},={dx},={di},={si},5,0,2,3,4,~{memory},~{dirflag},~{fpsr},~{flags}"
-// IR-LABEL: define dso_local i16 @bp_si_result()
-// IR: call addrspace(0) { i16, i16, i16, i16, i16, i16 } asm sideeffect
-// IR-SAME: "={ax},={bx},={cx},={dx},={di},={si},5,0,2,3,4,~{memory},~{dirflag},~{fpsr},~{flags}"
-// IR: [[SI:%.*]] = extractvalue { i16, i16, i16, i16, i16, i16 } {{.*}}, 5
-// IR: [[BP:%.*]] = load i16, ptr addrspace(2) %ia16.intcall, align 2
-// IR: xor i16 [[BP]], [[SI]]
-// IR-LABEL: define dso_local void @full_frame(
-// IR: call addrspace(0) { i16, i16, i16, i16, i16, i16 } asm sideeffect
-
 // The legacy 16-bit frame path remains in use when GPR32 are enabled.
 // WIDE-LABEL: define dso_local i16 @key()
 // WIDE: alloca [10 x i16]
@@ -100,10 +110,30 @@ void axbx_only(void) {
 // ASM-LABEL: key:
 // ASM-NOT: memset.loop
 // ASM-NOT: rep movsw
-// Load the staged BX input while SI still points to the private SS image.
-// ASM: movw %ss:8(%si), %bx
-// ASM-NEXT: movw %ss:2(%si), %si
+// The constant BX/SI/BP inputs remain immediate operands.
+// ASM: movw $0, %bx
+// ASM-NEXT: movw $0, %si
+// ASM-NEXT: movw $0, %bp
 // ASM: int $22
 // ASM-NOT: rep movsw
+// All post-INT memory traffic before the segment restore is explicitly SS.
+// ASM: movw %ss:8(%si), %ax
+// ASM-NEXT: movw %ax, %ds
+// ASM-NEXT: movw %ss:10(%si), %ax
+// ASM-NEXT: movw %ax, %es
 // ASM: cld
 // ASM: retw
+// Variable inputs spilled from LLVM values remain SS-relative. BP is read last
+// because it may also hold the frame base for the spills.
+// ASM-LABEL: ss_frame:
+// ASM: #APP
+// ASM: movw %ss:{{.*}}(%bp), %ax
+// ASM: movw %ss:{{.*}}(%bp), %ax
+// ASM: movw %ss:{{.*}}(%bp), %bx
+// ASM: movw %ss:{{.*}}(%bp), %si
+// ASM-NEXT: movw %ss:{{.*}}(%bp), %bp
+// ASM-NEXT: int $21
+// ASM: movw %ss:8(%si), %ax
+// ASM-NEXT: movw %ax, %ds
+// ASM-NEXT: movw %ss:10(%si), %ax
+// ASM-NEXT: movw %ax, %es
