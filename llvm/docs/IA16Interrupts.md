@@ -283,6 +283,22 @@ regs)` whenever the BIOS consumes another register, or whenever returned
 registers or FLAGS are needed; that full-frame API keeps its input/output
 contract unchanged.
 
+### Compact AX-only calls
+
+`__ia16_intcall_ax(vector, ax)` takes a constant byte interrupt vector and a
+16-bit AX input, and returns the handler's AX value. Use it for services that
+consume and return only AX, such as reading a keystroke with BIOS INT 16h.
+
+```c
+unsigned short key = __ia16_intcall_ax(0x16, 0);
+```
+
+All other register values on entry are unspecified. The compiler preserves
+live C values, BP, DS, ES, and the stack. It clears DF on return and leaves
+IF as returned by the handler's IRET. The handler must preserve SS:SP and may
+modify memory. The 386 path preserves the upper halves of the general
+registers.
+
 ### Full-width foreground INT calls
 
 `__ia16_intcall32(vector, regs)` is the ordinary-function 386+ form for BIOS
