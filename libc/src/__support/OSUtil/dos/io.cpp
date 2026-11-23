@@ -90,10 +90,10 @@ int callDOS(RealModeRegisters &registers) {
   return registers.eax & 0xffff;
 }
 
-void copyToTransfer(const void *buffer, size_t size) {
+void copyToTransfer(const void *buffer, size_t size, uint32_t offset = 0) {
   // FS retains the conventional loader selector. Restore ES before the
   // compiler accesses any extended-memory destination.
-  auto destination = __llvm_libc_dos_transfer_offset;
+  auto destination = __llvm_libc_dos_transfer_offset + offset;
   asm volatile("pushl %%es\n\t"
                "pushl %%fs\n\t"
                "popl %%es\n\t"
@@ -135,6 +135,15 @@ static_assert(offsetof(DosDTA, date) == 24);
 static_assert(offsetof(DosDTA, size) == 26);
 
 constexpr unsigned DOS_DTA_OFFSET = DOS32_TRANSFER_SIZE - sizeof(DosDTA);
+constexpr unsigned DOS_TRUENAME_OFFSET = 512;
+constexpr size_t DOS_TRUENAME_SIZE = 260;
+constexpr size_t DOS_MAX_TRACKED_HANDLES = 256;
+uint64_t DOSHandlePathIdentity[DOS_MAX_TRACKED_HANDLES] = {};
+
+struct FarPointer {
+  uint16_t offset;
+  uint16_t segment;
+};
 
 int copyPath(const char *path, size_t limit = DOS32_TRANSFER_SIZE) {
   size_t length = 0;
@@ -151,10 +160,124 @@ int copyPath(const char *path, size_t limit = DOS32_TRANSFER_SIZE) {
   return 0;
 }
 
-struct FarPointer {
-  uint16_t offset;
-  uint16_t segment;
+int copyPathAt(const char *path, size_t offset, size_t limit,
+               size_t *length_out = nullptr, bool AllowWildcards = false) {
+  size_t length = 0;
+  while (length < limit && path[length]) {
+    if (!AllowWildcards && (path[length] == '*' || path[length] == '?'))
+      return fail(EINVAL);
+    ++length;
+  }
+  if (length == limit)
+    return fail(EINVAL);
+  if (!length)
+    return fail(ENOENT);
+  copyToTransfer(path, length + 1, offset);
+  if (length_out)
+    *length_out = length;
+  return 0;
+}
+
+struct __attribute__((packed)) DosFindEntry {
+  uint8_t reserved[21];
+  uint8_t attributes;
+  uint16_t time;
+  uint16_t date;
+  uint32_t size;
+  char name[13];
 };
+
+static_assert(sizeof(DosFindEntry) == 43);
+
+int getCurrentDTA(FarPointer &previous) {
+  RealModeRegisters registers{};
+  registers.eax = 0x2f00;
+  const int result = callDOS(registers);
+  if (result < 0)
+    return result;
+  previous = {static_cast<uint16_t>(registers.ebx), registers.es};
+  return 0;
+}
+
+int copyFindEntry(char *name, unsigned *attributes, void *state) {
+  DosFindEntry entry{};
+  copyFromTransfer(&entry, sizeof(entry), DOS_DTA_OFFSET);
+  if (name)
+    copyFromTransfer(name, sizeof(entry.name),
+                     DOS_DTA_OFFSET + offsetof(DosFindEntry, name));
+  if (attributes)
+    *attributes = entry.attributes;
+  if (state)
+    copyFromTransfer(state, sizeof(entry), DOS_DTA_OFFSET);
+  return 0;
+}
+
+int trueName(const char *path, char *result, size_t result_size) {
+  if (!result || result_size == 0 ||
+      copyPathAt(path, 0, DOS_TRUENAME_OFFSET) < 0)
+    return -1;
+
+  RealModeRegisters registers{};
+  registers.eax = 0x6000;
+  registers.ds = __llvm_libc_dos_transfer_segment;
+  registers.esi = 0;
+  registers.es = __llvm_libc_dos_transfer_segment;
+  registers.edi = DOS_TRUENAME_OFFSET;
+  const int call_result = callDOS(registers);
+  if (call_result < 0)
+    return fail(-call_result);
+
+  char canonical[DOS_TRUENAME_SIZE];
+  copyFromTransfer(canonical, sizeof(canonical), DOS_TRUENAME_OFFSET);
+  size_t length = 0;
+  while (length < sizeof(canonical) && canonical[length])
+    ++length;
+  if (length == sizeof(canonical))
+    return fail(EIO);
+  if (length >= result_size)
+    return fail(ERANGE);
+  for (size_t index = 0; index < length; ++index) {
+    char character = canonical[index];
+    if (character == '/')
+      character = '\\';
+    if (character >= 'a' && character <= 'z')
+      character = static_cast<char>(character - 'a' + 'A');
+    result[index] = character;
+  }
+  result[length] = '\0';
+  return 0;
+}
+
+uint64_t pathIdentity(const char *path) {
+  char canonical[DOS_TRUENAME_SIZE];
+  size_t length = 0;
+  const int saved_errno = libc_errno;
+  if (trueName(path, canonical, sizeof(canonical)) == 0) {
+    while (canonical[length])
+      ++length;
+  } else {
+    // TrueName is part of DOS 2.x and later. If a nonconforming DOS kernel
+    // rejects it, retain a deterministic name-based identity rather than
+    // returning the all-zero inode identity.
+    libc_errno = saved_errno;
+    while (length < sizeof(canonical) - 1 && path[length]) {
+      char character = path[length];
+      if (character == '/')
+        character = '\\';
+      if (character >= 'a' && character <= 'z')
+        character = static_cast<char>(character - 'a' + 'A');
+      canonical[length++] = character;
+    }
+    canonical[length] = '\0';
+  }
+
+  uint64_t hash = 14695981039346656037ULL;
+  for (size_t index = 0; index < length; ++index) {
+    hash ^= static_cast<unsigned char>(canonical[index]);
+    hash *= 1099511628211ULL;
+  }
+  return hash ? hash : 1;
+}
 
 struct ExecParameters {
   uint16_t environment;
@@ -351,6 +474,133 @@ extern "C" int __llvm_libc_dos_get_psp() {
                     : static_cast<int>(registers.ebx & 0xffff);
 }
 
+extern "C" int __llvm_libc_dos_true_name(const char *path, char *result,
+                                          size_t result_size) {
+  return trueName(path, result, result_size);
+}
+
+extern "C" uint64_t __llvm_libc_dos_path_identity(const char *path) {
+  return pathIdentity(path);
+}
+
+extern "C" uint64_t __llvm_libc_dos_get_path_identity(int fd) {
+  if (static_cast<unsigned>(fd) >= DOS_MAX_TRACKED_HANDLES)
+    return 0;
+  return DOSHandlePathIdentity[fd];
+}
+
+extern "C" int __llvm_libc_dos_mkdir(const char *path) {
+  if (copyPath(path) < 0)
+    return -1;
+  RealModeRegisters registers{};
+  registers.eax = 0x3900;
+  registers.ds = __llvm_libc_dos_transfer_segment;
+  const int result = callDOS(registers);
+  return result < 0 ? fail(-result) : 0;
+}
+
+extern "C" int __llvm_libc_dos_chdir(const char *path) {
+  if (copyPath(path) < 0)
+    return -1;
+  RealModeRegisters registers{};
+  registers.eax = 0x3b00;
+  registers.ds = __llvm_libc_dos_transfer_segment;
+  const int result = callDOS(registers);
+  return result < 0 ? fail(-result) : 0;
+}
+
+extern "C" int __llvm_libc_dos_rename(const char *from, const char *to) {
+  const uint64_t from_identity = pathIdentity(from);
+  size_t from_length = 0;
+  if (copyPathAt(from, 0, DOS_DTA_OFFSET, &from_length) < 0)
+    return -1;
+  const size_t to_offset = from_length + 1;
+  if (copyPathAt(to, to_offset, DOS_DTA_OFFSET - to_offset) < 0)
+    return -1;
+  RealModeRegisters registers{};
+  registers.eax = 0x5600;
+  registers.ds = __llvm_libc_dos_transfer_segment;
+  registers.edx = 0;
+  registers.es = __llvm_libc_dos_transfer_segment;
+  registers.edi = to_offset;
+  const int result = callDOS(registers);
+  if (result < 0)
+    return fail(-result);
+  const uint64_t to_identity = pathIdentity(to);
+  for (uint64_t &identity : DOSHandlePathIdentity)
+    if (identity == from_identity)
+      identity = to_identity;
+  return 0;
+}
+
+// The opaque state is a DOS Disk Transfer Area. FindNext requires the DTA
+// state from its preceding call, so each LLVM directory iterator keeps its
+// own copy and installs it only for the duration of the DOS call.
+extern "C" int __llvm_libc_dos_find_first(const char *pattern, void *state,
+                                           char *name,
+                                           unsigned *attributes) {
+  if (!state || !name || !attributes ||
+      copyPathAt(pattern, 0, DOS_DTA_OFFSET, nullptr,
+                 /*AllowWildcards=*/true) < 0)
+    return -1;
+
+  FarPointer previous{};
+  const int get_dta_result = getCurrentDTA(previous);
+  if (get_dta_result < 0)
+    return fail(-get_dta_result);
+  const int set_dta_result =
+      setDTA({DOS_DTA_OFFSET, __llvm_libc_dos_transfer_segment});
+  if (set_dta_result < 0)
+    return fail(-set_dta_result);
+
+  RealModeRegisters search{};
+  search.eax = 0x4e00;
+  search.ecx = 0x37; // Read-only, hidden, system, directory, and archive.
+  search.ds = __llvm_libc_dos_transfer_segment;
+  const int search_result = callDOS(search);
+  if (search_result >= 0)
+    copyFindEntry(name, attributes, state);
+  const int restore_result = setDTA(previous);
+  if (restore_result < 0)
+    return fail(-restore_result);
+  if (search_result == -ENOENT)
+    return 1;
+  if (search_result < 0)
+    return fail(-search_result);
+  return 0;
+}
+
+extern "C" int __llvm_libc_dos_find_next(void *state, char *name,
+                                          unsigned *attributes) {
+  if (!state || !name || !attributes)
+    return fail(EINVAL);
+
+  copyToTransfer(state, sizeof(DosFindEntry), DOS_DTA_OFFSET);
+  FarPointer previous{};
+  const int get_dta_result = getCurrentDTA(previous);
+  if (get_dta_result < 0)
+    return fail(-get_dta_result);
+  const int set_dta_result =
+      setDTA({DOS_DTA_OFFSET, __llvm_libc_dos_transfer_segment});
+  if (set_dta_result < 0)
+    return fail(-set_dta_result);
+
+  RealModeRegisters search{};
+  search.eax = 0x4f00;
+  search.ds = __llvm_libc_dos_transfer_segment;
+  const int search_result = callDOS(search);
+  if (search_result >= 0)
+    copyFindEntry(name, attributes, state);
+  const int restore_result = setDTA(previous);
+  if (restore_result < 0)
+    return fail(-restore_result);
+  if (search_result == -ENOENT)
+    return 1;
+  if (search_result < 0)
+    return fail(-search_result);
+  return 0;
+}
+
 ssize_t dos::writeHandle(unsigned handle, const char *buffer, size_t size) {
   copyToTransfer(buffer, size);
   RealModeRegisters registers{};
@@ -385,7 +635,17 @@ LLVM_LIBC_FUNCTION(int, open, (const char *path, int flags, ...)) {
     registers.eax = 0x3d00 | access;
   }
   const int result = callDOS(registers);
-  return result < 0 ? fail(-result) : result;
+  if (result < 0)
+    return fail(-result);
+  if (static_cast<unsigned>(result) >= DOS_MAX_TRACKED_HANDLES) {
+    RealModeRegisters close_registers{};
+    close_registers.eax = 0x3e00;
+    close_registers.ebx = result;
+    callDOS(close_registers);
+    return fail(EMFILE);
+  }
+  DOSHandlePathIdentity[result] = pathIdentity(path);
+  return result;
 }
 
 LLVM_LIBC_FUNCTION(int, close, (int fd)) {
@@ -395,7 +655,11 @@ LLVM_LIBC_FUNCTION(int, close, (int fd)) {
   registers.eax = 0x3e00;
   registers.ebx = fd;
   const int result = callDOS(registers);
-  return result < 0 ? fail(-result) : 0;
+  if (result < 0)
+    return fail(-result);
+  if (static_cast<unsigned>(fd) < DOS_MAX_TRACKED_HANDLES)
+    DOSHandlePathIdentity[fd] = 0;
+  return 0;
 }
 
 LLVM_LIBC_FUNCTION(int, isatty, (int fd)) {

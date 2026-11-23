@@ -10,10 +10,13 @@
 #include "llvm/Config/llvm-config.h"
 #include "llvm/Support/ErrorHandling.h"
 #include "llvm/Support/ExitCodes.h"
+#include "llvm/Support/Mutex.h"
 #include "llvm/Support/Signals.h"
 #include "llvm/Support/thread.h"
 #include <cassert>
+#if LLVM_SUPPORTS_STD_THREADS
 #include <mutex>
+#endif
 #include <setjmp.h>
 #ifdef __APPLE__
 #include <sys/resource.h>
@@ -84,8 +87,16 @@ public:
   }
 };
 
-std::mutex &getCrashRecoveryContextMutex() {
-  static std::mutex CrashRecoveryContextMutex;
+#if LLVM_SUPPORTS_STD_THREADS
+using RecoveryMutex = std::mutex;
+using RecoveryLock = std::lock_guard<RecoveryMutex>;
+#else
+using RecoveryMutex = sys::Mutex;
+using RecoveryLock = sys::ScopedLock;
+#endif
+
+RecoveryMutex &getCrashRecoveryContextMutex() {
+  static RecoveryMutex CrashRecoveryContextMutex;
   return CrashRecoveryContextMutex;
 }
 
@@ -142,7 +153,7 @@ CrashRecoveryContext *CrashRecoveryContext::GetCurrent() {
 }
 
 void CrashRecoveryContext::Enable(bool NeedsPOSIXUtilitySignalHandling) {
-  std::lock_guard<std::mutex> L(getCrashRecoveryContextMutex());
+  RecoveryLock L(getCrashRecoveryContextMutex());
   // FIXME: Shouldn't this be a refcount or something?
   if (gCrashRecoveryEnabled)
     return;
@@ -151,7 +162,7 @@ void CrashRecoveryContext::Enable(bool NeedsPOSIXUtilitySignalHandling) {
 }
 
 void CrashRecoveryContext::Disable() {
-  std::lock_guard<std::mutex> L(getCrashRecoveryContextMutex());
+  RecoveryLock L(getCrashRecoveryContextMutex());
   if (!gCrashRecoveryEnabled)
     return;
   gCrashRecoveryEnabled = false;
@@ -335,7 +346,14 @@ static void uninstallExceptionOrSignalHandlers() {
   }
 }
 
-#else // !_WIN32
+#elif defined(LLVM_ON_DOS)
+
+// DOS32 supports RunSafely with explicit Process::Exit. Processor exceptions
+// and Ctrl-Break are handled by the underlying DOS/DPMI host.
+static void installExceptionOrSignalHandlers(bool) {}
+static void uninstallExceptionOrSignalHandlers() {}
+
+#else
 
 // Generic POSIX implementation.
 //
@@ -426,7 +444,7 @@ static void uninstallExceptionOrSignalHandlers() {
     sigaction(Signals[i], &PrevActions[i], nullptr);
 }
 
-#endif // !_WIN32
+#endif
 
 bool CrashRecoveryContext::RunSafely(function_ref<void()> Fn) {
   // If crash recovery is disabled, do nothing.
@@ -455,7 +473,7 @@ bool CrashRecoveryContext::RunSafely(function_ref<void()> Fn) {
   // field (bits 30-31) in the NTSTATUS specification.
   ::RaiseException(0xE0000000 | RetCode, 0, 0, NULL);
 #else
-  // On Unix we don't need to raise an exception, we go directly to
+  // On Unix and DOS we don't need to raise an exception, we go directly to
   // HandleCrash(), then longjmp will unwind the stack for us.
   CrashRecoveryContextImpl *CRCI = (CrashRecoveryContextImpl *)Impl;
   assert(CRCI && "Crash recovery context never initialized!");
@@ -465,7 +483,10 @@ bool CrashRecoveryContext::RunSafely(function_ref<void()> Fn) {
 }
 
 bool CrashRecoveryContext::isCrash(int RetCode) {
-#if defined(_WIN32)
+#if defined(LLVM_ON_DOS)
+  // DOS exit codes use all eight bits without a POSIX signal encoding.
+  return false;
+#elif defined(_WIN32)
   // On Windows, the code is interpreted as NTSTATUS. The two high bits
   // represent the severity. Values starting with 0x80000000 are reserved for
   // "warnings"; values of 0xC0000000 and up are for "errors". In practice, both
@@ -483,6 +504,9 @@ bool CrashRecoveryContext::isCrash(int RetCode) {
 }
 
 bool CrashRecoveryContext::throwIfCrash(int RetCode) {
+#if defined(LLVM_ON_DOS)
+  return false;
+#else
   if (!isCrash(RetCode))
     return false;
 #if defined(_WIN32)
@@ -492,6 +516,7 @@ bool CrashRecoveryContext::throwIfCrash(int RetCode) {
   raise(RetCode - 128);
 #endif
   return true;
+#endif
 }
 
 // FIXME: Portability.

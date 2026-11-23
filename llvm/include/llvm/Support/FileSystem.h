@@ -226,6 +226,12 @@ class file_status : public basic_file_status {
   dev_t fs_st_dev = 0;
   nlink_t fs_st_nlinks = 0;
   ino_t fs_st_ino = 0;
+#if defined(LLVM_ON_DOS)
+  // DOS FAT filesystems do not expose stable inode numbers. Keep the
+  // normalized path identity separately so callers can still compare
+  // successful path-based status results without pretending it is st_ino.
+  uint64_t fs_st_path_hash = 0;
+#endif
 #elif defined(_WIN32)
   uint32_t NumLinks = 0;
   uint32_t VolumeSerialNumber = 0;
@@ -241,10 +247,18 @@ public:
   file_status(file_type Type, perms Perms, dev_t Dev, nlink_t Links, ino_t Ino,
               time_t ATime, uint32_t ATimeNSec,
               time_t MTime, uint32_t MTimeNSec,
-              uid_t UID, gid_t GID, off_t Size)
+              uid_t UID, gid_t GID, off_t Size
+#if defined(LLVM_ON_DOS)
+              , uint64_t PathHash = 0
+#endif
+              )
       : basic_file_status(Type, Perms, ATime, ATimeNSec, MTime, MTimeNSec,
                           UID, GID, Size),
-        fs_st_dev(Dev), fs_st_nlinks(Links), fs_st_ino(Ino) {}
+        fs_st_dev(Dev), fs_st_nlinks(Links), fs_st_ino(Ino)
+#if defined(LLVM_ON_DOS)
+        , fs_st_path_hash(PathHash)
+#endif
+        {}
   #elif defined(_WIN32)
   file_status(file_type Type, perms Perms, uint32_t LinkCount,
               uint32_t LastAccessTimeHigh, uint32_t LastAccessTimeLow,

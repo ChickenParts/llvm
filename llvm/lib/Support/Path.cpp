@@ -1253,6 +1253,9 @@ Error readNativeFileToEOF(file_t FileHandle, SmallVectorImpl<char> &Buffer,
 #if defined(LLVM_ON_UNIX)
 #include "Unix/Path.inc"
 #endif
+#if defined(LLVM_ON_DOS)
+#include "DOS/Path.inc"
+#endif
 #if defined(_WIN32)
 #include "Windows/Path.inc"
 #endif
