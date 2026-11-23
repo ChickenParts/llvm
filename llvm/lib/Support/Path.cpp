@@ -877,6 +877,20 @@ void createUniquePath(const Twine &Model, SmallVectorImpl<char> &ResultPath,
     }
   }
 
+#ifdef LLVM_ON_DOS
+  // DOS can silently truncate an overlong component, including all its random
+  // digits. Keep the directory and last extension, with an 8.3 random name.
+  StringRef Name = sys::path::filename(ModelStorage);
+  auto [Stem, Extension] = Name.split('.');
+  if (Stem.empty() || Stem.size() > 8 || Extension.size() > 3 ||
+      Extension.contains('.')) {
+    SmallString<4> Suffix(sys::path::extension(Name).take_front(4));
+    ModelStorage.truncate(Name.data() - ModelStorage.data());
+    ModelStorage += "%%%%%%%%";
+    ModelStorage += Suffix;
+  }
+#endif
+
   ResultPath = ModelStorage;
   ResultPath.push_back(0);
   ResultPath.pop_back();

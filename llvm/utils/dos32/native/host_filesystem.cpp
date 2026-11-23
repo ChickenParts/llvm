@@ -100,6 +100,21 @@ int main() {
   if (!checkTrueName("a:\\fs_test\\payload.txt", Expected.c_str()))
     return fail(15, "truename-case-alias");
 
+  llvm::SmallString<128> TempOne, TempTwo;
+  for (auto *Temp : {&TempOne, &TempTwo}) {
+    if (fs::createTemporaryFile("realistically-long-source", "obj", *Temp) ||
+        !is83(path::filename(*Temp)) || path::extension(*Temp) != ".obj")
+      return fail(45, "temporary-short-name");
+  }
+  if (TempOne == TempTwo || fs::remove(TempOne) || fs::remove(TempTwo))
+    return fail(46, "temporary-distinct-files");
+
+  llvm::SmallString<128> OutputTemp;
+  if (fs::createUniqueFile("a:payload.o.tmp%%%%%%%", OutputTemp) ||
+      !is83(path::filename(OutputTemp)) ||
+      path::extension(OutputTemp) != ".tmp" || fs::remove(OutputTemp))
+    return fail(47, "temporary-output-model");
+
   std::error_code EC1, EC2;
   fs::directory_iterator It1(".", EC1), It2(".", EC2), End;
   if (EC1 || EC2 || It1 == End || It2 == End)
