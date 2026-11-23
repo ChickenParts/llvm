@@ -14,6 +14,7 @@
 #include "llvm/Support/FileUtilities.h"
 #include "llvm/ADT/SmallString.h"
 #include "llvm/ADT/StringExtras.h"
+#include "llvm/Config/llvm-config.h"
 #include "llvm/Support/Error.h"
 #include "llvm/Support/ErrorOr.h"
 #include "llvm/Support/MemoryBuffer.h"
@@ -309,7 +310,7 @@ Error FilePermissionsApplier::apply(
   if (std::error_code EC = sys::fs::status(FD, OStat))
     return createFileError(OutputFilename, EC);
   if (OStat.type() == sys::fs::file_type::regular_file) {
-#ifndef _WIN32
+#ifdef LLVM_ON_UNIX
     // Keep ownership if llvm-objcopy is called under root.
     if (OutputFilename == InputFilename && OStat.getUser() == 0)
       sys::fs::changeFileOwnership(FD, Status.getUser(), Status.getGroup());
