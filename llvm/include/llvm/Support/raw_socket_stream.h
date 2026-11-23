@@ -14,6 +14,9 @@
 #ifndef LLVM_SUPPORT_RAW_SOCKET_STREAM_H
 #define LLVM_SUPPORT_RAW_SOCKET_STREAM_H
 
+#include "llvm/Config/llvm-config.h"
+
+#ifndef LLVM_ON_DOS
 #include "llvm/Support/Compiler.h"
 #include "llvm/Support/Threading.h"
 #include "llvm/Support/raw_ostream.h"
@@ -152,4 +155,5 @@ public:
 
 } // end namespace llvm
 
+#endif // LLVM_ON_DOS
 #endif

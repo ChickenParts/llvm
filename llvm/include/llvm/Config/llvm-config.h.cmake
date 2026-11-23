@@ -59,6 +59,9 @@
 
 #cmakedefine LLVM_ON_DOS ${LLVM_ON_DOS}
 
+/* Whether the host C++ library provides std::wstring and std::wstring_view. */
+#cmakedefine01 LLVM_HAVE_WIDE_CHARACTERS
+
 /* Define if we have the Intel JIT API runtime support library */
 #cmakedefine01 LLVM_USE_INTEL_JITEVENTS
 

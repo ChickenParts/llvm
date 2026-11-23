@@ -73,15 +73,16 @@ add_dos32_header(fcntl open)
 add_dos32_header(fenv ${dos32_fenv_functions})
 add_dos32_header(inttypes imaxabs imaxdiv strtoimax strtoumax)
 add_dos32_header(math fabs fabsf fabsl)
+add_dos32_header(setjmp longjmp setjmp)
 add_dos32_header(stdio ${dos32_stdio_functions} fileno remove snprintf vsnprintf)
 add_dos32_header(stdlib _Exit abort abs aligned_alloc atexit calloc div exit
-                        free getenv labs ldiv llabs lldiv malloc realloc strtod
-                        strtof strtol strtold strtoll strtoul strtoull)
+                        free getenv labs ldiv llabs lldiv malloc qsort realloc
+                        strtod strtof strtol strtold strtoll strtoul strtoull)
 add_dos32_header(string ${dos32_string_functions})
 add_dos32_header(strings bcmp)
 add_dos32_header(sys/stat stat fstat lstat)
 add_dos32_header(sys/types)
-add_dos32_header(time gmtime gmtime_r timespec_get)
+add_dos32_header(time gmtime gmtime_r localtime_r strftime timespec_get)
 add_dos32_header(unistd close getcwd getopt isatty lseek read write)
 add_custom_target(dos32_headers ALL DEPENDS ${public_headers})
 include(DOS32Runtimes.cmake)
@@ -108,6 +109,8 @@ add_library(dos32_runtime STATIC
   "${libc}/src/errno/libc_errno.cpp"
   "${libc}/src/errno/program_invocation_name.cpp"
   "${libc}/src/errno/program_invocation_short_name.cpp"
+  "${libc}/src/setjmp/x86_64/longjmp.cpp"
+  "${libc}/src/setjmp/x86_64/setjmp.cpp"
   "${libc}/src/stdio/baremetal/file_internal.cpp"
   "${libc}/src/stdio/baremetal/stderr.cpp"
   "${libc}/src/stdio/baremetal/stdin.cpp"
@@ -130,6 +133,7 @@ add_library(dos32_runtime STATIC
   "${libc}/src/stdlib/baremetal/calloc.cpp"
   "${libc}/src/stdlib/baremetal/free.cpp"
   "${libc}/src/stdlib/baremetal/malloc.cpp"
+  "${libc}/src/stdlib/qsort.cpp"
   "${libc}/src/stdlib/baremetal/realloc.cpp"
   "${libc}/src/stdlib/strtod.cpp"
   "${libc}/src/stdlib/strtof.cpp"
@@ -141,6 +145,8 @@ add_library(dos32_runtime STATIC
   "${libc}/src/strings/bcmp.cpp"
   "${libc}/src/time/gmtime.cpp"
   "${libc}/src/time/gmtime_r.cpp"
+  "${libc}/src/time/localtime_r.cpp"
+  "${libc}/src/time/strftime.cpp"
   "${libc}/src/time/time_utils.cpp"
   "${libc}/src/time/baremetal/timespec_get.cpp"
   "${libc}/src/unistd/environ.cpp"

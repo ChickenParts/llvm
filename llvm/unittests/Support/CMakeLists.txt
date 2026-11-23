@@ -3,6 +3,12 @@ set(LLVM_LINK_COMPONENTS
   TargetParser
   )
 
+if(LLVM_ON_DOS)
+  list(APPEND LLVM_OPTIONAL_SOURCES raw_socket_stream_test.cpp)
+else()
+  set(socket_stream_test raw_socket_stream_test.cpp)
+endif()
+
 add_llvm_unittest(SupportTests
   AddressRangeTest.cpp
   AlignmentTest.cpp
@@ -123,7 +129,7 @@ add_llvm_unittest(SupportTests
   raw_ostream_proxy_test.cpp
   raw_pwrite_stream_test.cpp
   raw_sha1_ostream_test.cpp
-  raw_socket_stream_test.cpp
+  ${socket_stream_test}
   xxhashTest.cpp
 
   DEPENDS

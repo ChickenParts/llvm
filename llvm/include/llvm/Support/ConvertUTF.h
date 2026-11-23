@@ -105,6 +105,7 @@
 #ifndef LLVM_SUPPORT_CONVERTUTF_H
 #define LLVM_SUPPORT_CONVERTUTF_H
 
+#include "llvm/Config/llvm-config.h"
 #include "llvm/Support/Compiler.h"
 #include <cstddef>
 #include <string>
@@ -237,6 +238,7 @@ class StringRef;
 LLVM_ABI bool ConvertUTF8toWide(unsigned WideCharWidth, llvm::StringRef Source,
                                 char *&ResultPtr, const UTF8 *&ErrorPtr);
 
+#if LLVM_HAVE_WIDE_CHARACTERS
 /**
 * Converts a UTF-8 StringRef to a std::wstring.
 * \return true on success.
@@ -254,6 +256,7 @@ LLVM_ABI bool ConvertUTF8toWide(const char *Source, std::wstring &Result);
  * \return true on success.
  */
 LLVM_ABI bool convertWideToUTF8(std::wstring_view Source, std::string &Result);
+#endif
 
 /**
  * Convert an Unicode code point to UTF8 sequence.

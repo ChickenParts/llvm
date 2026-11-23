@@ -1,10 +1,12 @@
 // SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 
 #include <errno.h>
+#include <setjmp.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <sys/stat.h>
+#include <time.h>
 #include <unistd.h>
 
 #include "llvm-libc-macros/dos/fcntl-macros.h"
@@ -57,6 +59,44 @@ static int check_startup(int argc, char **argv, char **envp) {
 
 static unsigned char file_byte(size_t index) {
   return (unsigned char)(index * 29 + index / 257);
+}
+
+static int compare_ints(const void *left, const void *right) {
+  int a = *(const int *)left;
+  int b = *(const int *)right;
+  return (a > b) - (a < b);
+}
+
+static int check_stdlib_time(void) {
+  int values[] = {3, -2, 1, 3, 0};
+  qsort(values, sizeof(values) / sizeof(values[0]), sizeof(values[0]),
+        compare_ints);
+  if (values[0] != -2 || values[1] != 0 || values[2] != 1 || values[3] != 3 ||
+      values[4] != 3)
+    return 31;
+
+  time_t timestamp = 946684800;
+  struct tm date;
+  char buffer[20];
+  if (!localtime_r(&timestamp, &date) ||
+      strftime(buffer, sizeof(buffer), "%Y-%m-%d %H:%M:%S", &date) != 19 ||
+      !equal(buffer, "2000-01-01 00:00:00"))
+    return 32;
+  return 0;
+}
+
+static int check_setjmp(int value) {
+  jmp_buf state;
+  switch (setjmp(state)) {
+  case 0:
+    longjmp(state, value);
+  case 1:
+    return value != 0;
+  case -2:
+    return value != -2;
+  default:
+    return 1;
+  }
 }
 
 static int check_file(void) {
@@ -161,6 +201,11 @@ int main(int argc, char **argv, char **envp) {
   int file = check_file();
   if (file)
     return file;
+  int stdlib_time = check_stdlib_time();
+  if (stdlib_time)
+    return stdlib_time;
+  if (check_setjmp(0) || check_setjmp(-2))
+    return 33;
   if (__llvm_libc_dos_exec_wait("MISSING.EXE", "") != -1 || errno != ENOENT)
     return 20;
   if (__llvm_libc_dos_exec_wait("A:\\CHILD.EXE", " \"child arguments\" \"\"") !=

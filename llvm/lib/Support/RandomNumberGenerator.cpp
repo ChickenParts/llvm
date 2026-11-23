@@ -17,13 +17,14 @@
 #include "DebugOptions.h"
 
 #include "llvm/Support/CommandLine.h"
+#include "llvm/Config/llvm-config.h"
 #include "llvm/Support/Debug.h"
 #include "llvm/Support/Error.h"
 #include "llvm/Support/ManagedStatic.h"
 #include "llvm/Support/raw_ostream.h"
 #ifdef _WIN32
 #include "llvm/Support/Windows/WindowsSupport.h"
-#else
+#elif !defined(LLVM_ON_DOS)
 #include "Unix/Unix.h"
 #endif
 
@@ -77,6 +78,8 @@ std::error_code llvm::getRandomBytes(void *Buffer, size_t Size) {
       return std::error_code();
   }
   return std::error_code(GetLastError(), std::system_category());
+#elif defined(LLVM_ON_DOS)
+  return std::make_error_code(std::errc::operation_not_supported);
 #else
   int Fd = open("/dev/urandom", O_RDONLY);
   if (Fd != -1) {

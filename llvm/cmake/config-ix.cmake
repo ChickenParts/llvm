@@ -6,11 +6,22 @@ include(CheckFunctionExists)
 include(CheckStructHasMember)
 include(CheckCCompilerFlag)
 include(CheckCSourceCompiles)
+include(CheckCXXSourceCompiles)
 include(CMakePushCheckState)
 
 include(CheckCompilerVersion)
 include(CheckProblematicConfigurations)
 include(HandleLLVMStdlib)
+
+check_cxx_source_compiles([[
+  #include <string>
+  #include <string_view>
+  int main() {
+    using WideString = std::wstring;
+    using WideStringView = std::wstring_view;
+    return sizeof(WideString) == sizeof(WideStringView);
+  }
+]] LLVM_HAVE_WIDE_CHARACTERS)
 
 if (ANDROID OR CYGWIN OR CMAKE_SYSTEM_NAME MATCHES "AIX|DragonFly|FreeBSD|Haiku|Linux|NetBSD|OpenBSD|SunOS")
   set(HAVE_MACH_MACH_H 0)

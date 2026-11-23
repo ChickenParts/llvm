@@ -113,6 +113,7 @@ TEST(ConvertUTFTest, UTF16WrappersForConvertUTF16ToUTF8String) {
   EXPECT_EQ(Expected, Result);
 }
 
+#if LLVM_HAVE_WIDE_CHARACTERS
 TEST(ConvertUTFTest, ConvertUTF8toWide) {
   // Src is the look of disapproval.
   static const char Src[] = "\xe0\xb2\xa0_\xe0\xb2\xa0";
@@ -136,6 +137,7 @@ TEST(ConvertUTFTest, convertWideToUTF8) {
   std::string Expected("\xe0\xb2\xa0_\xe0\xb2\xa0");
   EXPECT_EQ(Expected, Result);
 }
+#endif
 
 struct ConvertUTFResultContainer {
   ConversionResult ErrorCode;
