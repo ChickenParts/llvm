@@ -267,6 +267,15 @@ _Static_assert(__builtin_offsetof(ia16_context_t, flags) == 26,
 #define __ia16_intcall(__vector, __regs) \
   __builtin_ia16_intcall((__vector), (__regs))
 
+/* Compact interrupt call for services whose only defined input and output is
+ * AX. __vector must be an integer constant in [0, 255]. Other registers are
+ * unspecified to the handler and may be clobbered. The compiler models the
+ * other GPR and memory effects; BP, DS, ES, and SS:SP are preserved. DF is
+ * cleared before returning to C. IF follows the BIOS's IRET flags. The target
+ * must preserve SS:SP and return with IRET. */
+#define __ia16_intcall_ax(__vector, __ax) \
+  __builtin_ia16_intcall_ax((__vector), (__ax))
+
 /* Published before a foreign-stack INT, so nested kernel entries can start
  * below the suspended compiler frame. This is output only, not a recovery
  * cookie; abandoning the invocation requires no compiler cleanup. */

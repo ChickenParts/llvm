@@ -1129,6 +1129,48 @@ static Value *EmitIA16IntCallOnStack(CodeGenFunction &CGF,
   return Call;
 }
 
+// The AX-only path exposes just AX as an input/output. Preserve the compiler's
+// other state and describe the BIOS's opaque memory and flags effects.
+static Value *EmitIA16IntCallAX(CodeGenFunction &CGF,
+                                ArrayRef<Value *> Ops) {
+  auto &Builder = CGF.Builder;
+  auto *Int16Ty = CGF.Int16Ty;
+  const unsigned Vector = cast<llvm::ConstantInt>(Ops[0])->getZExtValue();
+  std::string Asm;
+  std::string Constraints;
+
+  if (isIA16GPR32Enabled(CGF)) {
+    // Preserve the full-width compiler state. Capture the BIOS's AX result on
+    // the stack, then write it into the saved EAX low word before restoring
+    // the original upper half. BP is only a temporary SS base after its full
+    // value has been saved.
+    Asm = "pushl %ebx\n\tpushl %ecx\n\tpushl %edx\n\t"
+          "pushl %edi\n\tpushl %ebp\n\tpushl %esi\n\t"
+          "pushw %ds\n\tpushw %es\n\tpushl %eax\n\tint $$" +
+          std::to_string(Vector) +
+          "\n\tmovw %sp, %bp\n\tmovw %ax, %ss:0(%bp)\n\t"
+          "popl %eax\n\tcld\n\tpopw %es\n\tpopw %ds\n\t"
+          "popl %esi\n\tpopl %ebp\n\tpopl %edi\n\t"
+          "popl %edx\n\tpopl %ecx\n\tpopl %ebx";
+    Constraints = "={ax},0,~{memory},~{dirflag},~{fpsr},~{flags}";
+  } else {
+    // On 8086, describe the handler's volatile GPR effects directly. Preserve
+    // BP and both data segments in the assembly because generated code may
+    // depend on them after the opaque interrupt.
+    Asm = "pushw %bp\n\tpushw %ds\n\tpushw %es\n\tint $$" +
+          std::to_string(Vector) +
+          "\n\tcld\n\tpopw %es\n\tpopw %ds\n\tpopw %bp";
+    Constraints =
+        "={ax},0,~{bx},~{cx},~{dx},~{si},~{di},~{memory},~{dirflag},"
+        "~{fpsr},~{flags}";
+  }
+
+  auto *ResultTy = llvm::FunctionType::get(Int16Ty, {Int16Ty}, false);
+  auto *IA = llvm::InlineAsm::get(ResultTy, Asm, Constraints,
+                                  /*hasSideEffects=*/true);
+  return Builder.CreateCall(IA, {Ops[1]});
+}
+
 // A no-output INT call has only AX and BX inputs. Make the BIOS's GPR effects
 // visible to register allocation, while preserving BP and the data segments
 // required by the C ABI. All saves are implicit stack operations, so the call
@@ -4156,6 +4198,8 @@ Value *CodeGenFunction::EmitX86BuiltinExpr(unsigned BuiltinID,
     return EmitIA16IntCallOnStack(*this, Ops);
   case X86::BI__builtin_ia16_intcall_axbx:
     return EmitIA16IntCallAXBX(*this, Ops);
+  case X86::BI__builtin_ia16_intcall_ax:
+    return EmitIA16IntCallAX(*this, Ops);
   case X86::BI__builtin_ia16_intcall32:
     return EmitIA16IntCall32(*this, Ops);
   case X86::BI__builtin_ia16_intcall:

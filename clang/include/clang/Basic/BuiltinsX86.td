@@ -5108,3 +5108,8 @@ let Attributes = [NoThrow] in {
   def __builtin_ia16_intcall_on_stack : X86NoPrefixBuiltin<
       "void(_Constant int, unsigned short, unsigned short, unsigned long int, unsigned short, unsigned long int, unsigned long int)">;
 }
+
+let Attributes = [NoThrow] in {
+  def __builtin_ia16_intcall_ax :
+      X86NoPrefixBuiltin<"unsigned short(_Constant int, unsigned short)">;
+}
