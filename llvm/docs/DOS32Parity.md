@@ -101,6 +101,20 @@ exit handlers for teardown. Build the C++ lifetime probe with
 `--target=i386-pc-msdos -fno-exceptions` and run it under DPMI. It prints
 `CTOR`, `MAIN`, `ATEXIT`, and `DTOR` in that order and exits with status 37.
 
+The default DOS32 image reserves 256 KB for the heap and 64 KB for the stack.
+To change these reserves, link an object that defines absolute
+`__dos32_heap_size` and `__dos32_stack_size` symbols in bytes. For example,
+assemble and link this input alongside the program:
+
+```asm
+.globl __dos32_heap_size, __dos32_stack_size
+.set __dos32_heap_size, 0xc0000
+.set __dos32_stack_size, 0x40000
+```
+
+For a direct `ld.lld` invocation, place the corresponding `--defsym` options
+before `-T dos32.ld`.
+
 The install target also builds the upstream compiler-rt i386 builtins and
 the static libc++, libc++abi, and libunwind libraries with Clang. The C headers
 cover the implemented runtime entry points. This C++ profile is single-threaded
@@ -140,9 +154,12 @@ The `host_program.cpp` guest fixture builds against the cross-build's
 `Program.cpp.obj` and `StringRef.cpp.obj`. It verifies executable lookup,
 quoted arguments, exit status, the command-tail boundary, and response-file
 bytes. DOS-hosted Clang still needs filesystem, process, memory and signals
-services from LLVM Support. The broader Support build also exposes dependencies
-on wide characters, a steady clock, and threading types in the single-threaded
-profile.
+services from LLVM Support. The native SDK provides `qsort`, `localtime_r`,
+`strftime`, and i386 `setjmp`/`longjmp`. The DOS32 wall clock, which has no
+time-zone information, is treated as UTC. The DOS32 build omits Unix-domain
+socket streams and builds the `std::wstring` conversion adapters only when the
+host C++ library provides those types. The compiler's UTF-8, UTF-16, and UTF-32
+conversions remain available.
 
 ## Reference checkpoint
 

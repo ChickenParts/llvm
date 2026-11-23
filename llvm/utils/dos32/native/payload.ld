@@ -49,8 +49,14 @@ SECTIONS {
   __dos32_payload_size = ADDR(.data) + SIZEOF(.data);
   .bss : { *(.bss .bss.* COMMON) }
   _end = ALIGN(., 16);
-  __llvm_libc_heap_limit = _end + 0x40000;
-  __dos32_stack_top = ALIGN(__llvm_libc_heap_limit + 0x10000, 0x1000);
+  PROVIDE(__dos32_heap_size = 0x40000);
+  PROVIDE(__dos32_stack_size = 0x10000);
+  __llvm_libc_heap_limit = _end + __dos32_heap_size;
+  __dos32_stack_top = ALIGN(__llvm_libc_heap_limit + __dos32_stack_size, 0x1000);
+  ASSERT(__dos32_heap_size > 0 && __dos32_heap_size < 0x80000000,
+         "invalid DOS32 heap size")
+  ASSERT(__dos32_stack_size > 0 && __dos32_stack_size < 0x80000000,
+         "invalid DOS32 stack size")
   ASSERT(SIZEOF(.dos32.header) == 12, "expected a DOS32 payload header")
   ASSERT(__dos32_prefix_size > 0 && __dos32_prefix_size < 0x10000,
          "invalid DOS32 loader size")
