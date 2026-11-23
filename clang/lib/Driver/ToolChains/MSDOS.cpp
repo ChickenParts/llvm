@@ -113,6 +113,70 @@ void constructDJGPPLinkJob(const Tool &Linker, Compilation &C,
       JA, Linker, ResponseFileSupport::AtFileCurCP(),
       Args.MakeArgString(ToolPath), CmdArgs, Inputs, Output));
 }
+
+void constructNativeDOS32LinkJob(const Tool &Linker, Compilation &C,
+                                 const JobAction &JA, const InputInfo &Output,
+                                 const InputInfoList &Inputs,
+                                 const ArgList &Args) {
+  const ToolChain &TC = Linker.getToolChain();
+  const Driver &D = TC.getDriver();
+  if (const Arg *A =
+          Args.getLastArg(options::OPT_shared, options::OPT_pie,
+                          options::OPT_static_pie, options::OPT_ld_path_EQ)) {
+    D.Diag(diag::err_drv_unsupported_opt_for_target)
+        << A->getAsString(Args) << TC.getTripleString();
+    return;
+  }
+  if (const Arg *A = Args.getLastArg(options::OPT_rtlib_EQ);
+      A && StringRef(A->getValue()) != "compiler-rt") {
+    D.Diag(diag::err_drv_unsupported_opt_for_target)
+        << A->getAsString(Args) << TC.getTripleString();
+    return;
+  }
+  if (const Arg *A = Args.getLastArg(options::OPT_fuse_ld_EQ);
+      A && StringRef(A->getValue()) != "lld") {
+    D.Diag(diag::err_drv_unsupported_opt_for_target)
+        << A->getAsString(Args) << TC.getTripleString();
+    return;
+  }
+
+  llvm::SmallString<128> Resource(D.ResourceDir);
+  llvm::sys::path::append(Resource, "lib", "dos32");
+  ArgStringList CmdArgs{"-m", "elf_i386", "-o", Output.getFilename()};
+  auto addRuntimeFile = [&](StringRef Name) {
+    llvm::SmallString<128> Path(Resource);
+    llvm::sys::path::append(Path, Name);
+    if (!TC.getVFS().exists(Path))
+      D.Diag(diag::err_drv_no_such_file) << Path.str();
+    CmdArgs.push_back(Args.MakeArgString(Path));
+  };
+
+  const bool Relocatable = Args.hasArg(options::OPT_r);
+  if (Relocatable) {
+    CmdArgs.push_back("-r");
+  } else {
+    CmdArgs.push_back("--oformat=binary");
+    CmdArgs.push_back("-T");
+    addRuntimeFile("dos32.ld");
+    addRuntimeFile("loader.o");
+    if (!Args.hasArg(options::OPT_nostdlib, options::OPT_nostartfiles))
+      addRuntimeFile("crt0.o");
+  }
+
+  Args.AddAllArgs(CmdArgs, options::OPT_L);
+  if (auto LTO = TC.getLTOMode(Args); LTO != LTOK_None)
+    addLTOOptions(TC, Args, CmdArgs, Output, Inputs, LTO == LTOK_Thin);
+  AddLinkerInputs(TC, Inputs, Args, CmdArgs, JA);
+  if (!Relocatable &&
+      !Args.hasArg(options::OPT_nostdlib, options::OPT_nodefaultlibs,
+                   options::OPT_nolibc))
+    addRuntimeFile("libdos32_runtime.a");
+
+  C.addCommand(
+      std::make_unique<Command>(JA, Linker, ResponseFileSupport::AtFileCurCP(),
+                                Args.MakeArgString(TC.GetProgramPath("ld.lld")),
+                                CmdArgs, Inputs, Output));
+}
 } // namespace
 
 MSDOSToolChain::MSDOSToolChain(const Driver &D, const llvm::Triple &Triple,
@@ -120,7 +184,23 @@ MSDOSToolChain::MSDOSToolChain(const Driver &D, const llvm::Triple &Triple,
     : Generic_ELF(D, Triple, Args) {}
 
 void MSDOSToolChain::AddClangSystemIncludeArgs(const ArgList &Args,
-                                              ArgStringList &CC1Args) const {
+                                               ArgStringList &CC1Args) const {
+  if (getTriple().getArch() == llvm::Triple::x86 &&
+      !llvm::isDJGPP(getTriple())) {
+    if (Args.hasArg(options::OPT_nostdinc))
+      return;
+    if (!Args.hasArg(options::OPT_nobuiltininc)) {
+      llvm::SmallString<128> Include(getDriver().ResourceDir);
+      llvm::sys::path::append(Include, "include");
+      addSystemInclude(Args, CC1Args, Include);
+    }
+    if (!Args.hasArg(options::OPT_nostdlibinc)) {
+      llvm::SmallString<128> Include(getDriver().ResourceDir);
+      llvm::sys::path::append(Include, "lib", "dos32", "include");
+      addSystemInclude(Args, CC1Args, Include);
+    }
+    return;
+  }
   if (!llvm::isDJGPP(getTriple()))
     return Generic_ELF::AddClangSystemIncludeArgs(Args, CC1Args);
 
@@ -152,7 +232,9 @@ std::string MSDOSToolChain::getCompilerRTPath() const {
 }
 
 ToolChain::RuntimeLibType MSDOSToolChain::GetDefaultRuntimeLibType() const {
-  if (getTriple().getArch() == llvm::Triple::ia16)
+  if (getTriple().getArch() == llvm::Triple::ia16 ||
+      (getTriple().getArch() == llvm::Triple::x86 &&
+       !llvm::isDJGPP(getTriple())))
     return ToolChain::RLT_CompilerRT;
   return Generic_ELF::GetDefaultRuntimeLibType();
 }
@@ -169,6 +251,8 @@ void MSDOSToolChain::addClangTargetOptions(
     const llvm::opt::ArgList &DriverArgs, llvm::opt::ArgStringList &CC1Args, BoundArch BA,
     Action::OffloadKind DeviceOffloadKind) const {
   if (llvm::isDJGPP(getTriple()))
+    return;
+  if (getTriple().getArch() == llvm::Triple::x86)
     return;
 
   // Default to -ffreestanding for DOS targets (no hosted C library).
@@ -201,6 +285,8 @@ void MSDOS::Linker::ConstructJob(Compilation &C, const JobAction &JA,
   const ToolChain &TC = getToolChain();
   if (llvm::isDJGPP(TC.getTriple()))
     return constructDJGPPLinkJob(*this, C, JA, Output, Inputs, Args);
+  if (TC.getTriple().getArch() == llvm::Triple::x86)
+    return constructNativeDOS32LinkJob(*this, C, JA, Output, Inputs, Args);
 
   // Use the internal linker (ld.lld).
   std::string LinkerPath = TC.GetLinkerPath();

@@ -89,7 +89,9 @@ std::string x86::getX86TargetCPU(const Driver &D, const ArgList &Args,
     return "8086";
   }
 
-  if (llvm::isDJGPP(Triple))
+  if (llvm::isDJGPP(Triple) ||
+      (Triple.getOS() == llvm::Triple::MSDOS &&
+       Triple.getArch() == llvm::Triple::x86))
     return "i386";
 
   bool Is64Bit = Triple.getArch() == llvm::Triple::x86_64;

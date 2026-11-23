@@ -4,7 +4,7 @@
 
 // DOS loads the MZ prefix. The protected-mode program is a file overlay
 // streamed into DPMI memory through a conventional-memory transfer buffer.
-.text
+.section .text.dos32.loader,"ax",@progbits
 .code16
 .globl dos32_mz_header
 dos32_mz_header:
@@ -56,11 +56,11 @@ load_start:
 
   cmpl $DOS32_PAYLOAD_MAGIC, image_header - load_start
   jne startup_failed
-  cmpl $(overlay_end - overlay), image_memory_size - load_start
+  cmpl $__dos32_payload_size, image_memory_size - load_start
   jbe startup_failed
   testl $(DOS32_PAGE_SIZE - 1), image_memory_size - load_start
   jnz startup_failed
-  cmpl $(overlay_end - overlay), image_entry - load_start
+  cmpl $__dos32_payload_size, image_entry - load_start
   jae startup_failed
   cmpl $(image_header_end - image_header), image_entry - load_start
   jb startup_failed
@@ -119,7 +119,7 @@ enter_dpmi:
   movw %ax, dos_ds - load_start
 
 read_overlay:
-  movl $(overlay_end - overlay), %ecx
+  movl $__dos32_payload_size, %ecx
   subl bytes_loaded - load_start, %ecx
   jz finish_image
   cmpl $DOS32_TRANSFER_SIZE, %ecx
@@ -151,7 +151,7 @@ finish_image:
 
   movw data_selector - load_start, %es
   xorl %eax, %eax
-  movl $(overlay_end - overlay), %edi
+  movl $__dos32_payload_size, %edi
   movl image_memory_size - load_start, %ecx
   subl %edi, %ecx
   rep stosb %al, %es:(%edi)         // clear BSS, heap and stack
@@ -347,6 +347,7 @@ transfer_buffer:
   .zero DOS32_TRANSFER_SIZE
   .zero 1024
 rm_stack_top:
+  .balign 16
 overlay:
-  .incbin DOS32_PAYLOAD
-overlay_end:
+
+.section .note.GNU-stack,"",@progbits

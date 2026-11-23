@@ -2,15 +2,29 @@
 
 ENTRY(_start)
 SECTIONS {
-  .dos32.header 0 : { KEEP(*(.dos32.header)) }
-  .text : { KEEP(*(.text._start)) *(.text .text.*) }
-  .rodata : { *(.rodata .rodata.*) }
-  .data : { *(.data .data.*) }
+  /* The loader uses segment-relative offsets. Give it a disjoint VMA
+     and place it first on disk. The DPMI image is addressed from zero. */
+  .dos32.loader 0x80000000 : AT(0) { KEEP(*(.text.dos32.loader)) }
+  __dos32_prefix_size = SIZEOF(.dos32.loader);
+  .dos32.header 0 : AT(__dos32_prefix_size) { KEEP(*(.dos32.header)) }
+  .text : AT(__dos32_prefix_size + ADDR(.text)) {
+    KEEP(*(.text._start))
+    *(.text .text.*)
+  }
+  .rodata : AT(__dos32_prefix_size + ADDR(.rodata)) {
+    *(.rodata .rodata.*)
+  }
+  .data : AT(__dos32_prefix_size + ADDR(.data)) {
+    *(.data .data.* .got .got.plt)
+  }
+  __dos32_payload_size = ADDR(.data) + SIZEOF(.data);
   .bss : { *(.bss .bss.* COMMON) }
   _end = ALIGN(., 16);
   __llvm_libc_heap_limit = _end + 0x40000;
   __dos32_stack_top = ALIGN(__llvm_libc_heap_limit + 0x10000, 0x1000);
   ASSERT(SIZEOF(.dos32.header) == 12, "expected a DOS32 payload header")
+  ASSERT(__dos32_prefix_size > 0 && __dos32_prefix_size < 0x10000,
+         "invalid DOS32 loader size")
   ASSERT(__dos32_stack_top < 0x80000000, "DOS32 image is too large")
   /DISCARD/ : { *(.comment .eh_frame .note.GNU-stack) }
 }

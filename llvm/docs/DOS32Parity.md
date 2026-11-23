@@ -63,8 +63,28 @@ The guest also tests \`calloc\`, \`realloc\`, and \`free\`, then round-trips an
 DOS handle positions, skips text conversion, and uses DOS 4.0 extended open
 for creation and truncation. New files receive normal DOS attributes.
 
-The native payload uses the generic i386 ELF target. A complete filesystem API,
-subprocess services, and the C++ runtime are required to host Clang.
+## Link a C program with Clang
+
+Install the native runtime in Clang's resource directory using the standalone
+Ninja project. Use a Clang build with the native DOS32 driver and its matching
+LLD. The install step copies the startup object, MZ loader, linker script and
+runtime archive.
+
+```sh
+resource_dir="$("$LLVM_TOOLS_DIR/clang" --print-resource-dir)"
+cmake -G Ninja -S "$source_dir" -B "$DOS32_BUILD/native" \
+  -DCMAKE_TOOLCHAIN_FILE="$source_dir/ClangDOS32.cmake" \
+  -DLLVM_TOOLS_DIR="$LLVM_TOOLS_DIR" -DCMAKE_INSTALL_PREFIX="$resource_dir"
+ninja -C "$DOS32_BUILD/native" install
+"$LLVM_TOOLS_DIR/clang" --target=i386-pc-msdos hello.c -o HELLO.EXE
+```
+
+Native DOS32 defaults to i386 code and links an MZ with a DPMI payload in one
+LLD job. The linker script addresses the payload from zero and places its bytes
+after the conventional-memory loader on disk. The runtime subset currently
+provides the C entry point, process data, allocation, basic output, and DOS
+file handles. Standard library headers, more filesystem and subprocess
+services, and the C++ runtime are required to host Clang.
 
 ## Reference checkpoint
 

@@ -13,7 +13,6 @@ get_filename_component(repo "${CMAKE_CURRENT_SOURCE_DIR}/../../../.." ABSOLUTE)
 set(libc "${repo}/libc")
 set(builtins "${repo}/compiler-rt/lib/builtins")
 set(lld "${LLVM_TOOLS_DIR}/ld.lld")
-set(objcopy "${LLVM_TOOLS_DIR}/llvm-objcopy")
 
 add_library(dos32_flags INTERFACE)
 target_compile_options(dos32_flags INTERFACE
@@ -52,38 +51,29 @@ target_link_libraries(dos32_runtime PRIVATE dos32_flags)
 
 add_library(dos32_crt OBJECT "${libc}/startup/dos/start.S")
 target_link_libraries(dos32_crt PRIVATE dos32_flags)
+add_library(dos32_loader OBJECT "${libc}/startup/dos/loader.S")
+target_link_libraries(dos32_loader PRIVATE dos32_flags)
 add_library(dos32_probe OBJECT probe.c)
 target_include_directories(dos32_probe PRIVATE "${libc}/include")
 target_link_libraries(dos32_probe PRIVATE dos32_flags)
 
-set(elf "${CMAKE_CURRENT_BINARY_DIR}/native.elf")
-set(payload "${CMAKE_CURRENT_BINARY_DIR}/native.bin")
 set(image "${CMAKE_CURRENT_BINARY_DIR}/NATIVE.EXE")
 set(script "${CMAKE_CURRENT_SOURCE_DIR}/payload.ld")
-add_custom_command(OUTPUT "${elf}"
+add_custom_command(OUTPUT "${image}"
   BYPRODUCTS "${CMAKE_CURRENT_BINARY_DIR}/native.map"
-  COMMAND "${lld}" -m elf_i386 -T "${script}"
-          -Map "${CMAKE_CURRENT_BINARY_DIR}/native.map" -o "${elf}"
+  COMMAND "${lld}" -m elf_i386 --oformat=binary -T "${script}"
+          -Map "${CMAKE_CURRENT_BINARY_DIR}/native.map" -o "${image}"
+          $<TARGET_OBJECTS:dos32_loader>
           $<TARGET_OBJECTS:dos32_crt> $<TARGET_OBJECTS:dos32_probe>
           "$<TARGET_FILE:dos32_runtime>"
-  DEPENDS dos32_runtime dos32_crt dos32_probe "${script}"
+  DEPENDS dos32_runtime dos32_loader dos32_crt dos32_probe "${script}"
+          $<TARGET_OBJECTS:dos32_loader>
           $<TARGET_OBJECTS:dos32_crt> $<TARGET_OBJECTS:dos32_probe> "${lld}"
   VERBATIM)
-add_custom_command(OUTPUT "${payload}"
-  COMMAND "${objcopy}" --output-target=binary "${elf}" "${payload}"
-  DEPENDS "${elf}" "${objcopy}"
-  VERBATIM)
-
-set(bootstrap "${libc}/startup/dos/loader.S")
-set(loader_object "${CMAKE_CURRENT_BINARY_DIR}/loader.o")
-add_custom_command(OUTPUT "${loader_object}"
-  COMMAND "${CMAKE_ASM_COMPILER}" --target=i386-unknown-none-elf -march=i386
-          "-DDOS32_PAYLOAD=\"${payload}\"" -c "${bootstrap}" -o "${loader_object}"
-  DEPENDS "${payload}" "${bootstrap}" "${libc}/startup/dos/startup.h"
-  VERBATIM)
-add_custom_command(OUTPUT "${image}"
-  COMMAND "${lld}" -m elf_i386 --oformat=binary --image-base=0 -Ttext=0
-          -e dos32_mz_header -o "${image}" "${loader_object}"
-  DEPENDS "${loader_object}" "${lld}"
-  VERBATIM)
 add_custom_target(dos32_native ALL DEPENDS "${image}")
+
+# Install with the compiler resource directory as CMAKE_INSTALL_PREFIX.
+install(TARGETS dos32_runtime ARCHIVE DESTINATION lib/dos32)
+install(FILES $<TARGET_OBJECTS:dos32_crt> DESTINATION lib/dos32 RENAME crt0.o)
+install(FILES $<TARGET_OBJECTS:dos32_loader> DESTINATION lib/dos32 RENAME loader.o)
+install(FILES "${script}" DESTINATION lib/dos32 RENAME dos32.ld)
