@@ -1380,10 +1380,10 @@ static Value *EmitIA16RegisterCall(CodeGenFunction &CGF, bool FarCall,
 
 // An ordinary INT call has a register-frame ABI, but keeping that frame as an
 // opaque memory image prevents the optimizer from dropping dead output fields.
-// Keep AX/BX/CX/DX/DI/SI as SSA outputs. Stage the BX input in the private SS
-// image so a free address register remains available while LLVM prepares the
-// other fixed-register inputs. BP, DS, ES, and returned FLAGS still use SS
-// staging; BP must be restored before generated C code accesses its frame.
+// Keep AX/BX/CX/DX/DI/SI as SSA outputs. Same-segment inputs stay scalar so
+// constant values can fold; other address spaces use a private SS input image.
+// BP, DS, ES, and returned FLAGS use SS staging; BP must be restored before
+// generated C code accesses its frame.
 static Value *EmitIA16IntCall(CodeGenFunction &CGF, ArrayRef<Value *> Ops) {
   // The legacy lowering uses word pushes and preserves the existing behavior
   // for functions that can use 32-bit GPRs. This fast lowering is specifically
@@ -1394,7 +1394,9 @@ static Value *EmitIA16IntCall(CodeGenFunction &CGF, ArrayRef<Value *> Ops) {
 
   auto &Builder = CGF.Builder;
   auto *Int16Ty = CGF.Int16Ty;
-  auto *FrameTy = llvm::ArrayType::get(Int16Ty, 7);
+  const bool SSFrame =
+      cast<llvm::PointerType>(Ops[1]->getType())->getAddressSpace() == 2;
+  auto *FrameTy = llvm::ArrayType::get(Int16Ty, SSFrame ? 6 : 7);
   RawAddress Frame = CGF.CreateTempAllocaWithoutCast(
       FrameTy, CharUnits::fromQuantity(2), "ia16.intcall");
   Value *Stack = Frame.getPointer();
@@ -1410,28 +1412,55 @@ static Value *EmitIA16IntCall(CodeGenFunction &CGF, ArrayRef<Value *> Ops) {
         slot(Slot), llvm::Align(2));
   };
 
-  // Slots 0 through 3 hold BP, SI, DS, and ES inputs. Slot 4 holds the BX input
-  // until INT returns FLAGS there. Slots 5 and 6 preserve the caller's DS/ES.
-  copyInputToSlot(/*BP=*/6, /*Slot=*/0);
-  copyInputToSlot(/*SI=*/4, /*Slot=*/1);
-  copyInputToSlot(/*DS=*/7, /*Slot=*/2);
-  copyInputToSlot(/*ES=*/8, /*Slot=*/3);
-  copyInputToSlot(/*BX=*/1, /*Slot=*/4);
+  // Keep same-stack-segment inputs as scalar LLVM values. Generic constraints
+  // preserve constant folding and render spilled inputs SS-relative, so only
+  // the four non-GPR outputs and the caller's segments need a private image.
+  // Other address spaces retain the complete private input image.
+  if (!SSFrame) {
+    copyInputToSlot(/*BP=*/6, /*Slot=*/0);
+    copyInputToSlot(/*SI=*/4, /*Slot=*/1);
+    copyInputToSlot(/*DS=*/7, /*Slot=*/2);
+    copyInputToSlot(/*ES=*/8, /*Slot=*/3);
+    copyInputToSlot(/*BX=*/1, /*Slot=*/4);
+  }
 
   const unsigned Vector = cast<ConstantInt>(Ops[0])->getZExtValue();
-  std::string Asm =
-      "pushw %bp\n\tpushw %si\n\t"
-      // The private record is SS-relative, so these saves remain valid when
-      // the source register image lives in a different data segment.
-      "movw %ds, %ss:10(%si)\n\tmovw %es, %ss:12(%si)\n\t"
-      "movw %ss:0(%si), %bp\n\t"
-      "movw %ss:4(%si), %ds\n\tmovw %ss:6(%si), %es\n\t"
-      // Leave BX out of the tied input set so it can hold a spilled
-      // address-class input while the other fixed registers are prepared.
-      "movw %ss:8(%si), %bx\n\t"
-      "movw %ss:2(%si), %si\n\tint $$" +
-      std::to_string(Vector) +
-      "\n\t"
+  std::string Asm;
+  if (SSFrame) {
+    Asm =
+        "pushw %bp\n\tpushw %si\n\t"
+        "movw %ds, %ss:8(%si)\n\tmovw %es, %ss:10(%si)\n\t"
+        // Preserve the tied AX input while loading segment inputs. Generic
+        // spilled operands are SS-relative, and BP remains their base until
+        // every generic input has been consumed.
+        "pushw %ax\n\t"
+        "movw $14, %ax\n\tpushw %ax\n\t"
+        "movw $15, %ax\n\tpushw %ax\n\t"
+        "popw %ax\n\tmovw %ax, %es\n\t"
+        "popw %ax\n\tmovw %ax, %ds\n\t"
+        "popw %ax\n\t"
+        "movw $11, %bx\n\t"
+        "movw $12, %si\n\t"
+        // BP can be the stack base for a spilled input, so its BIOS value is
+        // loaded last. No generic operand is referenced after this point.
+        "movw $13, %bp\n\tint $$" +
+        std::to_string(Vector) + "\n\t";
+  } else {
+    Asm =
+        "pushw %bp\n\tpushw %si\n\t"
+        // The private record is SS-relative, so these saves remain valid when
+        // the source register image lives in a different data segment.
+        "movw %ds, %ss:10(%si)\n\tmovw %es, %ss:12(%si)\n\t"
+        "movw %ss:0(%si), %bp\n\t"
+        "movw %ss:4(%si), %ds\n\tmovw %ss:6(%si), %es\n\t"
+        // Leave BX out of the tied input set so it can hold a spilled
+        // address-class input while the other fixed registers are prepared.
+        "movw %ss:8(%si), %bx\n\t"
+        "movw %ss:2(%si), %si\n\tint $$" +
+        std::to_string(Vector) + "\n\t";
+  }
+
+  Asm +=
       // Snapshot BP, SI, DS, ES, FLAGS, and AX. SI remains a live output
       // register; BP is staged and the caller's frame pointer is restored.
       "pushw %ax\n\tpushfw\n\tpushw %es\n\tpushw %ds\n\t"
@@ -1439,26 +1468,43 @@ static Value *EmitIA16IntCall(CodeGenFunction &CGF, ArrayRef<Value *> Ops) {
       // At this point the stack holds SI, BP, DS, ES, FLAGS, and AX, followed
       // by the saved image address and the caller's BP.
       "movw %ss:12(%bp), %si\n\t"
-      "movw %ss:2(%bp), %ax\n\tmovw %ax, %ss:0(%si)\n\t"
-      "movw %ss:4(%bp), %ax\n\tmovw %ax, %ss:4(%si)\n\t"
-      "movw %ss:6(%bp), %ax\n\tmovw %ax, %ss:6(%si)\n\t"
-      "movw %ss:8(%bp), %ax\n\tmovw %ax, %ss:8(%si)\n\t"
-      // The BIOS may replace DS and ES. Restore their caller values before
-      // leaving this one opaque asm operation.
-      "movw %ss:10(%si), %ax\n\tmovw %ax, %ds\n\t"
-      "movw %ss:12(%si), %ax\n\tmovw %ax, %es\n\t"
+      "movw %ss:2(%bp), %ax\n\tmovw %ax, %ss:0(%si)\n\t";
+  if (SSFrame) {
+    Asm += "movw %ss:4(%bp), %ax\n\tmovw %ax, %ss:2(%si)\n\t"
+           "movw %ss:6(%bp), %ax\n\tmovw %ax, %ss:4(%si)\n\t"
+           "movw %ss:8(%bp), %ax\n\tmovw %ax, %ss:6(%si)\n\t"
+           // The BIOS may replace DS and ES. Restore their caller values
+           // before leaving this one opaque asm operation.
+           "movw %ss:8(%si), %ax\n\tmovw %ax, %ds\n\t"
+           "movw %ss:10(%si), %ax\n\tmovw %ax, %es\n\t";
+  } else {
+    Asm += "movw %ss:4(%bp), %ax\n\tmovw %ax, %ss:4(%si)\n\t"
+           "movw %ss:6(%bp), %ax\n\tmovw %ax, %ss:6(%si)\n\t"
+           "movw %ss:8(%bp), %ax\n\tmovw %ax, %ss:8(%si)\n\t"
+           // The BIOS may replace DS and ES. Restore their caller values
+           // before leaving this one opaque asm operation.
+           "movw %ss:10(%si), %ax\n\tmovw %ax, %ds\n\t"
+           "movw %ss:12(%si), %ax\n\tmovw %ax, %es\n\t";
+  }
+  Asm +=
       "movw %ss:10(%bp), %ax\n\t"
       "movw %ss:0(%bp), %si\n\t"
       "leaw 16(%bp), %sp\n\tmovw %ss:14(%bp), %bp\n\tcld";
 
-  SmallVector<llvm::Type *, 5> ParamTypes{Int16Ty, Int16Ty, Int16Ty,
-                                          Int16Ty, Int16Ty};
-  SmallVector<Value *, 5> CallArgs{
+  SmallVector<llvm::Type *, 10> ParamTypes{Int16Ty, Int16Ty, Int16Ty,
+                                           Int16Ty, Int16Ty};
+  SmallVector<Value *, 10> CallArgs{
       Builder.CreatePtrToInt(Stack, Int16Ty),
       Builder.CreateAlignedLoad(Int16Ty, regField(/*AX=*/0), llvm::Align(2)),
       Builder.CreateAlignedLoad(Int16Ty, regField(/*CX=*/2), llvm::Align(2)),
       Builder.CreateAlignedLoad(Int16Ty, regField(/*DX=*/3), llvm::Align(2)),
       Builder.CreateAlignedLoad(Int16Ty, regField(/*DI=*/5), llvm::Align(2))};
+  if (SSFrame) {
+    for (unsigned I : {1U, 4U, 6U, 7U, 8U})
+      CallArgs.push_back(Builder.CreateAlignedLoad(Int16Ty, regField(I),
+                                                   llvm::Align(2)));
+    ParamTypes.append(5, Int16Ty);
+  }
   SmallVector<llvm::Type *, 6> ResultTypes{Int16Ty, Int16Ty, Int16Ty,
                                            Int16Ty, Int16Ty, Int16Ty};
   auto *ResultTy = llvm::StructType::get(CGF.getLLVMContext(), ResultTypes);
@@ -1466,7 +1512,9 @@ static Value *EmitIA16IntCall(CodeGenFunction &CGF, ArrayRef<Value *> Ops) {
   // SI carries the private image address on entry, then the BIOS SI output on
   // exit. Tie its output to that input so LLVM sees the register definition.
   const std::string Constraints =
-      "={ax},={bx},={cx},={dx},={di},={si},5,0,2,3,4,"
+      std::string(SSFrame ? "=&{ax},=&{bx},=&{cx},=&{dx},=&{di},=&{si},"
+                          : "={ax},={bx},={cx},={dx},={di},={si},") +
+      "5,0,2,3,4," + (SSFrame ? "imr,imr,imr,imr,imr," : "") +
       "~{memory},~{dirflag},~{fpsr},~{flags}";
   auto *IA = llvm::InlineAsm::get(FTy, Asm, Constraints,
                                   /*hasSideEffects=*/true);
@@ -1481,7 +1529,8 @@ static Value *EmitIA16IntCall(CodeGenFunction &CGF, ArrayRef<Value *> Ops) {
                                llvm::Align(2));
   }
 
-  const unsigned StagedSlots[] = {0, 2, 3, 4};
+  const unsigned StagedSlots[] = {0, SSFrame ? 1U : 2U,
+                                  SSFrame ? 2U : 3U, SSFrame ? 3U : 4U};
   const unsigned StagedFields[] = {6, 7, 8, 9};
   for (unsigned I = 0; I != 4; ++I) {
     Value *Result =
