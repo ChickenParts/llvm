@@ -1380,11 +1380,10 @@ static Value *EmitIA16RegisterCall(CodeGenFunction &CGF, bool FarCall,
 
 // An ordinary INT call has a register-frame ABI, but keeping that frame as an
 // opaque memory image prevents the optimizer from dropping dead output fields.
-// Keep AX/BX/CX/DX/DI as SSA outputs. Stage the BX input in the private SS image
-// so a free address register remains available while LLVM prepares the other
-// fixed-register inputs. BP, SI, DS, ES, and returned FLAGS also use SS staging
-// because BP is the frame pointer, SI holds the image address, and the caller's
-// segment registers must be restored before generated C code accesses memory.
+// Keep AX/BX/CX/DX/DI/SI as SSA outputs. Stage the BX input in the private SS
+// image so a free address register remains available while LLVM prepares the
+// other fixed-register inputs. BP, DS, ES, and returned FLAGS still use SS
+// staging; BP must be restored before generated C code accesses its frame.
 static Value *EmitIA16IntCall(CodeGenFunction &CGF, ArrayRef<Value *> Ops) {
   // The legacy lowering uses word pushes and preserves the existing behavior
   // for functions that can use 32-bit GPRs. This fast lowering is specifically
@@ -1433,14 +1432,13 @@ static Value *EmitIA16IntCall(CodeGenFunction &CGF, ArrayRef<Value *> Ops) {
       "movw %ss:2(%si), %si\n\tint $$" +
       std::to_string(Vector) +
       "\n\t"
-      // Snapshot only the five values which are staged instead of returned
-      // directly through register operands. AX is a scratch register.
+      // Snapshot BP, SI, DS, ES, FLAGS, and AX. SI remains a live output
+      // register; BP is staged and the caller's frame pointer is restored.
       "pushw %ax\n\tpushfw\n\tpushw %es\n\tpushw %ds\n\t"
       "pushw %bp\n\tpushw %si\n\tmovw %sp, %bp\n\t"
-      // At this point the stack holds SI, BP, DS, ES, FLAGS, AX, and below
-      // them the saved image address (the original SI input) and caller BP.
+      // At this point the stack holds SI, BP, DS, ES, FLAGS, and AX, followed
+      // by the saved image address and the caller's BP.
       "movw %ss:12(%bp), %si\n\t"
-      "movw %ss:0(%bp), %ax\n\tmovw %ax, %ss:2(%si)\n\t"
       "movw %ss:2(%bp), %ax\n\tmovw %ax, %ss:0(%si)\n\t"
       "movw %ss:4(%bp), %ax\n\tmovw %ax, %ss:4(%si)\n\t"
       "movw %ss:6(%bp), %ax\n\tmovw %ax, %ss:6(%si)\n\t"
@@ -1450,7 +1448,8 @@ static Value *EmitIA16IntCall(CodeGenFunction &CGF, ArrayRef<Value *> Ops) {
       "movw %ss:10(%si), %ax\n\tmovw %ax, %ds\n\t"
       "movw %ss:12(%si), %ax\n\tmovw %ax, %es\n\t"
       "movw %ss:10(%bp), %ax\n\t"
-      "leaw 12(%bp), %sp\n\tpopw %si\n\tpopw %bp\n\tcld";
+      "movw %ss:0(%bp), %si\n\t"
+      "leaw 16(%bp), %sp\n\tmovw %ss:14(%bp), %bp\n\tcld";
 
   SmallVector<llvm::Type *, 5> ParamTypes{Int16Ty, Int16Ty, Int16Ty,
                                           Int16Ty, Int16Ty};
@@ -1464,9 +1463,8 @@ static Value *EmitIA16IntCall(CodeGenFunction &CGF, ArrayRef<Value *> Ops) {
                                            Int16Ty, Int16Ty, Int16Ty};
   auto *ResultTy = llvm::StructType::get(CGF.getLLVMContext(), ResultTypes);
   auto *FTy = llvm::FunctionType::get(ResultTy, ParamTypes, false);
-  // SI carries the private image address on entry and is restored to that
-  // value on exit. Tie its output to that input so LLVM sees the register
-  // definition while the BIOS SI output is staged in memory.
+  // SI carries the private image address on entry, then the BIOS SI output on
+  // exit. Tie its output to that input so LLVM sees the register definition.
   const std::string Constraints =
       "={ax},={bx},={cx},={dx},={di},={si},5,0,2,3,4,"
       "~{memory},~{dirflag},~{fpsr},~{flags}";
@@ -1474,18 +1472,20 @@ static Value *EmitIA16IntCall(CodeGenFunction &CGF, ArrayRef<Value *> Ops) {
                                   /*hasSideEffects=*/true);
   Value *Call = Builder.CreateCall(IA, CallArgs);
 
-  // These five returned words remain SSA values. Ordinary optimization can
-  // remove stores for any fields the caller does not observe.
-  const unsigned RegisterFields[] = {0, 1, 2, 3, 5};
-  for (unsigned I = 0; I != 5; ++I) {
+  // Register outputs remain SSA values. Ordinary optimization can remove
+  // stores for any fields the caller does not observe.
+  const unsigned RegisterFields[] = {0, 1, 2, 3, 5, 4};
+  for (unsigned I = 0; I != 6; ++I) {
     Value *Result = Builder.CreateExtractValue(Call, I);
     Builder.CreateAlignedStore(Result, regField(RegisterFields[I]),
                                llvm::Align(2));
   }
 
-  const unsigned StagedFields[] = {6, 4, 7, 8, 9};
-  for (unsigned I = 0; I != 5; ++I) {
-    Value *Result = Builder.CreateAlignedLoad(Int16Ty, slot(I), llvm::Align(2));
+  const unsigned StagedSlots[] = {0, 2, 3, 4};
+  const unsigned StagedFields[] = {6, 7, 8, 9};
+  for (unsigned I = 0; I != 4; ++I) {
+    Value *Result =
+        Builder.CreateAlignedLoad(Int16Ty, slot(StagedSlots[I]), llvm::Align(2));
     Builder.CreateAlignedStore(Result, regField(StagedFields[I]),
                                llvm::Align(2));
   }
