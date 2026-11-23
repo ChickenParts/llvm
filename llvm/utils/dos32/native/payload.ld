@@ -12,7 +12,17 @@ SECTIONS {
     *(.text .text.*)
   }
   .rodata : AT(__dos32_prefix_size + ADDR(.rodata)) {
-    *(.rodata .rodata.*)
+    *(.rodata .rodata.* .gcc_except_table .gcc_except_table.*)
+  }
+  .eh_frame_hdr : AT(__dos32_prefix_size + ADDR(.eh_frame_hdr)) {
+    HIDDEN(__eh_frame_hdr_start = .);
+    *(.eh_frame_hdr)
+    HIDDEN(__eh_frame_hdr_end = .);
+  }
+  .eh_frame : AT(__dos32_prefix_size + ADDR(.eh_frame)) {
+    HIDDEN(__eh_frame_start = .);
+    KEEP(*(.eh_frame))
+    HIDDEN(__eh_frame_end = .);
   }
   .preinit_array : AT(__dos32_prefix_size + ADDR(.preinit_array)) {
     HIDDEN(__preinit_array_start = .);
@@ -45,5 +55,5 @@ SECTIONS {
   ASSERT(__dos32_prefix_size > 0 && __dos32_prefix_size < 0x10000,
          "invalid DOS32 loader size")
   ASSERT(__dos32_stack_top < 0x80000000, "DOS32 image is too large")
-  /DISCARD/ : { *(.comment .eh_frame .note.GNU-stack) }
+  /DISCARD/ : { *(.comment .note.GNU-stack) }
 }

@@ -11,7 +11,6 @@ endif()
 
 get_filename_component(repo "${CMAKE_CURRENT_SOURCE_DIR}/../../../.." ABSOLUTE)
 set(libc "${repo}/libc")
-set(builtins "${repo}/compiler-rt/lib/builtins")
 set(lld "${LLVM_TOOLS_DIR}/ld.lld")
 
 find_package(Python3 REQUIRED COMPONENTS Interpreter)
@@ -37,10 +36,38 @@ function(add_dos32_header name)
   set(public_headers ${public_headers} "${output}" PARENT_SCOPE)
 endfunction()
 
+set(dos32_string_functions
+    memchr memcmp memcpy memmove memset strcat strchr strcmp strcoll strcpy
+    strcspn strerror strlen strncat strncmp strncpy strpbrk strrchr strspn
+    strstr strtok strxfrm)
+set(dos32_fenv_functions
+    feclearexcept fegetenv fegetexceptflag fegetround feholdexcept
+    feraiseexcept fesetenv fesetexceptflag fesetround fetestexcept feupdateenv)
+set(dos32_ctype_functions isalnum isalpha isblank iscntrl isdigit isgraph
+                         islower isprint ispunct isspace isupper isxdigit
+                         tolower toupper)
+set(dos32_stdio_functions feof ferror fflush fgetc fprintf fputc fputs fread
+                          fwrite getc getchar printf putchar puts ungetc
+                          vfprintf vprintf)
+add_dos32_header(assert __assert_fail)
+add_dos32_header(ctype ${dos32_ctype_functions})
 add_dos32_header(errno)
-add_dos32_header(stdio puts)
-add_dos32_header(stdlib _Exit atexit calloc exit free malloc realloc)
+add_dos32_header(fenv ${dos32_fenv_functions})
+add_dos32_header(inttypes imaxabs imaxdiv strtoimax strtoumax)
+add_dos32_header(math fabs fabsf fabsl)
+add_dos32_header(stdio ${dos32_stdio_functions} remove snprintf vsnprintf)
+add_dos32_header(stdlib _Exit abort abs aligned_alloc atexit calloc div exit
+                        free getenv labs ldiv llabs lldiv malloc realloc strtod
+                        strtof strtol strtold strtoll strtoul strtoull)
+add_dos32_header(string ${dos32_string_functions})
+add_dos32_header(strings bcmp)
+add_dos32_header(time gmtime gmtime_r timespec_get)
 add_custom_target(dos32_headers ALL DEPENDS ${public_headers})
+include(DOS32Runtimes.cmake)
+
+set(support_headers "${CMAKE_CURRENT_BINARY_DIR}/libc-internal")
+configure_file("${libc}/src/stdlib/baremetal/abort_utils.h"
+               "${support_headers}/src/stdlib/abort_utils.h" COPYONLY)
 
 add_library(dos32_flags INTERFACE)
 target_compile_options(dos32_flags INTERFACE
@@ -52,39 +79,82 @@ add_library(dos32_runtime STATIC
   "${libc}/src/__support/CPP/new.cpp"
   "${libc}/src/__support/OSUtil/baremetal/exit.cpp"
   "${libc}/src/__support/OSUtil/baremetal/io.cpp"
+  "${libc}/src/__support/StringUtil/error_to_string.cpp"
   "${libc}/src/__support/freelist.cpp"
   "${libc}/src/__support/freelist_heap.cpp"
   "${libc}/src/__support/freetrie.cpp"
+  "${libc}/src/assert/generic/__assert_fail.cpp"
   "${libc}/src/errno/libc_errno.cpp"
   "${libc}/src/errno/program_invocation_name.cpp"
   "${libc}/src/errno/program_invocation_short_name.cpp"
-  "${libc}/src/stdio/baremetal/puts.cpp"
+  "${libc}/src/stdio/baremetal/file_internal.cpp"
   "${libc}/src/stdio/baremetal/stderr.cpp"
   "${libc}/src/stdio/baremetal/stdin.cpp"
   "${libc}/src/stdio/baremetal/stdout.cpp"
+  "${libc}/src/stdio/snprintf.cpp"
+  "${libc}/src/stdio/vsnprintf.cpp"
   "${libc}/src/stdlib/_Exit.cpp"
+  "${libc}/src/stdlib/abort.cpp"
+  "${libc}/src/stdlib/abs.cpp"
   "${libc}/src/stdlib/atexit.cpp"
+  "${libc}/src/stdlib/div.cpp"
+  "${libc}/src/stdlib/environ_internal.cpp"
   "${libc}/src/stdlib/exit.cpp"
+  "${libc}/src/stdlib/getenv.cpp"
+  "${libc}/src/stdlib/labs.cpp"
+  "${libc}/src/stdlib/ldiv.cpp"
+  "${libc}/src/stdlib/llabs.cpp"
+  "${libc}/src/stdlib/lldiv.cpp"
+  "${libc}/src/stdlib/baremetal/aligned_alloc.cpp"
   "${libc}/src/stdlib/baremetal/calloc.cpp"
   "${libc}/src/stdlib/baremetal/free.cpp"
   "${libc}/src/stdlib/baremetal/malloc.cpp"
   "${libc}/src/stdlib/baremetal/realloc.cpp"
-  "${libc}/src/string/memcpy.cpp"
-  "${libc}/src/string/memset.cpp"
+  "${libc}/src/stdlib/strtod.cpp"
+  "${libc}/src/stdlib/strtof.cpp"
+  "${libc}/src/stdlib/strtol.cpp"
+  "${libc}/src/stdlib/strtold.cpp"
+  "${libc}/src/stdlib/strtoll.cpp"
+  "${libc}/src/stdlib/strtoul.cpp"
+  "${libc}/src/stdlib/strtoull.cpp"
+  "${libc}/src/strings/bcmp.cpp"
+  "${libc}/src/time/gmtime.cpp"
+  "${libc}/src/time/gmtime_r.cpp"
+  "${libc}/src/time/time_utils.cpp"
+  "${libc}/src/time/baremetal/timespec_get.cpp"
   "${libc}/src/unistd/environ.cpp"
   "${libc}/startup/baremetal/fini.cpp"
   "${libc}/startup/baremetal/init.cpp"
   "${libc}/startup/dos/start.cpp"
-  "${builtins}/udivdi3.c"
-  "${builtins}/udivmoddi4.c"
   "${libc}/src/__support/OSUtil/dos/io.cpp"
   "${libc}/src/__support/OSUtil/dos/stdio.cpp")
+foreach(name IN LISTS dos32_string_functions)
+  target_sources(dos32_runtime PRIVATE "${libc}/src/string/${name}.cpp")
+endforeach()
+foreach(name IN LISTS dos32_fenv_functions)
+  target_sources(dos32_runtime PRIVATE "${libc}/src/fenv/${name}.cpp")
+endforeach()
+foreach(name IN LISTS dos32_ctype_functions)
+  target_sources(dos32_runtime PRIVATE "${libc}/src/ctype/${name}.cpp")
+endforeach()
+foreach(name IN LISTS dos32_stdio_functions)
+  target_sources(dos32_runtime PRIVATE "${libc}/src/stdio/baremetal/${name}.cpp")
+endforeach()
+foreach(name IN ITEMS fabs fabsf fabsl)
+  target_sources(dos32_runtime PRIVATE "${libc}/src/math/generic/${name}.cpp")
+endforeach()
+foreach(name IN ITEMS imaxabs imaxdiv strtoimax strtoumax)
+  target_sources(dos32_runtime PRIVATE "${libc}/src/inttypes/${name}.cpp")
+endforeach()
 target_compile_features(dos32_runtime PRIVATE cxx_std_17)
 target_compile_definitions(dos32_runtime PRIVATE
   LIBC_FULL_BUILD LIBC_COPT_PUBLIC_PACKAGING LIBC_NAMESPACE=__llvm_libc
+  LIBC_TARGET_OS_IS_DOS32 LIBC_COPT_SUPPORT_ENVIRON
   LIBC_ERRNO_MODE=LIBC_ERRNO_MODE_SHARED
   LIBC_THREAD_MODE=LIBC_THREAD_MODE_SINGLE)
-target_include_directories(dos32_runtime PRIVATE "${libc}")
+add_dependencies(dos32_runtime dos32_headers)
+target_include_directories(dos32_runtime PRIVATE "${libc}" "${support_headers}"
+                                                "${sdk_headers}" "${libc}/include")
 target_link_libraries(dos32_runtime PRIVATE dos32_flags)
 
 add_library(dos32_crt OBJECT "${libc}/startup/dos/start.S")
@@ -103,12 +173,13 @@ function(add_dos32_image target name source)
   set(map "${CMAKE_CURRENT_BINARY_DIR}/${target}.map")
   add_custom_command(OUTPUT "${image}"
     BYPRODUCTS "${map}"
-    COMMAND "${lld}" -m elf_i386 --oformat=binary -T "${script}"
+    COMMAND "${lld}" -m elf_i386 --oformat=binary --eh-frame-hdr -T "${script}"
             -Map "${map}" -o "${image}"
             $<TARGET_OBJECTS:dos32_loader>
             $<TARGET_OBJECTS:dos32_crt> $<TARGET_OBJECTS:${target}_objects>
-            "$<TARGET_FILE:dos32_runtime>"
+            "$<TARGET_FILE:dos32_runtime>" "${dos32_builtins}"
     DEPENDS dos32_runtime dos32_loader dos32_crt ${target}_objects "${script}"
+            dos32_compiler_rt "${dos32_builtins}"
             $<TARGET_OBJECTS:dos32_loader>
             $<TARGET_OBJECTS:dos32_crt> $<TARGET_OBJECTS:${target}_objects> "${lld}"
     VERBATIM)

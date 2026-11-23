@@ -95,9 +95,25 @@ exit handlers for teardown. Build the C++ lifetime probe with
 `--target=i386-pc-msdos -fno-exceptions` and run it under DPMI. It prints
 `CTOR`, `MAIN`, `ATEXIT`, and `DTOR` in that order and exits with status 37.
 
-The C SDK provides `<stdio.h>`, `<stdlib.h>`, and `<errno.h>` for its
-current runtime entry points. More libc APIs, LLVM's DOS process integration,
-libc++, and exception unwinding are required to host Clang.
+The install target also builds the upstream compiler-rt i386 builtins and
+the static libc++, libc++abi, and libunwind libraries with Clang. The C headers
+cover the implemented runtime entry points. This C++ profile is single-threaded
+and disables wide-character and locale support, filesystem APIs, and the time
+zone database. The C clock interprets the DOS wall clock as UTC.
+
+```sh
+"$LLVM_TOOLS_DIR/clang++" --target=i386-pc-msdos -c \
+  "$source_dir/exception_main.cpp" -o "$DOS32_BUILD/main.o"
+"$LLVM_TOOLS_DIR/clang++" --target=i386-pc-msdos -c \
+  "$source_dir/exception_throw.cpp" -o "$DOS32_BUILD/throw.o"
+"$LLVM_TOOLS_DIR/clang++" --target=i386-pc-msdos \
+  "$DOS32_BUILD/main.o" "$DOS32_BUILD/throw.o" -o SDKTHROW.EXE
+```
+
+The guest probe allocates a `std::string`, throws from a second object file,
+checks the intervening destructor, and returns status 37. The MZ payload
+retains the static unwind tables and exception data. DOS-hosted Clang also
+requires LLVM Support backends for filesystem, process, memory, and signals.
 
 ## Reference checkpoint
 

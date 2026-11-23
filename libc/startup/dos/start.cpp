@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 
+#include "config/dos/app.h"
 #include "src/errno/program_invocation_name.h"
 #include "src/errno/program_invocation_short_name.h"
 #include "src/stdlib/_Exit.h"
@@ -18,6 +19,8 @@ extern "C" int dos_main(int argc, char **argv, char **envp) asm("main");
 extern "C" uint16_t __llvm_libc_dos_environment_segment;
 
 namespace LIBC_NAMESPACE_DECL {
+AppProperties app{};
+
 namespace {
 
 struct StartupInfo {
@@ -124,6 +127,7 @@ extern "C" [[noreturn]] void __llvm_libc_dos_start(uint32_t info_offset) {
       ;
   }
   envp[entries] = nullptr;
+  app.env_ptr = reinterpret_cast<uintptr_t *>(envp);
   environ = envp;
 
   // At most 63 single-byte arguments separated by single spaces fit in

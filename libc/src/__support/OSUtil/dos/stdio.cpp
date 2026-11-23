@@ -4,6 +4,8 @@
 
 #include "hdr/errno_macros.h"
 #include "src/__support/OSUtil/baremetal/io.h"
+#include "src/__support/libc_errno.h"
+#include "src/unistd/read.h"
 #include "startup/dos/startup.h"
 
 namespace LIBC_NAMESPACE_DECL {
@@ -16,6 +18,13 @@ extern "C" {
 __llvm_libc_stdio_cookie __llvm_libc_stdin_cookie = {0};
 __llvm_libc_stdio_cookie __llvm_libc_stdout_cookie = {1};
 __llvm_libc_stdio_cookie __llvm_libc_stderr_cookie = {2};
+}
+
+extern "C" ssize_t __llvm_libc_stdio_read(void *cookie, char *buffer,
+                                          size_t size) {
+  const auto handle = static_cast<__llvm_libc_stdio_cookie *>(cookie)->handle;
+  const auto count = LIBC_NAMESPACE::read(handle, buffer, size);
+  return count < 0 ? -static_cast<int>(libc_errno) : count;
 }
 
 extern "C" ssize_t __llvm_libc_stdio_write(void *cookie, const char *buffer,

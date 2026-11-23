@@ -106,8 +106,7 @@ static int check_file(void) {
       return 15;
   if (close(file) != -1 || errno != EBADF)
     return 16;
-  if (open("MISSING.BIN", O_WRONLY | O_TRUNC) != -1 ||
-      errno != ENOENT)
+  if (open("MISSING.BIN", O_WRONLY | O_TRUNC) != -1 || errno != ENOENT)
     return 17;
   file = open("TRUNC.BIN", O_WRONLY | O_CREAT, 0666);
   if (file < 0 || write(file, buffer, FILE_SIZE) != FILE_SIZE ||
@@ -116,6 +115,9 @@ static int check_file(void) {
   file = open("TRUNC.BIN", O_WRONLY | O_TRUNC);
   if (file < 0 || lseek(file, 0, SEEK_END) != 0 || close(file) != 0)
     return 19;
+  if (remove("TRUNC.BIN") != 0 || open("TRUNC.BIN", O_RDONLY) != -1 ||
+      errno != ENOENT)
+    return 22;
   free(buffer);
   return 0;
 }
@@ -124,6 +126,9 @@ int main(int argc, char **argv, char **envp) {
   int startup = check_startup(argc, argv, envp);
   if (startup)
     return startup;
+  const char *mode = getenv("LLVM_DOS_TEST");
+  if (!mode || !equal(mode, argc == 1 ? "EMPTY" : "QUOTED"))
+    return 23;
   int file = check_file();
   if (file)
     return file;

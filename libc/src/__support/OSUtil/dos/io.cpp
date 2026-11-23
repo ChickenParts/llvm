@@ -3,12 +3,15 @@
 #include "io.h"
 
 #include "hdr/errno_macros.h"
+#include "hdr/types/struct_timespec.h"
 #include "include/llvm-libc-macros/dos/fcntl-macros.h"
 #include "include/llvm-libc-macros/file-seek-macros.h"
 #include "src/__support/CPP/algorithm.h"
 #include "src/__support/common.h"
 #include "src/__support/libc_errno.h"
 #include "src/fcntl/open.h"
+#include "src/stdio/remove.h"
+#include "src/time/time_utils.h"
 #include "src/unistd/close.h"
 #include "src/unistd/lseek.h"
 #include "src/unistd/read.h"
@@ -110,6 +113,21 @@ int fail(int error) {
 
 bool validHandle(int fd) { return static_cast<unsigned>(fd) <= UINT16_MAX; }
 
+int copyPath(const char *path) {
+  size_t length = 0;
+  while (length < DOS32_TRANSFER_SIZE && path[length]) {
+    if (path[length] == '*' || path[length] == '?')
+      return fail(EINVAL);
+    ++length;
+  }
+  if (length == DOS32_TRANSFER_SIZE)
+    return fail(EINVAL);
+  if (!length)
+    return fail(ENOENT);
+  copyToTransfer(path, length + 1);
+  return 0;
+}
+
 struct FarPointer {
   uint16_t offset;
   uint16_t segment;
@@ -200,12 +218,8 @@ LLVM_LIBC_FUNCTION(int, open, (const char *path, int flags, ...)) {
       ((flags & O_TRUNC) && access == O_RDONLY))
     return fail(EINVAL);
 
-  size_t length = 0;
-  while (length < DOS32_TRANSFER_SIZE && path[length])
-    ++length;
-  if (length == DOS32_TRANSFER_SIZE)
-    return fail(EINVAL);
-  copyToTransfer(path, length + 1);
+  if (copyPath(path) < 0)
+    return -1;
 
   RealModeRegisters registers{};
   registers.ds = __llvm_libc_dos_transfer_segment;
@@ -233,6 +247,50 @@ LLVM_LIBC_FUNCTION(int, close, (int fd)) {
   registers.ebx = fd;
   const int result = callDOS(registers);
   return result < 0 ? fail(-result) : 0;
+}
+
+LLVM_LIBC_FUNCTION(int, remove, (const char *path)) {
+  if (copyPath(path) < 0)
+    return -1;
+  RealModeRegisters attributes{};
+  attributes.eax = 0x4300;
+  attributes.ds = __llvm_libc_dos_transfer_segment;
+  const int result = callDOS(attributes);
+  if (result < 0)
+    return fail(-result);
+  RealModeRegisters remove{};
+  remove.eax = (attributes.ecx & 0x10) ? 0x3a00 : 0x4100;
+  remove.ds = __llvm_libc_dos_transfer_segment;
+  const int status = callDOS(remove);
+  return status < 0 ? fail(-status) : 0;
+}
+
+extern "C" bool __llvm_libc_timespec_get_utc(struct timespec *ts) {
+  // Native DOS keeps a wall clock without an offset. Interpret that clock
+  // as UTC. Read the date again to detect a rollover between DOS calls.
+  RealModeRegisters date{}, time{}, next_date{};
+  do {
+    date.eax = 0x2a00;
+    time.eax = 0x2c00;
+    next_date.eax = 0x2a00;
+    if (callDOS(date) < 0 || callDOS(time) < 0 || callDOS(next_date) < 0)
+      return false;
+  } while ((date.ecx & 0xffff) != (next_date.ecx & 0xffff) ||
+           (date.edx & 0xffff) != (next_date.edx & 0xffff));
+
+  struct tm calendar{};
+  calendar.tm_year = (date.ecx & 0xffff) - 1900;
+  calendar.tm_mon = ((date.edx >> 8) & 0xff) - 1;
+  calendar.tm_mday = date.edx & 0xff;
+  calendar.tm_hour = (time.ecx >> 8) & 0xff;
+  calendar.tm_min = time.ecx & 0xff;
+  calendar.tm_sec = (time.edx >> 8) & 0xff;
+  const auto seconds = time_utils::mktime_internal(&calendar);
+  if (!seconds)
+    return false;
+  ts->tv_sec = *seconds;
+  ts->tv_nsec = (time.edx & 0xff) * 10000000L;
+  return true;
 }
 
 LLVM_LIBC_FUNCTION(off_t, lseek, (int fd, off_t offset, int whence)) {

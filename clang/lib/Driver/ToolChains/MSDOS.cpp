@@ -27,6 +27,10 @@ using namespace llvm::opt;
 namespace {
 constexpr llvm::StringLiteral DJGPPGCCTriple = "i586-pc-msdosdjgpp";
 
+bool isNativeDOS32(const llvm::Triple &Triple) {
+  return Triple.getArch() == llvm::Triple::x86 && !llvm::isDJGPP(Triple);
+}
+
 StringRef getDJGPPSDK(const ArgList &Args) {
   return Args.getLastArgValue(options::OPT_gcc_toolchain);
 }
@@ -139,6 +143,12 @@ void constructNativeDOS32LinkJob(const Tool &Linker, Compilation &C,
         << A->getAsString(Args) << TC.getTripleString();
     return;
   }
+  if (const Arg *A = Args.getLastArg(options::OPT_stdlib_EQ);
+      A && StringRef(A->getValue()) != "libc++") {
+    D.Diag(diag::err_drv_unsupported_opt_for_target)
+        << A->getAsString(Args) << TC.getTripleString();
+    return;
+  }
 
   llvm::SmallString<128> Resource(D.ResourceDir);
   llvm::sys::path::append(Resource, "lib", "dos32");
@@ -156,6 +166,8 @@ void constructNativeDOS32LinkJob(const Tool &Linker, Compilation &C,
     CmdArgs.push_back("-r");
   } else {
     CmdArgs.push_back("--oformat=binary");
+    CmdArgs.push_back("--eh-frame-hdr");
+    CmdArgs.push_back("--gc-sections");
     CmdArgs.push_back("-T");
     addRuntimeFile("dos32.ld");
     addRuntimeFile("loader.o");
@@ -168,9 +180,16 @@ void constructNativeDOS32LinkJob(const Tool &Linker, Compilation &C,
     addLTOOptions(TC, Args, CmdArgs, Output, Inputs, LTO == LTOK_Thin);
   AddLinkerInputs(TC, Inputs, Args, CmdArgs, JA);
   if (!Relocatable &&
-      !Args.hasArg(options::OPT_nostdlib, options::OPT_nodefaultlibs,
-                   options::OPT_nolibc))
-    addRuntimeFile("libdos32_runtime.a");
+      !Args.hasArg(options::OPT_nostdlib, options::OPT_nodefaultlibs)) {
+    if (TC.ShouldLinkCXXStdlib(Args)) {
+      addRuntimeFile("libc++.a");
+      addRuntimeFile("libc++abi.a");
+      addRuntimeFile("libunwind.a");
+    }
+    if (!Args.hasArg(options::OPT_nolibc))
+      addRuntimeFile("libdos32_runtime.a");
+    addRuntimeFile("libclang_rt.builtins-i386.a");
+  }
 
   C.addCommand(
       std::make_unique<Command>(JA, Linker, ResponseFileSupport::AtFileCurCP(),
@@ -185,8 +204,7 @@ MSDOSToolChain::MSDOSToolChain(const Driver &D, const llvm::Triple &Triple,
 
 void MSDOSToolChain::AddClangSystemIncludeArgs(const ArgList &Args,
                                                ArgStringList &CC1Args) const {
-  if (getTriple().getArch() == llvm::Triple::x86 &&
-      !llvm::isDJGPP(getTriple())) {
+  if (isNativeDOS32(getTriple())) {
     if (Args.hasArg(options::OPT_nostdinc))
       return;
     if (!Args.hasArg(options::OPT_nobuiltininc)) {
@@ -222,19 +240,40 @@ void MSDOSToolChain::AddClangSystemIncludeArgs(const ArgList &Args,
   }
 }
 
+void MSDOSToolChain::AddClangCXXStdlibIncludeArgs(
+    const ArgList &Args, ArgStringList &CC1Args) const {
+  if (!isNativeDOS32(getTriple()))
+    return Generic_ELF::AddClangCXXStdlibIncludeArgs(Args, CC1Args);
+
+  if (Args.hasArg(options::OPT_nostdinc, options::OPT_nostdlibinc,
+                  options::OPT_nostdincxx))
+    return;
+  llvm::SmallString<128> Include(getDriver().ResourceDir);
+  llvm::sys::path::append(Include, "lib", "dos32", "include", "c++");
+  llvm::sys::path::append(Include, "v1");
+  addSystemInclude(Args, CC1Args, Include);
+}
+
+ToolChain::CXXStdlibType MSDOSToolChain::GetDefaultCXXStdlibType() const {
+  if (isNativeDOS32(getTriple()))
+    return ToolChain::CST_Libcxx;
+  return Generic_ELF::GetDefaultCXXStdlibType();
+}
+
 std::string MSDOSToolChain::getCompilerRTPath() const {
-  if (getTriple().getArch() != llvm::Triple::ia16)
+  if (getTriple().getArch() != llvm::Triple::ia16 &&
+      !isNativeDOS32(getTriple()))
     return ToolChain::getCompilerRTPath();
 
   llvm::SmallString<128> Path(getDriver().ResourceDir);
-  llvm::sys::path::append(Path, "lib", "baremetal");
+  llvm::sys::path::append(Path, "lib",
+                          isNativeDOS32(getTriple()) ? "dos32" : "baremetal");
   return std::string(Path);
 }
 
 ToolChain::RuntimeLibType MSDOSToolChain::GetDefaultRuntimeLibType() const {
   if (getTriple().getArch() == llvm::Triple::ia16 ||
-      (getTriple().getArch() == llvm::Triple::x86 &&
-       !llvm::isDJGPP(getTriple())))
+      isNativeDOS32(getTriple()))
     return ToolChain::RLT_CompilerRT;
   return Generic_ELF::GetDefaultRuntimeLibType();
 }
@@ -252,7 +291,7 @@ void MSDOSToolChain::addClangTargetOptions(
     Action::OffloadKind DeviceOffloadKind) const {
   if (llvm::isDJGPP(getTriple()))
     return;
-  if (getTriple().getArch() == llvm::Triple::x86) {
+  if (isNativeDOS32(getTriple())) {
     // The native DOS SDK supplies its include paths above. Disable cc1's
     // generic /usr/local/include and /usr/include fallbacks.
     if (!DriverArgs.hasArg(options::OPT_nostdinc, options::OPT_nostdlibinc))
@@ -290,7 +329,7 @@ void MSDOS::Linker::ConstructJob(Compilation &C, const JobAction &JA,
   const ToolChain &TC = getToolChain();
   if (llvm::isDJGPP(TC.getTriple()))
     return constructDJGPPLinkJob(*this, C, JA, Output, Inputs, Args);
-  if (TC.getTriple().getArch() == llvm::Triple::x86)
+  if (isNativeDOS32(TC.getTriple()))
     return constructNativeDOS32LinkJob(*this, C, JA, Output, Inputs, Args);
 
   // Use the internal linker (ld.lld).

@@ -13,6 +13,8 @@
 
 #if defined(LIBC_TARGET_ARCH_IS_GPU)
 #include "gpu/app.h"
+#elif defined(LIBC_TARGET_OS_IS_DOS32)
+#include "dos/app.h"
 #elif defined(__linux__)
 #include "linux/app.h"
 #elif defined(__UEFI__)

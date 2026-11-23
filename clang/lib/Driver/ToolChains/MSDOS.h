@@ -26,6 +26,9 @@ public:
   void AddClangSystemIncludeArgs(
       const llvm::opt::ArgList &DriverArgs,
       llvm::opt::ArgStringList &CC1Args) const override;
+  void AddClangCXXStdlibIncludeArgs(
+      const llvm::opt::ArgList &DriverArgs,
+      llvm::opt::ArgStringList &CC1Args) const override;
 
   void
   addClangTargetOptions(const llvm::opt::ArgList &DriverArgs,
@@ -40,6 +43,7 @@ public:
   bool isPICDefaultForced() const override { return false; }
   const char *getDefaultLinker() const override { return "ld.lld"; }
   RuntimeLibType GetDefaultRuntimeLibType() const override;
+  CXXStdlibType GetDefaultCXXStdlibType() const override;
   std::string getCompilerRTPath() const override;
   std::string getCompilerRT(const llvm::opt::ArgList &Args, StringRef Component,
                             FileType Type = ToolChain::FT_Static,
