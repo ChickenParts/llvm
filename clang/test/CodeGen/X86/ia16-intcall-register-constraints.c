@@ -43,12 +43,12 @@ void axbx_only(void) {
 }
 
 // AX/BX/CX/DX/DI/SI outputs are exposed as register values. The SS-frame path
-// keeps its five remaining inputs scalar and uses a six-word private record
-// only for BP/DS/ES/FLAGS outputs and the caller's segments. BP/DS/ES/FLAGS
-// remain SS-staged; BP is restored before generated C code uses its frame
-// pointer. Memory clobbers describe unrestricted BIOS memory effects.
+// keeps its five remaining inputs scalar and uses a four-word private record
+// for BP/DS/ES/FLAGS outputs; caller DS/ES are preserved on the stack.
+// BP/DS/ES/FLAGS remain SS-staged; BP is restored before generated C code uses
+// its frame pointer. Memory clobbers describe unrestricted BIOS memory effects.
 // IR-LABEL: define dso_local i16 @key()
-// IR: alloca [6 x i16], align 2, addrspace(2)
+// IR: alloca [4 x i16], align 2, addrspace(2)
 // IR: call addrspace(0) { i16, i16, i16, i16, i16, i16 } asm sideeffect
 // IR-SAME: "=&{ax},=&{bx},=&{cx},=&{dx},=&{di},=&{si},5,0,2,3,4,imr,imr,imr,imr,imr,~{memory},~{dirflag},~{fpsr},~{flags}"
 // IR-LABEL: define dso_local i16 @key_far_stack_cast()
@@ -116,11 +116,14 @@ void axbx_only(void) {
 // ASM-NEXT: movw $0, %bp
 // ASM: int $22
 // ASM-NOT: rep movsw
-// All post-INT memory traffic before the segment restore is explicitly SS.
-// ASM: movw %ss:8(%si), %ax
-// ASM-NEXT: movw %ax, %ds
-// ASM-NEXT: movw %ss:10(%si), %ax
-// ASM-NEXT: movw %ax, %es
+// Post-INT accesses stay SS-relative until caller segments are restored.
+// ASM: movw %ss:10(%bp), %ax
+// ASM-NEXT: leaw 12(%bp), %sp
+// ASM-NEXT: popw %es
+// ASM-NEXT: popw %ds
+// ASM-NEXT: popw %si
+// ASM-NEXT: movw %ss:(%bp), %si
+// ASM-NEXT: popw %bp
 // ASM: cld
 // ASM: retw
 // Variable inputs spilled from LLVM values remain SS-relative. BP is read last
@@ -133,7 +136,10 @@ void axbx_only(void) {
 // ASM: movw %ss:{{.*}}(%bp), %si
 // ASM-NEXT: movw %ss:{{.*}}(%bp), %bp
 // ASM-NEXT: int $21
-// ASM: movw %ss:8(%si), %ax
-// ASM-NEXT: movw %ax, %ds
-// ASM-NEXT: movw %ss:10(%si), %ax
-// ASM-NEXT: movw %ax, %es
+// ASM: movw %ss:10(%bp), %ax
+// ASM-NEXT: leaw 12(%bp), %sp
+// ASM-NEXT: popw %es
+// ASM-NEXT: popw %ds
+// ASM-NEXT: popw %si
+// ASM-NEXT: movw %ss:(%bp), %si
+// ASM-NEXT: popw %bp
