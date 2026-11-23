@@ -153,8 +153,11 @@ response-file path for longer external jobs.
 The `host_program.cpp` guest fixture builds against the cross-build's
 `Program.cpp.obj` and `StringRef.cpp.obj`. It verifies executable lookup,
 quoted arguments, exit status, the command-tail boundary, and response-file
-bytes. DOS-hosted Clang still needs filesystem, process, memory and signals
-services from LLVM Support. The native SDK provides `qsort`, `localtime_r`,
+bytes. `host_process.cpp` checks the PSP process ID, environment, descriptor
+repair, DPMI page size, and writable output buffers under MS-DOS. LLVM uses
+page-aligned heap buffers for DOS32 linker output. The compiler build still
+needs filesystem and signal services from LLVM Support. The native SDK
+provides `qsort`, `localtime_r`,
 `strftime`, and i386 `setjmp`/`longjmp`. The DOS32 wall clock, which has no
 time-zone information, is treated as UTC. The DOS32 build omits Unix-domain
 socket streams and builds the `std::wstring` conversion adapters only when the

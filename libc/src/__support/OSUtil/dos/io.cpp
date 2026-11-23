@@ -343,6 +343,14 @@ extern "C" int __llvm_libc_dos_exec_wait(const char *path,
   return child < 0 ? fail(-child) : child;
 }
 
+extern "C" int __llvm_libc_dos_get_psp() {
+  RealModeRegisters registers{};
+  registers.eax = 0x6200;
+  const int result = callDOS(registers);
+  return result < 0 ? fail(-result)
+                    : static_cast<int>(registers.ebx & 0xffff);
+}
+
 ssize_t dos::writeHandle(unsigned handle, const char *buffer, size_t size) {
   copyToTransfer(buffer, size);
   RealModeRegisters registers{};

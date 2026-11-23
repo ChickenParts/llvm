@@ -11,6 +11,7 @@
 //===----------------------------------------------------------------------===//
 
 #include "llvm/Support/FileOutputBuffer.h"
+#include "llvm/Config/llvm-config.h"
 #include "llvm/Support/Errc.h"
 #include "llvm/Support/FileSystem.h"
 #include "llvm/Support/Memory.h"
@@ -27,6 +28,7 @@ using namespace llvm;
 using namespace llvm::sys;
 
 namespace {
+#ifndef LLVM_ON_DOS
 // A FileOutputBuffer which creates a temporary file in the same directory
 // as the final output file. The final output file is atomically replaced
 // with the temporary file on commit().
@@ -70,6 +72,7 @@ private:
   fs::mapped_file_region Buffer;
   fs::TempFile Temp;
 };
+#endif
 
 // A FileOutputBuffer which keeps data in memory and writes to the final
 // output file on commit(). This is used only when we cannot use OnDiskBuffer.
@@ -124,6 +127,7 @@ createInMemoryBuffer(StringRef Path, size_t Size, unsigned Mode) {
   return std::make_unique<InMemoryBuffer>(Path, MB, Size, Mode);
 }
 
+#ifndef LLVM_ON_DOS
 static Expected<std::unique_ptr<FileOutputBuffer>>
 createOnDiskBuffer(StringRef Path, size_t Size, unsigned Mode) {
   Expected<fs::TempFile> FileOrErr =
@@ -153,6 +157,7 @@ createOnDiskBuffer(StringRef Path, size_t Size, unsigned Mode) {
   return std::make_unique<OnDiskBuffer>(Path, std::move(File),
                                          std::move(MappedFile));
 }
+#endif
 
 // Create an instance of FileOutputBuffer.
 Expected<std::unique_ptr<FileOutputBuffer>>
@@ -186,10 +191,15 @@ FileOutputBuffer::create(StringRef Path, size_t Size, unsigned Flags) {
   case fs::file_type::regular_file:
   case fs::file_type::file_not_found:
   case fs::file_type::status_error:
+#ifdef LLVM_ON_DOS
+    // DOS has neither writable file mappings nor POSIX-style atomic replace.
+    return createInMemoryBuffer(Path, Size, Mode);
+#else
     if (Flags & F_mmap)
       return createInMemoryBuffer(Path, Size, Mode);
     else
       return createOnDiskBuffer(Path, Size, Mode);
+#endif
   default:
     return createInMemoryBuffer(Path, Size, Mode);
   }

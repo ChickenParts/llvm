@@ -124,3 +124,6 @@ bool Process::AreCoreFilesPrevented() { return coreFilesPrevented; }
 #ifdef _WIN32
 #include "Windows/Process.inc"
 #endif
+#ifdef LLVM_ON_DOS
+#include "DOS/Process.inc"
+#endif
