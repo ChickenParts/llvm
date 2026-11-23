@@ -33,6 +33,9 @@
 /* Has gcc/MSVC atomic intrinsics */
 #define LLVM_HAS_ATOMICS 1
 
+/* The Bazel host profiles provide std::wstring and std::wstring_view. */
+#define LLVM_HAVE_WIDE_CHARACTERS 1
+
 /* Host triple LLVM will be executed on */
 /* LLVM_HOST_TRIPLE defined in Bazel */
 
