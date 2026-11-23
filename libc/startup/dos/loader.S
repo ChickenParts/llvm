@@ -23,8 +23,14 @@ dos32_mz_header:
 load_start:
   movw 0x2c, %dx                 // real-mode environment segment in the PSP
   pushw %cs
-  popw %ds
+  popw %es
   cld
+  movw $0x80, %si
+  movw $(command_tail - load_start), %di
+  movw $DOS32_PSP_TAIL_SIZE, %cx
+  rep movsb
+  pushw %es
+  popw %ds
   movw %dx, environment_segment - load_start
 
   movw $0x1687, %ax
@@ -76,6 +82,8 @@ enter_dpmi:
   movw $1, %ax                   // request a 32-bit client
   lcallw *(switch_entry - load_start)
   jc startup_failed
+  movw %es:0x2c, %ax               // the DPMI host converted this to a selector
+  movw %ax, environment_selector - load_start
   pushw %ds
   popw %es                        // conventional selector for DPMI call records
 
@@ -146,13 +154,15 @@ finish_image:
   movl $(overlay_end - overlay), %edi
   movl image_memory_size - load_start, %ecx
   subl %edi, %ecx
-  rep stosb %al, %es:(%edi)         // clear alignment padding, BSS and stack
+  rep stosb %al, %es:(%edi)         // clear BSS, heap and stack
 
   movl image_entry - load_start, %eax
   movl %eax, protected_entry - load_start
   movl image_memory_size - load_start, %edi
   movzwl transfer_segment - load_start, %ebx
   movl $(transfer_buffer - load_start), %ecx
+  movl $(startup_info - load_start), %esi
+  movw environment_selector - load_start, %gs
   movw data_selector - load_start, %dx
   movw %ds, %ax
   movw %ax, %fs                    // runtime access to the conventional buffer
@@ -199,8 +209,10 @@ next_environment_string:
   addw $3, %di
   subw $3, %cx
   movw %di, %dx
+  movw %di, path_offset - load_start
   repne scasb
   jne startup_failed
+  movw %di, environment_size_bytes - load_start
 
   pushw %ds
   pushw %es
@@ -279,6 +291,8 @@ data_selector:
   .word 0
 environment_segment:
   .word 0
+environment_selector:
+  .word 0
 private_paragraphs:
   .word 0
 file_handle:
@@ -298,6 +312,15 @@ image_entry:
 image_memory_size:
   .long 0
 image_header_end:
+
+// Keep in sync with StartupInfo in start.cpp.
+startup_info:
+path_offset:
+  .word 0
+environment_size_bytes:
+  .word 0
+command_tail:
+  .zero DOS32_PSP_TAIL_SIZE
 
 // DPMI 0300h real-mode register image.
 dos_registers:

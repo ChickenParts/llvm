@@ -42,11 +42,12 @@ alphabet = ('A'..'Z').to_a.join
 line = ''.ljust(4096 + 97, alphabet)
 stdout = "Hello from LLVM libc on DOS32\r\n#{line}\r\n"
 lanes = [
-  ['no-provider', exe, false, 125, ''],
-  ['cwsdpmi', exe, true, 37, stdout],
-  ['truncated', truncated, true, 126, '']
+  ['no-provider', exe, false, '', 125, ''],
+  ['cwsdpmi', exe, true, '', 37, stdout],
+  ['cwsdpmi-arguments', exe, true, ' alpha "two words" "" C:\DATA\FILE', 37, stdout],
+  ['truncated', truncated, true, '', 126, '']
 ]
-lanes.each do |lane, guest_exe, provider, status, expected|
+lanes.each do |lane, guest_exe, provider, arguments, status, expected|
   guest = File.join(output, lane)
   batch = ['DOSMARK DOS32NATIVE_BEGIN']
   stages = ['--stage', "#{reporter}=DOSMARK.COM"]
@@ -55,7 +56,8 @@ lanes.each do |lane, guest_exe, provider, status, expected|
     stages.concat(['--stage', "#{dpmi}=CWSDPMI.EXE"])
   end
   batch.concat([
-    "#{File.basename(guest_exe, '.EXE')} > OUTPUT.TXT",
+    "SET LLVM_DOS_TEST=#{arguments.empty? ? 'EMPTY' : 'QUOTED'}",
+    "#{File.basename(guest_exe, '.EXE')}#{arguments} > OUTPUT.TXT",
     "IF ERRORLEVEL #{status + 1} GOTO FAIL",
     "IF NOT ERRORLEVEL #{status} GOTO FAIL",
     'DOSMARK DOS32NATIVE_DONE', 'GOTO END',

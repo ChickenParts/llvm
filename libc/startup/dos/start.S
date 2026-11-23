@@ -16,10 +16,9 @@ _start:
   movw %bx, __llvm_libc_dos_transfer_segment
   movl %ecx, __llvm_libc_dos_transfer_offset
   cld
-  call main
   subl $12, %esp
-  pushl %eax
-  call _Exit
+  pushl %esi
+  call __llvm_libc_dos_start
   ud2
 .size _start, .-_start
 

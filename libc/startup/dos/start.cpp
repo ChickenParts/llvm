@@ -1,0 +1,128 @@
+// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+
+#include "src/stdlib/_Exit.h"
+#include "src/stdlib/malloc.h"
+#include "src/unistd/environ.h"
+#include "startup.h"
+
+#include <stddef.h>
+#include <stdint.h>
+
+extern "C" int dos_main(int argc, char **argv, char **envp) asm("main");
+
+namespace LIBC_NAMESPACE_DECL {
+namespace {
+
+struct StartupInfo {
+  uint16_t path_offset;
+  uint16_t environment_size;
+  char tail[DOS32_PSP_TAIL_SIZE];
+};
+
+static_assert(sizeof(StartupInfo) == 4 + DOS32_PSP_TAIL_SIZE);
+
+bool isSeparator(char c) { return c == ' ' || c == '\t'; }
+
+// Split the PSP command tail in place. An even run of backslashes before
+// a quote leaves the quote as a delimiter. An odd run escapes the quote.
+int parseArgs(char *read, char **argv) {
+  char *write = read;
+  int argc = 1;
+  while (*read) {
+    while (isSeparator(*read))
+      ++read;
+    if (!*read)
+      break;
+
+    argv[argc++] = write;
+    bool quoted = false;
+    while (*read && (quoted || !isSeparator(*read))) {
+      unsigned slashes = 0;
+      while (*read == '\\') {
+        ++slashes;
+        ++read;
+      }
+      if (*read == '"') {
+        for (unsigned i = 0; i < slashes / 2; ++i)
+          *write++ = '\\';
+        if (slashes % 2)
+          *write++ = '"';
+        else
+          quoted = !quoted;
+        ++read;
+      } else {
+        for (unsigned i = 0; i < slashes; ++i)
+          *write++ = '\\';
+        if (*read && (quoted || !isSeparator(*read)))
+          *write++ = *read++;
+      }
+    }
+
+    // Advance first so a terminator written over a delimiter is harmless.
+    while (isSeparator(*read))
+      ++read;
+    *write++ = '\0';
+  }
+  argv[argc] = nullptr;
+  return argc;
+}
+
+} // namespace
+
+extern "C" [[noreturn]] void __llvm_libc_dos_start(uint32_t info_offset) {
+  StartupInfo info;
+  size_t info_size = sizeof(info);
+  auto *info_destination = &info;
+  asm volatile("rep movsb %%fs:(%%esi), %%es:(%%edi)"
+               : "+S"(info_offset), "+D"(info_destination), "+c"(info_size)
+               :
+               : "memory");
+
+  const auto length = static_cast<unsigned char>(info.tail[0]);
+  if (length > sizeof(info.tail) - 2 || info.tail[length + 1] != '\r')
+    LIBC_NAMESPACE::_Exit(126);
+  for (unsigned i = 1; i <= length; ++i)
+    if (info.tail[i] == '\0' || info.tail[i] == '\r')
+      LIBC_NAMESPACE::_Exit(126);
+  info.tail[length + 1] = '\0';
+
+  // The loader already bounded the environment and pathname in real mode.
+  auto *environment =
+      static_cast<char *>(LIBC_NAMESPACE::malloc(info.environment_size));
+  if (!environment)
+    LIBC_NAMESPACE::_Exit(126);
+  auto *env_destination = environment;
+  size_t env_size = info.environment_size;
+  unsigned env_offset = 0;
+  asm volatile("rep movsb %%gs:(%%esi), %%es:(%%edi)"
+               : "+S"(env_offset), "+D"(env_destination), "+c"(env_size)
+               :
+               : "memory");
+
+  size_t entries = 0;
+  for (const char *p = environment; *p; ++entries)
+    while (*p++)
+      ;
+
+  auto **envp = static_cast<char **>(
+      LIBC_NAMESPACE::malloc((entries + 1) * sizeof(char *)));
+  if (!envp)
+    LIBC_NAMESPACE::_Exit(126);
+  char *entry = environment;
+  for (size_t i = 0; i < entries; ++i) {
+    envp[i] = entry;
+    while (*entry++)
+      ;
+  }
+  envp[entries] = nullptr;
+  environ = envp;
+
+  // At most 63 single-byte arguments separated by single spaces fit in
+  // the tail. Provide room for argv[0] and the terminating null pointer.
+  char *argv[DOS32_PSP_TAIL_SIZE / 2 + 1];
+  argv[0] = environment + info.path_offset;
+  const int argc = parseArgs(info.tail + 1, argv);
+  LIBC_NAMESPACE::_Exit(dos_main(argc, argv, envp));
+}
+
+} // namespace LIBC_NAMESPACE_DECL

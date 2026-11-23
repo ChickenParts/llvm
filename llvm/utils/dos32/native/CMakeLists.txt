@@ -23,11 +23,18 @@ target_compile_options(dos32_flags INTERFACE
 
 add_library(dos32_runtime STATIC
   "${libc}/src/__support/OSUtil/baremetal/exit.cpp"
+  "${libc}/src/__support/OSUtil/baremetal/io.cpp"
+  "${libc}/src/__support/freelist.cpp"
+  "${libc}/src/__support/freelist_heap.cpp"
+  "${libc}/src/__support/freetrie.cpp"
   "${libc}/src/errno/libc_errno.cpp"
   "${libc}/src/stdio/baremetal/puts.cpp"
   "${libc}/src/stdio/baremetal/stdout.cpp"
   "${libc}/src/stdlib/_Exit.cpp"
+  "${libc}/src/stdlib/baremetal/malloc.cpp"
   "${libc}/src/string/memset.cpp"
+  "${libc}/src/unistd/environ.cpp"
+  "${libc}/startup/dos/start.cpp"
   "${builtins}/udivdi3.c"
   "${builtins}/udivmoddi4.c"
   "${libc}/src/__support/OSUtil/dos/stdio.cpp")

@@ -38,7 +38,7 @@ ruby "$source_dir/run.rb" "$DOS32_BUILD/native/NATIVE.EXE" \
 
 LLD links a static i386 ELF payload inside an MZ executable. The loader
 finds the executable through the DOS environment pathname and streams the
-appended image from disk into DPMI extended memory. The image, BSS and stack
+appended image from disk into DPMI extended memory. The image, BSS, heap and stack
 share a 32-bit address space. The DOS write hook copies data through a 4 KB
 conventional-memory transfer buffer and emits CRLF on the inherited stdout
 handle.
@@ -48,12 +48,17 @@ unsigned division. It checks initialized data, zero-initialized storage, and
 the stack above 1 MB, writes a line longer than the transfer buffer, and
 exits with status 37. The runner checks all stdout bytes, a clean exit with
 status 125 without a DPMI provider, and status 126 for a truncated overlay.
-The MZ prefix is under 6 KB, and the appended payload exceeds 1 MB. The
+The MZ prefix is under 7 KB, and the appended payload exceeds 1 MB. The
 runner uses NASM for its independent serial reporter.
 
-This is a startup and stdio checkpoint. Arguments and environment, heap
-allocation, filesystem and subprocess services, and the C++ runtime are
-required to host Clang. The native payload uses the generic i386 ELF target.
+Startup passes the executable pathname as `argv[0]`, splits the PSP command
+tail, and copies DOS environment strings into extended memory for `envp` and
+`environ`. The runner checks empty and quoted command lines, including an
+empty quoted argument and literal DOS path separators. The LLVM libc allocator
+uses a 256 KB heap reserved in the DPMI image.
+
+The native payload uses the generic i386 ELF target. Filesystem and subprocess
+services and the C++ runtime are required to host Clang.
 
 ## Reference checkpoint
 
