@@ -21,6 +21,7 @@ target_compile_options(dos32_flags INTERFACE
   $<$<COMPILE_LANGUAGE:CXX>:-fno-exceptions;-fno-rtti>)
 
 add_library(dos32_runtime STATIC
+  "${libc}/src/__support/CPP/new.cpp"
   "${libc}/src/__support/OSUtil/baremetal/exit.cpp"
   "${libc}/src/__support/OSUtil/baremetal/io.cpp"
   "${libc}/src/__support/freelist.cpp"
@@ -30,6 +31,8 @@ add_library(dos32_runtime STATIC
   "${libc}/src/stdio/baremetal/puts.cpp"
   "${libc}/src/stdio/baremetal/stdout.cpp"
   "${libc}/src/stdlib/_Exit.cpp"
+  "${libc}/src/stdlib/atexit.cpp"
+  "${libc}/src/stdlib/exit.cpp"
   "${libc}/src/stdlib/baremetal/calloc.cpp"
   "${libc}/src/stdlib/baremetal/free.cpp"
   "${libc}/src/stdlib/baremetal/malloc.cpp"
@@ -37,6 +40,8 @@ add_library(dos32_runtime STATIC
   "${libc}/src/string/memcpy.cpp"
   "${libc}/src/string/memset.cpp"
   "${libc}/src/unistd/environ.cpp"
+  "${libc}/startup/baremetal/fini.cpp"
+  "${libc}/startup/baremetal/init.cpp"
   "${libc}/startup/dos/start.cpp"
   "${builtins}/udivdi3.c"
   "${builtins}/udivmoddi4.c"
@@ -45,7 +50,8 @@ add_library(dos32_runtime STATIC
 target_compile_features(dos32_runtime PRIVATE cxx_std_17)
 target_compile_definitions(dos32_runtime PRIVATE
   LIBC_FULL_BUILD LIBC_COPT_PUBLIC_PACKAGING LIBC_NAMESPACE=__llvm_libc
-  LIBC_ERRNO_MODE=LIBC_ERRNO_MODE_SHARED)
+  LIBC_ERRNO_MODE=LIBC_ERRNO_MODE_SHARED
+  LIBC_THREAD_MODE=LIBC_THREAD_MODE_SINGLE)
 target_include_directories(dos32_runtime PRIVATE "${libc}")
 target_link_libraries(dos32_runtime PRIVATE dos32_flags)
 

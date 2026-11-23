@@ -43,7 +43,7 @@ share a 32-bit address space. The DOS write hook copies data through a 4 KB
 conventional-memory transfer buffer and emits CRLF on the inherited stdout
 handle.
 
-The guest fixture uses LLVM libc's `puts` and `_Exit` and compiler-rt's 64-bit
+The guest fixture uses LLVM libc's `puts` and compiler-rt's 64-bit
 unsigned division. It checks initialized data, zero-initialized storage, and
 the stack above 1 MB, writes a line longer than the transfer buffer, and
 exits with status 37. The runner checks all stdout bytes, a clean exit with
@@ -57,9 +57,9 @@ tail, and copies DOS environment strings into extended memory for `envp` and
 empty quoted argument and literal DOS path separators. The LLVM libc allocator
 uses a 256 KB heap reserved in the DPMI image.
 
-The guest also tests \`calloc\`, \`realloc\`, and \`free\`, then round-trips an
-8,229-byte binary file through \`open\`, \`write\`, \`lseek\`, \`read\`, and
-\`close\`. The runner checks the file bytes on the host. The file API uses
+The guest also tests `calloc`, `realloc`, and `free`, then round-trips an
+8,229-byte binary file through `open`, `write`, `lseek`, `read`, and
+`close`. The runner checks the file bytes on the host. The file API uses
 DOS handle positions, skips text conversion, and uses DOS 4.0 extended open
 for creation and truncation. New files receive normal DOS attributes.
 
@@ -71,6 +71,7 @@ LLD. The install step copies the startup object, MZ loader, linker script and
 runtime archive.
 
 ```sh
+LLVM_TOOLS_DIR="$NATIVE_LLVM/bin"
 resource_dir="$("$LLVM_TOOLS_DIR/clang" --print-resource-dir)"
 cmake -G Ninja -S "$source_dir" -B "$DOS32_BUILD/native" \
   -DCMAKE_TOOLCHAIN_FILE="$source_dir/ClangDOS32.cmake" \
@@ -83,8 +84,13 @@ Native DOS32 defaults to i386 code and links an MZ with a DPMI payload in one
 LLD job. The linker script addresses the payload from zero and places its bytes
 after the conventional-memory loader on disk. The runtime subset currently
 provides the C entry point, process data, allocation, basic output, and DOS
-file handles. Standard library headers, more filesystem and subprocess
-services, and the C++ runtime are required to host Clang.
+file handles. Startup runs the ELF initialization arrays and uses LLVM libc's
+exit handlers for teardown. Build the C++ lifetime probe with
+`--target=i386-pc-msdos -fno-exceptions` and run it under DPMI. It prints
+`CTOR`, `MAIN`, `ATEXIT`, and `DTOR` in that order and exits with status 37.
+
+Standard library headers, more filesystem and subprocess services, libc++,
+and exception unwinding are required to host Clang.
 
 ## Reference checkpoint
 

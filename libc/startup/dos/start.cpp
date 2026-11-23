@@ -1,9 +1,13 @@
 // SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 
 #include "src/stdlib/_Exit.h"
+#include "src/stdlib/atexit.h"
+#include "src/stdlib/exit.h"
 #include "src/stdlib/malloc.h"
 #include "src/unistd/environ.h"
 #include "startup.h"
+#include "startup/baremetal/fini.h"
+#include "startup/baremetal/init.h"
 
 #include <stddef.h>
 #include <stdint.h>
@@ -122,7 +126,12 @@ extern "C" [[noreturn]] void __llvm_libc_dos_start(uint32_t info_offset) {
   char *argv[DOS32_PSP_TAIL_SIZE / 2 + 1];
   argv[0] = environment + info.path_offset;
   const int argc = parseArgs(info.tail + 1, argv);
-  LIBC_NAMESPACE::_Exit(dos_main(argc, argv, envp));
+  // Register finalizers first so C++ destructors and atexit callbacks run
+  // before the fini array, including when a constructor calls exit.
+  if (LIBC_NAMESPACE::atexit(__libc_fini_array) != 0)
+    LIBC_NAMESPACE::_Exit(126);
+  __libc_init_array();
+  LIBC_NAMESPACE::exit(dos_main(argc, argv, envp));
 }
 
 } // namespace LIBC_NAMESPACE_DECL

@@ -14,6 +14,23 @@ SECTIONS {
   .rodata : AT(__dos32_prefix_size + ADDR(.rodata)) {
     *(.rodata .rodata.*)
   }
+  .preinit_array : AT(__dos32_prefix_size + ADDR(.preinit_array)) {
+    HIDDEN(__preinit_array_start = .);
+    KEEP(*(.preinit_array .preinit_array.*))
+    HIDDEN(__preinit_array_end = .);
+  }
+  .init_array : AT(__dos32_prefix_size + ADDR(.init_array)) {
+    HIDDEN(__init_array_start = .);
+    KEEP(*(SORT_BY_INIT_PRIORITY(.init_array.*)))
+    KEEP(*(.init_array))
+    HIDDEN(__init_array_end = .);
+  }
+  .fini_array : AT(__dos32_prefix_size + ADDR(.fini_array)) {
+    HIDDEN(__fini_array_start = .);
+    KEEP(*(SORT_BY_INIT_PRIORITY(.fini_array.*)))
+    KEEP(*(.fini_array))
+    HIDDEN(__fini_array_end = .);
+  }
   .data : AT(__dos32_prefix_size + ADDR(.data)) {
     *(.data .data.* .got .got.plt)
   }
