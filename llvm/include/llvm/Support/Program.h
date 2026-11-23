@@ -28,10 +28,10 @@ class BitVector;
 namespace sys {
 
 /// This is the OS-specific separator for PATH like environment variables:
-// a colon on Unix or a semicolon on Windows.
+// a colon on Unix or a semicolon on Windows and DOS.
 #if defined(LLVM_ON_UNIX)
 const char EnvPathSeparator = ':';
-#elif defined(_WIN32)
+#elif defined(_WIN32) || defined(LLVM_ON_DOS)
 const char EnvPathSeparator = ';';
 #endif
 

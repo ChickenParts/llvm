@@ -121,10 +121,20 @@ The native target defines `__MSDOS__`. Its SDK supplies `<endian.h>`,
 functions through `<fcntl.h>` and `<unistd.h>`. LLVM uses DOS drive-letter
 and backslash rules for native paths.
 
-An X86-only Clang and LLD cross-build configures with native Linux TableGen
-tools and the DOS32 SDK. The LLVM Support compile then reaches the missing
-DOS file-status representation in `FileSystem.h`. DOS-hosted Clang also
-requires the filesystem, process, memory, and signals backends.
+An X86-only Clang and LLD cross-build configures with the DOS32 SDK and
+Linux TableGen tools. Configure with `ClangDOSHost.cmake`, set
+`LLVM_HOST_TRIPLE=i386-pc-msdos` and `LLVM_TARGETS_TO_BUILD=X86`, and use
+`LLVM_NATIVE_TOOL_DIR` for TableGen. The DOS `Program` backend looks up
+executables, passes arguments to synchronous EXEC, and reports the child
+exit status. The 126-byte DOS command-tail limit triggers Clang's existing
+response-file path for longer external jobs.
+
+The `host_program.cpp` guest fixture builds against the cross-build's
+`Program.cpp.obj` and `StringRef.cpp.obj`. It verifies executable lookup,
+quoted arguments, exit status, the command-tail boundary, and response-file
+bytes. DOS-hosted
+Clang still needs the remaining filesystem, process, memory and signals
+services from LLVM Support.
 
 ## Reference checkpoint
 
