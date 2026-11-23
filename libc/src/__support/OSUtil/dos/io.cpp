@@ -11,6 +11,9 @@
 #include "src/__support/libc_errno.h"
 #include "src/fcntl/open.h"
 #include "src/stdio/remove.h"
+#include "src/sys/stat/fstat.h"
+#include "src/sys/stat/lstat.h"
+#include "src/sys/stat/stat.h"
 #include "src/time/time_utils.h"
 #include "src/unistd/close.h"
 #include "src/unistd/getcwd.h"
@@ -46,6 +49,7 @@ int dosError(unsigned code) {
     return EINVAL;
   case 2:
   case 3:
+  case 18:
     return ENOENT;
   case 4:
     return EMFILE;
@@ -100,8 +104,8 @@ void copyToTransfer(const void *buffer, size_t size) {
                : "memory");
 }
 
-void copyFromTransfer(void *buffer, size_t size) {
-  auto source = __llvm_libc_dos_transfer_offset;
+void copyFromTransfer(void *buffer, size_t size, uint32_t offset = 0) {
+  auto source = __llvm_libc_dos_transfer_offset + offset;
   asm volatile("rep movsb %%fs:(%%esi), %%es:(%%edi)"
                : "+D"(buffer), "+S"(source), "+c"(size)
                :
@@ -115,14 +119,31 @@ int fail(int error) {
 
 bool validHandle(int fd) { return static_cast<unsigned>(fd) <= UINT16_MAX; }
 
-int copyPath(const char *path) {
+struct __attribute__((packed)) DosDTA {
+  uint8_t reserved[21];
+  uint8_t attributes;
+  uint16_t time;
+  uint16_t date;
+  uint32_t size;
+  char name[13];
+};
+
+static_assert(sizeof(DosDTA) == 43);
+static_assert(offsetof(DosDTA, attributes) == 21);
+static_assert(offsetof(DosDTA, time) == 22);
+static_assert(offsetof(DosDTA, date) == 24);
+static_assert(offsetof(DosDTA, size) == 26);
+
+constexpr unsigned DOS_DTA_OFFSET = DOS32_TRANSFER_SIZE - sizeof(DosDTA);
+
+int copyPath(const char *path, size_t limit = DOS32_TRANSFER_SIZE) {
   size_t length = 0;
-  while (length < DOS32_TRANSFER_SIZE && path[length]) {
+  while (length < limit && path[length]) {
     if (path[length] == '*' || path[length] == '?')
       return fail(EINVAL);
     ++length;
   }
-  if (length == DOS32_TRANSFER_SIZE)
+  if (length == limit)
     return fail(EINVAL);
   if (!length)
     return fail(ENOENT);
@@ -154,6 +175,124 @@ struct ExecTransfer {
 };
 
 static_assert(sizeof(ExecTransfer) == DOS32_TRANSFER_SIZE);
+
+struct timespec dosDateTime(uint16_t date, uint16_t time) {
+  struct timespec result{};
+  const unsigned month = (date >> 5) & 0xf;
+  const unsigned day = date & 0x1f;
+  const unsigned hour = (time >> 11) & 0x1f;
+  const unsigned minute = (time >> 5) & 0x3f;
+  const unsigned second = (time & 0x1f) * 2;
+  if (!date || month == 0 || month > 12 || day == 0 || day > 31 || hour > 23 ||
+      minute > 59 || second > 59)
+    return result;
+
+  struct tm calendar{};
+  calendar.tm_year = ((date >> 9) & 0x7f) + 80;
+  calendar.tm_mon = month - 1;
+  calendar.tm_mday = day;
+  calendar.tm_hour = hour;
+  calendar.tm_min = minute;
+  calendar.tm_sec = second;
+  const auto seconds = time_utils::mktime_internal(&calendar);
+  if (seconds)
+    result.tv_sec = *seconds;
+  return result;
+}
+
+void initializeStat(struct stat *statbuf, uint8_t attributes, bool character,
+                    off_t size, struct timespec modified) {
+  *statbuf = {};
+  const bool directory = attributes & 0x10;
+  const bool readonly = attributes & 0x01;
+  // DOS has no owner, link count, or stable inode. It stores only modification
+  // time, so use that value for all three POSIX timestamps.
+  statbuf->st_mode = (character ? 0020000 : directory ? 0040000 : 0100000) |
+                     (directory ? (readonly ? 0555 : 0777)
+                                : (readonly ? 0444 : 0666));
+  statbuf->st_nlink = 1;
+  statbuf->st_uid = 0;
+  statbuf->st_gid = 0;
+  statbuf->st_size = size;
+  statbuf->st_atim = modified;
+  statbuf->st_mtim = modified;
+  statbuf->st_ctim = modified;
+  statbuf->st_blksize = 512;
+  statbuf->st_blocks = size / 512 + (size % 512 != 0);
+}
+
+int seekDOSHandle(int fd, unsigned origin, uint32_t offset,
+                  uint32_t &position) {
+  RealModeRegisters seek{};
+  seek.eax = 0x4200 | origin;
+  seek.ebx = fd;
+  seek.ecx = offset >> 16;
+  seek.edx = offset & 0xffff;
+  const int result = callDOS(seek);
+  if (result < 0)
+    return result;
+  position = ((seek.edx & 0xffff) << 16) | static_cast<unsigned>(result);
+  return 0;
+}
+
+int setDTA(FarPointer pointer) {
+  RealModeRegisters registers{};
+  registers.eax = 0x1a00;
+  registers.ds = pointer.segment;
+  registers.edx = pointer.offset;
+  return callDOS(registers);
+}
+
+int statPath(const char *path, struct stat *statbuf) {
+  if (copyPath(path, DOS_DTA_OFFSET) < 0)
+    return -1;
+
+  RealModeRegisters attributes{};
+  attributes.eax = 0x4300;
+  attributes.ds = __llvm_libc_dos_transfer_segment;
+  const int attribute_result = callDOS(attributes);
+  if (attribute_result < 0)
+    return fail(-attribute_result);
+  const auto path_attributes = static_cast<uint8_t>(attributes.ecx);
+
+  RealModeRegisters current_dta{};
+  current_dta.eax = 0x2f00;
+  const int get_dta_result = callDOS(current_dta);
+  if (get_dta_result < 0)
+    return fail(-get_dta_result);
+  const FarPointer previous_dta = {
+      static_cast<uint16_t>(current_dta.ebx), current_dta.es};
+  const int set_dta_result =
+      setDTA({DOS_DTA_OFFSET, __llvm_libc_dos_transfer_segment});
+  if (set_dta_result < 0) {
+    const int restore_result = setDTA(previous_dta);
+    return fail(restore_result < 0 ? -restore_result : -set_dta_result);
+  }
+
+  RealModeRegisters search{};
+  search.eax = 0x4e00;
+  search.ecx = 0x37; // Read-only, hidden, system, directory, and archive.
+  search.ds = __llvm_libc_dos_transfer_segment;
+  const int search_result = callDOS(search);
+  DosDTA entry{};
+  if (search_result >= 0)
+    copyFromTransfer(&entry, sizeof(entry), DOS_DTA_OFFSET);
+  const int restore_result = setDTA(previous_dta);
+  if (restore_result < 0)
+    return fail(-restore_result);
+
+  if (search_result < 0) {
+    if (search_result == -ENOENT && (path_attributes & 0x10)) {
+      initializeStat(statbuf, path_attributes, false, 0, {});
+      return 0;
+    }
+    return fail(-search_result);
+  }
+  initializeStat(statbuf, entry.attributes, false,
+                 static_cast<off_t>(entry.size),
+                 dosDateTime(entry.date, entry.time));
+  return 0;
+}
 
 } // namespace
 
@@ -325,6 +464,59 @@ LLVM_LIBC_FUNCTION(int, remove, (const char *path)) {
   remove.ds = __llvm_libc_dos_transfer_segment;
   const int status = callDOS(remove);
   return status < 0 ? fail(-status) : 0;
+}
+
+LLVM_LIBC_FUNCTION(int, stat,
+                   (const char *__restrict path,
+                    struct stat *__restrict statbuf)) {
+  return statPath(path, statbuf);
+}
+
+LLVM_LIBC_FUNCTION(int, lstat,
+                   (const char *__restrict path,
+                    struct stat *__restrict statbuf)) {
+  // DOS filesystems have no symbolic links, so lstat has stat's semantics.
+  return statPath(path, statbuf);
+}
+
+LLVM_LIBC_FUNCTION(int, fstat, (int fd, struct stat *statbuf)) {
+  if (!validHandle(fd))
+    return fail(EBADF);
+
+  RealModeRegisters device{};
+  device.eax = 0x4400;
+  device.ebx = fd;
+  const int device_result = callDOS(device);
+  if (device_result < 0)
+    return fail(-device_result);
+  if (device.edx & 0x80) {
+    initializeStat(statbuf, 0, true, 0, {});
+    return 0;
+  }
+
+  uint32_t previous_position = 0;
+  int seek_result = seekDOSHandle(fd, 1, 0, previous_position);
+  if (seek_result < 0)
+    return fail(-seek_result);
+  uint32_t size = 0;
+  seek_result = seekDOSHandle(fd, 2, 0, size);
+  uint32_t ignored_position = 0;
+  const int restore_result =
+      seekDOSHandle(fd, 0, previous_position, ignored_position);
+  if (restore_result < 0)
+    return fail(-restore_result);
+  if (seek_result < 0)
+    return fail(-seek_result);
+
+  RealModeRegisters timestamp{};
+  timestamp.eax = 0x5700;
+  timestamp.ebx = fd;
+  const int timestamp_result = callDOS(timestamp);
+  if (timestamp_result < 0)
+    return fail(-timestamp_result);
+  initializeStat(statbuf, 0, false, static_cast<off_t>(size),
+                 dosDateTime(timestamp.edx, timestamp.ecx));
+  return 0;
 }
 
 extern "C" bool __llvm_libc_timespec_get_utc(struct timespec *ts) {

@@ -4,6 +4,7 @@
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <sys/stat.h>
 #include <unistd.h>
 
 #include "llvm-libc-macros/dos/fcntl-macros.h"
@@ -91,6 +92,35 @@ static int check_file(void) {
     return 13;
   if (isatty(file) != 0 || errno != ENOTTY)
     return 25;
+  struct stat path_status, link_status, directory_status, handle_status;
+  if (stat("DATA.BIN", &path_status) != 0 ||
+      !S_ISREG(path_status.st_mode) ||
+      path_status.st_size != FILE_SIZE || path_status.st_nlink != 1 ||
+      path_status.st_uid != 0 || path_status.st_gid != 0 ||
+      path_status.st_blksize != 512 ||
+      path_status.st_blocks != (FILE_SIZE + 511) / 512 ||
+      path_status.st_mtim.tv_sec <= 0 || path_status.st_mtim.tv_nsec != 0 ||
+      path_status.st_atim.tv_sec != path_status.st_mtim.tv_sec ||
+      path_status.st_ctim.tv_sec != path_status.st_mtim.tv_sec)
+    return 26;
+  if (lstat("DATA.BIN", &link_status) != 0 ||
+      !S_ISREG(link_status.st_mode) ||
+      link_status.st_size != FILE_SIZE)
+    return 27;
+  if (stat("A:\\", &directory_status) != 0 ||
+      !S_ISDIR(directory_status.st_mode) ||
+      directory_status.st_size != 0)
+    return 28;
+  if (stat("MISSING.BIN", &path_status) != -1 || errno != ENOENT ||
+      lstat("MISSING.BIN", &path_status) != -1 || errno != ENOENT)
+    return 29;
+  if (lseek(file, 137, SEEK_SET) != 137 || fstat(file, &handle_status) != 0 ||
+      !S_ISREG(handle_status.st_mode) ||
+      handle_status.st_size != FILE_SIZE ||
+      lseek(file, 0, SEEK_CUR) != 137 || fstat(-1, &handle_status) != -1 ||
+      errno != EBADF || fstat(65535, &handle_status) != -1 ||
+      errno != EBADF || lseek(file, 0, SEEK_SET) != 0)
+    return 30;
   for (size_t i = 0; i < FILE_SIZE; ++i)
     buffer[i] = 0;
   if (read(file, buffer, FILE_SIZE) != FILE_SIZE ||
