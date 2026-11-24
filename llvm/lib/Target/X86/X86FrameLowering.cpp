@@ -660,6 +660,19 @@ MachineInstrBuilder X86FrameLowering::BuildStackAdjustment(
   // On Atom, using LEA to adjust SP is preferred, but using it in the epilogue
   // is tricky.
   bool UseLEA;
+  LivePhysRegs LiveRegs;
+  if (IsIA16) {
+    // Stack adjustments can be inserted in the middle of a block (for
+    // example, after a call). The block live-in only says that EFLAGS is used
+    // somewhere in the block, and can therefore select LEA for an adjustment
+    // after the flags have already been consumed.
+    LiveRegs.init(*TRI);
+    LiveRegs.addLiveOuts(MBB);
+    for (auto It = MBB.end(); It != MBBI;) {
+      --It;
+      LiveRegs.stepBackward(*It);
+    }
+  }
   if (!InEpilogue) {
     const Function &Fn = MBB.getParent()->getFunction();
     const bool HasSavedIA16EntryFlags =
@@ -674,7 +687,9 @@ MachineInstrBuilder X86FrameLowering::BuildStackAdjustment(
     // EFLAGS before this generic local allocation, so they may use
     // SUB16ri/ADD16ri. LEA16r cannot encode SP as its address base on IA16.
     UseLEA = !HasSavedIA16EntryFlags &&
-             (STI.useLeaForSP() || MBB.isLiveIn(X86::EFLAGS));
+             (STI.useLeaForSP() ||
+              (IsIA16 ? LiveRegs.contains(X86::EFLAGS)
+                      : MBB.isLiveIn(X86::EFLAGS)));
   } else {
     // If we can use LEA for SP but we shouldn't, check that none
     // of the terminators uses the eflags. Otherwise we will insert
@@ -710,10 +725,35 @@ MachineInstrBuilder X86FrameLowering::BuildStackAdjustment(
              .addImm(AbsOffset);
     // NF instructions define no EFLAGS, so there is nothing to mark dead.
   } else if (UseLEA) {
-    MI = addRegOffset(BuildMI(MBB, MBBI, DL,
-                              TII.get(getLEArOpcode(Uses64BitFramePtr, SlotSize)),
-                              StackPtr),
-                      StackPtr, false, Offset);
+    if (IsIA16) {
+      // 16-bit ModRM addressing cannot use SP as a base. Preserve EFLAGS with
+      // MOV + LEA through a dead 8086 address register instead.
+      Register ScratchReg;
+      const MachineRegisterInfo &MRI = MBB.getParent()->getRegInfo();
+      for (MCPhysReg Candidate : X86::GR16_ADDRRegClass) {
+        if (!MRI.isReserved(Candidate) && LiveRegs.available(MRI, Candidate)) {
+          ScratchReg = Candidate;
+          break;
+        }
+      }
+      if (!ScratchReg) {
+        if (MachineInstr *Pop = adjustStackWithPops(MBB, MBBI, DL, Offset,
+                                                    /*AllowManyPops=*/true))
+          return MachineInstrBuilder(*MBB.getParent(), Pop);
+        report_fatal_error(
+            "cannot preserve EFLAGS while adjusting the IA-16 stack");
+      }
+      BuildMI(MBB, MBBI, DL, TII.get(X86::MOV16rr), ScratchReg)
+          .addReg(StackPtr);
+      MI = addRegOffset(BuildMI(MBB, MBBI, DL, TII.get(X86::LEA16r), StackPtr),
+                        ScratchReg, false, Offset);
+    } else {
+      MI = addRegOffset(
+          BuildMI(MBB, MBBI, DL,
+                  TII.get(getLEArOpcode(Uses64BitFramePtr, SlotSize)),
+                  StackPtr),
+          StackPtr, false, Offset);
+    }
   } else {
     unsigned Opc = IsSub ? getSUBriOpcode(Uses64BitFramePtr, SlotSize)
                          : getADDriOpcode(Uses64BitFramePtr, SlotSize);
@@ -4882,31 +4922,30 @@ void X86FrameLowering::adjustForHiPEPrologue(
 #endif
 }
 
-bool X86FrameLowering::adjustStackWithPops(MachineBasicBlock &MBB,
-                                           MachineBasicBlock::iterator MBBI,
-                                           const DebugLoc &DL,
-                                           int Offset) const {
+MachineInstr *X86FrameLowering::adjustStackWithPops(
+    MachineBasicBlock &MBB, MachineBasicBlock::iterator MBBI,
+    const DebugLoc &DL, int Offset, bool AllowManyPops) const {
   if (Offset <= 0)
-    return false;
+    return nullptr;
 
   if (Offset % SlotSize)
-    return false;
+    return nullptr;
 
   int NumPops = Offset / SlotSize;
-  // This is only worth it if we have at most 2 pops.
-  if (NumPops != 1 && NumPops != 2)
-    return false;
+  // The size optimization is only worth it for one or two pops. Allow more
+  // only in the EFLAGS-preserving fallback above.
+  if (!AllowManyPops && NumPops != 1 && NumPops != 2)
+    return nullptr;
 
   // Handle only the trivial case where the adjustment directly follows
   // a call. This is the most common one, anyway.
   if (MBBI == MBB.begin())
-    return false;
+    return nullptr;
   MachineBasicBlock::iterator Prev = std::prev(MBBI);
   if (!Prev->isCall() || !Prev->getOperand(1).isRegMask())
-    return false;
+    return nullptr;
 
-  unsigned Regs[2];
-  unsigned FoundRegs = 0;
+  SmallVector<Register, 2> Regs;
 
   const MachineRegisterInfo &MRI = MBB.getParent()->getRegInfo();
   const MachineOperand &RegMask = Prev->getOperand(1);
@@ -4940,24 +4979,26 @@ bool X86FrameLowering::adjustStackWithPops(MachineBasicBlock &MBB,
     if (IsDef)
       continue;
 
-    Regs[FoundRegs++] = Candidate;
-    if (FoundRegs == (unsigned)NumPops)
+    Regs.push_back(Candidate);
+    if (AllowManyPops || Regs.size() == (unsigned)NumPops)
       break;
   }
 
-  if (FoundRegs == 0)
-    return false;
+  if (Regs.empty())
+    return nullptr;
 
-  // If we found only one free register, but need two, reuse the same one twice.
-  while (FoundRegs < (unsigned)NumPops)
-    Regs[FoundRegs++] = Regs[0];
+  // Reusing one dead register is sufficient when preserving EFLAGS requires
+  // more POPs than the size heuristic above normally allows.
+  while (Regs.size() < (unsigned)NumPops)
+    Regs.push_back(Regs.front());
 
   unsigned PopOpcode = Is64Bit ? X86::POP64r
                                : STI.isIA16() ? X86::POP16r : X86::POP32r;
+  MachineInstr *LastPop = nullptr;
   for (int i = 0; i < NumPops; ++i)
-    BuildMI(MBB, MBBI, DL, TII.get(PopOpcode), Regs[i]);
+    LastPop = BuildMI(MBB, MBBI, DL, TII.get(PopOpcode), Regs[i]).getInstr();
 
-  return true;
+  return LastPop;
 }
 
 MachineBasicBlock::iterator X86FrameLowering::eliminateCallFramePseudoInstr(

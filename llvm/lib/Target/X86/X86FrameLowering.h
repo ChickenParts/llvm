@@ -299,9 +299,10 @@ private:
                           Register Reg, uint64_t MaxAlign) const;
 
   /// Make small positive stack adjustments using POPs.
-  bool adjustStackWithPops(MachineBasicBlock &MBB,
-                           MachineBasicBlock::iterator MBBI, const DebugLoc &DL,
-                           int Offset) const;
+  MachineInstr *adjustStackWithPops(MachineBasicBlock &MBB,
+                                    MachineBasicBlock::iterator MBBI,
+                                    const DebugLoc &DL, int Offset,
+                                    bool AllowManyPops = false) const;
 
   /// Adjusts the stack pointer using LEA, SUB, or ADD.
   MachineInstrBuilder BuildStackAdjustment(MachineBasicBlock &MBB,
