@@ -234,6 +234,76 @@ Clang/LLD test caught a thrown value after stack unwinding ran a destructor.
 Clang and LLD returned status 1 for malformed C and a missing input object,
 respectively.
 
+### Building zlib in one MS-DOS guest
+
+Stage zlib 1.3.1's unmodified top-level C sources and headers and its
+`test/minigzip.c` in the SDK drive's root. Start CWSDPMI and use a fresh,
+writable working directory with room for temporary files and build products.
+The commands below use the SDK and sources on `C:` and the working directory
+on `A:`.
+
+Save the following as `FULL.RSP` in the working directory. Double the SDK path
+backslashes in the Clang response file because its tokenizer consumes one
+backslash as an escape. At the DOS prompt, use single backslashes.
+
+```text
+-x c
+-resource-dir C:\\SDK
+-ivfsoverlay C:\\HDRS.OVL
+-IC:/ -O2 -c
+C:/ADLER32.C C:/CRC32.C C:/DEFLATE.C C:/INFBACK.C C:/INFFAST.C
+C:/INFLATE.C C:/INFTREES.C C:/TREES.C C:/ZUTIL.C C:/COMPRESS.C
+C:/UNCOMPR.C C:/GZCLOSE.C C:/GZLIB.C C:/GZREAD.C C:/GZWRITE.C
+```
+
+Save the archive member list as `C:\ZOBJECTS.RSP`. Also stage `C:\HEAP.O`,
+an ELF32 object defining the absolute `__dos32_heap_size` symbol as `0x100000`
+using the image sizing procedure above.
+
+```text
+ADLER32.O CRC32.O DEFLATE.O INFBACK.O INFFAST.O
+INFLATE.O INFTREES.O TREES.O ZUTIL.O COMPRESS.O
+UNCOMPR.O GZCLOSE.O GZLIB.O GZREAD.O GZWRITE.O
+```
+
+```bat
+A:
+SET TMP=A:\
+SET TEMP=A:\
+C:\CLANG.EXE @FULL.RSP
+C:\LLVM-AR.EXE rcs ZLIB.A @C:\ZOBJECTS.RSP
+C:\LLVM-AR.EXE t ZLIB.A
+C:\CLANG.EXE -xc -resource-dir C:\SDK -ivfsoverlay C:\HDRS.OVL -IC:/ -O2 C:/MINIGZIP.C -x none ZLIB.A C:/HEAP.O -oMINIGZIP.EXE
+```
+
+To compile one file at a time, use this command for each source and object
+pair from the lists above. Keep the resource directory in backslash form.
+With `C:/SDK`, the header overlay can interpret a mixed-separator path as
+POSIX and leave later parent-directory components unresolved. This affects
+includes such as `../__llvm-libc-common.h` from `sys/types.h`.
+
+```bat
+C:\CLANG.EXE -x c -resource-dir C:\SDK -ivfsoverlay C:\HDRS.OVL -IC:/ -O2 -fintegrated-cc1 -c C:/ADLER32.C -o ADLER32.O
+```
+
+Use a binary fixture containing CRLF, Ctrl-Z and NUL. Exercise both DOS
+redirection and named files, and compare `OUTPUT.BIN` and `NAMED` with the
+original input byte for byte. The named-file test uses a working copy
+because `minigzip` replaces its input file on success.
+
+```bat
+MINIGZIP.EXE < C:\INPUT.BIN > DATA.GZ
+MINIGZIP.EXE -d < DATA.GZ > OUTPUT.BIN
+COPY /B C:\INPUT.BIN NAMED
+MINIGZIP.EXE NAMED
+MINIGZIP.EXE -d NAMED
+```
+
+On MS-DOS 6.22 with CWSDPMI r5, the full response-file build and the
+single-file control produced byte-identical `ZLIB.A` and `MINIGZIP.EXE`.
+The archive contained all 15 objects, and both round trips recovered the
+complete 32,783-byte binary fixture.
+
 ### Source-level debugging in a DOS guest
 
 The native SDK installs `dbgcrt.o`, a startup object that holds the
