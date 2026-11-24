@@ -244,7 +244,8 @@ on `A:`.
 
 Save the following as `FULL.RSP` in the working directory. Double the SDK path
 backslashes in the Clang response file because its tokenizer consumes one
-backslash as an escape. At the DOS prompt, use single backslashes.
+backslash as an escape. Forward-slash paths such as `C:/SDK` need no escaping.
+At the DOS prompt, use single backslashes or forward slashes.
 
 ```text
 -x c
@@ -277,10 +278,7 @@ C:\CLANG.EXE -xc -resource-dir C:\SDK -ivfsoverlay C:\HDRS.OVL -IC:/ -O2 C:/MINI
 ```
 
 To compile one file at a time, use this command for each source and object
-pair from the lists above. Keep the resource directory in backslash form.
-With `C:/SDK`, the header overlay can interpret a mixed-separator path as
-POSIX and leave later parent-directory components unresolved. This affects
-includes such as `../__llvm-libc-common.h` from `sys/types.h`.
+pair from the lists above.
 
 ```bat
 C:\CLANG.EXE -x c -resource-dir C:\SDK -ivfsoverlay C:\HDRS.OVL -IC:/ -O2 -fintegrated-cc1 -c C:/ADLER32.C -o ADLER32.O

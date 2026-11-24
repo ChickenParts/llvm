@@ -1267,14 +1267,20 @@ static llvm::sys::path::Style getExistingStyle(llvm::StringRef Path) {
 
 /// Removes leading "./" as well as path components like ".." and ".".
 static llvm::SmallString<256> canonicalize(llvm::StringRef Path) {
-  // First detect the path style in use by checking the first separator.
-  llvm::sys::path::Style style = getExistingStyle(Path);
+  using llvm::sys::path::Style;
+  Style PathStyle = getExistingStyle(Path);
 
-  // Now remove the dots.  Explicitly specifying the path style prevents the
-  // direction of the slashes from changing.
+  // A drive-qualified path can start with a forward slash after the drive and
+  // still contain backslash separators. Keep POSIX absolute paths in POSIX
+  // style so a backslash in a filename remains literal.
+  if (PathStyle == Style::posix && !Path.starts_with('/') &&
+      llvm::sys::path::is_absolute(Path, Style::windows_slash))
+    PathStyle = Style::windows_slash;
+
+  // Remove dots and use the separator spelling selected above.
   llvm::SmallString<256> result =
-      llvm::sys::path::remove_leading_dotslash(Path, style);
-  llvm::sys::path::remove_dots(result, /*remove_dot_dot=*/true, style);
+      llvm::sys::path::remove_leading_dotslash(Path, PathStyle);
+  llvm::sys::path::remove_dots(result, /*remove_dot_dot=*/true, PathStyle);
   return result;
 }
 

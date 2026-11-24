@@ -1598,6 +1598,33 @@ TEST_F(VFSFromYAMLTest, BasicVFSFromYAML) {
   EXPECT_EQ(3, NumDiagnostics);
 }
 
+TEST_F(VFSFromYAMLTest, MixedSeparatorsInDrivePaths) {
+  auto Lower = makeIntrusiveRefCnt<DummyFileSystem>();
+  Lower->addRegularFile("//root/real/common.h");
+  auto FS = getFromYAMLString(R"({
+    'roots': [
+      { 'type': 'file', 'name': 'C:/SDK/include\sys\..\common.h',
+        'external-contents': '//root/real/common.h' },
+      { 'type': 'file', 'name': '/SDK/literal\..\common.h',
+        'external-contents': '//root/real/common.h' }
+    ]
+  })",
+                              Lower);
+  ASSERT_NE(FS, nullptr);
+
+  std::string Tree;
+  raw_string_ostream OS(Tree);
+  FS->print(OS, vfs::FileSystem::PrintType::Contents);
+  EXPECT_THAT(Tree, testing::Not(testing::HasSubstr("'sys'\n")));
+  EXPECT_THAT(Tree, testing::HasSubstr(R"('literal\..\common.h')"));
+
+  if (sys::path::is_style_windows(sys::path::Style::native)) {
+    EXPECT_TRUE(FS->exists("C:/SDK/include/common.h"));
+    EXPECT_TRUE(FS->exists(R"(C:\SDK\include\common.h)"));
+    EXPECT_TRUE(FS->exists(R"(C:/SDK/include\sys\..\common.h)"));
+  }
+}
+
 TEST_F(VFSFromYAMLTest, MappedFiles) {
   auto Lower = makeIntrusiveRefCnt<DummyFileSystem>();
   Lower->addDirectory("//root/foo/bar");
