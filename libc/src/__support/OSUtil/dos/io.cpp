@@ -20,6 +20,7 @@
 #include "src/unistd/isatty.h"
 #include "src/unistd/lseek.h"
 #include "src/unistd/read.h"
+#include "src/unistd/unlink.h"
 #include "src/unistd/write.h"
 #include "startup/dos/startup.h"
 
@@ -148,8 +149,63 @@ constexpr unsigned DOS_DTA_OFFSET = DOS32_TRANSFER_SIZE - sizeof(DosDTA);
 constexpr unsigned DOS_TRUENAME_OFFSET = 512;
 constexpr size_t DOS_TRUENAME_SIZE = 260;
 constexpr size_t DOS_MAX_TRACKED_HANDLES = 256;
+// 256-byte read-ahead per tracked DOS handle bounds the table at 64 KB while
+// retaining bytes past partial reads and text-mode Ctrl-Z markers.
+constexpr size_t DOS_TEXT_READ_BUFFER_SIZE = 256;
 uint64_t DOSHandlePathIdentity[DOS_MAX_TRACKED_HANDLES] = {};
 bool DOSHandleAppend[DOS_MAX_TRACKED_HANDLES] = {};
+int DOSHandleMode[DOS_MAX_TRACKED_HANDLES] = {};
+bool DOSHandleModeInitialized[DOS_MAX_TRACKED_HANDLES] = {};
+
+struct DOSHandleReadState {
+  char buffer[DOS_TEXT_READ_BUFFER_SIZE];
+  size_t position;
+  size_t size;
+  bool buffer_full;
+  char pending_byte;
+  bool has_pending_byte;
+  bool pending_cr;
+  bool pending_write_lf;
+  bool text_eof;
+};
+
+DOSHandleReadState DOSHandleReads[DOS_MAX_TRACKED_HANDLES] = {};
+
+int handleMode(int fd) {
+  const auto index = static_cast<unsigned>(fd);
+  if (index >= DOS_MAX_TRACKED_HANDLES)
+    return O_BINARY;
+  if (DOSHandleModeInitialized[index])
+    return DOSHandleMode[index];
+  return O_BINARY;
+}
+
+int previousHandleMode(int fd) {
+  const auto index = static_cast<unsigned>(fd);
+  if (index >= DOS_MAX_TRACKED_HANDLES)
+    return O_BINARY;
+  if (DOSHandleModeInitialized[index])
+    return DOSHandleMode[index];
+  return index <= 2 ? O_TEXT : O_BINARY;
+}
+
+void resetHandleMode(int fd, int mode) {
+  const auto index = static_cast<unsigned>(fd);
+  if (index >= DOS_MAX_TRACKED_HANDLES)
+    return;
+  DOSHandleMode[index] = mode;
+  DOSHandleModeInitialized[index] = true;
+  DOSHandleReads[index] = {};
+}
+
+void clearHandleMode(int fd) {
+  const auto index = static_cast<unsigned>(fd);
+  if (index >= DOS_MAX_TRACKED_HANDLES)
+    return;
+  DOSHandleMode[index] = O_BINARY;
+  DOSHandleModeInitialized[index] = false;
+  DOSHandleReads[index] = {};
+}
 
 struct FarPointer {
   uint16_t offset;
@@ -622,10 +678,19 @@ ssize_t dos::writeHandle(unsigned handle, const char *buffer, size_t size) {
   return callDOS(registers);
 }
 
+bool dos::descriptorModeIsSet(int fd) {
+  const auto index = static_cast<unsigned>(fd);
+  return index < DOS_MAX_TRACKED_HANDLES &&
+         DOSHandleModeInitialized[index];
+}
+
 LLVM_LIBC_FUNCTION(int, open, (const char *path, int flags, ...)) {
   const unsigned access = flags & O_ACCMODE;
+  const unsigned mode = flags & (O_BINARY | O_TEXT);
   if (access > O_RDWR ||
-      (flags & ~(O_ACCMODE | O_CREAT | O_EXCL | O_TRUNC | O_APPEND)) ||
+      (flags & ~(O_ACCMODE | O_CREAT | O_EXCL | O_TRUNC | O_APPEND |
+                 O_BINARY | O_TEXT)) ||
+      mode == (O_BINARY | O_TEXT) ||
       ((flags & O_TRUNC) && access == O_RDONLY))
     return fail(EINVAL);
 
@@ -658,6 +723,7 @@ LLVM_LIBC_FUNCTION(int, open, (const char *path, int flags, ...)) {
   }
   DOSHandlePathIdentity[result] = pathIdentity(path);
   DOSHandleAppend[result] = false;
+  resetHandleMode(result, mode == O_TEXT ? O_TEXT : O_BINARY);
   if ((flags & O_APPEND) && access != O_RDONLY) {
     const int info = handleDeviceInfo(result);
     DOSHandleAppend[result] = info < 0 || !(info & DOS_CHARACTER_DEVICE);
@@ -677,8 +743,43 @@ LLVM_LIBC_FUNCTION(int, close, (int fd)) {
   if (static_cast<unsigned>(fd) < DOS_MAX_TRACKED_HANDLES) {
     DOSHandlePathIdentity[fd] = 0;
     DOSHandleAppend[fd] = false;
+    clearHandleMode(fd);
   }
   return 0;
+}
+
+LLVM_LIBC_FUNCTION(int, setmode, (int fd, int mode)) {
+  if (mode != O_BINARY && mode != O_TEXT)
+    return fail(EINVAL);
+  if (!validHandle(fd))
+    return fail(EBADF);
+  const int info = handleDeviceInfo(fd);
+  if (info < 0)
+    return fail(-info);
+  if (static_cast<unsigned>(fd) >= DOS_MAX_TRACKED_HANDLES)
+    return fail(EBADF);
+
+  const int previous = previousHandleMode(fd);
+  auto &state = DOSHandleReads[fd];
+  if (previous != mode && state.pending_write_lf) {
+    const auto result = dos::writeHandle(fd, "\n", 1);
+    if (result < 0)
+      return fail(-result);
+    if (result != 1)
+      return fail(ENOSPC);
+    state.pending_write_lf = false;
+  }
+  DOSHandleMode[fd] = mode;
+  DOSHandleModeInitialized[fd] = true;
+  if (previous != mode) {
+    if (previous == O_TEXT && mode == O_BINARY && state.pending_cr) {
+      state.pending_byte = '\r';
+      state.has_pending_byte = true;
+      state.pending_cr = false;
+    }
+    state.text_eof = false;
+  }
+  return previous;
 }
 
 LLVM_LIBC_FUNCTION(int, isatty, (int fd)) {
@@ -752,6 +853,16 @@ LLVM_LIBC_FUNCTION(int, remove, (const char *path)) {
   remove.ds = __llvm_libc_dos_transfer_segment;
   const int status = callDOS(remove);
   return status < 0 ? fail(-status) : 0;
+}
+
+LLVM_LIBC_FUNCTION(int, unlink, (const char *path)) {
+  if (copyPath(path) < 0)
+    return -1;
+  RealModeRegisters registers{};
+  registers.eax = 0x4100;
+  registers.ds = __llvm_libc_dos_transfer_segment;
+  const int result = callDOS(registers);
+  return result < 0 ? fail(-result) : 0;
 }
 
 LLVM_LIBC_FUNCTION(int, stat,
@@ -839,7 +950,26 @@ LLVM_LIBC_FUNCTION(off_t, lseek, (int fd, off_t offset, int whence)) {
       (whence != SEEK_SET && whence != SEEK_CUR && whence != SEEK_END) ||
       (whence == SEEK_SET && offset < 0))
     return fail(EINVAL);
-  auto position = static_cast<uint32_t>(offset);
+  int64_t adjusted_offset = offset;
+  const unsigned index = static_cast<unsigned>(fd);
+  if (index < DOS_MAX_TRACKED_HANDLES) {
+    auto &state = DOSHandleReads[index];
+    if (state.pending_write_lf) {
+      const auto written = dos::writeHandle(fd, "\n", 1);
+      if (written < 0)
+        return fail(-written);
+      if (written != 1)
+        return fail(ENOSPC);
+      state.pending_write_lf = false;
+    }
+    if (whence == SEEK_CUR)
+      adjusted_offset -= static_cast<int64_t>(state.size - state.position) +
+                         static_cast<int64_t>(state.has_pending_byte) +
+                         static_cast<int64_t>(state.pending_cr);
+  }
+  if (adjusted_offset < INT32_MIN || adjusted_offset > INT32_MAX)
+    return fail(EINVAL);
+  auto position = static_cast<uint32_t>(adjusted_offset);
   RealModeRegisters registers{};
   registers.eax = 0x4200 | whence;
   registers.ebx = fd;
@@ -848,6 +978,8 @@ LLVM_LIBC_FUNCTION(off_t, lseek, (int fd, off_t offset, int whence)) {
   const int result = callDOS(registers);
   if (result < 0)
     return fail(-result);
+  if (index < DOS_MAX_TRACKED_HANDLES)
+    DOSHandleReads[index] = {};
   return ((registers.edx & 0xffff) << 16) | static_cast<unsigned>(result);
 }
 
@@ -856,24 +988,123 @@ LLVM_LIBC_FUNCTION(ssize_t, read, (int fd, void *buffer, size_t count)) {
     return fail(EBADF);
   if (count > INT32_MAX)
     return fail(EINVAL);
+  if (!count)
+    return 0;
+
   auto *bytes = static_cast<char *>(buffer);
-  size_t consumed = 0;
-  while (consumed < count) {
-    RealModeRegisters registers{};
-    const auto chunk = cpp::min(count - consumed, size_t(DOS32_TRANSFER_SIZE));
-    registers.eax = 0x3f00;
-    registers.ebx = fd;
-    registers.ecx = chunk;
-    registers.ds = __llvm_libc_dos_transfer_segment;
-    const int result = callDOS(registers);
-    if (result < 0)
-      return consumed ? static_cast<ssize_t>(consumed) : fail(-result);
-    copyFromTransfer(bytes + consumed, result);
-    consumed += result;
-    if (static_cast<size_t>(result) < chunk)
+  const unsigned index = static_cast<unsigned>(fd);
+  const bool tracked = index < DOS_MAX_TRACKED_HANDLES;
+  if (handleMode(fd) == O_BINARY) {
+    size_t consumed = 0;
+    bool drained_short_buffer = false;
+    if (tracked) {
+      auto &state = DOSHandleReads[index];
+      if (state.has_pending_byte) {
+        bytes[consumed++] = state.pending_byte;
+        state.has_pending_byte = false;
+      }
+      const size_t buffered = state.size - state.position;
+      const size_t copied = cpp::min(count - consumed, buffered);
+      for (size_t i = 0; i < copied; ++i)
+        bytes[consumed + i] = state.buffer[state.position + i];
+      state.position += copied;
+      consumed += copied;
+      drained_short_buffer = copied != 0 && state.position == state.size &&
+                             !state.buffer_full;
+    }
+    if (drained_short_buffer)
+      return consumed;
+    while (consumed < count) {
+      RealModeRegisters registers{};
+      const auto chunk = cpp::min(count - consumed, size_t(DOS32_TRANSFER_SIZE));
+      registers.eax = 0x3f00;
+      registers.ebx = fd;
+      registers.ecx = chunk;
+      registers.ds = __llvm_libc_dos_transfer_segment;
+      const int result = callDOS(registers);
+      if (result < 0)
+        return consumed ? static_cast<ssize_t>(consumed) : fail(-result);
+      copyFromTransfer(bytes + consumed, result);
+      consumed += result;
+      if (static_cast<size_t>(result) < chunk)
+        break;
+    }
+    return consumed;
+  }
+
+  auto &state = DOSHandleReads[index];
+  size_t produced = 0;
+  while (produced < count && !state.text_eof) {
+    if (!state.has_pending_byte && state.position == state.size) {
+      RealModeRegisters registers{};
+      registers.eax = 0x3f00;
+      registers.ebx = fd;
+      registers.ecx = sizeof(state.buffer);
+      registers.ds = __llvm_libc_dos_transfer_segment;
+      const int result = callDOS(registers);
+      if (result < 0)
+        return produced ? static_cast<ssize_t>(produced) : fail(-result);
+      state.position = 0;
+      state.size = result;
+      state.buffer_full = static_cast<size_t>(result) == sizeof(state.buffer);
+      if (result == 0) {
+        state.text_eof = true;
+        if (state.pending_cr) {
+          bytes[produced++] = '\r';
+          state.pending_cr = false;
+        }
+        break;
+      }
+      copyFromTransfer(state.buffer, result);
+    }
+
+    while (produced < count && !state.text_eof &&
+           (state.has_pending_byte || state.position < state.size)) {
+      const bool from_pending = state.has_pending_byte;
+      const char raw = from_pending ? state.pending_byte
+                                    : state.buffer[state.position];
+      if (static_cast<unsigned char>(raw) == 0x1a) {
+        state.text_eof = true;
+        if (state.pending_cr) {
+          bytes[produced++] = '\r';
+          state.pending_cr = false;
+        }
+        break;
+      }
+      if (from_pending)
+        state.has_pending_byte = false;
+      else
+        ++state.position;
+
+      if (state.pending_cr) {
+        state.pending_cr = false;
+        bytes[produced++] = '\r';
+        if (raw == '\n') {
+          bytes[produced - 1] = '\n';
+          continue;
+        }
+        if (produced == count) {
+          if (from_pending) {
+            state.pending_byte = raw;
+            state.has_pending_byte = true;
+          } else {
+            --state.position;
+          }
+          break;
+        }
+      }
+
+      if (raw == '\r')
+        state.pending_cr = true;
+      else
+        bytes[produced++] = raw;
+    }
+
+    if (state.text_eof ||
+        (produced && state.position == state.size && !state.buffer_full))
       break;
   }
-  return consumed;
+  return produced;
 }
 
 LLVM_LIBC_FUNCTION(ssize_t, write, (int fd, const void *buffer, size_t count)) {
@@ -881,17 +1112,116 @@ LLVM_LIBC_FUNCTION(ssize_t, write, (int fd, const void *buffer, size_t count)) {
     return fail(EBADF);
   if (count > INT32_MAX)
     return fail(EINVAL);
-  // DOS has no append open mode. Seek once for each nonempty write, before
-  // the transfer loop splits it into DOS-sized chunks.
-  if (count && static_cast<unsigned>(fd) < DOS_MAX_TRACKED_HANDLES &&
-      DOSHandleAppend[fd]) {
-    uint32_t position;
-    const int result = seekDOSHandle(fd, SEEK_END, 0, position);
-    if (result < 0)
-      return fail(-result);
-  }
   auto *bytes = static_cast<const char *>(buffer);
+  const unsigned index = static_cast<unsigned>(fd);
   size_t consumed = 0;
+  if (count && index < DOS_MAX_TRACKED_HANDLES) {
+    auto &state = DOSHandleReads[index];
+    const size_t unread = state.size - state.position +
+                          static_cast<size_t>(state.has_pending_byte) +
+                          static_cast<size_t>(state.pending_cr);
+    if (DOSHandleAppend[index]) {
+      uint32_t position;
+      const int result = seekDOSHandle(fd, SEEK_END, 0, position);
+      if (result < 0)
+        return fail(-result);
+      if (state.pending_write_lf) {
+        const bool resumes_newline = bytes[0] == '\n';
+        const auto written = dos::writeHandle(fd, "\n", 1);
+        if (written < 0)
+          return fail(-written);
+        if (written != 1)
+          return fail(ENOSPC);
+        state.pending_write_lf = false;
+        if (resumes_newline)
+          consumed = 1;
+      }
+      if (unread || state.text_eof)
+        state = {};
+    } else {
+      if (state.pending_write_lf) {
+        const bool resumes_newline = bytes[0] == '\n';
+        const auto written = dos::writeHandle(fd, "\n", 1);
+        if (written < 0)
+          return fail(-written);
+        if (written != 1)
+          return fail(ENOSPC);
+        state.pending_write_lf = false;
+        if (resumes_newline)
+          consumed = 1;
+      }
+      if (unread) {
+        const int info = handleDeviceInfo(fd);
+        if (info < 0)
+          return fail(-info);
+        if (!(info & DOS_CHARACTER_DEVICE)) {
+          if (unread > static_cast<size_t>(INT32_MAX))
+            return fail(EINVAL);
+          uint32_t position;
+          const int result = seekDOSHandle(
+              fd, SEEK_CUR, static_cast<uint32_t>(-static_cast<int32_t>(unread)),
+              position);
+          if (result < 0)
+            return fail(-result);
+          state = {};
+        }
+      } else if (state.text_eof) {
+        // Only an EOF marker needs a device check when no buffered raw bytes
+        // remain. Untouched and ordinary raw descriptors keep the fast path.
+        const int info = handleDeviceInfo(fd);
+        if (info >= 0 && !(info & DOS_CHARACTER_DEVICE))
+          state = {};
+      }
+    }
+  }
+
+  if (handleMode(fd) == O_TEXT) {
+    auto &state = DOSHandleReads[index];
+    char translated[DOS32_TRANSFER_SIZE];
+    while (consumed < count) {
+      size_t source_count = 0;
+      size_t translated_size = 0;
+      while (consumed + source_count < count) {
+        const char byte = bytes[consumed + source_count];
+        const size_t expanded_size = byte == '\n' ? 2 : 1;
+        if (translated_size + expanded_size > sizeof(translated))
+          break;
+        if (byte == '\n')
+          translated[translated_size++] = '\r';
+        translated[translated_size++] = byte;
+        ++source_count;
+      }
+
+      const auto result = dos::writeHandle(fd, translated, translated_size);
+      if (result < 0)
+        return consumed ? static_cast<ssize_t>(consumed) : fail(-result);
+      if (result == 0)
+        return consumed ? static_cast<ssize_t>(consumed) : fail(ENOSPC);
+
+      size_t written_source = 0;
+      size_t emitted = 0;
+      bool split_newline = false;
+      while (written_source < source_count) {
+        const size_t expanded_size =
+            bytes[consumed + written_source] == '\n' ? 2 : 1;
+        if (emitted + expanded_size <= static_cast<size_t>(result)) {
+          emitted += expanded_size;
+          ++written_source;
+          continue;
+        }
+        split_newline = expanded_size == 2 && emitted < result;
+        break;
+      }
+      consumed += written_source;
+      if (static_cast<size_t>(result) < translated_size) {
+        if (split_newline)
+          state.pending_write_lf = true;
+        return consumed;
+      }
+    }
+    return consumed;
+  }
+
   while (consumed < count) {
     const auto chunk = cpp::min(count - consumed, size_t(DOS32_TRANSFER_SIZE));
     const auto result = dos::writeHandle(fd, bytes + consumed, chunk);

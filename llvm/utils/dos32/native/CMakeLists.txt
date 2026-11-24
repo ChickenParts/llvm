@@ -67,13 +67,14 @@ set(dos32_math_functions
     ldexp log log10 log1p log2 log2f logb lround modf pow rint round sin sqrt tan)
 set(dos32_stdio_functions fclose feof ferror fflush fgetc fgets fopen fprintf
                           fputc fputs fread fseek fseeko ftell ftello fwrite
-                          getc getchar printf putc putchar puts ungetc vfprintf
-                          vprintf)
+                          getc getchar perror printf putc putchar puts ungetc
+                          vfprintf vprintf)
 add_dos32_header(assert __assert_fail)
 add_dos32_header(ctype ${dos32_ctype_functions})
 add_dos32_header(endian)
 add_dos32_header(errno)
 add_dos32_header(fcntl open)
+add_dos32_header(io setmode)
 add_dos32_header(fenv ${dos32_fenv_functions})
 add_dos32_header(inttypes imaxabs imaxdiv strtoimax strtoumax)
 add_dos32_header(locale duplocale freelocale localeconv newlocale setlocale
@@ -92,7 +93,7 @@ add_dos32_header(sys/stat stat fstat lstat)
 add_dos32_header(sys/types)
 add_dos32_header(time gmtime gmtime_r localtime localtime_r strftime time
                        timespec_get)
-add_dos32_header(unistd close getcwd getopt isatty lseek read write)
+add_dos32_header(unistd close getcwd getopt isatty lseek read unlink write)
 add_custom_target(dos32_headers ALL DEPENDS ${public_headers})
 include(DOS32Runtimes.cmake)
 

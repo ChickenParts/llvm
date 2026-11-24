@@ -9,6 +9,7 @@
 #include "src/__support/libc_errno.h"
 #include "src/stdio/fileno.h"
 #include "src/unistd/read.h"
+#include "src/unistd/write.h"
 #include "startup/dos/startup.h"
 
 namespace LIBC_NAMESPACE_DECL {
@@ -37,6 +38,12 @@ extern "C" ssize_t __llvm_libc_stdio_read(void *cookie, char *buffer,
 extern "C" ssize_t __llvm_libc_stdio_write(void *cookie, const char *buffer,
                                            size_t size) {
   unsigned handle = static_cast<__llvm_libc_stdio_cookie *>(cookie)->handle;
+  if (dos::descriptorModeIsSet(static_cast<int>(handle))) {
+    const auto result = LIBC_NAMESPACE::write(static_cast<int>(handle), buffer,
+                                              size);
+    return result < 0 ? -static_cast<int>(libc_errno) : result;
+  }
+
   size_t consumed = 0;
   while (consumed != size) {
     const size_t remaining = size - consumed;

@@ -177,6 +177,11 @@ The SDK builds libc++ streams with the C locale and narrow character support.
 It provides string streams and ordinary `char` filename-based file streams.
 Regular file streams currently pass bytes through, including CRLF pairs.
 Standard output and error retain DOS LF-to-CRLF conversion.
+Use `setmode` from `<io.h>` to select `O_BINARY` or `O_TEXT` for an open
+descriptor. A successful call returns the prior mode. Binary mode passes
+bytes through, including CRLF and Ctrl-Z. Text mode folds CRLF on input,
+treats Ctrl-Z as end of input, and expands LF to CRLF on output. Flush any
+buffered output before switching its descriptor mode.
 
 The DOS-hosted `LLD.EXE` uses the ELF driver. On a headless 486 guest with
 MS-DOS 6.22, CWSDPMI, and 128 MB of memory, it reported its version and

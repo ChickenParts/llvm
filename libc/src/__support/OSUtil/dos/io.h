@@ -8,11 +8,18 @@
 #include "src/__support/macros/config.h"
 
 namespace LIBC_NAMESPACE_DECL {
+
+int setmode(int fd, int mode);
+
 namespace dos {
 
 // Transfer at most DOS32_TRANSFER_SIZE bytes and return negative errno on
 // error.
 ssize_t writeHandle(unsigned handle, const char *buffer, size_t size);
+
+// Standard streams keep their historical stdio translation until setmode has
+// explicitly selected a descriptor mode.
+bool descriptorModeIsSet(int fd);
 
 } // namespace dos
 

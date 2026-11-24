@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 
 #include <errno.h>
+#include <fcntl.h>
+#include <io.h>
 #include <math.h>
 #include <setjmp.h>
 #include <stdint.h>
@@ -10,11 +12,8 @@
 #include <time.h>
 #include <unistd.h>
 
-#include "llvm-libc-macros/dos/fcntl-macros.h"
-
 extern int __llvm_libc_dos_exec_wait(const char *, const char *);
 extern int dos32_check_malloc_header(void);
-extern int open(const char *, int, ...);
 
 enum {
   PADDING_SIZE = 0x100000 + 17,
@@ -138,6 +137,124 @@ static int check_append(void) {
   return 0;
 }
 
+static int check_setmode(void) {
+  static const unsigned char raw[] = {'A', '\r', '\n', 0x1a, 0, 'B'};
+  static const char text[] = {'X', '\n', 'Y'};
+  unsigned char contents[sizeof(raw)];
+  int fd = open("MODE.BIN", O_CREAT | O_TRUNC | O_RDWR, 0666);
+  if (fd < 0) {
+    perror("MODE.BIN");
+    return 45;
+  }
+  if (setmode(fd, 0) != -1 || errno != EINVAL ||
+      setmode(65535, O_BINARY) != -1 || errno != EBADF ||
+      setmode(fd, O_BINARY | O_TEXT) != -1 || errno != EINVAL ||
+      setmode(fd, O_BINARY) != O_BINARY || write(fd, raw, sizeof(raw)) !=
+                                                sizeof(raw) ||
+      setmode(fd, O_TEXT) != O_BINARY || lseek(fd, 0, SEEK_SET) != 0)
+    return 46;
+
+  char translated[2];
+  if (read(fd, translated, 1) != 1 || translated[0] != 'A' ||
+      lseek(fd, 0, SEEK_CUR) != 1 || read(fd, translated, 1) != 1 ||
+      translated[0] != '\n' ||
+      read(fd, translated, 1) != 0 || setmode(fd, O_BINARY) != O_TEXT ||
+      read(fd, contents, sizeof(contents)) != 3 || contents[0] != 0x1a ||
+      contents[1] != 0 || contents[2] != 'B' || close(fd) != 0)
+    return 47;
+
+  int reopened = open("MODE.BIN", O_RDWR);
+  if (reopened != fd || setmode(reopened, O_BINARY) != O_BINARY ||
+      lseek(reopened, 0, SEEK_SET) != 0 ||
+      read(reopened, contents, sizeof(contents)) != sizeof(raw))
+    return 48;
+  for (size_t i = 0; i < sizeof(raw); ++i)
+    if (contents[i] != raw[i])
+      return 49;
+  if (close(reopened) != 0 || unlink("MODE.BIN") != 0)
+    return 50;
+
+  fd = open("TEXT.BIN", O_CREAT | O_TRUNC | O_RDWR | O_TEXT, 0666);
+  if (fd < 0 || setmode(fd, O_BINARY) != O_TEXT ||
+      setmode(fd, O_TEXT) != O_BINARY || write(fd, text, sizeof(text)) !=
+                                               sizeof(text) ||
+      setmode(fd, O_BINARY) != O_TEXT || lseek(fd, 0, SEEK_SET) != 0 ||
+      read(fd, contents, 4) != 4 || contents[0] != 'X' ||
+      contents[1] != '\r' || contents[2] != '\n' || contents[3] != 'Y' ||
+      close(fd) != 0 || unlink("TEXT.BIN") != 0)
+    return 51;
+
+  if (open("MODE.BIN", O_CREAT | O_TRUNC | O_BINARY | O_TEXT, 0666) != -1 ||
+      errno != EINVAL)
+    return 52;
+  return 0;
+}
+
+static int check_text_read_ahead(void) {
+  unsigned char raw[300];
+  char translated[400];
+  for (size_t i = 0; i < sizeof(raw); ++i)
+    raw[i] = 'Q';
+  raw[255] = '\r';
+  raw[256] = '\n';
+
+  int fd = open("READAHEAD.BIN", O_CREAT | O_TRUNC | O_RDWR | O_BINARY, 0666);
+  if (fd < 0 || write(fd, raw, sizeof(raw)) != sizeof(raw) ||
+      setmode(fd, O_TEXT) != O_BINARY || lseek(fd, 0, SEEK_SET) != 0 ||
+      read(fd, translated, sizeof(translated)) != 299)
+    return 55;
+  for (size_t i = 0; i < 255; ++i)
+    if (translated[i] != 'Q')
+      return 56;
+  if (translated[255] != '\n')
+    return 57;
+  for (size_t i = 256; i < 299; ++i)
+    if (translated[i] != 'Q')
+      return 58;
+  if (setmode(fd, O_BINARY) != O_TEXT || lseek(fd, 0, SEEK_SET) != 0 ||
+      read(fd, translated, sizeof(raw)) != sizeof(raw))
+    return 59;
+  for (size_t i = 0; i < sizeof(raw); ++i)
+    if ((unsigned char)translated[i] != raw[i])
+      return 60;
+  if (close(fd) != 0 || unlink("READAHEAD.BIN") != 0)
+    return 61;
+  return 0;
+}
+
+static int check_write_after_read_ahead(void) {
+  char contents[sizeof("abcdef") - 1];
+  int fd = open("REPOSITION.BIN", O_CREAT | O_TRUNC | O_RDWR, 0666);
+  if (fd < 0 || write(fd, "abcdef", sizeof(contents)) != sizeof(contents) ||
+      setmode(fd, O_TEXT) != O_BINARY || lseek(fd, 0, SEEK_SET) != 0)
+    return 62;
+  char first;
+  if (read(fd, &first, 1) != 1 || first != 'a' ||
+      setmode(fd, O_BINARY) != O_TEXT || write(fd, "Z", 1) != 1 ||
+      lseek(fd, 0, SEEK_SET) != 0 ||
+      read(fd, contents, sizeof(contents)) != sizeof(contents) ||
+      contents[0] != 'a' || contents[1] != 'Z' || contents[2] != 'c' ||
+      contents[3] != 'd' || contents[4] != 'e' || contents[5] != 'f')
+    return 63;
+  if (close(fd) != 0 || unlink("REPOSITION.BIN") != 0)
+    return 64;
+  return 0;
+}
+
+static int check_binary_standard_streams(void) {
+  static const unsigned char raw[] = {'A', '\r', '\n', 0x1a, 0, 'B'};
+  if (write(STDOUT_FILENO, raw, sizeof(raw)) != sizeof(raw))
+    return 53;
+  int previous = setmode(STDIN_FILENO, O_BINARY);
+  if (previous != O_TEXT || setmode(STDIN_FILENO, O_TEXT) != O_BINARY)
+    return 53;
+  previous = setmode(STDOUT_FILENO, O_BINARY);
+  if (previous != O_TEXT || fwrite(raw, 1, sizeof(raw), stdout) != sizeof(raw) ||
+      fflush(stdout) != 0 || setmode(STDOUT_FILENO, O_TEXT) != O_BINARY)
+    return 54;
+  return 0;
+}
+
 static int check_file(void) {
   unsigned char *buffer = calloc(4096, 1);
   if (!buffer || (uintptr_t)buffer <= 0x100000)
@@ -243,11 +360,23 @@ int main(int argc, char **argv, char **envp) {
   int append = check_append();
   if (append)
     return append;
+  int setmode_status = check_setmode();
+  if (setmode_status)
+    return setmode_status;
+  int read_ahead_status = check_text_read_ahead();
+  if (read_ahead_status)
+    return read_ahead_status;
+  int write_after_read_status = check_write_after_read_ahead();
+  if (write_after_read_status)
+    return write_after_read_status;
   int stdlib_time = check_stdlib_time();
   if (stdlib_time)
     return stdlib_time;
   if (check_setjmp(0) || check_setjmp(-2))
     return 33;
+  int standard_mode = check_binary_standard_streams();
+  if (standard_mode)
+    return standard_mode;
   if (__llvm_libc_dos_exec_wait("MISSING.EXE", "") != -1 || errno != ENOENT)
     return 20;
   if (__llvm_libc_dos_exec_wait("A:\\CHILD.EXE", " \"child arguments\" \"\"") !=

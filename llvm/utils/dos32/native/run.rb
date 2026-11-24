@@ -41,7 +41,7 @@ reporter = File.join(output, 'DOSMARK.COM')
 
 alphabet = ('A'..'Z').to_a.join
 line = ''.ljust(4096 + 97, alphabet)
-stdout = "Hello from LLVM libc on DOS32\r\n#{line}\r\n"
+stdout = ("A\r\n\x1a\x00B".b * 2) + "Hello from LLVM libc on DOS32\r\n#{line}\r\n"
 data = Array.new(8192 + 37) { |index| (index * 29 + index / 257) & 0xff }.pack('C*')
 lanes = [
   ['no-provider', exe, false, '', 125, ''],

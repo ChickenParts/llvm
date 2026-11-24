@@ -1,0 +1,19 @@
+header: io.h
+standards:
+  - gnu
+macros:
+  - macro_name: O_BINARY
+    macro_header: fcntl-macros.h
+  - macro_name: O_TEXT
+    macro_header: fcntl-macros.h
+types: []
+enums: []
+objects: []
+functions:
+  - name: setmode
+    standards:
+      - gnu
+    return_type: int
+    arguments:
+      - type: int
+      - type: int
