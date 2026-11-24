@@ -234,6 +234,73 @@ Clang/LLD test caught a thrown value after stack unwinding ran a destructor.
 Clang and LLD returned status 1 for malformed C and a missing input object,
 respectively.
 
+### Source-level debugging in a DOS guest
+
+The native SDK installs `dbgcrt.o`, a startup object that holds the
+application after DPMI has set up its protected-mode segments. Use it in a
+debug link in place of `crt0.o`. The debugger releases the hold and can then
+set source breakpoints in the application.
+
+Link an ELF image with the SDK's regular DOS32 script and use
+`llvm-objcopy -O binary` to generate the executable. Keep the ELF file for
+GDB. Both files then share exactly the same linked layout. This Ninja example
+uses the in-tree C++ fixture. Set the three paths to your installed toolchain,
+resource directory, and LLVM checkout.
+
+```ninja
+llvm_bin = /path/to/llvm/bin
+sdk = /path/to/resource
+llvm_src = /path/to/llvm-project
+doslib = $sdk/lib/dos32
+
+rule compile
+  command = $llvm_bin/clang++ --target=i386-pc-msdos -resource-dir $sdk -g -O0 -fno-omit-frame-pointer -ffunction-sections -fdata-sections -c $in -o $out
+rule link
+  command = $llvm_bin/ld.lld -m elf_i386 --eh-frame-hdr --gc-sections -T $doslib/dos32.ld -o $out $in
+rule mz
+  command = $llvm_bin/llvm-objcopy -O binary $in $out
+
+build check.o: compile $llvm_src/llvm/utils/dos32/host/debug-fixture.cpp
+build check.elf: link $doslib/loader.o $doslib/dbgcrt.o check.o $doslib/DOS32.A $doslib/I386.A | $doslib/dos32.ld
+build CHECK.EXE: mz check.elf
+default CHECK.EXE
+```
+
+Start a headless QEMU DOS guest with local QMP and GDB sockets. Start CWSDPMI
+and run `CHECK.EXE` in DOS. The application waits at the debug startup hold.
+These QEMU options enable the two sockets.
+
+```sh
+-display none -qmp unix:/tmp/dos-qmp.sock,server=on,wait=off \
+  -gdb unix:/tmp/dos-gdb.sock,server=on,wait=off
+```
+
+Once the QMP socket is available, attach from the host.
+
+```sh
+ruby /path/to/llvm-project/llvm/utils/dos32/host/run-debug.rb \
+  /tmp/dos-qmp.sock /tmp/dos-gdb.sock /path/to/check.elf /path/to/llvm/bin/llvm-nm
+```
+
+```gdb
+hbreak debug-fixture.cpp:5
+continue
+print local
+backtrace
+detach
+```
+
+The attach script reads the actual DPMI segment base from QEMU. It keeps the
+application's offset registers and ELF symbols in the same address space,
+translating memory and breakpoint requests to QEMU's linear addresses.
+Keep debugger commands within the application segments. Detach before
+returning to DOS or debugging another process.
+
+On MS-DOS 6.22 with CWSDPMI r5, the fixture stopped at the return statement,
+reported `local = 21`, and unwound through `wrapper` to `main`. The same
+workflow stopped in unchanged zlib `minigzip` after its first input read,
+reported `len = 16384`, and unwound to `main`.
+
 The DOS32 `CLOCK_MONOTONIC` source reads the BIOS Data Area tick counter at
 `0040:006C` and its pending midnight flag at `0040:0070` through a DPMI data
 selector. It does not call INT 1Ah/AH=00, which would consume the flag DOS uses
