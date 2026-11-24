@@ -96,8 +96,11 @@ Native DOS32 defaults to i386 code and links an MZ with a DPMI payload in one
 LLD job. The linker script addresses the payload from zero and places its bytes
 after the conventional-memory loader on disk. The runtime subset currently
 provides the C entry point, process data, allocation, basic output, and DOS
-file handles. Startup runs the ELF initialization arrays and uses LLVM libc's
-exit handlers for teardown. Build the C++ lifetime probe with
+file handles. For regular files opened with `O_APPEND`, every nonempty
+`write` seeks to the end of the file before transferring data. DOS performs
+the seek and transfer as separate operations. Startup runs the ELF
+initialization arrays and uses LLVM libc's exit handlers for teardown. Build
+the C++ lifetime probe with
 `--target=i386-pc-msdos -fno-exceptions` and run it under DPMI. It prints
 `CTOR`, `MAIN`, `ATEXIT`, and `DTOR` in that order and exits with status 37.
 

@@ -119,6 +119,16 @@ int fail(int error) {
 
 bool validHandle(int fd) { return static_cast<unsigned>(fd) <= UINT16_MAX; }
 
+constexpr int DOS_CHARACTER_DEVICE = 0x80;
+
+int handleDeviceInfo(int fd) {
+  RealModeRegisters info{};
+  info.eax = 0x4400;
+  info.ebx = fd;
+  const int result = callDOS(info);
+  return result < 0 ? result : static_cast<uint16_t>(info.edx);
+}
+
 struct __attribute__((packed)) DosDTA {
   uint8_t reserved[21];
   uint8_t attributes;
@@ -139,6 +149,7 @@ constexpr unsigned DOS_TRUENAME_OFFSET = 512;
 constexpr size_t DOS_TRUENAME_SIZE = 260;
 constexpr size_t DOS_MAX_TRACKED_HANDLES = 256;
 uint64_t DOSHandlePathIdentity[DOS_MAX_TRACKED_HANDLES] = {};
+bool DOSHandleAppend[DOS_MAX_TRACKED_HANDLES] = {};
 
 struct FarPointer {
   uint16_t offset;
@@ -613,7 +624,8 @@ ssize_t dos::writeHandle(unsigned handle, const char *buffer, size_t size) {
 
 LLVM_LIBC_FUNCTION(int, open, (const char *path, int flags, ...)) {
   const unsigned access = flags & O_ACCMODE;
-  if (access > O_RDWR || (flags & ~(O_ACCMODE | O_CREAT | O_EXCL | O_TRUNC)) ||
+  if (access > O_RDWR ||
+      (flags & ~(O_ACCMODE | O_CREAT | O_EXCL | O_TRUNC | O_APPEND)) ||
       ((flags & O_TRUNC) && access == O_RDONLY))
     return fail(EINVAL);
 
@@ -645,6 +657,11 @@ LLVM_LIBC_FUNCTION(int, open, (const char *path, int flags, ...)) {
     return fail(EMFILE);
   }
   DOSHandlePathIdentity[result] = pathIdentity(path);
+  DOSHandleAppend[result] = false;
+  if ((flags & O_APPEND) && access != O_RDONLY) {
+    const int info = handleDeviceInfo(result);
+    DOSHandleAppend[result] = info < 0 || !(info & DOS_CHARACTER_DEVICE);
+  }
   return result;
 }
 
@@ -657,8 +674,10 @@ LLVM_LIBC_FUNCTION(int, close, (int fd)) {
   const int result = callDOS(registers);
   if (result < 0)
     return fail(-result);
-  if (static_cast<unsigned>(fd) < DOS_MAX_TRACKED_HANDLES)
+  if (static_cast<unsigned>(fd) < DOS_MAX_TRACKED_HANDLES) {
     DOSHandlePathIdentity[fd] = 0;
+    DOSHandleAppend[fd] = false;
+  }
   return 0;
 }
 
@@ -667,16 +686,13 @@ LLVM_LIBC_FUNCTION(int, isatty, (int fd)) {
     fail(EBADF);
     return 0;
   }
-  RealModeRegisters info{};
-  info.eax = 0x4400;
-  info.ebx = fd;
-  const int result = callDOS(info);
-  if (result < 0) {
-    fail(-result);
+  const int info = handleDeviceInfo(fd);
+  if (info < 0) {
+    fail(-info);
     return 0;
   }
   // Character devices with the console input or output attributes.
-  if ((info.edx & 0x80) && (info.edx & 3))
+  if ((info & DOS_CHARACTER_DEVICE) && (info & 3))
     return 1;
   fail(ENOTTY);
   return 0;
@@ -755,13 +771,10 @@ LLVM_LIBC_FUNCTION(int, fstat, (int fd, struct stat *statbuf)) {
   if (!validHandle(fd))
     return fail(EBADF);
 
-  RealModeRegisters device{};
-  device.eax = 0x4400;
-  device.ebx = fd;
-  const int device_result = callDOS(device);
-  if (device_result < 0)
-    return fail(-device_result);
-  if (device.edx & 0x80) {
+  const int info = handleDeviceInfo(fd);
+  if (info < 0)
+    return fail(-info);
+  if (info & DOS_CHARACTER_DEVICE) {
     initializeStat(statbuf, 0, true, 0, {});
     return 0;
   }
@@ -868,6 +881,15 @@ LLVM_LIBC_FUNCTION(ssize_t, write, (int fd, const void *buffer, size_t count)) {
     return fail(EBADF);
   if (count > INT32_MAX)
     return fail(EINVAL);
+  // DOS has no append open mode. Seek once for each nonempty write, before
+  // the transfer loop splits it into DOS-sized chunks.
+  if (count && static_cast<unsigned>(fd) < DOS_MAX_TRACKED_HANDLES &&
+      DOSHandleAppend[fd]) {
+    uint32_t position;
+    const int result = seekDOSHandle(fd, SEEK_END, 0, position);
+    if (result < 0)
+      return fail(-result);
+  }
   auto *bytes = static_cast<const char *>(buffer);
   size_t consumed = 0;
   while (consumed < count) {

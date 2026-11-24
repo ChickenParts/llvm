@@ -99,6 +99,36 @@ static int check_setjmp(int value) {
   }
 }
 
+static int check_append(void) {
+  const char *path = "APPEND.BIN";
+  int fd = open(path, O_WRONLY | O_CREAT, 0666);
+  if (fd < 0 || write(fd, "ab", 2) != 2 || close(fd) != 0)
+    return 40;
+
+  fd = open(path, O_RDWR | O_CREAT | O_APPEND, 0666);
+  if (fd < 0 || lseek(fd, 0, SEEK_SET) != 0 || write(fd, "c", 1) != 1 ||
+      lseek(fd, 0, SEEK_CUR) != 3 || lseek(fd, 1, SEEK_SET) != 1 ||
+      write(fd, "", 0) != 0 || lseek(fd, 0, SEEK_CUR) != 1 ||
+      write(fd, "d", 1) != 1 || lseek(fd, 0, SEEK_CUR) != 4)
+    return 41;
+  char contents[5] = {};
+  if (lseek(fd, 0, SEEK_SET) != 0 || read(fd, contents, 4) != 4 ||
+      !equal(contents, "abcd") || close(fd) != 0)
+    return 42;
+
+  int reopened = open(path, O_RDWR);
+  if (reopened != fd || lseek(reopened, 0, SEEK_SET) != 0 ||
+      write(reopened, "z", 1) != 1 || lseek(reopened, 0, SEEK_SET) != 0 ||
+      read(reopened, contents, 4) != 4 || !equal(contents, "zbcd") ||
+      close(reopened) != 0 || remove(path) != 0)
+    return 43;
+
+  fd = open("NUL", O_WRONLY | O_APPEND);
+  if (fd < 0 || write(fd, "x", 1) != 1 || close(fd) != 0)
+    return 44;
+  return 0;
+}
+
 static int check_file(void) {
   unsigned char *buffer = calloc(4096, 1);
   if (!buffer || (uintptr_t)buffer <= 0x100000)
@@ -201,6 +231,9 @@ int main(int argc, char **argv, char **envp) {
   int file = check_file();
   if (file)
     return file;
+  int append = check_append();
+  if (append)
+    return append;
   int stdlib_time = check_stdlib_time();
   if (stdlib_time)
     return stdlib_time;
