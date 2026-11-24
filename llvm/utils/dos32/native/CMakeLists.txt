@@ -63,8 +63,8 @@ set(dos32_ctype_functions isalnum isalpha isblank iscntrl isdigit isgraph
                          islower isprint ispunct isspace isupper isxdigit
                          tolower toupper)
 set(dos32_math_functions
-    acos asin atan atan2 ceil ceilf cos exp exp2 fabs fabsf fabsl floor ldexp
-    log log10 log1p log2 log2f logb lround modf pow rint round sin sqrt tan)
+    acos asin atan atan2 ceil ceilf cos exp exp2 fabs fabsf fabsl floor frexp
+    ldexp log log10 log1p log2 log2f logb lround modf pow rint round sin sqrt tan)
 set(dos32_stdio_functions fclose feof ferror fflush fgetc fgets fopen fprintf
                           fputc fputs fread fseek fseeko ftell ftello fwrite
                           getc getchar printf putc putchar puts ungetc vfprintf
@@ -79,11 +79,12 @@ add_dos32_header(inttypes imaxabs imaxdiv strtoimax strtoumax)
 add_dos32_header(locale duplocale freelocale localeconv newlocale setlocale
                         uselocale)
 add_dos32_header(math ${dos32_math_functions})
+add_dos32_header(malloc aligned_alloc calloc free malloc realloc)
 add_dos32_header(setjmp longjmp setjmp)
 add_dos32_header(stdio ${dos32_stdio_functions} asprintf fdopen fileno remove
                         setbuf setvbuf snprintf sscanf vsnprintf)
-add_dos32_header(stdlib _Exit abort abs aligned_alloc atexit calloc div exit
-                        atoi free getenv labs ldiv llabs lldiv malloc qsort realloc
+add_dos32_header(stdlib _Exit abort abs aligned_alloc atexit atof atoi calloc
+                        div exit free getenv labs ldiv llabs lldiv malloc qsort realloc
                         strtod strtof strtol strtold strtoll strtoul strtoull)
 add_dos32_header(string ${dos32_string_functions})
 add_dos32_header(strings bcmp)
@@ -140,6 +141,7 @@ add_library(dos32_runtime STATIC
   "${libc}/src/stdlib/_Exit.cpp"
   "${libc}/src/stdlib/abort.cpp"
   "${libc}/src/stdlib/abs.cpp"
+  "${libc}/src/stdlib/atof.cpp"
   "${libc}/src/stdlib/atoi.cpp"
   "${libc}/src/stdlib/atexit.cpp"
   "${libc}/src/stdlib/div.cpp"
@@ -215,8 +217,8 @@ add_library(dos32_loader OBJECT "${libc}/startup/dos/loader.S")
 target_link_libraries(dos32_loader PRIVATE dos32_flags)
 set(script "${CMAKE_CURRENT_SOURCE_DIR}/payload.ld")
 
-function(add_dos32_image target name source)
-  add_library(${target}_objects OBJECT ${source})
+function(add_dos32_image target name)
+  add_library(${target}_objects OBJECT ${ARGN})
   add_dependencies(${target}_objects dos32_headers)
   target_include_directories(${target}_objects PRIVATE "${sdk_headers}"
                                                        "${libc}/include")
@@ -237,11 +239,12 @@ function(add_dos32_image target name source)
             dos32_compiler_rt "${dos32_builtins}"
             $<TARGET_OBJECTS:dos32_loader>
             $<TARGET_OBJECTS:dos32_crt> $<TARGET_OBJECTS:${target}_objects> "${lld}"
+    COMMAND_EXPAND_LISTS
     VERBATIM)
   add_custom_target(${target} ALL DEPENDS "${image}")
 endfunction()
 
-add_dos32_image(dos32_native NATIVE.EXE probe.c)
+add_dos32_image(dos32_native NATIVE.EXE probe.c malloc_header_probe.c)
 add_dos32_image(dos32_child CHILD.EXE child.c)
 add_dependencies(dos32_native dos32_child)
 

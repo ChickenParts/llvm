@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 
 #include <errno.h>
+#include <math.h>
 #include <setjmp.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -12,6 +13,7 @@
 #include "llvm-libc-macros/dos/fcntl-macros.h"
 
 extern int __llvm_libc_dos_exec_wait(const char *, const char *);
+extern int dos32_check_malloc_header(void);
 extern int open(const char *, int, ...);
 
 enum {
@@ -74,6 +76,13 @@ static int check_stdlib_time(void) {
   if (values[0] != -2 || values[1] != 0 || values[2] != 1 || values[3] != 3 ||
       values[4] != 3)
     return 31;
+
+  double parsed = atof("8.25");
+  int exponent = 0;
+  if (parsed != 8.25 || frexp(parsed, &exponent) != 0.515625 || exponent != 4)
+    return 34;
+  if (dos32_check_malloc_header() != 0)
+    return 35;
 
   time_t timestamp = 946684800;
   struct tm date;
