@@ -6,6 +6,7 @@ require 'digest'
 require 'fileutils'
 require 'json'
 require 'optparse'
+require_relative 'guest-disk'
 
 options = { memory: 128 }
 OptionParser.new do |parser|
@@ -28,24 +29,8 @@ end
 # Use the established MS-DOS floppy runner for boot and serial acceptance.
 # The compiler and its output need a separate writable FAT16 hard disk.
 disk = File.join(output, 'work.img')
-cylinders, heads, sectors_per_track = 260, 16, 63
-total_sectors = cylinders * heads * sectors_per_track
-start = sectors_per_track
-partition_sectors = total_sectors - start
-last_cylinder = cylinders - 1
-end_chs = [heads - 1, ((last_cylinder >> 2) & 0xc0) | sectors_per_track, last_cylinder & 0xff]
-mbr = "\0".b * 512
-mbr[446, 16] = [0, 1, 1, 0, 0x06, *end_chs, start, partition_sectors].pack('C8V2')
-mbr[510, 2] = "\x55\xaa".b
-File.open(disk, 'wb') do |image|
-  image.write(mbr)
-  image.truncate(total_sectors * 512)
-end
-run!('mkfs.fat', '-F', '16', '-s', '8', '-h', start.to_s, '-g',
-     "#{heads}/#{sectors_per_track}", '-D', '0x80', '-n', 'LLVMHOST',
-     '--invariant', "--offset=#{start}", disk, (partition_sectors / 2).to_s)
-
-media = "#{disk}@@#{start * 512}"
+cylinders = 260
+media = DOS32GuestDisk.format(disk, cylinders)
 source = File.join(__dir__, 'probe.c')
 mark_source = File.join(__dir__, 'DOSMARK.asm')
 ninja_source = mark_source.gsub('$', '$$').gsub(' ', '$ ').gsub(':', '$:')
@@ -90,9 +75,7 @@ guest = File.join(output, 'guest')
 run!('ruby', runner, '--name', 'DOS32HOST', '--memory', options.fetch(:memory).to_s,
      '--boot-image', boot, '--program', File.join(output, 'DOSMARK.COM'), '--config', 'FILES=64',
      '--source', mark_source, '--source', source, '--out', guest,
-     '--extra-qemu=-drive', "--extra-qemu=if=none,id=hostfat,format=raw,file=#{disk.gsub(',', ',,')}",
-     '--extra-qemu=-device',
-     "--extra-qemu=ide-hd,drive=hostfat,bus=ide.0,unit=0,cyls=#{cylinders},heads=#{heads},secs=#{sectors_per_track},bios-chs-trans=none",
+     *DOS32GuestDisk.qemu_args(disk, cylinders),
      '--autoexec', batch.join('\n'))
 
 result = JSON.parse(File.read(File.join(guest, 'result.json')))

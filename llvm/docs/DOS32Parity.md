@@ -187,29 +187,37 @@ in the DOS guest. The linker command used native 8.3 names and a response
 file with `-m elf_i386 --oformat=binary --eh-frame-hdr --gc-sections` and
 the SDK's `dos32.ld` as its link script.
 
-For a DOS FAT16 package, put `CLANG.EXE`, `CLANGXX.EXE`, and `LLD.EXE` in
-the same directory. Copy the compiler binary to `CLANGXX.EXE` for C++ driver
-mode on 8.3 media. Clang uses its integrated assembler for object output.
-Put `CRT0.O`, `LOADER.O`, `DOS32.LD`, `DOS32.A`, `I386.A`, `LIBCXX.A`,
-`LIBCXXAB.A`, and `UNWIND.A` from the SDK installation under
-`C:\SDK\LIB\DOS32`.
-
-Use the installed resource directory to generate a header payload and VFS
-overlay. The overlay retains the logical header names, including nested
-libc++ paths, and the physical files fit 8.3 names.
+Build the DOS tools and assemble the package from those binaries and the
+installed DOS32 resource directory. The resource directory also needs the
+Clang builtin headers in `include`.
 
 ```sh
-ruby llvm/utils/dos32/host/stage-resource-headers.rb \
-  "$DOS32_RESOURCE" 'C:\SDK' "$DOS32_BUILD/guest-headers"
+ninja -C "$DOS32_HOST_BUILD" clang lld llvm-ar
+ruby llvm/utils/dos32/host/package.rb \
+  --clang "$DOS32_HOST_BUILD/bin/clang.exe" \
+  --lld "$DOS32_HOST_BUILD/bin/lld.exe" \
+  --llvm-ar "$DOS32_HOST_BUILD/bin/llvm-ar.exe" \
+  --resource-dir "$DOS32_RESOURCE" --output "$DOS32_BUILD/package"
 ```
 
-Copy the resulting `HDRS` directory and `HDRS.OVL` to the root of the guest
-drive. After loading CWSDPMI with `CWSDPMI -p`, the following commands
-compile and link C and C++ programs.
+Copy the contents of the package to the root of the DOS `C:` drive. The
+package includes `CLANGXX.EXE` for C++ driver mode and `LLVM-AR.EXE` for
+creating and indexing archives. The VFS overlay retains logical header names,
+including nested libc++ paths, while the physical files use 8.3 names. Load
+CWSDPMI with `CWSDPMI -p` before running the tools.
 
 ```bat
 CLANG.EXE -x c -resource-dir C:\SDK -ivfsoverlay C:\HDRS.OVL HELLO.C -o HELLO.EXE
 CLANGXX.EXE -resource-dir C:\SDK -ivfsoverlay C:\HDRS.OVL HELLO.CPP -o HELLOXX.EXE
+```
+
+The SDK guest runner stages the package on a fresh FAT16 disk. It compiles
+two C translation units, creates and indexes an archive, and links and runs
+a C++ executable that calls both archived functions.
+
+```sh
+ruby llvm/utils/dos32/host/run-sdk.rb "$DOS32_BUILD/package" \
+  "$DOS_BOOT_IMAGE" "$CWSDPMI_EXE" "$MSDOS_GUEST_RB" "$DOS32_BUILD/sdk-guest"
 ```
 
 The package was tested on a headless 486 guest with MS-DOS 6.22, CWSDPMI

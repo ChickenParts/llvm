@@ -1323,9 +1323,64 @@ Error TempFile::discard() {
   return errorCodeToError(RemoveEC);
 }
 
+#ifdef LLVM_ON_DOS
+static Error publishDOSFile(StringRef From, const Twine &To, bool &Published) {
+  std::error_code EC = fs::rename(From, To);
+  if (!EC) {
+    Published = true;
+    return Error::success();
+  }
+  if (EC != errc::file_exists)
+    return errorCodeToError(EC);
+
+  file_status Status;
+  if (std::error_code StatusEC = fs::status(To, Status))
+    return errorCodeToError(StatusEC);
+  if (!is_regular_file(Status))
+    return errorCodeToError(EC);
+
+  // DOS cannot rename over an existing file. Keep the original on disk until
+  // the replacement is in place so a failed update leaves the data recoverable.
+  SmallString<128> Backup;
+  if (std::error_code NameEC =
+          fs::getPotentiallyUniqueFileName(To + ".%%%%%%%%.bak", Backup))
+    return errorCodeToError(NameEC);
+  if (std::error_code BackupEC = fs::rename(To, Backup))
+    return errorCodeToError(BackupEC);
+  if (std::error_code PublishEC = fs::rename(From, To)) {
+    std::error_code RestoreEC = fs::rename(Backup, To);
+    if (RestoreEC)
+      return joinErrors(errorCodeToError(PublishEC),
+                        createFileError(Backup, errorCodeToError(RestoreEC)));
+    return errorCodeToError(PublishEC);
+  }
+  Published = true;
+  if (std::error_code RemoveEC = fs::remove(Backup))
+    return createFileError(Backup, errorCodeToError(RemoveEC));
+  return Error::success();
+}
+#endif
+
 Error TempFile::keep(const Twine &Name) {
   assert(!Done);
   Done = true;
+#ifdef LLVM_ON_DOS
+  // DOS can rename an open file without committing its size or preserving
+  // the open handle. Close the temporary file before publishing it.
+  if (close(FD) == -1) {
+    std::error_code CloseEC = errnoAsErrorCode();
+    FD = -1;
+    return joinErrors(errorCodeToError(CloseEC), discard());
+  }
+  FD = -1;
+  bool Published = false;
+  Error PublishError = publishDOSFile(TmpName, Name, Published);
+  if (!Published)
+    return joinErrors(std::move(PublishError), discard());
+  sys::DontRemoveFileOnSignal(TmpName);
+  TmpName = "";
+  return PublishError;
+#else
   // Always try to close and rename.
 #ifdef _WIN32
   // If we can't cancel the delete don't rename.
@@ -1372,6 +1427,7 @@ Error TempFile::keep(const Twine &Name) {
   FD = -1;
 
   return errorCodeToError(RenameEC);
+#endif
 }
 
 Error TempFile::keep() {
