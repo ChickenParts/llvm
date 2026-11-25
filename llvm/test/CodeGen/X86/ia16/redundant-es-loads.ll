@@ -20,6 +20,23 @@ define void @two_stores_same_segment(i16 %segment, i16 %off0, i16 %off1,
   ret void
 }
 
+; The ES value established in one block remains valid on a linear successor.
+define void @linear_successor(i1 %cond, i16 %segment, i16 %off0, i16 %off1,
+                              i16 %val0, i16 %val1) {
+; CHECK-LABEL: linear_successor:
+; CHECK-COUNT-1: movw {{.*}}, %es{{$}}
+; CHECK-NOT:    movw {{.*}}, %es{{$}}
+  call void @llvm.x86.far.store.i16(i16 %segment, i16 %off0, i16 %val0)
+  br i1 %cond, label %next, label %exit
+
+next:
+  call void @llvm.x86.far.store.i16(i16 %segment, i16 %off1, i16 %val1)
+  br label %exit
+
+exit:
+  ret void
+}
+
 define void @reload_after_interrupt(i16 %segment, i16 %off0, i16 %off1,
                                     i16 %val0, i16 %val1) {
 ; CHECK-LABEL: reload_after_interrupt:

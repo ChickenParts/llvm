@@ -1,67 +1,109 @@
 # RUN: llc -mtriple=ia16-pc-msdos -mcpu=8086 -run-pass=x86-ia16-optimize-es-loads -verify-machineinstrs %s -o - | FileCheck %s --check-prefix=CHECK
 # RUN: llc -mtriple=ia16-pc-msdos -mcpu=8086 -passes=x86-ia16-optimize-es-loads -verify-machineinstrs %s -o - | FileCheck %s --check-prefix=CHECK
 
-# This MIR is already post-expansion. The block-local pass must remove only
-# moves whose ES source is still known to be unchanged.
+# This MIR is already post-expansion. The pass must remove only moves whose ES
+# source is still known to be unchanged on every incoming path.
 
 # CHECK-LABEL: name: same_source
-# CHECK:       $es = MOV16sr $dx
+# CHECK:       $es = MOV16sr {{(killed )?}}$dx
 # CHECK:       MOV16mr $bx, 1, $noreg, 0, $es, $ax
-# CHECK-NOT:   $es = MOV16sr $dx
+# CHECK-NOT:   $es = MOV16sr {{(killed )?}}$dx
 # CHECK:       MOV16mr $di, 1, $noreg, 0, $es, $cx
 # CHECK-LABEL: name: changed_source
-# CHECK:       $es = MOV16sr $dx
+# CHECK:       $es = MOV16sr {{(killed )?}}$dx
 # CHECK:       MOV16mr $bx, 1, $noreg, 0, $es, $ax
-# CHECK:       $es = MOV16sr $cx
+# CHECK:       $es = MOV16sr {{(killed )?}}$cx
 # CHECK:       MOV16mr $di, 1, $noreg, 0, $es, $ax
 # CHECK-LABEL: name: source_write
-# CHECK:       $es = MOV16sr $dx
+# CHECK:       $es = MOV16sr {{(killed )?}}$dx
 # CHECK:       MOV16mr $bx, 1, $noreg, 0, $es, $ax
 # CHECK:       $dx = MOV16ri 17
-# CHECK:       $es = MOV16sr $dx
+# CHECK:       $es = MOV16sr {{(killed )?}}$dx
 # CHECK:       MOV16mr $di, 1, $noreg, 0, $es, $ax
 # CHECK-LABEL: name: source_subregister_write
-# CHECK:       $es = MOV16sr $dx
+# CHECK:       $es = MOV16sr {{(killed )?}}$dx
 # CHECK:       MOV16mr $bx, 1, $noreg, 0, $es, $ax
 # CHECK:       $dl = MOV8ri 17
-# CHECK:       $es = MOV16sr $dx
+# CHECK:       $es = MOV16sr {{(killed )?}}$dx
 # CHECK:       MOV16mr $di, 1, $noreg, 0, $es, $ax
 # CHECK-LABEL: name: segment_write
-# CHECK:       $es = MOV16sr $dx
+# CHECK:       $es = MOV16sr {{(killed )?}}$dx
 # CHECK:       MOV16mr $bx, 1, $noreg, 0, $es, $ax
-# CHECK:       $es = MOV16sr $cx
-# CHECK:       $es = MOV16sr $dx
+# CHECK:       $es = MOV16sr {{(killed )?}}$cx
+# CHECK:       $es = MOV16sr {{(killed )?}}$dx
 # CHECK:       MOV16mr $di, 1, $noreg, 0, $es, $ax
 # CHECK-LABEL: name: inline_asm
-# CHECK:       $es = MOV16sr $dx
+# CHECK:       $es = MOV16sr {{(killed )?}}$dx
 # CHECK:       MOV16mr $bx, 1, $noreg, 0, $es, $ax
 # CHECK:       INLINEASM &nop
-# CHECK:       $es = MOV16sr $dx
+# CHECK:       $es = MOV16sr {{(killed )?}}$dx
 # CHECK:       MOV16mr $di, 1, $noreg, 0, $es, $ax
 # CHECK-LABEL: name: call_between_stores
-# CHECK:       $es = MOV16sr $bx
+# CHECK:       $es = MOV16sr {{(killed )?}}$bx
 # CHECK:       CALLpcrel16 @callee
-# CHECK:       $es = MOV16sr $bx
+# CHECK:       $es = MOV16sr {{(killed )?}}$bx
 # CHECK:       MOV16mr $bp, 1, $noreg, 0, $es, $si
 # CHECK-LABEL: name: interrupt_between_stores
-# CHECK:       $es = MOV16sr $dx
+# CHECK:       $es = MOV16sr {{(killed )?}}$dx
 # CHECK:       MOV16mr $bx, 1, $noreg, 0, $es, $ax
 # CHECK:       INT 128
-# CHECK:       $es = MOV16sr $dx
+# CHECK:       $es = MOV16sr {{(killed )?}}$dx
 # CHECK:       MOV16mr $di, 1, $noreg, 0, $es, $cx
 # CHECK:       INT3
-# CHECK:       $es = MOV16sr $dx
+# CHECK:       $es = MOV16sr {{(killed )?}}$dx
 # CHECK:       MOV16mr $bx, 1, $noreg, 0, $es, $ax
 # CHECK:       INTO
-# CHECK:       $es = MOV16sr $dx
+# CHECK:       $es = MOV16sr {{(killed )?}}$dx
 # CHECK:       MOV16mr $di, 1, $noreg, 0, $es, $cx
 # CHECK-LABEL: name: liveness_update
-# CHECK:       $es = MOV16sr $dx
+# CHECK:       $es = MOV16sr {{(killed )?}}$dx
 # CHECK:       MOV16mr $bx, 1, $noreg, 0, $es, $ax
 # CHECK:       MOV16mr $di, 1, $noreg, 0, killed $es, $ax
+# CHECK-LABEL: name: linear_successor
+# CHECK:       bb.0:
+# CHECK-NOT:   dead $es = MOV16sr {{(killed )?}}$dx
+# CHECK:       $es = MOV16sr {{(killed )?}}$dx
+# CHECK:       JMP_1 %bb.1
+# CHECK:       bb.1:
+# CHECK-NOT:   $es = MOV16sr {{(killed )?}}$dx
+# CHECK:       MOV16mr {{(killed )?}}$bx, 1, $noreg, 0, $es, {{(killed )?}}$ax
+# CHECK-LABEL: name: matching_join
+# CHECK:       bb.1:
+# CHECK-NOT:   dead $es = MOV16sr {{(killed )?}}$dx
+# CHECK:       $es = MOV16sr {{(killed )?}}$dx
+# CHECK:       MOV16mr {{(killed )?}}$bx, 1, $noreg, 0, $es, {{(killed )?}}$ax
+# CHECK:       bb.2:
+# CHECK-NOT:   dead $es = MOV16sr {{(killed )?}}$dx
+# CHECK:       $es = MOV16sr {{(killed )?}}$dx
+# CHECK:       MOV16mr {{(killed )?}}$di, 1, $noreg, 0, $es, {{(killed )?}}$cx
+# CHECK:       bb.3:
+# CHECK-NOT:   $es = MOV16sr {{(killed )?}}$dx
+# CHECK:       MOV16mr {{(killed )?}}$bp, 1, $noreg, 0, $es, {{(killed )?}}$si
+# CHECK-LABEL: name: source_subregister_write_across_blocks
+# CHECK:       bb.0:
+# CHECK:       $es = MOV16sr {{(killed )?}}$dx
+# CHECK:       bb.1:
+# CHECK:       $dl = MOV8ri 17
+# CHECK:       $es = MOV16sr {{(killed )?}}$dx
+# CHECK-LABEL: name: barriers_across_blocks
+# CHECK:       bb.1:
+# CHECK:       CALLpcrel16 @callee
+# CHECK:       $es = MOV16sr {{(killed )?}}$bx
+# CHECK:       bb.2:
+# CHECK:       INT 128
+# CHECK:       $es = MOV16sr {{(killed )?}}$bx
+# CHECK:       bb.3:
+# CHECK:       INLINEASM &nop
+# CHECK:       $es = MOV16sr {{(killed )?}}$bx
+# CHECK-LABEL: name: loop_clobber
+# CHECK:       bb.1:
+# CHECK:       $es = MOV16sr {{(killed )?}}$dx
+# CHECK:       MOV16mr $bx, 1, $noreg, 0, killed $es, $ax
+# CHECK-LABEL: name: untracked_function
+# CHECK-COUNT-2: $es = MOV16sr $dx
 # CHECK-LABEL: name: join_different_segment_values
 # CHECK:       bb.3:
-# CHECK:       $es = MOV16sr $dx
+# CHECK:       $es = MOV16sr {{(killed )?}}$dx
 
 --- |
   target triple = "ia16-pc-msdos"
@@ -75,6 +117,12 @@
   define void @call_between_stores() { ret void }
   define void @interrupt_between_stores() { ret void }
   define void @liveness_update() { ret void }
+  define void @linear_successor() { ret void }
+  define void @matching_join() { ret void }
+  define void @source_subregister_write_across_blocks() { ret void }
+  define void @barriers_across_blocks() { ret void }
+  define void @loop_clobber() { ret void }
+  define void @untracked_function() { ret void }
   define void @join_different_segment_values() { ret void }
 ...
 ---
@@ -220,5 +268,121 @@ body: |
     MOV16mr $bx, 1, $noreg, 0, killed $es, $ax
     $es = MOV16sr $dx
     MOV16mr $di, 1, $noreg, 0, killed $es, $ax
+    RET16
+...
+---
+name: linear_successor
+tracksRegLiveness: true
+body: |
+  bb.0:
+    successors: %bb.1
+    liveins: $dx, $bx, $ax
+    dead $es = MOV16sr $dx
+    JMP_1 %bb.1
+  bb.1:
+    liveins: $dx, $bx, $ax
+    $es = MOV16sr $dx
+    MOV16mr $bx, 1, $noreg, 0, killed $es, $ax
+    RET16
+...
+---
+name: matching_join
+tracksRegLiveness: true
+body: |
+  bb.0:
+    successors: %bb.1, %bb.2
+    liveins: $dx, $eflags
+    JCC_1 %bb.1, 4, implicit $eflags
+    JMP_1 %bb.2
+  bb.1:
+    successors: %bb.3
+    liveins: $dx, $bx, $ax
+    $es = MOV16sr $dx
+    MOV16mr $bx, 1, $noreg, 0, killed $es, $ax
+    JMP_1 %bb.3
+  bb.2:
+    successors: %bb.3
+    liveins: $dx, $di, $cx
+    $es = MOV16sr $dx
+    MOV16mr $di, 1, $noreg, 0, killed $es, $cx
+    JMP_1 %bb.3
+  bb.3:
+    liveins: $dx, $bp, $si
+    $es = MOV16sr $dx
+    MOV16mr $bp, 1, $noreg, 0, killed $es, $si
+    RET16
+...
+---
+name: source_subregister_write_across_blocks
+tracksRegLiveness: true
+body: |
+  bb.0:
+    successors: %bb.1
+    liveins: $dx
+    $es = MOV16sr $dx
+    JMP_1 %bb.1
+  bb.1:
+    liveins: $dx
+    $dl = MOV8ri 17
+    $es = MOV16sr $dx
+    RET16
+...
+---
+name: barriers_across_blocks
+tracksRegLiveness: true
+body: |
+  bb.0:
+    successors: %bb.1
+    liveins: $bx
+    $es = MOV16sr $bx
+    JMP_1 %bb.1
+  bb.1:
+    successors: %bb.2
+    liveins: $bx
+    CALLpcrel16 @callee, csr_16, implicit $esp, implicit $ssp
+    $es = MOV16sr $bx
+    JMP_1 %bb.2
+  bb.2:
+    successors: %bb.3
+    liveins: $bx
+    INT 128
+    $es = MOV16sr $bx
+    JMP_1 %bb.3
+  bb.3:
+    liveins: $bx
+    INLINEASM &nop, 1
+    $es = MOV16sr $bx
+    RET16
+...
+---
+name: loop_clobber
+tracksRegLiveness: true
+body: |
+  bb.0:
+    successors: %bb.1
+    liveins: $dx, $eflags
+    dead $es = MOV16sr $dx
+    JMP_1 %bb.1
+  bb.1:
+    successors: %bb.1, %bb.2
+    liveins: $dx, $bx, $ax, $eflags
+    $es = MOV16sr $dx
+    MOV16mr $bx, 1, $noreg, 0, killed $es, $ax
+    INT 128
+    JCC_1 %bb.1, 4, implicit $eflags
+    JMP_1 %bb.2
+  bb.2:
+    RET16
+...
+---
+name: untracked_function
+tracksRegLiveness: false
+body: |
+  bb.0:
+    liveins: $dx, $bx, $di, $ax
+    $es = MOV16sr $dx
+    MOV16mr $bx, 1, $noreg, 0, $es, $ax
+    $es = MOV16sr $dx
+    MOV16mr $di, 1, $noreg, 0, $es, $ax
     RET16
 ...
