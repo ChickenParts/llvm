@@ -89,6 +89,7 @@ extern "C" LLVM_C_ABI void LLVMInitializeX86Target() {
   initializeX86LowerTileCopyLegacyPass(PR);
   initializeX86ExpandPseudoLegacyPass(PR);
   initializeX86IA16OptimizeESLoadsLegacyPass(PR);
+  initializeX86IA16OptimizeZeroStoresLegacyPass(PR);
   initializeX86IA16ReturnIslandsLegacyPass(PR);
   initializeX86ExecutionDomainFixPass(PR);
   initializeX86DomainReassignmentLegacyPass(PR);
@@ -536,6 +537,9 @@ void X86PassConfig::addPreRegAlloc() {
     addPass(createX86CallFrameOptimizationLegacyPass());
     addPass(createX86AvoidStoreForwardingBlocksLegacyPass());
   }
+
+  if (TM->getTargetTriple().getArch() == Triple::ia16)
+    addPass(createX86IA16OptimizeZeroStoresLegacyPass());
 
   addPass(createX86SuppressAPXForRelocationLegacyPass());
 

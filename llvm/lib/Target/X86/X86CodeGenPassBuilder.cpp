@@ -189,6 +189,9 @@ void X86CodeGenPassBuilder::addPreRegAlloc(PassManagerWrapper &PMW) {
     addMachineFunctionPass(X86AvoidStoreForwardingBlocksPass(), PMW);
   }
 
+  if (getTM().getTargetTriple().getArch() == Triple::ia16)
+    addMachineFunctionPass(X86IA16OptimizeZeroStoresPass(), PMW);
+
   addMachineFunctionPass(X86SuppressAPXForRelocationPass(), PMW);
   addMachineFunctionPass(X86SpeculativeLoadHardeningPass(), PMW);
   addMachineFunctionPass(X86FlagsCopyLoweringPass(), PMW);

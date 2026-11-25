@@ -3062,7 +3062,7 @@ X86TargetLowering::X86TargetLowering(const X86TargetMachine &TM,
     MaxStoresPerMemset = MaxStoresPerMemsetOptSize = 16;
     // Larger size-optimized fills use native CX/DI string stores instead of
     // spelling every word store separately.
-    MaxStoresPerMemsetOptSize = 8;
+    MaxStoresPerMemsetOptSize = 7;
     MaxStoresPerMemcpy = MaxStoresPerMemcpyOptSize = 16;
     MaxStoresPerMemmove = MaxStoresPerMemmoveOptSize = 16;
   }

@@ -292,6 +292,17 @@ public:
 
 FunctionPass *createX86IA16OptimizeESLoadsLegacyPass();
 
+/// Share a zero register across adjacent IA-16 stack word stores in minsize
+/// functions.
+class X86IA16OptimizeZeroStoresPass
+    : public OptionalPassInfoMixin<X86IA16OptimizeZeroStoresPass> {
+public:
+  PreservedAnalyses run(MachineFunction &MF,
+                        MachineFunctionAnalysisManager &MFAM);
+};
+
+FunctionPass *createX86IA16OptimizeZeroStoresLegacyPass();
+
 /// Place local copies of simple IA-16 return tails when this removes long
 /// conditional-branch relaxations in minsize functions.
 class X86IA16ReturnIslandsPass
@@ -526,6 +537,7 @@ void initializeX86DynAllocaExpanderLegacyPass(PassRegistry &);
 void initializeX86ExecutionDomainFixPass(PassRegistry &);
 void initializeX86ExpandPseudoLegacyPass(PassRegistry &);
 void initializeX86IA16OptimizeESLoadsLegacyPass(PassRegistry &);
+void initializeX86IA16OptimizeZeroStoresLegacyPass(PassRegistry &);
 void initializeX86IA16ReturnIslandsLegacyPass(PassRegistry &);
 void initializeX86FPStackifierLegacyPass(PassRegistry &);
 void initializeX86FastPreTileConfigLegacyPass(PassRegistry &);

@@ -425,7 +425,12 @@ static SDValue emitIA16ConstantSizeRepstos(
     return SDValue();
 
   const auto *Byte = dyn_cast<ConstantSDNode>(Val);
-  const bool UseWords = Byte && Alignment >= Align(2);
+  const bool IsZeroFill = Byte && (Byte->getZExtValue() & 255) == 0;
+  // IA-16 permits odd-address word accesses in valid objects. Use STOSW for
+  // even zero fills even when the pointer's alignment is only known to be one
+  // byte.
+  const bool UseWords = Byte &&
+                        (Alignment >= Align(2) || (IsZeroFill && !(Size & 1)));
   MVT StoreVT = UseWords ? MVT::i16 : MVT::i8;
   SDValue Fill = UseWords
                      ? DAG.getConstant((Byte->getZExtValue() & 255) * 0x101,

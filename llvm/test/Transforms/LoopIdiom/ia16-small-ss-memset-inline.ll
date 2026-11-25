@@ -30,6 +30,26 @@ exit:
   ret void
 }
 
+define internal void @write20(ptr addrspace(2) writeonly captures(none) %p,
+                              i8 %v) minsize optsize "no-builtins" {
+entry:
+  br label %loop
+
+loop:
+  %i = phi i16 [ 0, %entry ], [ %inc, %body ]
+  %done = icmp eq i16 %i, 20
+  br i1 %done, label %exit, label %body
+
+body:
+  %q = getelementptr inbounds nuw i8, ptr addrspace(2) %p, i16 %i
+  store i8 %v, ptr addrspace(2) %q, align 1
+  %inc = add nuw nsw i16 %i, 1
+  br label %loop
+
+exit:
+  ret void
+}
+
 define internal void @write16_forceinline(
     ptr addrspace(2) writeonly captures(none) %p, i8 %v)
     alwaysinline minsize optsize "no-builtins" {
@@ -242,6 +262,9 @@ entry:
 ; IDIOM-LABEL: define internal void @write16(
 ; IDIOM: call {{.*}}@llvm.memset.inline.p2.i16(ptr addrspace(2){{.*}}, i8 %v, i16 16, i1 false)
 ; IDIOM-NOT: store i8 %v, ptr addrspace(2)
+; IDIOM-LABEL: define internal void @write20(
+; IDIOM: call {{.*}}@llvm.memset.inline.p2.i16(ptr addrspace(2){{.*}}, i8 %v, i16 20, i1 false)
+; IDIOM-NOT: store i8 %v, ptr addrspace(2)
 ; IDIOM-LABEL: define internal void @write8(
 ; IDIOM: call {{.*}}@llvm.memset.inline.p2.i16(ptr addrspace(2){{.*}}, i8 %v, i16 8, i1 false)
 ; IDIOM-NOT: store i8 %v, ptr addrspace(2)
@@ -303,7 +326,12 @@ entry:
 ; DEFAULT-NOT: @llvm.memset.p0.i16
 ; DEFAULT: @consume
 
-; The inline AS2 fill stays on SS-relative byte stores at the 8086 floor.
+; The inline AS2 fills use SS-relative string stores at the 8086 floor.
 ; ASM-LABEL: write16:
 ; ASM-NOT: callw memset
-; ASM: movb {{.*}}, %ss:
+; ASM: cld
+; ASM: rep;stosb
+; ASM-LABEL: write20:
+; ASM-NOT: callw memset
+; ASM: cld
+; ASM: rep;stosb
