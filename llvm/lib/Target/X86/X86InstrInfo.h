@@ -647,6 +647,9 @@ public:
       std::vector<outliner::Candidate> &RepeatedSequenceLocs,
       unsigned MinRepeats) const override;
 
+  void mergeOutliningCandidateAttributes(
+      Function &F, std::vector<outliner::Candidate> &Candidates) const override;
+
   bool isFunctionSafeToOutlineFrom(MachineFunction &MF,
                                    bool OutlineFromLinkOnceODRs) const override;
 

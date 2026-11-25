@@ -490,6 +490,8 @@ enum TOF {
   /// The low offset and high segment words of an IA-16 far global address.
   MO_IA16_OFFSET,
   MO_IA16_SEGMENT,
+  /// A checked cross-function IA-16 near tail jump.
+  MO_IA16_CHECKED_TAIL,
 };
 
 enum : uint64_t {

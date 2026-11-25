@@ -1,0 +1,39 @@
+# REQUIRES: x86
+# RUN: split-file %s %t
+# RUN: llc -O2 -mtriple=ia16-pc-msdos -mcpu=8086 -enable-machine-outliner=always -x86-ia16-outline-epilogues -separate-named-sections -verify-machineinstrs -filetype=obj %S/../../../llvm/test/CodeGen/X86/ia16/checked-epilogue-outliner.ll -o %t/outlined.o
+# RUN: llc -O2 -mtriple=ia16-pc-msdos -mcpu=8086 -enable-machine-outliner=always -separate-named-sections -verify-machineinstrs -filetype=obj %S/../../../llvm/test/CodeGen/X86/ia16/checked-epilogue-outliner.ll -o %t/baseline.o
+# RUN: llvm-mc -triple=ia16-pc-msdos -filetype=obj %t/stub.s -o %t/stub.o
+# RUN: ld.lld -m elf_ia16 --gc-sections -e a -u b -u c -T %t/layout.ld %t/outlined.o %t/stub.o -o %t/three
+# RUN: ld.lld -m elf_ia16 --gc-sections -e a -u b -u c -T %t/layout.ld %t/baseline.o %t/stub.o -o %t/three-baseline
+# RUN: llvm-size -A %t/three | FileCheck %s --check-prefix=THREE
+# RUN: llvm-size -A %t/three-baseline | FileCheck %s --check-prefix=THREE-BASE
+# RUN: ld.lld -m elf_ia16 --gc-sections -e a -u b -T %t/layout.ld %t/outlined.o %t/stub.o -o %t/two
+# RUN: ld.lld -m elf_ia16 --gc-sections -e a -u b -T %t/layout.ld %t/baseline.o %t/stub.o -o %t/two-baseline
+# RUN: llvm-size -A %t/two | FileCheck %s --check-prefix=TWO
+# RUN: llvm-size -A %t/two-baseline | FileCheck %s --check-prefix=TWO-BASE
+# RUN: ld.lld -m elf_ia16 --gc-sections -e a -T %t/layout.ld %t/outlined.o %t/stub.o -o %t/one
+# RUN: ld.lld -m elf_ia16 --gc-sections -e a -T %t/layout.ld %t/baseline.o %t/stub.o -o %t/one-baseline
+# RUN: llvm-size -A %t/one | FileCheck %s --check-prefix=ONE
+# RUN: llvm-size -A %t/one-baseline | FileCheck %s --check-prefix=ONE-BASE
+# RUN: ld.lld -m elf_ia16 --gc-sections -e f -T %t/layout.ld %t/outlined.o %t/stub.o -o %t/zero
+# RUN: llvm-size -A %t/zero | FileCheck %s --check-prefix=ZERO
+# RUN: llvm-nm %t/zero | FileCheck %s --check-prefix=ZERO-SYMS --implicit-check-not=OUTLINED_FUNCTION
+# RUN: ld.lld -m elf_ia16 --oformat=mz --gc-sections -e a -u b -T %t/layout.ld %t/outlined.o %t/stub.o -o %t/two.exe
+# RUN: not ld.lld -m elf_ia16 --gc-sections --unique -e a %t/outlined.o %t/stub.o -o /dev/null 2>&1 | FileCheck %s --check-prefix=SPLIT
+# THREE: .text 153
+# THREE-BASE: .text 162
+# TWO: .text 106
+# TWO-BASE: .text 109
+# ONE: .text 57
+# ONE-BASE: .text 54
+# ZERO: .text 1
+# ZERO-SYMS: f
+# SPLIT: checked IA-16 near relocation crosses output sections
+#--- stub.s
+.code16
+.section .text.stub,"ax",@progbits
+.globl f
+f:
+ retw
+#--- layout.ld
+SECTIONS { .text 0 : { *(.text.kernel.core) *(.text.stub) } }
