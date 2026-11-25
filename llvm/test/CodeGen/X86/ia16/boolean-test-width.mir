@@ -1,0 +1,96 @@
+# RUN: llc -mtriple=ia16-pc-msdos -mcpu=8086 -run-pass=x86-ia16-optimize-booleans -verify-machineinstrs %s -o - | FileCheck %s
+
+# A zero-extended byte permits a byte TEST when the condition reads only ZF.
+# The AH clear is removed only when its word result is dead after the branch.
+# A signed condition reads SF, so it must retain the word TEST.
+
+# CHECK-LABEL: name: zf_only
+# CHECK-NOT: $ah = MOV8ri 0
+# CHECK: TEST8rr $al, $al, implicit-def $eflags
+# CHECK: JCC_1 %bb.2, 5, implicit $eflags
+
+# CHECK-LABEL: name: word_value_live
+# CHECK: $ah = MOV8ri 0, implicit-def $ax
+# CHECK-NEXT: TEST8rr $al, $al, implicit-def $eflags
+# CHECK: JCC_1 %bb.2, 5, implicit $eflags
+# CHECK-LABEL: name: sign_flag_live
+# CHECK: $ah = MOV8ri 0, implicit-def $ax
+# CHECK-NEXT: TEST16rr $ax, $ax, implicit-def $eflags
+# CHECK: JCC_1 %bb.2, 12, implicit $eflags
+
+# The AND also defines CF and OF. Keep it when the following branch consumes
+# those flags, even though the boolean mask is otherwise redundant.
+# CHECK-LABEL: name: mask_flags_live
+# CHECK: $ax = AND16ri $ax, 255, implicit-def $eflags
+
+--- |
+  target triple = "ia16-pc-msdos"
+  define void @zf_only() { ret void }
+  define i16 @word_value_live() { ret i16 0 }
+  define void @sign_flag_live() { ret void }
+  define void @mask_flags_live() { ret void }
+...
+---
+name: zf_only
+tracksRegLiveness: true
+body: |
+  bb.0:
+    successors: %bb.1, %bb.2
+    liveins: $ax
+    $ah = MOV8ri 0, implicit-def $ax
+    TEST16rr $ax, $ax, implicit-def $eflags
+    JCC_1 %bb.2, 5, implicit $eflags
+  bb.1:
+    RET 0
+  bb.2:
+    RET 0
+...
+---
+name: word_value_live
+tracksRegLiveness: true
+body: |
+  bb.0:
+    successors: %bb.1, %bb.2
+    liveins: $ax
+    $ah = MOV8ri 0, implicit-def $ax
+    TEST16rr $ax, $ax, implicit-def $eflags
+    JCC_1 %bb.2, 5, implicit $eflags
+  bb.1:
+    liveins: $ax
+    RET 0, $ax
+  bb.2:
+    liveins: $ax
+    RET 0, $ax
+...
+---
+name: sign_flag_live
+tracksRegLiveness: true
+body: |
+  bb.0:
+    successors: %bb.1, %bb.2
+    liveins: $ax
+    $ah = MOV8ri 0, implicit-def $ax
+    TEST16rr $ax, $ax, implicit-def $eflags
+    JCC_1 %bb.2, 12, implicit $eflags
+  bb.1:
+    RET 0
+  bb.2:
+    RET 0
+...
+---
+name: mask_flags_live
+tracksRegLiveness: true
+body: |
+  bb.0:
+    successors: %bb.1, %bb.2
+    liveins: $ax
+    CMP16rr $ax, $ax, implicit-def $eflags
+    $ax = SBB16rr $ax, $ax, implicit-def dead $eflags, implicit $eflags
+    $ax = INC16r $ax, implicit-def dead $eflags
+    $ax = AND16ri $ax, 255, implicit-def $eflags
+    JCC_1 %bb.2, 2, implicit $eflags
+  bb.1:
+    RET 0
+  bb.2:
+    RET 0
+...
