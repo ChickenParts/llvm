@@ -282,6 +282,17 @@ public:
 
 FunctionPass *createX86ExpandPseudoLegacyPass();
 
+/// Remove redundant IA-16 boolean masks and narrow zero tests when flag and
+/// register liveness permit it.
+class X86IA16OptimizeBooleansPass
+    : public OptionalPassInfoMixin<X86IA16OptimizeBooleansPass> {
+public:
+  PreservedAnalyses run(MachineFunction &MF,
+                        MachineFunctionAnalysisManager &MFAM);
+};
+
+FunctionPass *createX86IA16OptimizeBooleansLegacyPass();
+
 /// Remove redundant ES loads in IA-16 basic blocks after pseudo expansion.
 class X86IA16OptimizeESLoadsPass
     : public OptionalPassInfoMixin<X86IA16OptimizeESLoadsPass> {
@@ -526,6 +537,7 @@ void initializeX86DynAllocaExpanderLegacyPass(PassRegistry &);
 void initializeX86ExecutionDomainFixPass(PassRegistry &);
 void initializeX86ExpandPseudoLegacyPass(PassRegistry &);
 void initializeX86IA16OptimizeESLoadsLegacyPass(PassRegistry &);
+void initializeX86IA16OptimizeBooleansLegacyPass(PassRegistry &);
 void initializeX86IA16ReturnIslandsLegacyPass(PassRegistry &);
 void initializeX86FPStackifierLegacyPass(PassRegistry &);
 void initializeX86FastPreTileConfigLegacyPass(PassRegistry &);

@@ -52,6 +52,7 @@ set(sources
   X86FixupInstTuning.cpp
   X86FixupVectorConstants.cpp
   X86AvoidStoreForwardingBlocks.cpp
+  X86IA16OptimizeBooleans.cpp
   X86IA16OptimizeESLoads.cpp
   X86IA16ReturnIslands.cpp
   X86DynAllocaExpander.cpp
