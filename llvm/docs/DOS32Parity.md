@@ -234,6 +234,32 @@ Clang/LLD test caught a thrown value after stack unwinding ran a destructor.
 Clang and LLD returned status 1 for malformed C and a missing input object,
 respectively.
 
+### Revision-pinned SDK handoff
+
+The SDK built from LLVM revision `7efb4dfe0582` includes the mixed-separator
+VFS fix and the IA-16 caller stack cleanup fix. Extract `dos32-sdk.tar.zst`
+and copy the contents of `sdk/` to the root of the DOS drive. Use
+`-resource-dir /path/to/resource` with the matching Linux cross tools.
+`resource/` includes the DOS32 debug startup object. The accompanying
+`MANIFEST.json` records each file's SHA-256, the cross-tool and runtime
+identities, and the test results. Packaging the same inputs twice produced
+identical SDK files.
+
+The handoff passed on a headless 486 with MS-DOS 6.22 and CWSDPMI r5.
+
+- DOS-hosted Clang compiled C, LLVM's archiver indexed the objects, and the
+  packaged C++ driver and LLD linked a program that returned 37 in the guest.
+- A response file using forward-slash SDK paths built all 15 unmodified zlib
+  objects in one guest. The resulting `minigzip` recovered all 32,783 bytes
+  in both the redirected and named-file round trips.
+- The DOS-hosted compiler compiled the IA-16 stack-cleanup regression at
+  `-march=8086 -Oz` in the small model. The object has an encodable
+  `addw $8, %sp` after the call. Malformed C and a missing linker input
+  each returned status 1.
+- With the cross resources and GDB relay, the C++ fixture stopped at a
+  source breakpoint, reported `local = 21`, unwound through `wrapper` to
+  `main`, and returned 37 after detach.
+
 ### Building zlib in one MS-DOS guest
 
 Stage zlib 1.3.1's unmodified top-level C sources and headers and its
