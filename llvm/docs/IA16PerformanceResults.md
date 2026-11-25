@@ -249,3 +249,24 @@ selection and volatile access width; the IA16 CodeGen suite also exercises the
 existing byte-extension and subregister regressions. QEMU executes the
 8086-targeted fixture on its 486 CPU model; the target's instruction-selection
 checks separately cover the 8086 instruction floor.
+
+## Checked near epilogue outlining (#337)
+
+For a statically linked 8086 program, the outliner can share identical near
+return tails among functions in the same explicit code section. LLD checks the
+final segment placement of each jump. Enable the pass at the LTO link with
+these `ld.lld` options:
+
+```text
+-mllvm -enable-machine-outliner=always -mllvm -x86-ia16-outline-epilogues
+```
+
+This is opt-in. Section garbage collection can leave one caller of an outlined
+tail, which adds a three-byte jump compared with the original inline tail. If
+all callers are collected, the linker can collect the tail too. A caller and
+tail placed in different output sections produce a link error.
+
+ChickenDOS `ff46af78a8c6`, built with LLVM `458ddd23ac6c`, saved 236 bytes of
+CORE text (`0xb44a` to `0xb35e`). The outlined build used 75 checked
+relocations and passed the DOS list-of-lists guest probe. The largest free
+conventional-memory block grew from 446,576 to 447,088 bytes.
