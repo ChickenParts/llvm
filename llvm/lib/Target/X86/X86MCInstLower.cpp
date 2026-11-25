@@ -441,6 +441,39 @@ void X86MCInstLower::Lower(const MachineInstr *MI, MCInst &OutMI) const {
     if (auto Op = LowerMachineOperand(MI, MO); Op.isValid())
       OutMI.addOperand(Op);
 
+  // IA16 address-space-2 accesses carry SS explicitly because their address
+  // may be based on BX, SI, or DI, whose default segment is DS. Once register
+  // allocation has selected BP, the 8086 addressing mode already defaults to
+  // SS, so the prefix is redundant. Do this at MC lowering, where the final
+  // address registers are known; inline-assembly text does not pass through
+  // this memory-operand path.
+  if (MF.getSubtarget<X86Subtarget>().isIA16()) {
+    int MemRefBegin = X86II::getMemoryOperandNo(MI->getDesc().TSFlags);
+    if (MemRefBegin >= 0 &&
+        static_cast<unsigned>(MemRefBegin + X86::AddrNumOperands) <=
+            MI->getNumOperands()) {
+      const MachineOperand &Base =
+          MI->getOperand(MemRefBegin + X86::AddrBaseReg);
+      const MachineOperand &Index =
+          MI->getOperand(MemRefBegin + X86::AddrIndexReg);
+      const MachineOperand &Segment =
+          MI->getOperand(MemRefBegin + X86::AddrSegmentReg);
+      bool DefaultsToSS =
+          (Base.isReg() && (Base.getReg() == X86::BP ||
+                            Base.getReg() == X86::EBP ||
+                            Base.getReg() == X86::ESP)) ||
+          (Index.isReg() && Index.getReg() == X86::BP);
+      if (DefaultsToSS && Segment.isReg() && Segment.getReg() == X86::SS) {
+        unsigned SegmentOp = MemRefBegin + X86::AddrSegmentReg;
+        assert(SegmentOp < OutMI.getNumOperands() &&
+               OutMI.getOperand(SegmentOp).isReg() &&
+               OutMI.getOperand(SegmentOp).getReg() == X86::SS &&
+               "Memory operand lowering changed the segment operand index");
+        OutMI.getOperand(SegmentOp).setReg(X86::NoRegister);
+      }
+    }
+  }
+
   // FARCALL16i's second immediate is a TableGen placeholder. The ordinary
   // target expression, including its addend, remains in the offset field.
   // Name GNU IA-16's zero-valued `symbol!` segment auxiliary here; the MC
