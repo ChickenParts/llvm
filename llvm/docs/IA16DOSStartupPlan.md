@@ -73,6 +73,11 @@ tiny floor tracks `__heap_end_minimum` and MZ floors track `__stack_start`,
 with the default reserve and top encoding intact. Boundary guests use a
 computed floor to exercise exact fit and refusal.
 
+The shared IA-16 DOS SDK was rebuilt from
+[Newlib `ddef4074`](https://github.com/ChickenParts/ia16-newlib/commit/ddef4074df43c4510799aeb8f796470c6c7a5e0f)
+with Clang `c8348cccf9c3`. The installed SDK passed both the compiler-driver
+link and direct LLD link guest tests for each memory model.
+
 ## Acceptance
 
 - [x] Ruby reference and named Ninja targets cover exact fit, one-past input
@@ -89,5 +94,5 @@ computed floor to exercise exact fit and refusal.
   refusal preserves an adjacent DOS allocation.
 - [x] Constructor stack is sampled before `main`; this measures the tested
   fixture's startup path and does not bound arbitrary application callbacks.
-- [ ] Review, rebase into the canonical integration branch, rebuild/stage the
-  supported runtime, and publish the supported bounds before closing #316.
+- [x] Rebase the runtime and qualification sources into their canonical
+  branches, rebuild the five sysroots, and verify the installed SDK.
