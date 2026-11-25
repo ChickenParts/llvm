@@ -9,7 +9,7 @@
 // RUN:   -fno-stack-protector -fno-split-stack -ffunction-sections \
 // RUN:   -fdata-sections -fwatcom-compat -mllvm -verify-machineinstrs \
 // RUN:   -c %s -o %t.o
-// RUN: llvm-objdump --triple=ia16-pc-msdos -d %t.o |
+// RUN: llvm-objdump --triple=ia16-pc-msdos -d %t.o | \
 // RUN:   FileCheck %s --check-prefix=OBJ
 
 #include <stdint.h>
