@@ -20,6 +20,7 @@
 #include "X86TargetMachine.h"
 #include "llvm/ADT/STLExtras.h"
 #include "llvm/ADT/Sequence.h"
+#include "llvm/ADT/SmallPtrSet.h"
 #include "llvm/CodeGen/LiveIntervals.h"
 #include "llvm/CodeGen/LivePhysRegs.h"
 #include "llvm/CodeGen/LiveVariables.h"
@@ -86,6 +87,10 @@ static cl::opt<unsigned> MaxNFConversions(
     cl::desc("Maximum number of NF conversions allowed to reuse EFLAGS from a "
              "producer dominating a multi-predecessor block"),
     cl::init(6), cl::Hidden);
+
+static cl::opt<bool> IA16OutlineEpilogues(
+    "x86-ia16-outline-epilogues", cl::init(false), cl::Hidden,
+    cl::desc("Outline eligible IA16 epilogues with checked near relocations"));
 
 // Pin the vtable to this file.
 void X86InstrInfo::anchor() {}
@@ -11133,7 +11138,8 @@ X86InstrInfo::getSerializableDirectMachineOperandTargetFlags() const {
       {MO_SECREL, "x86-secrel"},
       {MO_COFFSTUB, "x86-coffstub"},
       {MO_IA16_OFFSET, "x86-ia16-offset"},
-      {MO_IA16_SEGMENT, "x86-ia16-segment"}};
+      {MO_IA16_SEGMENT, "x86-ia16-segment"},
+      {MO_IA16_CHECKED_TAIL, "x86-ia16-checked-tail"}};
   return ArrayRef(TargetFlags);
 }
 
@@ -11165,13 +11171,94 @@ X86InstrInfo::getSerializableDirectMachineOperandTargetFlags() const {
 /// * Call construction overhead: 1 (jump instruction)
 /// * Frame construction overhead: 0 (don't need to return)
 ///
-enum MachineOutlinerClass { MachineOutlinerDefault, MachineOutlinerTailCall };
+enum MachineOutlinerClass {
+  MachineOutlinerDefault,
+  MachineOutlinerTailCall,
+  MachineOutlinerIA16Tail
+};
+
+// Only these exact 8086 encodings have a proven size.
+static std::optional<unsigned> getIA16OutlineSize(const MachineInstr &MI) {
+  if (MI.getOpcode() == X86::RET16)
+    return 1;
+  if (MI.getOpcode() == X86::POP16r && MI.getNumExplicitOperands() == 1 &&
+      MI.getOperand(0).isReg() && MI.getOperand(0).getReg().isPhysical() &&
+      MI.getOperand(0).getReg() != X86::SP)
+    return 1;
+  if (MI.getOpcode() != X86::LEA16r || MI.getNumExplicitOperands() != 6 ||
+      !MI.getOperand(0).isReg() || MI.getOperand(0).getReg() != X86::SP)
+    return std::nullopt;
+  const MachineOperand &Base = MI.getOperand(1 + X86::AddrBaseReg);
+  const MachineOperand &Scale = MI.getOperand(1 + X86::AddrScaleAmt);
+  const MachineOperand &Index = MI.getOperand(1 + X86::AddrIndexReg);
+  const MachineOperand &Disp = MI.getOperand(1 + X86::AddrDisp);
+  const MachineOperand &Segment = MI.getOperand(1 + X86::AddrSegmentReg);
+  if (!Base.isReg() || Base.getReg() != X86::BP || !Scale.isImm() ||
+      Scale.getImm() != 1 || !Index.isReg() || Index.getReg().isValid() ||
+      !Disp.isImm() || Disp.getImm() < -128 || Disp.getImm() > 127 ||
+      !Segment.isReg() || Segment.getReg().isValid())
+    return std::nullopt;
+  return 3;
+}
 
 std::optional<std::unique_ptr<outliner::OutlinedFunction>>
 X86InstrInfo::getOutliningCandidateInfo(
     const MachineModuleInfo &MMI,
     std::vector<outliner::Candidate> &RepeatedSequenceLocs,
     unsigned MinRepeats) const {
+  if (RepeatedSequenceLocs.front()
+          .getMF()
+          ->getSubtarget<X86Subtarget>()
+          .isIA16()) {
+    // Global codegen-data outlining can introduce helpers across modules,
+    // where the section and segment contract is not available here.
+    if (MinRepeats < 2)
+      return std::nullopt;
+    const Function &First = RepeatedSequenceLocs.front().getMF()->getFunction();
+    SmallPtrSet<const MachineFunction *, 8> SeenFunctions;
+    llvm::erase_if(RepeatedSequenceLocs, [&](outliner::Candidate &C) {
+      const MachineFunction &MF = *C.getMF();
+      const Function &F = MF.getFunction();
+      return !MF.getSubtarget<X86Subtarget>().isIA16() ||
+             F.getSection() != First.getSection() ||
+             F.getCallingConv() != First.getCallingConv() ||
+             F.getAddressSpace() != First.getAddressSpace() ||
+             F.getFnAttribute("target-cpu") !=
+                 First.getFnAttribute("target-cpu") ||
+             F.getFnAttribute("target-features") !=
+                 First.getFnAttribute("target-features") ||
+             !SeenFunctions.insert(&MF).second;
+    });
+    if (RepeatedSequenceLocs.size() < MinRepeats ||
+        RepeatedSequenceLocs.front().back().getOpcode() != X86::RET16)
+      return std::nullopt;
+
+    unsigned Size = 0;
+    bool SawReturn = false;
+    for (MachineInstr &MI : RepeatedSequenceLocs.front()) {
+      if (MI.isDebugInstr())
+        continue;
+      std::optional<unsigned> InstSize = getIA16OutlineSize(MI);
+      if (!InstSize || SawReturn)
+        return std::nullopt;
+      SawReturn = MI.getOpcode() == X86::RET16;
+      Size += *InstSize;
+    }
+    if (!SawReturn)
+      return std::nullopt;
+    for (outliner::Candidate &C : RepeatedSequenceLocs)
+      C.setCallInfo(MachineOutlinerIA16Tail, 3);
+    return std::make_unique<outliner::OutlinedFunction>(
+        RepeatedSequenceLocs, Size, 0, MachineOutlinerIA16Tail);
+  }
+
+  // Never feed IA16 candidates to the existing 64-bit outliner.
+  llvm::erase_if(RepeatedSequenceLocs, [](outliner::Candidate &C) {
+    return C.getMF()->getSubtarget<X86Subtarget>().isIA16();
+  });
+  if (RepeatedSequenceLocs.size() < MinRepeats)
+    return std::nullopt;
+
   unsigned SequenceSize = 0;
   for (auto &MI : RepeatedSequenceLocs[0]) {
     // FIXME: x86 doesn't implement getInstSizeInBytes, so
@@ -11225,17 +11312,35 @@ X86InstrInfo::getOutliningCandidateInfo(
       RepeatedSequenceLocs, SequenceSize, 1, MachineOutlinerDefault);
 }
 
+void X86InstrInfo::mergeOutliningCandidateAttributes(
+    Function &F, std::vector<outliner::Candidate> &Candidates) const {
+  TargetInstrInfo::mergeOutliningCandidateAttributes(F, Candidates);
+  if (Candidates.front().getMF()->getSubtarget<X86Subtarget>().isIA16())
+    F.setSection(Candidates.front().getMF()->getFunction().getSection());
+}
+
 bool X86InstrInfo::isFunctionSafeToOutlineFrom(
     MachineFunction &MF, bool OutlineFromLinkOnceODRs) const {
   const Function &F = MF.getFunction();
 
-  // The X86 outliner constructs CALL64/RET64 (and TAILJMPd64) and models
-  // the resulting stack frame using the 64-bit ABI. IA-16 also needs to
-  // distinguish near and far code segments: substituting 16-bit opcodes
-  // alone would not make that frame model correct. Do not outline these
-  // functions, including when the pass is explicitly requested.
-  if (Subtarget.is16Bit())
-    return false;
+  // IA16 may only use its opt-in checked near-tail path. The ordinary x86
+  // outliner uses a 64-bit call/frame model and cannot handle segmented code.
+  if (Subtarget.is16Bit()) {
+    if (!IA16OutlineEpilogues || !Subtarget.isIA16() || Subtarget.hasISA386() ||
+        !Subtarget.isTargetELF() || MF.getTarget().isPositionIndependent() ||
+        !F.hasMinSize() || !F.doesNotThrow() || F.hasUWTable() ||
+        F.hasPersonalityFn() || F.hasComdat() || F.isWeakForLinker() ||
+        F.hasAvailableExternallyLinkage() ||
+        F.hasFnAttribute(Attribute::Naked) || F.getSubprogram() ||
+        !F.hasSection() || MF.hasBBSections() ||
+        !MF.getFrameInstructions().empty())
+      return false;
+    for (const MachineBasicBlock &MBB : MF)
+      for (const MachineInstr &MI : MBB)
+        if (MI.isCFIInstruction())
+          return false;
+    return true;
+  }
 
   // Does the function use a red zone? If it does, then we can't risk messing
   // with the stack.
@@ -11260,6 +11365,14 @@ X86InstrInfo::getOutliningTypeImpl(const MachineModuleInfo &MMI,
                                    MachineBasicBlock::iterator &MIT,
                                    unsigned Flags) const {
   MachineInstr &MI = *MIT;
+
+  if (Subtarget.isIA16()) {
+    if (MI.isCFIInstruction() || MI.isBundledWithPred() ||
+        MI.isBundledWithSucc())
+      return outliner::InstrType::Illegal;
+    return getIA16OutlineSize(MI) ? outliner::InstrType::Legal
+                                  : outliner::InstrType::Illegal;
+  }
 
   // Is this a terminator for a basic block?
   if (MI.isTerminator())
@@ -11298,7 +11411,8 @@ void X86InstrInfo::buildOutlinedFrame(
     MachineBasicBlock &MBB, MachineFunction &MF,
     const outliner::OutlinedFunction &OF) const {
   // If we're a tail call, we already have a return, so don't do anything.
-  if (OF.FrameConstructionID == MachineOutlinerTailCall)
+  if (OF.FrameConstructionID == MachineOutlinerTailCall ||
+      OF.FrameConstructionID == MachineOutlinerIA16Tail)
     return;
 
   // We're a normal call, so our sequence doesn't have a return instruction.
@@ -11311,6 +11425,12 @@ MachineBasicBlock::iterator X86InstrInfo::insertOutlinedCall(
     Module &M, MachineBasicBlock &MBB, MachineBasicBlock::iterator &It,
     MachineFunction &MF, outliner::Candidate &C) const {
   // Is it a tail call?
+  if (C.CallConstructionID == MachineOutlinerIA16Tail) {
+    It = MBB.insert(It, BuildMI(MF, DebugLoc(), get(X86::TAILJMPd))
+                            .addGlobalAddress(M.getNamedValue(MF.getName()), 0,
+                                              X86II::MO_IA16_CHECKED_TAIL));
+    return It;
+  }
   if (C.CallConstructionID == MachineOutlinerTailCall) {
     // Yes, just insert a JMP.
     It = MBB.insert(It, BuildMI(MF, DebugLoc(), get(X86::TAILJMPd64))

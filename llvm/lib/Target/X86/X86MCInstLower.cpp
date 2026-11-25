@@ -2410,6 +2410,26 @@ void X86AsmPrinter::emitInstruction(const MachineInstr *MI) {
     break;
   }
 
+  case X86::TAILJMPd:
+    if (Subtarget->isIA16() &&
+        MI->getOperand(0).getTargetFlags() == X86II::MO_IA16_CHECKED_TAIL) {
+      MCSymbol *Target = getSymbol(MI->getOperand(0).getGlobal());
+      OutStreamer->emitIntValue(0xe9, 1);
+      MCSymbol *Field = OutContext.createTempSymbol();
+      OutStreamer->emitLabel(Field);
+      const MCExpr *FieldExpr = MCSymbolRefExpr::create(Field, OutContext);
+      const MCExpr *TargetExpr = MCSymbolRefExpr::create(Target, OutContext);
+      OutStreamer->emitRelocDirective(*FieldExpr, "R_386_IA16_PCREL16_CHECKED",
+                                      TargetExpr);
+      OutStreamer->emitIntValue(0xfffe, 2);
+      return;
+    }
+    if (EnableImportCallOptimization)
+      report_fatal_error("Unexpected TAILJMP instruction was emitted when "
+                         "import call optimization was enabled");
+    OutStreamer->AddComment("TAILCALL");
+    IsTailJump = true;
+    break;
   case X86::TAILJMPd64:
     if (IndCSPrefix && MI->hasRegisterImplicitUseOperand(X86::R11))
       EmitAndCountInstruction(MCInstBuilder(X86::CS_PREFIX));
@@ -2426,7 +2446,6 @@ void X86AsmPrinter::emitInstruction(const MachineInstr *MI) {
 
   case X86::TAILJMPr:
   case X86::TAILJMPm:
-  case X86::TAILJMPd:
   case X86::TAILJMPd_CC:
   case X86::TAILJMPr64:
   case X86::TAILJMPm64:
