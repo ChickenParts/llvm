@@ -10949,12 +10949,14 @@ void SelectionDAGBuilder::visitInlineAsm(const CallBase &Call,
   };
 
   // Deal with output operands.
-  for (SDISelAsmOperandInfo &OpInfo : Info.ConstraintOperands) {
+  SmallVector<SDValue, 8> OutputValues(Info.ConstraintOperands.size());
+  auto LowerOutputOperand = [&](unsigned Index) {
+    SDISelAsmOperandInfo &OpInfo = Info.ConstraintOperands[Index];
     if (OpInfo.Type == InlineAsm::isOutput) {
       SDValue Val;
       // Skip trivial output operands.
       if (OpInfo.AssignedRegs.Regs.empty())
-        continue;
+        return;
 
       switch (OpInfo.ConstraintType) {
       case TargetLowering::C_Register:
@@ -10983,15 +10985,50 @@ void SelectionDAGBuilder::visitInlineAsm(const CallBase &Call,
                                      MachinePointerInfo(Ptr));
         OutChains.push_back(Store);
       } else {
-        // generate CopyFromRegs to associated registers.
-        assert(!Call.getType()->isVoidTy() && "Bad inline asm!");
-        if (Val.getOpcode() == ISD::MERGE_VALUES) {
-          for (const SDValue &V : Val->op_values())
-            handleRegAssign(V);
-        } else
-          handleRegAssign(Val);
+        OutputValues[Index] = Val;
       }
     }
+  };
+
+  auto IsRegisterOutput = [](const SDISelAsmOperandInfo &OpInfo) {
+    return OpInfo.Type == InlineAsm::isOutput &&
+           (OpInfo.ConstraintType == TargetLowering::C_Register ||
+            OpInfo.ConstraintType == TargetLowering::C_RegisterClass);
+  };
+  auto IsIA16FlagOutput = [](const SDISelAsmOperandInfo &OpInfo) {
+    return OpInfo.Type == InlineAsm::isOutput &&
+           StringRef(OpInfo.ConstraintCode).starts_with("{@cc");
+  };
+  const bool HasIA16FlagOutput =
+      TLI.getTargetMachine().getTargetTriple().getArch() == Triple::ia16 &&
+      llvm::any_of(Info.ConstraintOperands, IsIA16FlagOutput);
+
+  // On IA-16, flag-output lowering expands to a control-flow sequence before
+  // register allocation. Capture inline-asm register outputs first so their
+  // physical-register copies stay before that block split.
+  if (HasIA16FlagOutput) {
+    for (unsigned I = 0, E = Info.ConstraintOperands.size(); I != E; ++I)
+      if (IsRegisterOutput(Info.ConstraintOperands[I]))
+        LowerOutputOperand(I);
+  }
+
+  for (unsigned I = 0, E = Info.ConstraintOperands.size(); I != E; ++I)
+    if (!HasIA16FlagOutput || !IsRegisterOutput(Info.ConstraintOperands[I]))
+      LowerOutputOperand(I);
+
+  // Keep the call result in source-constraint order even though IA-16 register
+  // outputs were captured before their flag outputs above.
+  for (unsigned I = 0, E = Info.ConstraintOperands.size(); I != E; ++I) {
+    const SDISelAsmOperandInfo &OpInfo = Info.ConstraintOperands[I];
+    SDValue Val = OutputValues[I];
+    if (OpInfo.Type != InlineAsm::isOutput || OpInfo.isIndirect || !Val)
+      continue;
+    assert(!Call.getType()->isVoidTy() && "Bad inline asm!");
+    if (Val.getOpcode() == ISD::MERGE_VALUES) {
+      for (const SDValue &V : Val->op_values())
+        handleRegAssign(V);
+    } else
+      handleRegAssign(Val);
   }
 
   // Set results.
