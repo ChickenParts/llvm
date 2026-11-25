@@ -5113,3 +5113,9 @@ let Attributes = [NoThrow] in {
   def __builtin_ia16_intcall_ax :
       X86NoPrefixBuiltin<"unsigned short(_Constant int, unsigned short)">;
 }
+
+// Keep new IA16 builtins at the end so generated builtin IDs remain stable.
+let Attributes = [NoThrow] in {
+  def __builtin_ia16_intcall_push : X86NoPrefixBuiltin<
+      "void(_Constant int, unsigned short, void *)">;
+}

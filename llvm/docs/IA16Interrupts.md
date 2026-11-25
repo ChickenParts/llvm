@@ -245,6 +245,24 @@ preserved; DF is clear on return. The target must preserve SS:SP and return via
 IRET. This operation makes a call to the old vector; it is not a tail transfer of
 the interrupted stack. The separate `__ia16_farcall` retains its RETF contract.
 
+### Redirector calls with a caller-stack word
+
+`__ia16_intcall_push(vector, word, regs)` has the ordinary `__ia16_intcall`
+register-image behavior and also pushes one 16-bit word on the caller's current
+stack immediately before INT. At handler entry the hardware frame is at
+`SS:SP` (`IP`, `CS`, `FLAGS`), and `word` is at `SS:SP+6`. This matches the
+MS-DOS redirector convention used by INT 2Fh services such as open and create.
+
+The call does not switch stacks or publish a recovery cookie. The compiler
+captures returned FLAGS before removing exactly the pushed word, then restores
+the caller's stack, segments, and compiler-visible registers and copies the
+normal `ia16_regs_t` outputs back. The input FLAGS field is ignored. The target
+must preserve SS:SP and return with IRET; returned IF follows the target and DF
+is clear before C resumes. The word is staged through SS memory, so constants
+and variables use 8086-compatible PUSH encodings, including when DS differs
+from SS. Both 8086 and 386-targeted functions use the register-image API's
+corresponding preservation profile.
+
 ### Compact AX/BX-only no-output calls
 
 `__ia16_intcall_axbx(vector, ax, bx)` is a separate, compact operation for

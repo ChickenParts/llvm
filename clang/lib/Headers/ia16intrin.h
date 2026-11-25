@@ -267,6 +267,16 @@ _Static_assert(__builtin_offsetof(ia16_context_t, flags) == 26,
 #define __ia16_intcall(__vector, __regs) \
   __builtin_ia16_intcall((__vector), (__regs))
 
+/* Register-frame interrupt call with one caller-stack word immediately below
+ * the interrupt frame. On handler entry, the supplied word is at SS:SP+6,
+ * following the native IP, CS and FLAGS words. The compiler captures returned
+ * FLAGS before discarding the word, restores the caller's SS:SP, segments, and
+ * compiler-visible registers, and copies the usual ia16_regs_t outputs back.
+ * The word is staged in SS and pushed immediately before INT, so this works
+ * with 8086 PUSH encodings and independently of the near-data segment. */
+#define __ia16_intcall_push(__vector, __word, __regs) \
+  __builtin_ia16_intcall_push((__vector), (__word), (__regs))
+
 /* Compact interrupt call for services whose only defined input and output is
  * AX. __vector must be an integer constant in [0, 255]. Other registers are
  * unspecified to the handler and may be clobbered. The compiler models the
