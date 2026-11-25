@@ -55,6 +55,8 @@ MACHINE_FUNCTION_PASS("x86-global-base-reg", X86GlobalBaseRegPass())
 MACHINE_FUNCTION_PASS("x86-indirect-branch-tracking", X86IndirectBranchTrackingPass())
 MACHINE_FUNCTION_PASS("x86-ia16-optimize-booleans", X86IA16OptimizeBooleansPass())
 MACHINE_FUNCTION_PASS("x86-ia16-optimize-es-loads", X86IA16OptimizeESLoadsPass())
+MACHINE_FUNCTION_PASS("x86-ia16-optimize-zero-stores",
+                      X86IA16OptimizeZeroStoresPass())
 MACHINE_FUNCTION_PASS("x86-insert-vzeroupper", X86InsertVZeroUpperPass())
 MACHINE_FUNCTION_PASS("x86-insert-x87-wait", X86InsertX87WaitPass())
 MACHINE_FUNCTION_PASS("x86-isel", X86ISelDAGToDAGPass(*this))

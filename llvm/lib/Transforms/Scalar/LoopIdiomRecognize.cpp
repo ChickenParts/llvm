@@ -192,8 +192,10 @@ namespace {
 
 class LoopIdiomRecognize {
   // Limit this exception to compact aggregates so its worst-case inline
-  // expansion is bounded to sixteen byte stores.
+  // expansion is bounded. IA-16 can use a compact REP STOS sequence for a
+  // twenty-byte fill; other targets retain the original sixteen-byte cap.
   static constexpr uint64_t SmallInlineMemsetLimit = 16;
+  static constexpr uint64_t IA16SmallInlineMemsetLimit = 20;
 
   Loop *CurLoop = nullptr;
   AliasAnalysis *AA;
@@ -207,6 +209,13 @@ class LoopIdiomRecognize {
   bool ApplyCodeSizeHeuristics;
   bool AllowSmallInlineMemset;
   std::unique_ptr<MemorySSAUpdater> MSSAU;
+
+  uint64_t getSmallInlineMemsetLimit() const {
+    Module &M = *CurLoop->getHeader()->getModule();
+    return Triple(M.getTargetTriple()).getArch() == Triple::ia16
+               ? IA16SmallInlineMemsetLimit
+               : SmallInlineMemsetLimit;
+  }
 
 public:
   explicit LoopIdiomRecognize(AliasAnalysis *AA, DominatorTree *DT,
@@ -694,9 +703,9 @@ bool LoopIdiomRecognize::isSmallInlinePreTestLoop(
     return false;
 
   auto *Count = dyn_cast<SCEVConstant>(BECount);
+  uint64_t InlineLimit = getSmallInlineMemsetLimit();
   if (!Count || Count->getAPInt().isZero() ||
-      Count->getAPInt().getLimitedValue(SmallInlineMemsetLimit + 1) >
-          SmallInlineMemsetLimit)
+      Count->getAPInt().getLimitedValue(InlineLimit + 1) > InlineLimit)
     return false;
 
   BasicBlock *Header = CurLoop->getHeader();
@@ -1301,7 +1310,7 @@ bool LoopIdiomRecognize::processLoopStridedStore(
 
   bool EmitInlineMemset =
       UseInlineMemset && SplatValue && BytesWritten && *BytesWritten > 0 &&
-      static_cast<uint64_t>(*BytesWritten) <= SmallInlineMemsetLimit;
+      static_cast<uint64_t>(*BytesWritten) <= getSmallInlineMemsetLimit();
   if ((UseInlineMemset && !EmitInlineMemset) ||
       (avoidLIRForMultiBlockLoop(/*IsMemset=*/true, IsLoopMemset) &&
        !EmitInlineMemset) ||
