@@ -1,18 +1,15 @@
 # Bounded IA-16 DOS startup qualification (#316)
 
-This document records the bounded startup implementation and private
-qualification for [LLVM #316](https://github.com/ChickenParts/llvm/issues/316)
+This document records the bounded startup implementation and qualification
+for [LLVM #316](https://github.com/ChickenParts/llvm/issues/316)
 and [ChickenDOS #169](https://github.com/ChickenParts/ChickenDOS/issues/169).
-It does not claim that a valid launch had previously corrupted memory.
-Consumer stack reservations remain unchanged.
 
-The reviewed startup is `libgloss/ia16/dos-models-crt0.S` from
+The initial source audit reviewed `libgloss/ia16/dos-models-crt0.S` from
 `ChickenParts/ia16-newlib` at `903835101aa906fb474aaca7a702d836dcf0299d`,
 SHA-256 `b100a3fe93420de19e7ae09de886b7b8b16cb66356e8fd38475ee8ba4626d61e`.
 It matches the file at runtime revision `259e74f44fd779df21198f8dc92fedd44cce69f1`.
 The [published consumer analysis](https://github.com/ChickenParts/chickendos-evidence/blob/431263d9758098b2909340b57564034af388373a/planner-resources-20261114/startup-analysis.json)
-contains the pinned source observations; no oversized-environment guest test
-was reported.
+contains the initial source observations.
 
 ## Implemented contract
 
@@ -20,9 +17,8 @@ There are five Clang DOS runtime profiles: tiny, small, medium, compact and
 large. `huge` is a pointer qualifier/address space, not a sixth model profile.
 Do not treat an unrecognized memory-model string as a large-model alias.
 
-All five Clang DOS profiles—tiny, small, medium, compact and large—now use a
-bounded register-only preflight before block resizing, BSS clearing,
-environment copying or argument/environment vector construction. It validates
+All five profiles use a bounded register-only preflight before block resizing,
+BSS clearing, environment copying or argument/environment vector construction. It validates
 the DOS 3+ trailer count and bounded path terminator, environment terminators
 and entry count, PSP tail length and CR, argument count, segment ranges and
 checked stack-cost arithmetic. DOS 2 path omission and null-environment
@@ -43,10 +39,11 @@ near/far call frames and null-environment padding. Tiny uses the verified
 floor. Offset zero represents a 64KB stack top for the MZ profiles.
 
 Insufficient space or malformed input returns status 255 before startup
-mutates BSS or builds vectors. The stack reserve describes the startup path
-through constructors and the `main` call frame; it is not a guarantee for
-arbitrary application, callback or interrupt stack use. Consumer source and
-stack reservations were not changed.
+mutates BSS or builds vectors. If the incoming stack is too small even for
+the first DOS interrupt, startup reports the refusal on its own loaded
+emergency stack. The startup reserve covers the accounted startup path and
+the call to `main`. Applications must still size their stack for their
+constructors, callbacks, and interrupt requirements.
 
 ## Qualification evidence
 
@@ -60,11 +57,15 @@ empty environment and requires status 255 with both sentinels unchanged. For
 each model it verifies an exact stack fit and a one-byte-larger reserve refusal
 with both sentinels preserved.
 
-The Ruby reference tests the exact 260-byte program-path limit and one byte
-over for all five models, along with the other parser and stack boundaries.
-The current FreeDOS guest proves the real 88-byte path case; it does not claim
-that this image generated a 260-byte DOS trailer. DOS 2 behavior is likewise
-covered by the reference tests, not by a DOS 2 guest. The generated manifest
+In a second FreeDOS lane, a test entry shim supplies a guarded environment
+with 4096 bytes of variables and a controlled program-path trailer. All five
+models accept 260 stored bytes including NUL and refuse 261 with status 255
+and intact BSS, stack-floor, and environment guards. A separate tiny COM
+test constrains the child's DOS allocation to less than 64KB and verifies
+refusal with the adjacent parent-owned DOS block intact.
+
+The Ruby reference covers DOS 2 behavior and the segment-wrap and
+arithmetic-wrap controls. The guest runs use FreeDOS 1.4. The generated manifest
 pins LLVM and Newlib revisions, compiler/linker and qualification tool hashes,
 runtime and fixture sources, per-profile objects, linker maps and images, and
 the FreeDOS image and kernel. Default-configuration link maps assert that the
@@ -83,6 +84,9 @@ computed floor to exercise exact fit and refusal.
 - [x] Genuine FreeDOS 1.4 EXEC qualification covers normal arguments, the
   88-byte pathname, maximum environment/tail, exact fit, and one-byte-over
   refusal with untouched BSS/stack sentinels for all five profiles.
+- [x] All five FreeDOS path-boundary guests verify the exact 260-byte trailer
+  and 261-byte refusal with guards. The tiny low-memory guest verifies that
+  refusal preserves an adjacent DOS allocation.
 - [x] Constructor stack is sampled before `main`; this measures the tested
   fixture's startup path and does not bound arbitrary application callbacks.
 - [ ] Review, rebase into the canonical integration branch, rebuild/stage the
