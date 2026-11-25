@@ -263,6 +263,15 @@ RelExpr IA16::getRelExpr(RelType type, const Symbol &s,
   case R_386_SEGRELATIVE:
   case R_386_8:
     return R_ABS;
+  case R_386_IA16_PCREL16_CHECKED:
+    if (ctx.arg.oFormatNE || ctx.arg.oFormatELKS || ctx.arg.oFormatOMF ||
+        ctx.arg.oFormatROM || ctx.arg.oFormatBinary || ctx.arg.isPic ||
+        s.isPreemptible) {
+      Err(ctx) << getErrorLoc(ctx, loc)
+               << "unsupported output for checked IA-16 near relocation";
+      return R_NONE;
+    }
+    return R_PC;
   case R_386_PC32:
   case R_386_PC16:
   case R_386_PC8:
@@ -281,6 +290,7 @@ int64_t IA16::getImplicitAddend(const uint8_t *buf, RelType type) const {
     return SignExtend64<32>(read32le(buf));
   case R_386_16:
   case R_386_PC16:
+  case R_386_IA16_PCREL16_CHECKED:
   case R_386_SEG16:
   case R_386_SEGRELATIVE:
     return SignExtend64<16>(read16le(buf));
@@ -802,6 +812,93 @@ void IA16::relocateAlloc(InputSection &sec, uint8_t *buf) const {
         relocate(loc, rel, target - layout->offsetOrigin);
         continue;
       }
+    }
+
+    // This opt-in relocation marks an 8086 E9 near jump to a shared tail.
+    // Unlike ordinary PC16, it must fail closed unless final layout proves
+    // both ends belong to the same executable output section and code segment.
+    if (rel.type == R_386_IA16_PCREL16_CHECKED) {
+      OutputSection *osec = sec.getOutputSection();
+      const auto *defined = dyn_cast_or_null<Defined>(rel.sym);
+      if (!defined || !defined->section || !osec ||
+          !(sec.flags & SHF_EXECINSTR) ||
+          !(defined->section->flags & SHF_EXECINSTR) ||
+          rel.sym->getOutputSection() != osec || !(osec->flags & SHF_ALLOC) ||
+          !(osec->flags & SHF_EXECINSTR)) {
+        Err(ctx) << getErrorLoc(ctx, loc)
+                 << "checked IA-16 near relocation crosses output sections";
+        continue;
+      }
+      if (rel.offset == 0 || sec.content().size() < 2 ||
+          rel.offset > sec.content().size() - 2 ||
+          sec.content()[rel.offset - 1] != 0xe9 || rel.addend != -2) {
+        Err(ctx) << getErrorLoc(ctx, loc)
+                 << "invalid checked IA-16 near jump encoding";
+        continue;
+      }
+      // IA-16 REL chains can otherwise overwrite the validated opcode or
+      // displacement after this relocation has been applied.
+      bool overlaps = false;
+      const uint64_t instructionStart = rel.offset - 1;
+      for (const Relocation &other : rels) {
+        if (&other == &rel || other.expr == R_RELAX_HINT)
+          continue;
+        unsigned width;
+        switch (other.type) {
+        case R_386_8:
+        case R_386_PC8:
+          width = 1;
+          break;
+        case R_386_16:
+        case R_386_PC16:
+        case R_386_IA16_PCREL16_CHECKED:
+        case R_386_SUB16:
+        case R_386_SEG16:
+        case R_386_SEGRELATIVE:
+          width = 2;
+          break;
+        default:
+          // Other supported IA-16 relocations write at most four bytes.
+          width = 4;
+          break;
+        }
+        if (other.offset <= rel.offset + 1 &&
+            (other.offset >= instructionStart ||
+             width > instructionStart - other.offset)) {
+          overlaps = true;
+          break;
+        }
+      }
+      if (overlaps) {
+        Err(ctx) << getErrorLoc(ctx, loc)
+                 << "overlapping relocation at checked IA-16 near jump";
+        continue;
+      }
+      uint64_t base = osec->addr;
+      if (ctx.arg.oFormatMZ)
+        base = 0;
+      else if (std::optional<FixedSegmentLayout> layout = fixedLayout(osec))
+        base = layout->offsetOrigin;
+      if (invalidFixedLayout)
+        continue;
+      uint64_t target = rel.sym->getVA(ctx);
+      bool invalidMZOrigin =
+          ctx.arg.oFormatMZ &&
+          (osec->getLMA() < osec->addr || ((osec->getLMA() - osec->addr) & 15));
+      if ((base & 15) || invalidMZOrigin ||
+          osec->addr > std::numeric_limits<uint64_t>::max() - osec->size ||
+          p > std::numeric_limits<uint64_t>::max() - 2 || osec->addr < base ||
+          osec->addr - base > 65536 ||
+          osec->size > 65536 - (osec->addr - base) || p < osec->addr ||
+          osec->size < 2 || p - osec->addr > osec->size - 2 ||
+          target < osec->addr || target - osec->addr >= osec->size) {
+        Err(ctx) << getErrorLoc(ctx, loc)
+                 << "checked IA-16 near relocation exceeds one code segment";
+        continue;
+      }
+      // 16-bit IP wraps within a segment, including beyond signed rel16.
+      write16le(loc, target - (p + 2));
+      continue;
     }
 
     if ((rel.type == R_386_PC16 || rel.type == R_386_PC8) && rel.sym &&

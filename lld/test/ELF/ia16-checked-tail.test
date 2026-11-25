@@ -1,0 +1,195 @@
+# REQUIRES: x86
+# RUN: split-file %s %t
+# RUN: yaml2obj %t/input.yaml -o %t/input.o
+# RUN: llvm-mc -triple=ia16-unknown-elf -filetype=obj %t/nearby.s -o %t/nearby.o
+# RUN: ld.lld -m elf_ia16 --gc-sections -T %t/same.ld %t/nearby.o -o %t/nearby
+# RUN: llvm-mc -triple=ia16-unknown-elf -filetype=obj %t/chained.s -o %t/chained.o
+# RUN: not ld.lld -m elf_ia16 --gc-sections -T %t/same.ld %t/chained.o -o /dev/null 2>&1 | FileCheck %s --check-prefix=OVERLAP
+# RUN: sed "s/entry+1, R_386_SUB16/entry, R_386_8/" %t/chained.s > %t/opcode-overlap.s
+# RUN: llvm-mc -triple=ia16-unknown-elf -filetype=obj %t/opcode-overlap.s -o %t/opcode-overlap.o
+# RUN: not ld.lld -m elf_ia16 --gc-sections -T %t/same.ld %t/opcode-overlap.o -o /dev/null 2>&1 | FileCheck %s --check-prefix=OVERLAP
+# RUN: sed "s/entry+1, R_386_SUB16/entry+2, R_386_8/" %t/chained.s > %t/field-overlap.s
+# RUN: llvm-mc -triple=ia16-unknown-elf -filetype=obj %t/field-overlap.s -o %t/field-overlap.o
+# RUN: not ld.lld -m elf_ia16 --gc-sections -T %t/same.ld %t/field-overlap.o -o /dev/null 2>&1 | FileCheck %s --check-prefix=OVERLAP
+# RUN: llvm-mc -triple=ia16-unknown-elf -filetype=obj %t/named.s -o %t/named.o
+# RUN: ld.lld -m elf_ia16 --gc-sections -u named_b -T %t/named.ld %t/named.o -o %t/named
+# RUN: llvm-objdump -s -j .text %t/named | FileCheck %s --check-prefix=BOTH
+# RUN: ld.lld -m elf_ia16 --gc-sections -e named_alone -T %t/named.ld %t/named.o -o %t/named-gc
+# RUN: llvm-nm %t/named-gc | FileCheck %s --check-prefix=NAMED-GC
+# RUN: ld.lld -m elf_ia16 --gc-sections -T %t/same.ld %t/input.o -o %t/same
+# RUN: llvm-objdump -s -j .text %t/same | FileCheck %s --check-prefix=BYTES
+# RUN: llvm-nm %t/same | FileCheck %s --check-prefix=LIVE
+# RUN: ld.lld -m elf_ia16 --gc-sections -u entry2 -T %t/same.ld %t/input.o -o %t/both
+# RUN: llvm-objdump -s -j .text %t/both | FileCheck %s --check-prefix=BOTH
+# RUN: llvm-nm %t/both | FileCheck %s --check-prefix=BOTHSYMS
+# RUN: ld.lld -m elf_ia16 --gc-sections -e standalone -T %t/same.ld %t/input.o -o %t/dead
+# RUN: llvm-nm %t/dead | FileCheck %s --check-prefix=DEAD
+# RUN: ld.lld -m elf_ia16 --oformat=mz --gc-sections -T %t/same.ld %t/input.o -o %t/same.exe
+# RUN: od -An -tx1 -j 32 -N4 %t/same.exe | FileCheck %s --check-prefix=MZ-BYTES
+# RUN: ld.lld -m elf_ia16 -r %t/input.o -o %t/partial.o
+# RUN: ld.lld -m elf_ia16 --gc-sections -T %t/same.ld %t/partial.o -o %t/partial
+# RUN: llvm-objdump -s -j .text %t/partial | FileCheck %s --check-prefix=BYTES
+# RUN: not ld.lld -m elf_ia16 --shared -T %t/same.ld %t/input.o -o /dev/null 2>&1 | FileCheck %s --check-prefix=FORMAT
+# RUN: ld.lld -m elf_ia16 --gc-sections -T %t/wrap.ld %t/input.o -o %t/wrap
+# RUN: llvm-objdump -s -j .text %t/wrap | FileCheck %s --check-prefix=WRAP
+# RUN: ld.lld -m elf_ia16 --gc-sections -T %t/end.ld %t/input.o -o %t/end
+# RUN: llvm-objcopy --dump-section .text=%t/end.bin %t/end
+# RUN: od -An -tx1 -j 65533 -N3 %t/end.bin | FileCheck %s --check-prefix=END
+# RUN: ld.lld -m elf_ia16 --oformat=mz --gc-sections -T %t/end.ld %t/input.o -o %t/end.exe
+# RUN: od -An -tx1 -j 65565 -N3 %t/end.exe | FileCheck %s --check-prefix=END
+# RUN: not ld.lld -m elf_ia16 --oformat=ne --gc-sections -T %t/same.ld %t/input.o -o /dev/null 2>&1 | FileCheck %s --check-prefix=FORMAT
+# RUN: not ld.lld -m elf_ia16 --gc-sections --no-check-sections -T %t/split.ld %t/input.o -o /dev/null 2>&1 | FileCheck %s --check-prefix=CROSS
+# RUN: not ld.lld -m elf_ia16 --oformat=mz --gc-sections --no-check-sections -T %t/split.ld %t/input.o -o /dev/null 2>&1 | FileCheck %s --check-prefix=CROSS
+# RUN: not ld.lld -m elf_ia16 --gc-sections -T %t/large.ld %t/input.o -o /dev/null 2>&1 | FileCheck %s --check-prefix=RANGE
+# RUN: not ld.lld -m elf_ia16 --oformat=mz --gc-sections -T %t/unaligned.ld %t/input.o -o /dev/null 2>&1 | FileCheck %s --check-prefix=UNALIGNED
+# RUN: sed s/E9FEFF/90FEFF/ %t/input.yaml > %t/bad-opcode.yaml
+# RUN: yaml2obj %t/bad-opcode.yaml -o %t/bad-opcode.o
+# RUN: not ld.lld -m elf_ia16 --gc-sections -T %t/same.ld %t/bad-opcode.o -o /dev/null 2>&1 | FileCheck %s --check-prefix=ENCODING
+# RUN: sed s/E9FEFF/E9FDFF/ %t/input.yaml > %t/bad-addend.yaml
+# RUN: yaml2obj %t/bad-addend.yaml -o %t/bad-addend.o
+# RUN: not ld.lld -m elf_ia16 --gc-sections -T %t/same.ld %t/bad-addend.o -o /dev/null 2>&1 | FileCheck %s --check-prefix=ENCODING
+# BYTES: e90000c3
+# MZ-BYTES: e9 00 00 c3
+# BOTH: e90300e9 0000c3
+# NAMED-GC-NOT: named_tail
+# NAMED-GC: named_alone
+# BOTHSYMS: entry
+# BOTHSYMS: entry2
+# BOTHSYMS: helper
+# END: e9 00 00
+# WRAP: e90080
+# FORMAT: unsupported output for checked IA-16 near relocation
+# LIVE: entry
+# LIVE: helper
+# LIVE-NOT: standalone
+# DEAD-NOT: entry
+# DEAD-NOT: helper
+# DEAD: standalone
+# OVERLAP: overlapping relocation at checked IA-16 near jump
+# UNALIGNED: MZ segment origin for section .text is not paragraph aligned
+# ENCODING: invalid checked IA-16 near jump encoding
+# CROSS: checked IA-16 near relocation crosses output sections
+# RANGE: checked IA-16 near relocation exceeds one code segment
+#
+# The relocation number 49 is an experimental ChickenParts IA16 ELF ABI.
+#--- input.yaml
+--- !ELF
+FileHeader:
+  Class: ELFCLASS32
+  Data: ELFDATA2LSB
+  Type: ET_REL
+  Machine: EM_386
+Sections:
+  - Name: .text.call
+    Type: SHT_PROGBITS
+    Flags: [ SHF_ALLOC, SHF_EXECINSTR ]
+    Content: E9FEFF
+  - Name: .rel.text.call
+    Type: SHT_REL
+    Info: .text.call
+    Relocations:
+      - Offset: 1
+        Symbol: helper
+        Type: 49
+  - Name: .text.call2
+    Type: SHT_PROGBITS
+    Flags: [ SHF_ALLOC, SHF_EXECINSTR ]
+    Content: E9FEFF
+  - Name: .rel.text.call2
+    Type: SHT_REL
+    Info: .text.call2
+    Relocations:
+      - Offset: 1
+        Symbol: helper
+        Type: 49
+  - Name: .text.tail
+    Type: SHT_PROGBITS
+    Flags: [ SHF_ALLOC, SHF_EXECINSTR ]
+    Content: C3
+  - Name: .text.standalone
+    Type: SHT_PROGBITS
+    Flags: [ SHF_ALLOC, SHF_EXECINSTR ]
+    Content: C3
+Symbols:
+  - Name: entry
+    Section: .text.call
+    Binding: STB_GLOBAL
+  - Name: entry2
+    Section: .text.call2
+    Binding: STB_GLOBAL
+  - Name: helper
+    Section: .text.tail
+    Binding: STB_GLOBAL
+  - Name: standalone
+    Section: .text.standalone
+    Binding: STB_GLOBAL
+#--- same.ld
+ENTRY(entry)
+SECTIONS { .text 0 : { *(.text.call) *(.text.call2) *(.text.tail) *(.text.standalone) } }
+#--- split.ld
+ENTRY(entry)
+SECTIONS {
+  .text 0 : AT(0) { *(.text.call) }
+  .other 0 : AT(0x10000) { *(.text.tail) }
+}
+#--- large.ld
+ENTRY(entry)
+SECTIONS { .text 0 : { *(.text.call) . += 0x10000; *(.text.tail) } }
+#--- wrap.ld
+ENTRY(entry)
+SECTIONS { .text 0 : { *(.text.call) . += 0x8000; *(.text.tail) } }
+#--- unaligned.ld
+ENTRY(entry)
+SECTIONS { .text 0 : AT(1) { *(.text.call) *(.text.tail) } }
+#--- end.ld
+ENTRY(entry)
+SECTIONS { .text 0 : { *(.text.tail) . = 0xfffd; *(.text.call) } }
+#--- named.s
+.code16
+.section .text.kernel.core,"ax",@progbits,unique,1
+.globl named_a
+named_a:
+ .byte 0xe9
+ .short -2
+ .reloc named_a+1, R_386_IA16_PCREL16_CHECKED, named_tail
+.section .text.kernel.core,"ax",@progbits,unique,2
+.globl named_b
+named_b:
+ .byte 0xe9
+ .short -2
+ .reloc named_b+1, R_386_IA16_PCREL16_CHECKED, named_tail
+.section .text.kernel.core,"ax",@progbits,unique,3
+named_tail:
+ retw
+.section .text.kernel.core,"ax",@progbits,unique,4
+.globl named_alone
+named_alone:
+ retw
+#--- named.ld
+ENTRY(named_a)
+SECTIONS { .text 0 : { *(.text.kernel.core) } }
+#--- chained.s
+.code16
+.section .text.call,"ax",@progbits
+.globl entry
+entry:
+ .byte 0xe9
+ .short -2
+ .reloc entry+1, R_386_IA16_PCREL16_CHECKED, helper
+ .reloc entry+1, R_386_SUB16, entry
+.section .text.tail,"ax",@progbits
+helper:
+ retw
+#--- nearby.s
+.code16
+.section .text.call,"ax",@progbits
+.byte 0
+.globl entry
+entry:
+ .byte 0xe9
+ .short -2
+ .reloc entry-1, R_386_8, entry
+ .reloc entry+1, R_386_IA16_PCREL16_CHECKED, helper
+.section .text.tail,"ax",@progbits
+helper:
+ retw
