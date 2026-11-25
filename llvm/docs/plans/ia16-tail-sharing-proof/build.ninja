@@ -1,0 +1,29 @@
+# Copy these inputs into /mnt/build/llvm/issue337, then run ninja there.
+rule mc
+  command = /mnt/build/llvm/powerpc/bin/llvm-mc -filetype=obj -triple=ia16-unknown-elf $in -o $out
+rule link
+  command = /mnt/build/llvm/powerpc/bin/ld.lld -m elf_ia16 --gc-sections $flags -T $script $in -o $out
+build a.o: mc a.s
+build b.o: mc b.s
+build tail.o: mc tail.s
+build named.o: mc named.s
+build same.elf: link a.o b.o tail.o | same.ld
+  flags = -u b
+  script = same.ld
+build split.exe: link a.o b.o tail.o | split.ld
+  flags = --oformat=mz --no-check-sections -u b
+  script = split.ld
+build named-both.elf: link named.o | named.ld
+  flags = -e named_a -u named_b
+  script = named.ld
+build named-one.elf: link named.o | named.ld
+  flags = -e named_a
+  script = named.ld
+build named-none.elf: link named.o | named.ld
+  flags = -e standalone
+  script = named.ld
+default same.elf split.exe named-both.elf named-one.elf named-none.elf
+rule check
+  command = ruby check.rb
+build checked.stamp: check same.elf split.exe named-both.elf named-one.elf named-none.elf | check.rb
+default checked.stamp

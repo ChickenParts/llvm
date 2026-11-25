@@ -53,3 +53,6 @@ ELF_RELOC(R_386_SEG16,          45)
 ELF_RELOC(R_386_SUB16,          46)
 ELF_RELOC(R_386_SUB32,          47)
 ELF_RELOC(R_386_SEGRELATIVE,    48)
+
+// ChickenParts experimental IA-16 ABI: checked near shared-tail branch.
+ELF_RELOC(R_386_IA16_PCREL16_CHECKED, 49)
