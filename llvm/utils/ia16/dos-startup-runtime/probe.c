@@ -127,6 +127,12 @@ void exit(int status) {
 int main(int argc, char **argv, char **envp) {
   int result;
 
+#ifdef IA16_STARTUP_PATH_BOUNDARY_PROBE
+  __asm__ volatile("movw $0x00e9, %%dx\n\t"
+                   "movb $'M', %%al\n\t"
+                   "outb %%al, %%dx"
+                   : : : "ax", "dx");
+#endif
   report_current_psp();
 
   if (ia16_startup_bss_probe != 0)

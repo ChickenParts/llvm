@@ -14,5 +14,5 @@ rule test_ia16_dos_startup_contract
 
 build test-ia16-dos-startup-contract: test_ia16_dos_startup_contract llvm/utils/ia16/dos-startup-runtime/test_contract.rb llvm/utils/ia16/dos-startup-runtime/startup_contract.rb llvm/utils/ia16/dos-startup-runtime/exec-parent.asm
 
-build test-ia16-dos-startup: qualify_ia16_dos_startup llvm/utils/ia16/dos-startup-runtime/run.rb llvm/utils/ia16/dos-startup-runtime/probe.c llvm/utils/ia16/dos-startup-runtime/exec-parent.asm llvm/utils/ia16/dos-startup-runtime/startup_contract.rb llvm/utils/ia16/dos-startup-runtime/test_contract.rb
+build test-ia16-dos-startup: qualify_ia16_dos_startup llvm/utils/ia16/dos-startup-runtime/run.rb llvm/utils/ia16/dos-startup-runtime/probe.c llvm/utils/ia16/dos-startup-runtime/exec-parent.asm llvm/utils/ia16/dos-startup-runtime/path-boundary-entry.S llvm/utils/ia16/dos-startup-runtime/startup_contract.rb llvm/utils/ia16/dos-startup-runtime/test_contract.rb
   restat = 1

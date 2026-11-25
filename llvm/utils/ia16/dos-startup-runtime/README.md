@@ -57,11 +57,31 @@ the stack top uses the model's expected encoding. The exact-fit and refusal
 guests use a computed floor so they exercise the startup boundary.
 
 The runtime parser accepts a DOS 3+ pathname of up to 260 bytes including its
-NUL. The Ruby contract tests exercise the exact 260-byte input and one byte
-over for all five models. The FreeDOS guest lane verifies the 88-byte pathname;
-it does not claim that this DOS image produced a 260-byte EXEC trailer. DOS 2
-path omission and null-environment behavior are also covered by the Ruby
-reference, not by a DOS 2 guest.
+NUL. A second headless FreeDOS guest per profile uses a test-only, stackless
+entry shim to allocate a separate guarded environment block, copy the full
+4096-byte environment, and replace the DOS-appended trailer with 259 `P`
+bytes plus NUL (260 stored bytes) or 260 `P` bytes plus NUL (261 stored
+bytes). This avoids writing past FreeDOS's allocation for the real EXEC path.
+The exact-fit child must reach `main` at its computed stack floor with its
+argv[0], arguments and environment intact. The one-past child must return
+status 255 before startup writes its seeded BSS or stack-floor sentinels. The
+parent also checks guards after the synthetic path buffer. The original EXEC
+path is still an ordinary 88-byte path, checked separately by the unmodified
+startup lane. The shim changes only the test environment trailer before
+jumping to the real startup object; it does not change consumer or FreeDOS
+sources.
+
+DOS 2 path omission and null-environment behavior remain covered by the Ruby
+reference, not by a DOS 2 guest. The tiny profile also boots a separate
+low-memory parent and `LOW.COM` child. The parent limits the child's allocation
+to less than 64KB, requires startup to return 255 with a 0xe000 stack floor,
+and checks its 64KB sentinel region before reporting `LOW-MEMORY-PASS`. This
+exercises the emergency refusal stack while detecting writes outside the
+loaded image. A guest-observed arithmetic-wrap refusal remains outside these
+lanes; the reference tests cover arithmetic overflow and segment-wrap
+controls. The guest constructor samples stack space before `main`, while the
+sentinels check that refusal does not clear BSS or reach the configured stack
+floor.
 
 The test target is `test-ia16-dos-startup`. From the repository root, supply a
 read-only IA-16 toolchain, a writable build-output directory, the isolated
@@ -72,9 +92,10 @@ IA16_TOOLCHAIN=/path/to/ia16/toolchain IA16_OUTPUT=/path/to/build-output IA16_NE
 ```
 
 The runner generates a Ninja graph for all five assembly objects, probe
-objects and exact/one-byte-short linked images, then boots one headless guest
-per profile with `-display none`. It records source revisions, compiler and
-linker identities, source and linked-artifact SHA-256 values, the FreeDOS
-image and kernel hashes, and each guest PID and command. It waits for the
-guest's ISA debug-exit signal without a wall-clock timeout and checks the host
-process list after the guest exits.
+objects, exact/one-byte-short linked images and 260/261-byte path images, then
+boots normal and path-boundary headless guests per profile with
+`-display none`. It also boots the tiny low-memory guest. The runner records
+source revisions, compiler and linker identities, source and linked-artifact
+SHA-256 values, the FreeDOS image and kernel hashes, and each guest PID and
+command. It waits for each guest's ISA debug-exit signal without a wall-clock
+timeout and checks the host process list after the guest exits.

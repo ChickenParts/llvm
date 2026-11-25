@@ -43,6 +43,42 @@ start:
 
         mov     word [child_psp_segment], 0
 
+%ifdef PATH_BOUNDARY_ONLY
+        mov     dx, 0x00e9
+        mov     al, 'P'
+        out     dx, al
+        ; Each shim reports its PSP and seeds its own BSS/stack sentinels.
+        ; The exact-fit child must pass at this linked floor.
+        mov     si, startup_name
+        mov     di, maximum_tail
+        call    execute_child
+        call    print_child_status
+        cmp     ax, 0x0032
+        jne     child_failed
+        mov     ax, [0x80]
+        mov     [child_psp_segment], ax
+        xor     al, al
+        call    verify_sentinels
+        jc      sentinel_failed
+        call    verify_path_guard
+        jc      path_guard_failed
+
+        ; One additional stored path byte must refuse before BSS or stack use.
+        call    prepare_over_child
+        mov     si, startup_name
+        mov     di, maximum_tail
+        call    execute_child
+        call    print_child_status
+        cmp     ax, 0x00ff
+        jne     child_failed
+        mov     ax, [0x80]
+        mov     [child_psp_segment], ax
+        mov     al, 0xa5
+        call    verify_sentinels
+        jc      sentinel_failed
+        call    verify_path_guard
+        jc      path_guard_failed
+%else
         ; Ordinary quoted/backslash parsing with the maximal environment.
         mov     si, startup_name
         mov     di, ordinary_tail
@@ -97,6 +133,7 @@ start:
         mov     al, 0xa5
         call    verify_sentinels
         jc      sentinel_failed
+%endif
 
         mov     si, pass_message
         mov     al, 0x10
@@ -176,6 +213,29 @@ verify_sentinels:
         jmp     .done
 .stack_failed:
         mov     byte [sentinel_fault], 'S'
+        stc
+.done:
+        pop     es
+        pop     ax
+        ret
+
+verify_path_guard:
+        push    ax
+        push    es
+        mov     ax, [0x82]
+        test    ax, ax
+        jz      .failed
+        mov     es, ax
+        cmp     byte [es:4359], 0xa5
+        jne     .failed
+        cmp     word [es:4360], 0x5aa5
+        jne     .failed
+        clc
+        jmp     .done
+.failed:
+        mov     dx, 0x00e9
+        mov     al, 'G'
+        out     dx, al
         stc
 .done:
         pop     es
@@ -288,6 +348,10 @@ sentinel_failed:
         mov     si, sentinel_failure_message
         mov     al, 0x12
         jmp     debug_exit
+path_guard_failed:
+        mov     si, path_guard_failure_message
+        mov     al, 0x14
+        jmp     debug_exit
 setup_failed:
         mov     si, setup_failure_message
         mov     al, 0x13
@@ -322,6 +386,7 @@ maximum_tail: times 128 db 0
 pass_message: db 'STARTUP-PASS', 13, 10, 0
 child_failure_message: db 'CHILD-FAIL', 13, 10, 0
 sentinel_failure_message: db 'SENTINEL-FAIL', 13, 10, 0
+path_guard_failure_message: db 'PATH-GUARD-FAIL', 13, 10, 0
 setup_failure_message: db 'SETUP-FAIL', 13, 10, 0
 environment_segment: dw 0
 child_psp_segment: dw 0

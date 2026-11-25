@@ -40,12 +40,41 @@ class IA16DOSStartupContractTest < Minitest::Test
                  parent)
   end
 
+  def test_exec_parent_checks_exact_and_one_past_path_with_sentinels
+    parent = File.read(File.join(__dir__, 'exec-parent.asm'))
+    assert_match(/%ifdef PATH_BOUNDARY_ONLY[\s\S]*?cmp\s+ax,\s*0x0032[\s\S]*?mov\s+ax,\s*\[0x80\][\s\S]*?call\s+verify_sentinels[\s\S]*?call\s+verify_path_guard[\s\S]*?cmp\s+ax,\s*0x00ff[\s\S]*?mov\s+ax,\s*\[0x80\][\s\S]*?call\s+verify_sentinels[\s\S]*?call\s+verify_path_guard[\s\S]*?%endif/, parent)
+    entry = File.read(File.join(__dir__, 'path-boundary-entry.S'))
+    assert_match(/movb\s+\$0x62,\s*%ah[\s\S]*?int\s+\$0x21[\s\S]*?movw\s+%es:0x2c,\s*%si/, entry)
+    assert_match(/subw\s+\$0x200,\s*%cx[\s\S]*?movw\s+%cs:\.Lpsp_segment,\s*%ax[\s\S]*?movw\s+%ax,\s*%es[\s\S]*?movb\s+\$0x4a,\s*%ah/, entry)
+    assert_match(/movw\s+\$0x120,\s*%bx[\s\S]*?movb\s+\$0x48,\s*%ah[\s\S]*?int\s+\$0x21/, entry)
+    assert_match(/movb\s+\$0x48,\s*%ah[\s\S]*?int\s+\$0x21\s+jc\s+\.Lfixture_failure\s+movw\s+%ax,\s*%cs:\.Ltarget_environment_segment/, entry)
+    assert_match(/movw\s+\$4096,\s*%cx[\s\S]*?rep\s+movsb[\s\S]*?movw\s+\$1,\s*%ax[\s\S]*?rep\s+stosb[\s\S]*?movb\s+\$0xa5,\s*%al[\s\S]*?jmp\s+_start/, entry)
+    assert_match(/movw\s+%ss,\s*%ax[\s\S]*?movw\s+%ax,\s*%es[\s\S]*?movb\s+\$0xa5,\s*%es:ia16_startup_bss_probe[\s\S]*?movw\s+\$__ia16_startup_stack_floor,\s*%di[\s\S]*?movw\s+\$0x5aa5,\s*%ax[\s\S]*?movw\s+%ax,\s*%es:\(%di\)/, entry)
+    assert_includes parent, "mov     al, 'P'"
+    assert_includes entry, "movb\t$'E', %al"
+    assert_includes entry, "movb\t$'T', %al"
+    assert_includes entry, "movb\t$'J', %al"
+    refute_match(/^\s*(?:pushw?|call)\b/i, entry)
+  end
+
   def test_debug_exit_success_is_recorded_as_a_passed_guest
     runner = File.read(File.join(__dir__, 'run.rb'))
     assert_includes runner, "ownership['state'] = qemu_code == 33 ? 'passed' : 'exited'"
+    assert_includes runner, "entry_flag = -e __ia16_startup_path_boundary_entry"
+    assert_includes runner, "run_guest_lane(manifest, output, qemu, boundary_disk, model, 'path-boundary')"
+    assert_includes runner, 'probe_flags = -DIA16_STARTUP_PATH_BOUNDARY_PROBE=1'
     assert_includes runner, "'default' => default_config"
     assert_includes runner, "'default' => default_assert"
     assert_includes runner, 'default_stack_floor_symbol'
+  end
+
+  def test_tiny_low_memory_emergency_stack_guest_is_wired_into_acceptance
+    runner = File.read(File.join(__dir__, 'run.rb'))
+    assert_includes runner, "low-memory-parent.asm"
+    assert_includes runner, '--defsym=__ia16_startup_stack_floor=0xe000'
+    assert_includes runner, 'LOW-MEMORY-PASS'
+    assert_match(/run_guest_lane\(manifest, output, qemu, low_memory_disk, 'tiny', 'low-memory'/,
+                 runner)
   end
 
   def test_all_profiles_accept_260_byte_path_and_reject_one_past
