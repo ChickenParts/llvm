@@ -10,19 +10,20 @@ fixture functions use near code pointers in every model; compact and large
 pass the escaping register frame as a far data pointer.
 
 The runner uses maintained Ninja targets and runs without a program timeout.
-Each of O0/O2/Oz exercises ten calls: the scalar AX/BX interface and the
-existing frame interface with discarded, used, and escaping outputs, each
-with IF clear and set, plus a near-stack frame segment-preservation probe for
-each IF state. A mock BIOS verifies AX/BX, verifies the old frame's
-other zero-valued inputs, clobbers every exposed GPR including BP and DS/ES,
-and returns CF and DF set. Checks verify callee-saved registers, SS/SP, DS, IF
-flow, cleared live DF, and the complete used/escaping output snapshots. A
-near-stack frame probe snapshots DS/ES immediately around `__ia16_intcall` to
-check its segment-preservation contract. Far-data models skip the ambient ES
-check across C function calls because ordinary far-data accesses use ES as a
-scratch segment. SS differs from DS throughout; the scalar and local-frame
-cases also use a foreign DS. Hardware IRQs are masked to isolate the
-deliberately enabled IF case from unrelated firmware activity.
+Each of O0/O2/Oz exercises fourteen calls: the scalar AX/BX interface, the
+compact AX+FLAGS interface with both carry results, and the existing frame
+interface with discarded, used, and escaping outputs, each with IF clear and
+set, plus a near-stack frame segment-preservation probe for each IF state. A
+mock BIOS verifies AX/BX, verifies the old frame's other zero-valued inputs,
+returns distinct AX values with CF clear and set, and clobbers every exposed
+GPR including BP and DS/ES. Checks verify returned AX and CF/DF, callee-saved
+registers, SS/SP, DS, IF flow, cleared live DF, and the complete used/escaping
+output snapshots. A near-stack frame probe snapshots DS/ES immediately around
+`__ia16_intcall` to check its segment-preservation contract. Far-data models
+skip the ambient ES check across C function calls because ordinary far-data
+accesses use ES as a scratch segment. SS differs from DS throughout; the
+scalar and local-frame cases also use a foreign DS. Hardware IRQs are masked
+to isolate the deliberately enabled IF case from unrelated firmware activity.
 
 The mock BIOS obeys the documented SS:SP/IRET contract. The test executes
 8086-targeted code on QEMU's 486 model; execution alone is not an instruction

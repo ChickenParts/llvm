@@ -16,6 +16,14 @@ void compact(unsigned short ax, unsigned short bx)
 #endif
 }
 
+#ifdef WIDE_FUNCTION
+__attribute__((target("arch=i386,no-x87")))
+#endif
+unsigned long ax_flags(unsigned short ax)
+    __attribute__((address_space(5))) {
+  return __ia16_intcall_ax_flags(0x62, ax);
+}
+
 void discarded(void) __attribute__((address_space(5))) {
   __ia16_regs r;
   r.ax = 0x0e41;
