@@ -1322,9 +1322,11 @@ static Value *EmitIA16IntCall32(CodeGenFunction &CGF,
 // allocation never sees the transient firmware DS, ES, BP or stack contents.
 static Value *EmitIA16RegisterCall(CodeGenFunction &CGF, bool FarCall,
                                    bool ChainCall, ArrayRef<Value *> Ops,
-                                   const Expr *RegsArgument = nullptr) {
+                                   const Expr *RegsArgument = nullptr,
+                                   bool PushWord = false) {
   auto &Builder = CGF.Builder;
   auto *Int16Ty = CGF.Int16Ty;
+  const unsigned RegisterArg = PushWord ? 2 : 1;
   // An exact local alloca or an explicit SS-frame parameter is already the
   // image the assembly needs. Other pointers keep independent staging so
   // address-space casts and member expressions retain their existing rules.
@@ -1351,12 +1353,13 @@ static Value *EmitIA16RegisterCall(CodeGenFunction &CGF, bool FarCall,
     // Stage through SS, independently of the program's default data segment
     // and pointer width. The inline assembly changes DS, ES and BP and cannot
     // safely reference C operands while those input registers are installed.
-    auto *FrameTy = llvm::ArrayType::get(Int16Ty, FarCall ? 12 : 10);
+    auto *FrameTy = llvm::ArrayType::get(
+        Int16Ty, FarCall ? 12 : (PushWord ? 11 : 10));
     RawAddress Frame = CGF.CreateTempAllocaWithoutCast(
         FrameTy, CharUnits::fromQuantity(2), "ia16.regs");
     Stack = Frame.getPointer();
     for (unsigned I = 0; I != (ChainCall ? 10u : 9u); ++I) {
-      Value *Src = Builder.CreateConstGEP1_32(Int16Ty, Ops[1], I);
+      Value *Src = Builder.CreateConstGEP1_32(Int16Ty, Ops[RegisterArg], I);
       Value *Dst = Builder.CreateConstGEP1_32(Int16Ty, Stack, I);
       Builder.CreateAlignedStore(
           Builder.CreateAlignedLoad(Int16Ty, Src, llvm::Align(2)), Dst,
@@ -1369,6 +1372,10 @@ static Value *EmitIA16RegisterCall(CodeGenFunction &CGF, bool FarCall,
       Builder.CreateAlignedStore(
           Builder.CreateTrunc(Builder.CreateLShr(Ops[0], 16), Int16Ty),
           Builder.CreateConstGEP1_32(Int16Ty, Stack, 11), llvm::Align(2));
+    } else if (PushWord) {
+      Builder.CreateAlignedStore(
+          Ops[1], Builder.CreateConstGEP1_32(Int16Ty, Stack, 10),
+          llvm::Align(2));
     }
   }
 
@@ -1378,6 +1385,8 @@ static Value *EmitIA16RegisterCall(CodeGenFunction &CGF, bool FarCall,
   std::string Asm =
       "pushw %ax\n\tpushw %bx\n\tpushw %cx\n\tpushw %dx\n\t"
       "pushw %di\n\tpushw %bp\n\tpushw %ds\n\tpushw %es\n\tpushw %si\n\t";
+  if (PushWord)
+    Asm += "pushw %ss:20(%si)\n\t";
   if (ChainCall) {
     // Keep the C caller's FLAGS separately from the emulated interrupt frame.
     // The BIOS receives the supplied FLAGS with IF/TF clear, as at INT entry.
@@ -1412,7 +1421,8 @@ static Value *EmitIA16RegisterCall(CodeGenFunction &CGF, bool FarCall,
   Asm += "pushfw\n\tpushw %es\n\tpushw %ds\n\tpushw %bp\n\t"
          "pushw %di\n\tpushw %si\n\tpushw %dx\n\tpushw %cx\n\t"
          "pushw %bx\n\tpushw %ax\n\tmovw %sp, %bp\n\t"
-         "movw %ss:20(%bp), %si\n\tcld\n\t";
+         "movw %ss:" + std::to_string(PushWord ? 22 : 20) +
+         "(%bp), %si\n\tcld\n\t";
   // Both snapshots are disjoint SS objects. All registers have been captured
   // and the C caller's DS/ES/SI/DI/CX are still saved below them, so a bounded
   // string copy avoids twenty unrolled memory operations without exposing
@@ -1420,7 +1430,8 @@ static Value *EmitIA16RegisterCall(CodeGenFunction &CGF, bool FarCall,
   Asm += "movw %si, %di\n\tmovw %bp, %si\n\t"
          "pushw %ss\n\tpopw %ds\n\tpushw %ss\n\tpopw %es\n\t"
          "movw $$10, %cx\n\trep movsw\n\t";
-  Asm += "addw $$20, %sp\n\tpopw %si\n\tpopw %es\n\tpopw %ds\n\t"
+  Asm += "addw $$" + std::to_string(PushWord ? 22 : 20) +
+         ", %sp\n\tpopw %si\n\tpopw %es\n\tpopw %ds\n\t"
          "popw %bp\n\tpopw %di\n\tpopw %dx\n\tpopw %cx\n\t"
          "popw %bx\n\tpopw %ax";
   if (ChainCall)
@@ -1441,7 +1452,7 @@ static Value *EmitIA16RegisterCall(CodeGenFunction &CGF, bool FarCall,
   if (!UseLocalState) {
     for (unsigned I = 0; I != 10; ++I) {
       Value *Src = Builder.CreateConstGEP1_32(Int16Ty, Stack, I);
-      Value *Dst = Builder.CreateConstGEP1_32(Int16Ty, Ops[1], I);
+      Value *Dst = Builder.CreateConstGEP1_32(Int16Ty, Ops[RegisterArg], I);
       Builder.CreateAlignedStore(
           Builder.CreateAlignedLoad(Int16Ty, Src, llvm::Align(2)), Dst,
           llvm::Align(2));
@@ -1456,19 +1467,23 @@ static Value *EmitIA16RegisterCall(CodeGenFunction &CGF, bool FarCall,
 // constant values can fold; other address spaces use a private SS input image.
 // BP, DS, ES, and returned FLAGS use SS staging; BP must be restored before
 // generated C code accesses its frame.
-static Value *EmitIA16IntCall(CodeGenFunction &CGF, ArrayRef<Value *> Ops) {
+static Value *EmitIA16IntCall(CodeGenFunction &CGF, ArrayRef<Value *> Ops,
+                              bool PushWord = false) {
   // The legacy lowering uses word pushes and preserves the existing behavior
   // for functions that can use 32-bit GPRs. This fast lowering is specifically
   // for the 8086 register profile.
   if (isIA16GPR32Enabled(CGF))
     return EmitIA16RegisterCall(CGF, /*FarCall=*/false, /*ChainCall=*/false,
-                                Ops);
+                                Ops, /*RegsArgument=*/nullptr, PushWord);
 
   auto &Builder = CGF.Builder;
   auto *Int16Ty = CGF.Int16Ty;
+  const unsigned RegisterArg = PushWord ? 2 : 1;
   const bool SSFrame =
-      cast<llvm::PointerType>(Ops[1]->getType())->getAddressSpace() == 2;
-  auto *FrameTy = llvm::ArrayType::get(Int16Ty, SSFrame ? 4 : 7);
+      cast<llvm::PointerType>(Ops[RegisterArg]->getType())->getAddressSpace() ==
+      2;
+  auto *FrameTy = llvm::ArrayType::get(
+      Int16Ty, SSFrame ? (PushWord ? 5 : 4) : (PushWord ? 8 : 7));
   RawAddress Frame = CGF.CreateTempAllocaWithoutCast(
       FrameTy, CharUnits::fromQuantity(2), "ia16.intcall");
   Value *Stack = Frame.getPointer();
@@ -1476,7 +1491,7 @@ static Value *EmitIA16IntCall(CodeGenFunction &CGF, ArrayRef<Value *> Ops) {
     return Builder.CreateConstGEP1_32(Int16Ty, Stack, I);
   };
   auto regField = [&](unsigned I) {
-    return Builder.CreateConstGEP1_32(Int16Ty, Ops[1], I);
+    return Builder.CreateConstGEP1_32(Int16Ty, Ops[RegisterArg], I);
   };
   auto copyInputToSlot = [&](unsigned Reg, unsigned Slot) {
     Builder.CreateAlignedStore(
@@ -1495,6 +1510,9 @@ static Value *EmitIA16IntCall(CodeGenFunction &CGF, ArrayRef<Value *> Ops) {
     copyInputToSlot(/*ES=*/8, /*Slot=*/3);
     copyInputToSlot(/*BX=*/1, /*Slot=*/4);
   }
+  if (PushWord)
+    Builder.CreateAlignedStore(Ops[1], slot(SSFrame ? 4 : 7),
+                               llvm::Align(2));
 
   const unsigned Vector = cast<ConstantInt>(Ops[0])->getZExtValue();
   std::string Asm;
@@ -1507,7 +1525,10 @@ static Value *EmitIA16IntCall(CodeGenFunction &CGF, ArrayRef<Value *> Ops) {
         "pushw %ax\n\t"
         "movw $14, %ax\n\tmovw %ax, %ds\n\t"
         "movw $15, %ax\n\tmovw %ax, %es\n\t"
-        "popw %ax\n\t"
+        "popw %ax\n\t";
+    if (PushWord)
+      Asm += "pushw %ss:8(%si)\n\t";
+    Asm +=
         "movw $11, %bx\n\t"
         "movw $12, %si\n\t"
         // BP can be the stack base for a spilled input, so its BIOS value is
@@ -1519,7 +1540,10 @@ static Value *EmitIA16IntCall(CodeGenFunction &CGF, ArrayRef<Value *> Ops) {
         "pushw %bp\n\tpushw %si\n\t"
         // The private record is SS-relative, so these saves remain valid when
         // the source register image lives in a different data segment.
-        "movw %ds, %ss:10(%si)\n\tmovw %es, %ss:12(%si)\n\t"
+        "movw %ds, %ss:10(%si)\n\tmovw %es, %ss:12(%si)\n\t";
+    if (PushWord)
+      Asm += "pushw %ss:14(%si)\n\t";
+    Asm +=
         "movw %ss:0(%si), %bp\n\t"
         "movw %ss:4(%si), %ds\n\tmovw %ss:6(%si), %es\n\t"
         // Leave BX out of the tied input set so it can hold a spilled
@@ -1533,10 +1557,14 @@ static Value *EmitIA16IntCall(CodeGenFunction &CGF, ArrayRef<Value *> Ops) {
   // register; BP is staged and the caller's frame pointer is restored.
   Asm += "pushw %ax\n\tpushfw\n\tpushw %es\n\tpushw %ds\n\t"
          "pushw %bp\n\tpushw %si\n\tmovw %sp, %bp\n\t";
-  // At this point the stack holds SI, BP, DS, ES, FLAGS, and AX, followed by
-  // saved caller state and the private image address.
-  Asm += SSFrame ? "movw %ss:16(%bp), %si\n\t"
-                 : "movw %ss:12(%bp), %si\n\t";
+  // The returned snapshot holds SI, BP, DS, ES, FLAGS, and AX. When requested,
+  // the pushed word follows it before the saved caller state and image address.
+  if (SSFrame)
+    Asm += PushWord ? "movw %ss:18(%bp), %si\n\t"
+                    : "movw %ss:16(%bp), %si\n\t";
+  else
+    Asm += PushWord ? "movw %ss:14(%bp), %si\n\t"
+                    : "movw %ss:12(%bp), %si\n\t";
   Asm += "movw %ss:2(%bp), %ax\n\tmovw %ax, %ss:0(%si)\n\t";
   if (SSFrame) {
     Asm += "movw %ss:4(%bp), %ax\n\tmovw %ax, %ss:2(%si)\n\t"
@@ -1555,13 +1583,16 @@ static Value *EmitIA16IntCall(CodeGenFunction &CGF, ArrayRef<Value *> Ops) {
     // Restore caller segments from the saved stack words. The BIOS's DS/ES
     // outputs have already been staged with SS-qualified accesses above.
     Asm += "movw %ss:10(%bp), %ax\n\t"
-           "leaw 12(%bp), %sp\n\tpopw %es\n\tpopw %ds\n\t"
+           "leaw " + std::to_string(PushWord ? 14 : 12) +
+           "(%bp), %sp\n\tpopw %es\n\tpopw %ds\n\t"
            "popw %si\n\tmovw %ss:0(%bp), %si\n\t"
            "popw %bp\n\tcld";
   } else {
     Asm += "movw %ss:10(%bp), %ax\n\t"
            "movw %ss:0(%bp), %si\n\t"
-           "leaw 16(%bp), %sp\n\tmovw %ss:14(%bp), %bp\n\tcld";
+           "leaw " + std::to_string(PushWord ? 18 : 16) +
+           "(%bp), %sp\n\tmovw %ss:" +
+           std::to_string(PushWord ? 16 : 14) + "(%bp), %bp\n\tcld";
   }
 
   SmallVector<llvm::Type *, 10> ParamTypes{Int16Ty, Int16Ty, Int16Ty,
@@ -4232,6 +4263,8 @@ Value *CodeGenFunction::EmitX86BuiltinExpr(unsigned BuiltinID,
     return EmitIA16IntCallAX(*this, Ops);
   case X86::BI__builtin_ia16_intcall32:
     return EmitIA16IntCall32(*this, Ops);
+  case X86::BI__builtin_ia16_intcall_push:
+    return EmitIA16IntCall(*this, Ops, /*PushWord=*/true);
   case X86::BI__builtin_ia16_intcall:
     return EmitIA16IntCall(*this, Ops);
   case X86::BI__builtin_ia16_farcall:
