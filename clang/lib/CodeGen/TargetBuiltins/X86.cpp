@@ -986,6 +986,33 @@ static AllocaInst *getExactIA16SSRegsAlloca(CodeGenFunction &CGF,
   return AI;
 }
 
+// A register-frame parameter declared in the SS address space is also a
+// complete, aligned SS frame. Only accept the parameter itself: casts and
+// member expressions keep the conservative staging path unless the exact
+// alloca proof above applies.
+static bool isIA16SSRegsParameter(CodeGenFunction &CGF, const Expr *Argument,
+                                  Value *Pointer) {
+  if (!Argument)
+    return false;
+  const auto *Ref = dyn_cast<DeclRefExpr>(Argument->IgnoreParenImpCasts());
+  const auto *Param = Ref ? dyn_cast<ParmVarDecl>(Ref->getDecl()) : nullptr;
+  if (!Param || !Param->getType()->isPointerType())
+    return false;
+
+  QualType FrameType = Param->getType()->getPointeeType();
+  if (FrameType->isIncompleteType() ||
+      FrameType.getAddressSpace() != getLangASFromTargetAS(2) ||
+      !FrameType->isStructureOrClassType() ||
+      FrameType.isConstQualified() || FrameType.isVolatileQualified() ||
+      CGF.getContext().getTypeSizeInChars(FrameType).getQuantity() != 20 ||
+      CGF.getContext().getTypeAlignInChars(FrameType).getQuantity() < 2 ||
+      CGF.CGM.getDataLayout().getPointerSizeInBits(2) != 16)
+    return false;
+
+  const auto *PointerType = dyn_cast<llvm::PointerType>(Pointer->getType());
+  return PointerType && PointerType->getAddressSpace() == 2;
+}
+
 static bool isIA16GPR32Enabled(CodeGenFunction &CGF) {
   llvm::Attribute CPUAttr = CGF.CurFn->getFnAttribute("target-cpu");
   StringRef CPU = CPUAttr.isValid() ? CPUAttr.getValueAsString() : StringRef();
@@ -1294,19 +1321,22 @@ static Value *EmitIA16IntCall32(CodeGenFunction &CGF,
 // Lower register-frame firmware calls in one opaque operation so register
 // allocation never sees the transient firmware DS, ES, BP or stack contents.
 static Value *EmitIA16RegisterCall(CodeGenFunction &CGF, bool FarCall,
-                                   bool ChainCall, ArrayRef<Value *> Ops) {
+                                   bool ChainCall, ArrayRef<Value *> Ops,
+                                   const Expr *RegsArgument = nullptr) {
   auto &Builder = CGF.Builder;
   auto *Int16Ty = CGF.Int16Ty;
-  // A local intrchain state is already the exact SS image the assembly needs.
-  // Use it directly only with proven alloca provenance; every other pointer
-  // retains the independent staging image and its copy-in/copy-out behavior.
+  // An exact local alloca or an explicit SS-frame parameter is already the
+  // image the assembly needs. Other pointers keep independent staging so
+  // address-space casts and member expressions retain their existing rules.
   AllocaInst *LocalState =
       ChainCall && FarCall ? getExactIA16SSRegsAlloca(CGF, Ops[1]) : nullptr;
-  bool UseLocalState = LocalState != nullptr;
+  bool UseLocalState = LocalState != nullptr ||
+                       (ChainCall && FarCall &&
+                        isIA16SSRegsParameter(CGF, RegsArgument, Ops[1]));
   Value *Stack = nullptr;
   Value *TargetStack = nullptr;
   if (UseLocalState) {
-    Stack = LocalState;
+    Stack = LocalState ? static_cast<Value *>(LocalState) : Ops[1];
     RawAddress Target = CGF.CreateTempAllocaWithoutCast(
         llvm::ArrayType::get(Int16Ty, 2), CharUnits::fromQuantity(2),
         "ia16.target");
@@ -4208,7 +4238,7 @@ Value *CodeGenFunction::EmitX86BuiltinExpr(unsigned BuiltinID,
   case X86::BI__builtin_ia16_intrchain:
     return EmitIA16RegisterCall(
         *this, BuiltinID != X86::BI__builtin_ia16_intcall,
-        BuiltinID == X86::BI__builtin_ia16_intrchain, Ops);
+        BuiltinID == X86::BI__builtin_ia16_intrchain, Ops, E->getArg(1));
   case X86::BI__builtin_ia16_int:
     return Builder.CreateCall(
         CGM.getIntrinsic(Intrinsic::x86_int), {Ops[0]});

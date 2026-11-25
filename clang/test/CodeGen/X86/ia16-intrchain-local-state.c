@@ -7,6 +7,8 @@
 #include <ia16intrin.h>
 
 typedef __ia16_regs __attribute__((address_space(3))) *far_regs_ptr;
+typedef __ia16_regs __attribute__((address_space(2))) *ss_regs_t;
+typedef struct opaque_regs __attribute__((address_space(2))) *opaque_ss_regs_t;
 
 struct guarded_regs {
   __ia16_regs regs;
@@ -25,6 +27,16 @@ void local_exact(void) {
                       0x6666, 0x7777, 0x8888, 0x9999, 0x0202};
   ia16_intrchain(0xf0001234UL, &regs);
   observed = regs.ax;
+}
+
+// An AS2 parameter already names the caller's SS frame. Stage only the
+// separate far target address; do not copy the register image in and out.
+void ss_argument(ss_regs_t regs) {
+  ia16_intrchain(0xf0001234UL, regs);
+}
+
+void opaque_ss_argument(opaque_ss_regs_t regs) {
+  ia16_intrchain(0xf0001234UL, regs);
 }
 
 void near_far_near_direct(void) {
@@ -67,6 +79,25 @@ void unknown_state(__ia16_regs *regs) {
 // IR-SAME: pushw %ss:2(%bx)
 // IR-SAME: pushw %ss:0(%bx)
 // IR-SAME: {si},{bx},~{memory}
+
+// An explicit SS frame argument is also usable in place. Unknown/generic
+// pointers below keep their independent staging image.
+// IR-LABEL: define dso_local void @ss_argument(
+// IR: alloca [2 x i16], align 2, addrspace(2)
+// IR-NOT: alloca [12 x i16]
+// IR: ptrtoint ptr addrspace(2) {{.*}} to i16
+// IR: asm sideeffect
+// IR-SAME: {si},{bx},~{memory}
+// IR-NOT: load i16, ptr addrspace(2)
+// IR-NOT: store i16
+
+// A void-pointer builtin can receive an incomplete SS pointee. Without a
+// complete, aligned register-frame type, retain the bounded private image.
+// IR-LABEL: define dso_local void @opaque_ss_argument(
+// IR: alloca [12 x i16], align 2, addrspace(2)
+// IR: asm sideeffect
+// IR-SAME: pushw %ss:22(%si)
+// IR-SAME: {si},~{memory}
 
 // A pointer explicitly converted through the far address space is no longer
 // proven to identify the same SS object: the cast synthesizes DS:offset.
@@ -120,6 +151,14 @@ void unknown_state(__ia16_regs *regs) {
 
 // The direct path remains entirely 8086-compatible.
 // ASM-LABEL: local_exact:
+// ASM: pushw %ss:2(%bx)
+// ASM-NEXT: pushw %ss:{{(0)?}}(%bx)
+// ASM: movw $10, %cx
+// ASM-NEXT: rep
+// ASM-NOT: movl
+// ASM-NOT: pushl
+
+// ASM-LABEL: ss_argument:
 // ASM: pushw %ss:2(%bx)
 // ASM-NEXT: pushw %ss:{{(0)?}}(%bx)
 // ASM: movw $10, %cx
