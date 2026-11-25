@@ -66,7 +66,7 @@ void axbx_only(void) {
 // The far-frame fallback still snapshots all five inputs into its seven-word
 // private image before entering the opaque operation.
 // IR-LABEL: define dso_local void @full_frame(
-// IR: alloca [7 x i16], align 2, addrspace(2)
+// IR: alloca [5 x i16], align 2, addrspace(2)
 // IR: call addrspace(0) { i16, i16, i16, i16, i16, i16 } asm sideeffect
 // IR-SAME: "={ax},={bx},={cx},={dx},={di},={si},5,0,2,3,4,~{memory},~{dirflag},~{fpsr},~{flags}"
 // A no-output AX/BX-only call exposes the BIOS register effects to register
@@ -116,13 +116,19 @@ void axbx_only(void) {
 // ASM-NEXT: movw $0, %bp
 // ASM: int $22
 // ASM-NOT: rep movsw
-// Post-INT accesses stay SS-relative until caller segments are restored.
-// ASM: movw %ss:10(%bp), %ax
-// ASM-NEXT: leaw 12(%bp), %sp
+// Pop BP, DS, ES and FLAGS straight into their private SS slots. The returned
+// SI and AX survive the pops and the compiler's frame pointer is restored.
+// ASM: movw %ss:16(%bp), %si
+// ASM-NEXT: popw %ax
+// ASM-NEXT: popw %ss:(%si)
+// ASM-NEXT: popw %ss:2(%si)
+// ASM-NEXT: popw %ss:4(%si)
+// ASM-NEXT: popw %ss:6(%si)
+// ASM-NEXT: movw %ax, %si
+// ASM-NEXT: popw %ax
 // ASM-NEXT: popw %es
 // ASM-NEXT: popw %ds
-// ASM-NEXT: popw %si
-// ASM-NEXT: movw %ss:(%bp), %si
+// ASM-NEXT: popw %bp
 // ASM-NEXT: popw %bp
 // ASM: cld
 // ASM: retw
@@ -136,10 +142,10 @@ void axbx_only(void) {
 // ASM: movw %ss:{{.*}}(%bp), %si
 // ASM-NEXT: movw %ss:{{.*}}(%bp), %bp
 // ASM-NEXT: int $21
-// ASM: movw %ss:10(%bp), %ax
-// ASM-NEXT: leaw 12(%bp), %sp
+// ASM: popw %ss:6(%si)
+// ASM-NEXT: movw %ax, %si
+// ASM-NEXT: popw %ax
 // ASM-NEXT: popw %es
 // ASM-NEXT: popw %ds
-// ASM-NEXT: popw %si
-// ASM-NEXT: movw %ss:(%bp), %si
+// ASM-NEXT: popw %bp
 // ASM-NEXT: popw %bp

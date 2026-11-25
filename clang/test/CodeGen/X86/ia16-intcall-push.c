@@ -37,9 +37,9 @@ void pushed_far(unsigned short word, ia16_regs_t *regs) {
 // IR: int $$47
 // IR: pushfw
 // IR: movw %ss:18(%bp), %si
-// IR: leaw 14(%bp), %sp
+// IR: popw %ss:6(%si)
 
-// The ordinary call template is unaffected by the new API.
+// Ordinary calls allocate no payload slot.
 // IR-LABEL: define{{.*}} void @plain_ss(
 // IR: alloca [4 x i16], align 2, addrspace(2)
 // IR-NOT: pushw %ss:8(%si)
@@ -47,12 +47,14 @@ void pushed_far(unsigned short word, ia16_regs_t *regs) {
 // A non-SS register image gets a private SS staging word, used without relying
 // on the caller's DS or on PUSH immediate support.
 // IR-LABEL: define{{.*}} void @pushed_far(
-// IR: alloca [8 x i16], align 2, addrspace(2)
-// IR: pushw %ss:14(%si)
+// IR: alloca [6 x i16], align 2, addrspace(2)
+// IR: pushw %ss:10(%si)
 // IR: int $$47
 // IR: pushfw
-// IR: movw %ss:14(%bp), %si
-// IR: leaw 18(%bp), %sp
+// IR: movw %ss:18(%bp), %si
+// IR: popw %ss:8(%si)
+// IR: popw %es
+// IR: popw %ds
 
 // ASM-LABEL: pushed_ss:
 // ASM: pushw %ss:8(%si)
@@ -60,7 +62,14 @@ void pushed_far(unsigned short word, ia16_regs_t *regs) {
 // ASM: movw {{[^,]+}}, %bp
 // ASM-NEXT: int $47
 // ASM: pushfw
-// ASM: leaw 14(%bp), %sp
+// ASM: popw %ss:6(%si)
+// ASM-NEXT: movw %ax, %si
+// ASM-NEXT: popw %ax
+// ASM-NEXT: popw %bp
+// ASM-NEXT: popw %es
+// ASM-NEXT: popw %ds
+// ASM-NEXT: popw %bp
+// ASM-NEXT: popw %bp
 
 // Even a constant uses the same 8086 memory PUSH; PUSH immediate is not an
 // 8086 encoding.

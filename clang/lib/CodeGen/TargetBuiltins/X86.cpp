@@ -1482,8 +1482,9 @@ static Value *EmitIA16IntCall(CodeGenFunction &CGF, ArrayRef<Value *> Ops,
   const bool SSFrame =
       cast<llvm::PointerType>(Ops[RegisterArg]->getType())->getAddressSpace() ==
       2;
-  auto *FrameTy = llvm::ArrayType::get(
-      Int16Ty, SSFrame ? (PushWord ? 5 : 4) : (PushWord ? 8 : 7));
+  const unsigned FrameWords = SSFrame ? 4 : 5;
+  auto *FrameTy =
+      llvm::ArrayType::get(Int16Ty, FrameWords + (PushWord ? 1 : 0));
   RawAddress Frame = CGF.CreateTempAllocaWithoutCast(
       FrameTy, CharUnits::fromQuantity(2), "ia16.intcall");
   Value *Stack = Frame.getPointer();
@@ -1511,14 +1512,12 @@ static Value *EmitIA16IntCall(CodeGenFunction &CGF, ArrayRef<Value *> Ops,
     copyInputToSlot(/*BX=*/1, /*Slot=*/4);
   }
   if (PushWord)
-    Builder.CreateAlignedStore(Ops[1], slot(SSFrame ? 4 : 7),
-                               llvm::Align(2));
+    Builder.CreateAlignedStore(Ops[1], slot(FrameWords), llvm::Align(2));
 
   const unsigned Vector = cast<ConstantInt>(Ops[0])->getZExtValue();
-  std::string Asm;
+  std::string Asm = "pushw %bp\n\tpushw %si\n\tpushw %ds\n\tpushw %es\n\t";
   if (SSFrame) {
-    Asm =
-        "pushw %bp\n\tpushw %si\n\tpushw %ds\n\tpushw %es\n\t"
+    Asm +=
         // Preserve the tied AX input while loading segment inputs. Generic
         // spilled operands are SS-relative, and BP remains their base until
         // every generic input has been consumed.
@@ -1536,13 +1535,8 @@ static Value *EmitIA16IntCall(CodeGenFunction &CGF, ArrayRef<Value *> Ops,
         "movw $13, %bp\n\tint $$" +
         std::to_string(Vector) + "\n\t";
   } else {
-    Asm =
-        "pushw %bp\n\tpushw %si\n\t"
-        // The private record is SS-relative, so these saves remain valid when
-        // the source register image lives in a different data segment.
-        "movw %ds, %ss:10(%si)\n\tmovw %es, %ss:12(%si)\n\t";
     if (PushWord)
-      Asm += "pushw %ss:14(%si)\n\t";
+      Asm += "pushw %ss:10(%si)\n\t";
     Asm +=
         "movw %ss:0(%si), %bp\n\t"
         "movw %ss:4(%si), %ds\n\tmovw %ss:6(%si), %es\n\t"
@@ -1559,41 +1553,21 @@ static Value *EmitIA16IntCall(CodeGenFunction &CGF, ArrayRef<Value *> Ops,
          "pushw %bp\n\tpushw %si\n\tmovw %sp, %bp\n\t";
   // The returned snapshot holds SI, BP, DS, ES, FLAGS, and AX. When requested,
   // the pushed word follows it before the saved caller state and image address.
-  if (SSFrame)
-    Asm += PushWord ? "movw %ss:18(%bp), %si\n\t"
-                    : "movw %ss:16(%bp), %si\n\t";
-  else
-    Asm += PushWord ? "movw %ss:14(%bp), %si\n\t"
-                    : "movw %ss:12(%bp), %si\n\t";
-  Asm += "movw %ss:2(%bp), %ax\n\tmovw %ax, %ss:0(%si)\n\t";
+  Asm += PushWord ? "movw %ss:18(%bp), %si\n\t"
+                  : "movw %ss:16(%bp), %si\n\t";
+  // AX can hold returned SI while SI addresses the private result slots.
+  // Returned AX remains on the stack until all four stores are complete.
+  Asm += "popw %ax\n\tpopw %ss:0(%si)\n\t";
   if (SSFrame) {
-    Asm += "movw %ss:4(%bp), %ax\n\tmovw %ax, %ss:2(%si)\n\t"
-           "movw %ss:6(%bp), %ax\n\tmovw %ax, %ss:4(%si)\n\t"
-           "movw %ss:8(%bp), %ax\n\tmovw %ax, %ss:6(%si)\n\t";
+    Asm += "popw %ss:2(%si)\n\tpopw %ss:4(%si)\n\tpopw %ss:6(%si)\n\t";
   } else {
-    Asm += "movw %ss:4(%bp), %ax\n\tmovw %ax, %ss:4(%si)\n\t"
-           "movw %ss:6(%bp), %ax\n\tmovw %ax, %ss:6(%si)\n\t"
-           "movw %ss:8(%bp), %ax\n\tmovw %ax, %ss:8(%si)\n\t"
-           // The BIOS may replace DS and ES. Restore their caller values
-           // before leaving this one opaque asm operation.
-           "movw %ss:10(%si), %ax\n\tmovw %ax, %ds\n\t"
-           "movw %ss:12(%si), %ax\n\tmovw %ax, %es\n\t";
+    Asm += "popw %ss:4(%si)\n\tpopw %ss:6(%si)\n\tpopw %ss:8(%si)\n\t";
   }
-  if (SSFrame) {
-    // Restore caller segments from the saved stack words. The BIOS's DS/ES
-    // outputs have already been staged with SS-qualified accesses above.
-    Asm += "movw %ss:10(%bp), %ax\n\t"
-           "leaw " + std::to_string(PushWord ? 14 : 12) +
-           "(%bp), %sp\n\tpopw %es\n\tpopw %ds\n\t"
-           "popw %si\n\tmovw %ss:0(%bp), %si\n\t"
-           "popw %bp\n\tcld";
-  } else {
-    Asm += "movw %ss:10(%bp), %ax\n\t"
-           "movw %ss:0(%bp), %si\n\t"
-           "leaw " + std::to_string(PushWord ? 18 : 16) +
-           "(%bp), %sp\n\tmovw %ss:" +
-           std::to_string(PushWord ? 16 : 14) + "(%bp), %bp\n\tcld";
-  }
+  Asm += "movw %ax, %si\n\tpopw %ax\n\t";
+  if (PushWord)
+    Asm += "popw %bp\n\t";
+  // Discard the saved staging pointer before restoring the caller's BP.
+  Asm += "popw %es\n\tpopw %ds\n\tpopw %bp\n\tpopw %bp\n\tcld";
 
   SmallVector<llvm::Type *, 10> ParamTypes{Int16Ty, Int16Ty, Int16Ty,
                                            Int16Ty, Int16Ty};
