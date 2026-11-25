@@ -286,6 +286,18 @@ _Static_assert(__builtin_offsetof(ia16_context_t, flags) == 26,
 #define __ia16_intcall_ax(__vector, __ax) \
   __builtin_ia16_intcall_ax((__vector), (__ax))
 
+/* Compact interrupt call for services whose only defined input is AX and
+ * whose returned AX and FLAGS are both needed. The result is a 32-bit value
+ * with returned FLAGS in bits 31:16 and returned AX in bits 15:0. Other
+ * registers are unspecified to the handler and may be clobbered. Use this only
+ * when the service contract does not consume those inputs: zero fields in an
+ * ia16_regs_t passed to __ia16_intcall are still real register inputs. The
+ * compiler models the other GPR and memory effects; BP, DS, ES, and SS:SP are
+ * preserved. FLAGS is captured before DF is cleared for C. IF follows the
+ * BIOS's IRET flags. The target must preserve SS:SP and return with IRET. */
+#define __ia16_intcall_ax_flags(__vector, __ax) \
+  __builtin_ia16_intcall_ax_flags((__vector), (__ax))
+
 /* Published before a foreign-stack INT, so nested kernel entries can start
  * below the suspended compiler frame. This is output only, not a recovery
  * cookie; abandoning the invocation requires no compiler cleanup. */

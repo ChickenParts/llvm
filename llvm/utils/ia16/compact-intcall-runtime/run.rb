@@ -5,8 +5,16 @@ require 'shellwords'
 require 'json'
 abort 'usage: ruby run.rb TOOLCHAIN OUTPUT [--baseline]' unless (2..3).cover?(ARGV.size)
 compiler, out = ARGV.take(2).map { |p| File.expand_path(p) }
+linker = ENV.fetch('IA16_LINKER', "#{compiler}/bin/ld.lld")
+objcopy = ENV.fetch('IA16_OBJCOPY', "#{compiler}/bin/llvm-objcopy")
 root = File.expand_path(__dir__)
 boot = File.expand_path('../interrupt-runtime/boot.asm', __dir__)
+resource_dir, resource_status = Open3.capture2("#{compiler}/bin/clang", '-print-resource-dir')
+resource_dir = resource_dir.strip
+abort "missing Clang resource directory: #{resource_dir}" unless
+  resource_status.success? && File.directory?(resource_dir)
+headers = ENV['IA16_HEADERS']
+abort "missing IA16 headers directory: #{headers}" if headers && !File.directory?(headers)
 def command(*args)
   args.map { |arg| Shellwords.escape(arg.to_s).gsub('$', '$$') }.join(' ')
 end
@@ -22,10 +30,12 @@ abort "unsupported memory model in #{models.inspect}" unless
 arches.product(models, %w[O0 O2 Oz]).each do |arch, model, opt|
   lane = "#{out}/#{arch}-#{model}-#{opt}"
   FileUtils.mkdir_p(lane)
-  cc = ["#{compiler}/bin/clang", '--target=ia16-none-elf', "-march=#{arch == 'i386' ? 'i386' : '8086'}",
+  cc = ["#{compiler}/bin/clang", '-resource-dir', resource_dir,
+        '--target=ia16-none-elf', "-march=#{arch == 'i386' ? 'i386' : '8086'}",
         "-mmemory-model=#{model}", "-#{opt}", '-ffreestanding', '-fno-builtin',
         '-fno-stack-protector', '-fno-asynchronous-unwind-tables',
         '-fstack-usage', '-mllvm', '-verify-machineinstrs']
+  cc << "-I#{headers}" if headers
   cc << '-DWIDE_FUNCTION' if arch == 'function386'
   nasm_flags = []
   nasm_flags << '-DWIDE' unless arch == '8086'
@@ -41,15 +51,15 @@ arches.product(models, %w[O0 O2 Oz]).each do |arch, model, opt|
     rule boot
       command = #{command('nasm', '-f', 'bin', boot, '-o', 'boot.bin')}
     rule link
-      command = #{command("#{compiler}/bin/ld.lld", '-m', 'elf_ia16', '-T', "#{root}/runtime.ld", 'start.o', 'calls.o', '-o', 'runtime.elf')}
+      command = #{command(linker, '-m', 'elf_ia16', '-T', "#{root}/runtime.ld", 'start.o', 'calls.o', '-o', 'runtime.elf')}
     rule binary
-      command = #{command("#{compiler}/bin/llvm-objcopy", '-O', 'binary', 'runtime.elf', 'runtime.bin')}
+      command = #{command(objcopy, '-O', 'binary', 'runtime.elf', 'runtime.bin')}
     build calls.o: compile #{path(root + '/calls.c')} | #{path(compiler + '/bin/clang')}
     build calls.s: asmout #{path(root + '/calls.c')} | #{path(compiler + '/bin/clang')}
     build start.o: fixture #{path(root + '/start.asm')}
     build boot.bin: boot #{path(boot)}
-    build runtime.elf: link start.o calls.o | #{path(root + '/runtime.ld')} #{path(compiler + '/bin/ld.lld')}
-    build runtime.bin: binary runtime.elf
+    build runtime.elf: link start.o calls.o | #{path(root + '/runtime.ld')} #{path(linker)}
+    build runtime.bin: binary runtime.elf | #{path(objcopy)}
     default runtime.bin boot.bin calls.s
   NINJA
   log, status = Open3.capture2e('ninja', '-C', lane)
@@ -85,6 +95,6 @@ arches.product(models, %w[O0 O2 Oz]).each do |arch, model, opt|
   abort "FAIL #{arch}-#{model}-#{opt}: QEMU exit #{status.exitstatus}" unless status.exitstatus == 33
   rows << {arch: arch, model: model, opt: opt, exit: 33,
            payload_bytes: payload.bytesize}
-  puts "PASS #{arch}-#{model}-#{opt}: BIOS clobbers, foreign SS, IF=0/1, DF clear; #{arch == '8086' ? 'all five API cases' : 'compact upper-register preservation'}"
+  puts "PASS #{arch}-#{model}-#{opt}: BIOS clobbers, foreign SS, IF=0/1, DF clear; #{arch == '8086' ? 'all six API cases, both AX+FLAGS carry results' : 'compact upper-register preservation and AX+FLAGS results'}"
 end
 File.write("#{out}/results.json", JSON.pretty_generate(rows) + "\n")

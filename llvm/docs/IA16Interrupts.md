@@ -297,9 +297,9 @@ blocked so the save sequence remains valid for the function's target.
 The interrupt's IF state follows the value returned by the BIOS in its IRET
 frame. DF is cleared before returning to C. Returned FLAGS and BIOS output
 registers are not captured as C outputs. Keep using `__ia16_intcall(vector,
-regs)` whenever the BIOS consumes another register, or whenever returned
-registers or FLAGS are needed; that full-frame API keeps its input/output
-contract unchanged.
+regs)` whenever the BIOS consumes another register or returns another
+register. Use `__ia16_intcall_ax_flags` when AX and FLAGS are the only returned
+values needed.
 
 ### Compact AX-only calls
 
@@ -316,6 +316,35 @@ live C values, BP, DS, ES, and the stack. It clears DF on return and leaves
 IF as returned by the handler's IRET. The handler must preserve SS:SP and may
 modify memory. The 386 path preserves the upper halves of the general
 registers.
+
+### Compact AX-in, AX-and-FLAGS-out calls
+
+`__ia16_intcall_ax_flags(vector, ax)` takes a constant byte interrupt vector
+and a 16-bit AX input. It returns an `unsigned long` with the BIOS's returned
+FLAGS in bits 31:16 and AX in bits 15:0. This is useful for BIOS services such
+as INT 16h AH=01h, which return both AX and a status flag:
+
+```c
+unsigned long result = __ia16_intcall_ax_flags(0x16, 0x0100);
+unsigned short ax = result;
+unsigned short flags = result >> 16;
+if (flags & 1) {
+  /* CF was set by the BIOS. */
+}
+```
+
+The BIOS may consume AX; all other registers on entry are unspecified, even
+when the surrounding C code initialized them to zero. Use this form only when
+the service contract does not consume those other registers. A zero in an
+`ia16_regs_t` passed to `__ia16_intcall` remains a real register input; the
+compiler cannot infer a smaller BIOS contract from its numeric value or from
+whether C observes the returned field. The compiler models the compact call's
+other GPR and memory effects, and preserves live C values. BP, DS, ES, and
+SS:SP are preserved. Returned FLAGS are captured immediately after IRET,
+before DF is cleared for C; IF follows the value returned by the BIOS. The
+handler must preserve SS:SP and return with IRET. Memory effects are
+unrestricted. On 386-targeted functions, the upper halves of EAX and EDX are
+preserved while their low words carry the AX and FLAGS outputs.
 
 ### Full-width foreground INT calls
 

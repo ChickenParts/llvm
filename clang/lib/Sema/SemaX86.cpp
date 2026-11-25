@@ -758,6 +758,7 @@ bool SemaX86::CheckBuiltinFunctionCall(const TargetInfo &TI, unsigned BuiltinID,
        BuiltinID == X86::BI__builtin_ia16_intcall_on_stack ||
        BuiltinID == X86::BI__builtin_ia16_intcall_axbx ||
        BuiltinID == X86::BI__builtin_ia16_intcall_ax ||
+       BuiltinID == X86::BI__builtin_ia16_intcall_ax_flags ||
        BuiltinID == X86::BI__builtin_ia16_intcall32 ||
        BuiltinID == X86::BI__builtin_ia16_farcall ||
        BuiltinID == X86::BI__builtin_ia16_intrchain ||
@@ -893,6 +894,7 @@ bool SemaX86::CheckBuiltinFunctionCall(const TargetInfo &TI, unsigned BuiltinID,
   case X86::BI__builtin_ia16_intcall_on_stack:
   case X86::BI__builtin_ia16_intcall_axbx:
   case X86::BI__builtin_ia16_intcall_ax:
+  case X86::BI__builtin_ia16_intcall_ax_flags:
   case X86::BI__builtin_ia16_intcall32:
     i = 0;
     l = 0;
