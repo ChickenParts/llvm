@@ -133,9 +133,10 @@ define void @copy_stack_alloca_cast() minsize {
   ret void
 }
 
-define void @copy_small(ptr %dst, ptr %src) minsize {
-; CHECK-LABEL: copy_small:
-; CHECK-NOT: rep{{[; ]}}movsw
+define void @copy_four_words(ptr %dst, ptr %src) minsize {
+; CHECK-LABEL: copy_four_words:
+; CHECK: cld
+; CHECK: rep{{[; ]}}movsw
   call void @llvm.memcpy.p0.p0.i16(ptr align 2 %dst, ptr align 2 %src,
                                   i16 8, i1 false)
   ret void
@@ -143,9 +144,47 @@ define void @copy_small(ptr %dst, ptr %src) minsize {
 
 define void @copy_10_bytes(ptr %dst, ptr %src) minsize {
 ; CHECK-LABEL: copy_10_bytes:
-; CHECK-NOT: rep{{[; ]}}movsw
+; CHECK: cld
+; CHECK: rep{{[; ]}}movsw
   call void @llvm.memcpy.p0.p0.i16(ptr align 2 %dst, ptr align 2 %src,
                                   i16 10, i1 false)
+  ret void
+}
+
+define void @copy_nine_words(ptr %dst, ptr %src) minsize {
+; CHECK-LABEL: copy_nine_words:
+; CHECK: cld
+; CHECK: movw $9, %cx
+; CHECK: rep{{[; ]}}movsw
+  call void @llvm.memcpy.p0.p0.i16(ptr align 2 %dst, ptr align 2 %src,
+                                  i16 18, i1 false)
+  ret void
+}
+
+define void @copy_three_words(ptr %dst, ptr %src) minsize {
+; CHECK-LABEL: copy_three_words:
+; CHECK-NOT: rep{{[; ]}}movsw
+  call void @llvm.memcpy.p0.p0.i16(ptr align 2 %dst, ptr align 2 %src,
+                                  i16 6, i1 false)
+  ret void
+}
+
+define void @copy_four_words_stack(ptr addrspace(2) %dst,
+                                   ptr addrspace(2) %src) minsize {
+; CHECK-LABEL: copy_four_words_stack:
+; CHECK: movw %es, %ax
+; CHECK: movw %ds, %dx
+; CHECK: pushw %ss
+; CHECK: popw %es
+; CHECK: pushw %ss
+; CHECK: popw %ds
+; CHECK: cld
+; CHECK: rep{{[; ]}}movsw
+; CHECK: movw %dx, %ds
+; CHECK: movw %ax, %es
+  call void @llvm.memcpy.p2.p2.i16(ptr addrspace(2) align 2 %dst,
+                                   ptr addrspace(2) align 2 %src,
+                                   i16 8, i1 false)
   ret void
 }
 

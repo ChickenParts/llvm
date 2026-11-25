@@ -33,6 +33,9 @@ static cl::opt<bool>
     UseFSRMForMemcpy("x86-use-fsrm-for-memcpy", cl::Hidden, cl::init(false),
                      cl::desc("Use fast short rep mov in memcpy lowering"));
 
+static constexpr uint64_t IA16MinRepmovCopySize = 8;
+static constexpr uint64_t IA16MaxNearCopySize = 65535;
+
 X86SelectionDAGInfo::X86SelectionDAGInfo()
     : SelectionDAGGenTargetInfo(X86GenSDNodeInfo) {}
 
@@ -77,7 +80,9 @@ bool X86SelectionDAGInfo::shouldEmitTargetCodeForMemcpyBeforeGeneric(
   const ConstantSDNode *ConstantSize = dyn_cast<ConstantSDNode>(Size);
   return Subtarget.isIA16() && !isVolatile &&
          DAG.getMachineFunction().getFunction().hasMinSize() && ConstantSize &&
-         ConstantSize->getZExtValue() >= 20;
+         Size.getValueType() == MVT::i16 &&
+         ConstantSize->getZExtValue() >= IA16MinRepmovCopySize &&
+         ConstantSize->getZExtValue() <= IA16MaxNearCopySize;
 }
 
 void X86SelectionDAGInfo::verifyTargetNode(const SelectionDAG &DAG,
@@ -463,7 +468,8 @@ static SDValue emitIA16ConstantSizeRepmov(
     Align DstAlign, Align SrcAlign, bool isVolatile,
     MachinePointerInfo DstPtrInfo, MachinePointerInfo SrcPtrInfo) {
   if (!DAG.getMachineFunction().getFunction().hasMinSize() || isVolatile ||
-      Size < 20 || Dst.getValueType() != MVT::i16 ||
+      Size < IA16MinRepmovCopySize || Size > IA16MaxNearCopySize ||
+      Dst.getValueType() != MVT::i16 ||
       Src.getValueType() != MVT::i16 || SizeVT != MVT::i16)
     return SDValue();
 
