@@ -325,6 +325,18 @@ typedef struct ia16_suspended_stack {
       (__words),                                                             \
       (unsigned long)(void __attribute__((address_space(3))) *)(__regs),        \
       (unsigned long)(void __attribute__((address_space(3))) *)(__suspended))
+/* Register-frame INT returning only AX. The complete register image is read
+ * as input, while all other results remain local to the compiler trampoline.
+ * Stack switching, FLAGS handling, publication, and the suspended-frame
+ * contract match __ia16_intcall_on_stack. */
+#define __ia16_intcall_on_stack_ax(__vector, __segment, __sp, __image, __words, \
+                                   __regs, __suspended)                        \
+  __builtin_ia16_intcall_on_stack_ax(                                          \
+      (__vector), (__segment), (__sp),                                        \
+      (unsigned long)(const void __attribute__((address_space(3))) *)(__image), \
+      (__words),                                                             \
+      (unsigned long)(const void __attribute__((address_space(3))) *)(__regs),  \
+      (unsigned long)(void __attribute__((address_space(3))) *)(__suspended))
 /* 386+ form of the register-frame interrupt call. This is an ordinary C
  * operation, but its containing function must be targeted to 80386 or later.
  * All four 32-bit GPRs and the 16-bit SI/DI/BP/DS/ES fields are inputs and

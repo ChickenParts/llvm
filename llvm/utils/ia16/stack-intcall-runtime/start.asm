@@ -4,6 +4,7 @@ cpu 8086
 section .start
 global _start
 extern stack_int_main, stack_int_nested, stack_int_abandon, stack_int_fresh
+extern stack_int_ax_abandon, stack_int_ax_fresh
 extern suspended
 _start:
   cli
@@ -45,9 +46,9 @@ abandoned_resume:
   out 0xe9, al
   mov ax, ss
   cmp ax, 0x3000
-  jne .bad_ss
+  jne bad_full_ss
   cmp sp, 0xff18
-  jne .bad_sp
+  jne bad_full_sp
   cli
   mov ax, 0x2000
   mov ss, ax
@@ -61,12 +62,53 @@ abandoned_resume:
   call stack_int_fresh
   test ax, ax
   jnz fail
+  mov word [image+18], ax_abandoned_resume
+%ifdef FAR_CODE
+  push cs
+%endif
+  call stack_int_ax_abandon
+  mov ax, 14
+  jmp fail
+ax_abandoned_resume:
+  ; Repeat the hardretn receipt for the AX-only trampoline.
+  mov ax, ss
+  out 0xe9, al
+  mov al, ah
+  out 0xe9, al
+  mov ax, sp
+  out 0xe9, al
+  mov al, ah
+  out 0xe9, al
+  mov ax, ss
+  cmp ax, 0x3000
+  jne bad_ax_ss
+  cmp sp, 0xff18
+  jne bad_ax_sp
+  cli
+  mov ax, 0x2000
+  mov ss, ax
+  mov sp, 0xff00
+  mov ax, 0x1100
+  mov ds, ax
+  sti
+%ifdef FAR_CODE
+  push cs
+%endif
+  call stack_int_ax_fresh
+  test ax, ax
+  jnz fail
   mov al, 0x10
   jmp fail
-.bad_ss:
+bad_ax_ss:
+  mov ax, 15
+  jmp fail
+bad_ax_sp:
+  mov ax, 16
+  jmp fail
+bad_full_ss:
   mov ax, 12
   jmp fail
-.bad_sp:
+bad_full_sp:
   mov ax, 13
 fail:
   out 0xf4, al
@@ -119,6 +161,8 @@ handler:
   loop .image
   inc word [es:observed]
   cmp word [es:phase], 2
+  je .abandon
+  cmp word [es:phase], 3
   je .abandon
   cmp word [es:phase], 1
   jne .outputs

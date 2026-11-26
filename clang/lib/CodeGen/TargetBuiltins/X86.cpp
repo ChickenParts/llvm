@@ -1042,11 +1042,12 @@ static bool isIA16GPR32Enabled(CodeGenFunction &CGF) {
 // the handler replaces every GPR and both data segments. Abandoned calls need
 // no global-anchor cleanup.
 static Value *EmitIA16IntCallOnStack(CodeGenFunction &CGF,
-                                     ArrayRef<Value *> Ops) {
+                                     ArrayRef<Value *> Ops, bool AXOnly) {
   auto &B = CGF.Builder;
   auto *I16 = CGF.Int16Ty;
+  const unsigned FrameWords = AXOnly ? 25 : 30;
   auto Frame = CGF.CreateTempAlloca(
-      llvm::ArrayType::get(I16, 30), getLangASFromTargetAS(2),
+      llvm::ArrayType::get(I16, FrameWords), getLangASFromTargetAS(2),
       CharUnits::fromQuantity(2), "ia16.stack.int");
   Value *Stack = Frame.getPointer();
   auto slot = [&](unsigned I) { return B.CreateConstGEP1_32(I16, Stack, I); };
@@ -1068,11 +1069,13 @@ static Value *EmitIA16IntCallOnStack(CodeGenFunction &CGF,
   store(15, low(Ops[6]));
   store(16, high(Ops[6]));
 
-  // INT imm8; PUSHF; CLI; save all returned words; MOV AX,CS; MOV SS,AX;
-  // MOV SP,imm16; JMP FAR imm16:imm16. The three immediates are patched
-  // inside the same opaque operation that switches stacks.
-  const uint16_t Code[] = {
-      uint16_t(0x00cd | (cast<ConstantInt>(Ops[0])->getZExtValue() << 8)),
+  // Both stubs execute INT and switch to the private continuation. The full
+  // stub captures FLAGS and every register; the AX stub only captures AX.
+  // Their stack and far-jump immediates are patched in the opaque operation.
+  const uint16_t Int =
+      uint16_t(0x00cd | (cast<ConstantInt>(Ops[0])->getZExtValue() << 8));
+  const uint16_t FullCode[] = {
+      Int,
       0xfa9c,
       0x1e06,
       0x5755,
@@ -1085,8 +1088,16 @@ static Value *EmitIA16IntCallOnStack(CodeGenFunction &CGF,
       0x00ea,
       0,
       0x9000};
-  for (unsigned I = 0; I != 13; ++I)
+  const uint16_t AXCode[] = {Int, 0x50fa, 0xc88c, 0xd08e,
+                             0x00bc, 0xea00, 0, 0};
+  ArrayRef<uint16_t> Code = AXOnly ? ArrayRef<uint16_t>(AXCode)
+                                   : ArrayRef<uint16_t>(FullCode);
+  for (unsigned I = 0; I != Code.size(); ++I)
     store(17 + I, B.getInt16(Code[I]));
+
+  const unsigned StackOffsetPatch = AXOnly ? 43 : 52;
+  const unsigned ReturnOffsetPatch = AXOnly ? 46 : 55;
+  const unsigned ReturnSegmentPatch = AXOnly ? 48 : 57;
 
   bool GPR32 = isIA16GPR32Enabled(CGF);
   std::string Asm = "pushfw\n\tcli\n\t";
@@ -1096,10 +1107,13 @@ static Value *EmitIA16IntCallOnStack(CodeGenFunction &CGF,
                  "pushw %si\n\tpushw %di\n\tpushw %bp\n\t";
   Asm += "pushw %ds\n\tpushw %es\n\t"
          "movw %sp, %bx\n\t"
-         "movw %bx, %ss:52(%si)\n\t"
-         "movw $$1f, %ss:55(%si)\n\t"
+         "movw %bx, %ss:" + std::to_string(StackOffsetPatch) +
+         "(%si)\n\t"
+         "movw $$1f, %ss:" + std::to_string(ReturnOffsetPatch) +
+         "(%si)\n\t"
          "movw %cs, %ax\n\t"
-         "movw %ax, %ss:57(%si)\n\t"
+         "movw %ax, %ss:" + std::to_string(ReturnSegmentPatch) +
+         "(%si)\n\t"
          // Publish the safe floor before a nested kernel entry can run. This
          // output is optional and never participates in restoring the caller.
          "movw %ss:30(%si), %di\n\t"
@@ -1137,10 +1151,12 @@ static Value *EmitIA16IntCallOnStack(CodeGenFunction &CGF,
          std::to_string(GPR32 ? 12 : 8) +
          "(%bp), %di\n\t"
          "movw %ss:(%di), %ax\n\tmovw %ax, %ds\n\t"
-         "movw %ss:2(%di), %si\n\tsubw $$20, %si\n\t"
-         "addw $$10, %di\n\tpushw %ss\n\tpopw %es\n\t"
-         "movw $$10, %cx\n\tcld\n\trep movsw\n\t"
-         "popw %es\n\tpopw %ds\n\t";
+         "movw %ss:2(%di), %si\n\tsubw $$" +
+         std::to_string(AXOnly ? 2 : 20) +
+         ", %si\n\taddw $$10, %di\n\tpushw %ss\n\tpopw %es\n\t";
+  Asm += AXOnly ? "cld\n\tmovsw\n\t"
+                : "movw $$10, %cx\n\tcld\n\trep movsw\n\t";
+  Asm += "popw %es\n\tpopw %ds\n\t";
   Asm += GPR32 ? "popl %ebp\n\tpopl %edi\n\tpopl %esi\n\tpopl %edx\n\t"
                  "popl %ecx\n\tpopl %ebx\n\tpopl %eax\n\t"
                : "popw %bp\n\tpopw %di\n\tpopw %si\n\tpopw %dx\n\t"
@@ -1151,6 +1167,8 @@ static Value *EmitIA16IntCallOnStack(CodeGenFunction &CGF,
       FTy, Asm, "{si},~{memory},~{dirflag},~{fpsr},~{flags}", true);
   CallInst *Call = B.CreateCall(IA, {B.CreatePtrToInt(Stack, I16)});
   Call->setDoesNotThrow();
+  if (AXOnly)
+    return B.CreateAlignedLoad(I16, slot(5), llvm::Align(2));
   for (unsigned I = 0; I != 10; ++I)
     B.CreateAlignedStore(B.CreateAlignedLoad(I16, slot(5 + I), llvm::Align(2)),
                          B.CreateConstGEP1_32(I16, Regs, I), llvm::Align(2));
@@ -4359,7 +4377,9 @@ Value *CodeGenFunction::EmitX86BuiltinExpr(unsigned BuiltinID,
   case X86::BI__builtin_ia16_intrchain32:
     return EmitIA16RegisterCall32(*this, Ops);
   case X86::BI__builtin_ia16_intcall_on_stack:
-    return EmitIA16IntCallOnStack(*this, Ops);
+    return EmitIA16IntCallOnStack(*this, Ops, false);
+  case X86::BI__builtin_ia16_intcall_on_stack_ax:
+    return EmitIA16IntCallOnStack(*this, Ops, true);
   case X86::BI__builtin_ia16_intcall_axbx:
     return EmitIA16IntCallAXBX(*this, Ops);
   case X86::BI__builtin_ia16_intcall_ax:

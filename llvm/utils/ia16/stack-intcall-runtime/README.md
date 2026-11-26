@@ -16,11 +16,12 @@ must preserve its full live register state rather than leaking those values.
 Set `IA16_FRAME_POINTER=1` to additionally qualify a live compiler frame pointer.
 
 The fixture uses CS=1000, DS=1100 and kernel SS=2000, with foreign stacks in
-segments 3000 and 4000. It covers pre-INT SP=0, a recursive call through the same
-intrinsic site using the published safe stack floor, and a handler unwinding
-the native frame plus nine caller-register words before IRET to the original
-caller. A fresh invocation follows that abandonment. A four-byte debug-port
-receipt independently records SS:SP at the hardretn continuation.
+segments 3000 and 4000. It covers both full-register and AX-only return forms,
+pre-INT SP=0, recursive calls through the same intrinsic site using the
+published safe stack floor, and a handler unwinding the native frame plus nine
+caller-register words before IRET to the original caller. Both abandonment
+paths are followed by a fresh invocation. Four-byte debug-port receipts
+independently record SS:SP at each hardretn continuation.
 
 QEMU runs headless on a 486 CPU and exits through the debug-exit device; 33 is
 success. `IA16_CPU=8086` qualifies the compiler's selected ISA floor but is not

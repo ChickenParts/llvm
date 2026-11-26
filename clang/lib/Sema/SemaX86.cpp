@@ -756,6 +756,7 @@ bool SemaX86::CheckBuiltinFunctionCall(const TargetInfo &TI, unsigned BuiltinID,
   if ((BuiltinID == X86::BI__builtin_ia16_intcall ||
        BuiltinID == X86::BI__builtin_ia16_intcall_push ||
        BuiltinID == X86::BI__builtin_ia16_intcall_on_stack ||
+       BuiltinID == X86::BI__builtin_ia16_intcall_on_stack_ax ||
        BuiltinID == X86::BI__builtin_ia16_intcall_axbx ||
        BuiltinID == X86::BI__builtin_ia16_intcall_ax ||
        BuiltinID == X86::BI__builtin_ia16_intcall_ax_flags ||
@@ -778,7 +779,8 @@ bool SemaX86::CheckBuiltinFunctionCall(const TargetInfo &TI, unsigned BuiltinID,
                   diag::err_ia16_intrchain32_context);
   }
 
-  if (BuiltinID == X86::BI__builtin_ia16_intcall_on_stack &&
+  if ((BuiltinID == X86::BI__builtin_ia16_intcall_on_stack ||
+       BuiltinID == X86::BI__builtin_ia16_intcall_on_stack_ax) &&
       TheCall->getArg(4)->getIntegerConstantExpr(getASTContext())) {
     // A 24-byte bootstrap and the caller's words must fit disjointly in
     // the 64KB stack-offset ring. Dynamic lengths have the same contract.
@@ -902,6 +904,7 @@ bool SemaX86::CheckBuiltinFunctionCall(const TargetInfo &TI, unsigned BuiltinID,
   case X86::BI__builtin_ia16_intcall:
   case X86::BI__builtin_ia16_intcall_push:
   case X86::BI__builtin_ia16_intcall_on_stack:
+  case X86::BI__builtin_ia16_intcall_on_stack_ax:
   case X86::BI__builtin_ia16_intcall_axbx:
   case X86::BI__builtin_ia16_intcall_ax:
   case X86::BI__builtin_ia16_intcall_ax_flags:
