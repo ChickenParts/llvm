@@ -86,7 +86,7 @@ private:
   bool createOutputSections();
   bool layout();
   bool placeChunks(ArrayRef<Chunk *> chunks, OutputSection &section,
-                   uint64_t base, uint64_t &end);
+                   uint64_t base, uint64_t &end, uint64_t alignment = 0);
   void setScriptSymbol(StringRef name, uint64_t value);
   void writeFile();
 
@@ -189,6 +189,10 @@ bool Go32Writer::collectChunks() {
 }
 
 bool Go32Writer::createOutputSections() {
+  if (debugChunks.size() > UINT16_MAX - 3) {
+    Err(ctx) << "too many GO32 output sections";
+    return false;
+  }
   ctx.outputSections.clear();
   auto create = [&](StringRef name, uint32_t characteristics) {
     auto section = std::make_unique<OutputSection>(name, characteristics);
@@ -237,13 +241,17 @@ bool Go32Writer::createOutputSections() {
 }
 
 bool Go32Writer::placeChunks(ArrayRef<Chunk *> chunks, OutputSection &section,
-                             uint64_t base, uint64_t &end) {
-  uint64_t offset = 0;
+                             uint64_t base, uint64_t &end, uint64_t alignment) {
+  uint64_t offset = end - base;
+  if (end > UINT32_MAX) {
+    Err(ctx) << "GO32 output section is larger than 4 GB: " << section.name;
+    return false;
+  }
   for (Chunk *chunk : chunks) {
-    offset = alignTo(offset, chunk->getAlignment());
+    offset = alignTo(offset, alignment ? alignment : chunk->getAlignment());
     if (base + offset > UINT32_MAX ||
         chunk->getSize() > UINT32_MAX - (base + offset)) {
-      Err(ctx) << "GO32 output section is larger than 4 GiB: " << section.name;
+      Err(ctx) << "GO32 output section is larger than 4 GB: " << section.name;
       return false;
     }
     chunk->setRVA(base + offset);
@@ -285,7 +293,7 @@ bool Go32Writer::layout() {
   const uint64_t headerSize = sizeof(coff_file_header) + 28 +
                               sizeof(coff_section) * ctx.outputSections.size();
   textAddress = coffOffset + go32ImageBase + headerSize;
-  uint64_t textEnd;
+  uint64_t textEnd = textAddress;
   if (!placeChunks(textChunks, *textSection, textAddress, textEnd))
     return false;
 
@@ -293,62 +301,81 @@ bool Go32Writer::layout() {
   setScriptSymbol("etext", cursor);
   setScriptSymbol("_etext", cursor);
   dataAddress = alignTo(cursor, go32Alignment);
+  if (dataAddress > UINT32_MAX) {
+    Err(ctx) << "GO32 output section is larger than 4 GB: .text";
+    return false;
+  }
   textFileSize = dataAddress - textAddress;
 
-  uint64_t dataOffset = 0;
-  auto place = [&](ArrayRef<Chunk *> chunks) {
-    for (Chunk *chunk : chunks) {
-      dataOffset = alignTo(dataOffset, chunk->getAlignment());
-      chunk->setRVA(dataAddress + dataOffset);
-      dataOffset += chunk->getSize();
-    }
+  uint64_t dataEnd = dataAddress;
+  auto place = [&](ArrayRef<Chunk *> chunks, uint64_t alignment = 0) {
+    return placeChunks(chunks, *dataSection, dataAddress, dataEnd, alignment);
   };
-  setScriptSymbol("djgpp_first_ctor", dataAddress + dataOffset);
-  place(ctorChunks);
-  setScriptSymbol("djgpp_last_ctor", dataAddress + dataOffset);
-  setScriptSymbol("djgpp_first_dtor", dataAddress + dataOffset);
-  place(dtorChunks);
-  setScriptSymbol("djgpp_last_dtor", dataAddress + dataOffset);
-  setScriptSymbol("__environ", dataAddress + dataOffset);
-  setScriptSymbol("_environ", dataAddress + dataOffset);
-  dataOffset += sizeof(uint32_t); // The linker script emits LONG(0).
-  place(dataChunks);
-  place(bssInDataChunks);
-  place(gccExceptionChunks);
-  dataOffset = alignTo(dataOffset, 4);
-  setScriptSymbol("___EH_FRAME_BEGIN__", dataAddress + dataOffset);
+  auto reserveData = [&](uint64_t size) {
+    if (dataEnd > UINT32_MAX || size > UINT32_MAX - dataEnd) {
+      Err(ctx) << "GO32 output section is larger than 4 GB: .data";
+      return false;
+    }
+    dataEnd += size;
+    return true;
+  };
+  setScriptSymbol("djgpp_first_ctor", dataEnd);
+  if (!place(ctorChunks))
+    return false;
+  setScriptSymbol("djgpp_last_ctor", dataEnd);
+  setScriptSymbol("djgpp_first_dtor", dataEnd);
+  if (!place(dtorChunks))
+    return false;
+  setScriptSymbol("djgpp_last_dtor", dataEnd);
+  setScriptSymbol("__environ", dataEnd);
+  setScriptSymbol("_environ", dataEnd);
+  if (!reserveData(sizeof(uint32_t)) || !place(dataChunks) ||
+      !place(bssInDataChunks) || !place(gccExceptionChunks))
+    return false;
+  uint64_t alignedDataEnd = dataAddress + alignTo(dataEnd - dataAddress, 4);
+  if (!reserveData(alignedDataEnd - dataEnd))
+    return false;
+  setScriptSymbol("___EH_FRAME_BEGIN__", dataEnd);
   // GO32 registers .eh_frame as one contiguous stream. libgcc treats a zero
   // initial length as the end of that stream, so padding from an input
   // section's larger COFF alignment would hide every following frame record.
   // Match the i386go32 script's word-aligned concatenation.
-  for (Chunk *chunk : ehFrameChunks) {
-    dataOffset = alignTo(dataOffset, 4);
-    chunk->setRVA(dataAddress + dataOffset);
-    dataOffset += chunk->getSize();
-  }
-  setScriptSymbol("___EH_FRAME_END__", dataAddress + dataOffset);
-  dataOffset += sizeof(uint32_t); // The linker script emits a second LONG(0).
-  place(linkOnceDataChunks);
-  setScriptSymbol("edata", dataAddress + dataOffset);
-  setScriptSymbol("_edata", dataAddress + dataOffset);
-  uint64_t dataEnd = dataAddress + dataOffset;
+  if (!place(ehFrameChunks, 4))
+    return false;
+  setScriptSymbol("___EH_FRAME_END__", dataEnd);
+  if (!reserveData(sizeof(uint32_t)) || !place(linkOnceDataChunks))
+    return false;
+  setScriptSymbol("edata", dataEnd);
+  setScriptSymbol("_edata", dataEnd);
   bssAddress =
       std::max(dataAddress + go32Alignment, alignTo(dataEnd, go32Alignment));
+  if (bssAddress > UINT32_MAX) {
+    Err(ctx) << "GO32 output section is larger than 4 GB: .data";
+    return false;
+  }
   dataFileSize = bssAddress - dataAddress;
 
-  uint64_t bssEnd;
+  uint64_t bssEnd = bssAddress;
   if (!placeChunks(bssChunks, *bssSection, bssAddress, bssEnd))
     return false;
   setScriptSymbol("end", bssEnd);
   setScriptSymbol("_end", bssEnd);
   bssSize = alignTo(bssEnd - bssAddress, go32Alignment);
+  if (bssSize > UINT32_MAX - bssAddress) {
+    Err(ctx) << "GO32 output section is larger than 4 GB: .bss";
+    return false;
+  }
 
   for (OutputSection *debug : ArrayRef(ctx.outputSections).drop_front(3)) {
-    uint64_t debugEnd;
+    uint64_t debugEnd = 0;
     if (!placeChunks(debug->chunks, *debug, 0, debugEnd))
       return false;
     debug->header.VirtualAddress = 0;
     debug->header.VirtualSize = 0;
+    if (bssAddress + debugFileEnd + debugEnd > UINT32_MAX) {
+      Err(ctx) << "GO32 output file is larger than 4 GB";
+      return false;
+    }
     debug->header.PointerToRawData = bssAddress - coffOffset + debugFileEnd;
     debug->header.SizeOfRawData = debugEnd;
     debugFileEnd += debugEnd;
@@ -372,7 +399,8 @@ bool Go32Writer::layout() {
 
 void Go32Writer::writeFile() {
   uint64_t fileSize = bssAddress + debugFileEnd;
-  if (coffOffset > fileSize || fileSize > std::numeric_limits<size_t>::max()) {
+  if (coffOffset > fileSize || fileSize > UINT32_MAX ||
+      fileSize > std::numeric_limits<size_t>::max()) {
     Err(ctx) << "GO32 output is too large";
     return;
   }
