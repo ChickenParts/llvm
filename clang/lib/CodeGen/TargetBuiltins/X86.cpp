@@ -12,6 +12,7 @@
 
 #include "CGBuiltin.h"
 #include "clang/Basic/TargetBuiltins.h"
+#include "llvm/Analysis/ValueTracking.h"
 #include "llvm/IR/InlineAsm.h"
 #include "llvm/IR/Instructions.h"
 #include "llvm/IR/IntrinsicsX86.h"
@@ -1372,13 +1373,13 @@ static Value *EmitIA16IntCall32(CodeGenFunction &CGF,
 static Value *EmitIA16RegisterCall(CodeGenFunction &CGF, bool FarCall,
                                    bool ChainCall, ArrayRef<Value *> Ops,
                                    const Expr *RegsArgument = nullptr,
-                                   bool PushWord = false) {
+                                   bool PushWord = false,
+                                   bool DirectState = false) {
   auto &Builder = CGF.Builder;
   auto *Int16Ty = CGF.Int16Ty;
   const unsigned RegisterArg = PushWord ? 2 : 1;
-  // An exact local alloca or an explicit SS-frame parameter is already the
-  // image the assembly needs. Other pointers keep independent staging so
-  // address-space casts and member expressions retain their existing rules.
+  // DirectState lets an ordinary -Oz INT call use a nonlocal SS image in
+  // place. Other calls retain their existing local-state or staging rules.
   AllocaInst *LocalState =
       ChainCall && FarCall ? getExactIA16SSRegsAlloca(CGF, Ops[1]) : nullptr;
   bool UseLocalState = LocalState != nullptr ||
@@ -1386,7 +1387,11 @@ static Value *EmitIA16RegisterCall(CodeGenFunction &CGF, bool FarCall,
                         isIA16SSRegsParameter(CGF, RegsArgument, Ops[1]));
   Value *Stack = nullptr;
   Value *TargetStack = nullptr;
-  if (UseLocalState) {
+  if (DirectState) {
+    assert(!FarCall && !ChainCall && !UseLocalState &&
+           "direct register images are only used for ordinary intcalls");
+    Stack = Ops[RegisterArg];
+  } else if (UseLocalState) {
     Stack = LocalState ? static_cast<Value *>(LocalState) : Ops[1];
     RawAddress Target = CGF.CreateTempAllocaWithoutCast(
         llvm::ArrayType::get(Int16Ty, 2), CharUnits::fromQuantity(2),
@@ -1435,7 +1440,7 @@ static Value *EmitIA16RegisterCall(CodeGenFunction &CGF, bool FarCall,
       "pushw %ax\n\tpushw %bx\n\tpushw %cx\n\tpushw %dx\n\t"
       "pushw %di\n\tpushw %bp\n\tpushw %ds\n\tpushw %es\n\tpushw %si\n\t";
   if (PushWord)
-    Asm += "pushw %ss:20(%si)\n\t";
+    Asm += DirectState ? "pushw %ax\n\t" : "pushw %ss:20(%si)\n\t";
   if (ChainCall) {
     // Keep the C caller's FLAGS separately from the emulated interrupt frame.
     // The BIOS receives the supplied FLAGS with IF/TF clear, as at INT entry.
@@ -1488,6 +1493,11 @@ static Value *EmitIA16RegisterCall(CodeGenFunction &CGF, bool FarCall,
   SmallVector<llvm::Type *, 2> ParamTypes{Int16Ty};
   SmallVector<Value *, 2> CallArgs{Builder.CreatePtrToInt(Stack, Int16Ty)};
   std::string Constraints = "{si},";
+  if (DirectState && PushWord) {
+    ParamTypes.push_back(Int16Ty);
+    CallArgs.push_back(Ops[1]);
+    Constraints += "{ax},";
+  }
   if (UseLocalState) {
     ParamTypes.push_back(Int16Ty);
     CallArgs.push_back(Builder.CreatePtrToInt(TargetStack, Int16Ty));
@@ -1498,7 +1508,7 @@ static Value *EmitIA16RegisterCall(CodeGenFunction &CGF, bool FarCall,
   auto *IA = llvm::InlineAsm::get(FTy, Asm, Constraints,
                                   /*hasSideEffects=*/true);
   Value *Call = Builder.CreateCall(IA, CallArgs);
-  if (!UseLocalState) {
+  if (!UseLocalState && !DirectState) {
     for (unsigned I = 0; I != 10; ++I) {
       Value *Src = Builder.CreateConstGEP1_32(Int16Ty, Stack, I);
       Value *Dst = Builder.CreateConstGEP1_32(Int16Ty, Ops[RegisterArg], I);
@@ -1512,10 +1522,10 @@ static Value *EmitIA16RegisterCall(CodeGenFunction &CGF, bool FarCall,
 
 // An ordinary INT call has a register-frame ABI, but keeping that frame as an
 // opaque memory image prevents the optimizer from dropping dead output fields.
-// Keep AX/BX/CX/DX/DI/SI as SSA outputs. Same-segment inputs stay scalar so
-// constant values can fold; other address spaces use a private SS input image.
-// BP, DS, ES, and returned FLAGS use SS staging; BP must be restored before
-// generated C code accesses its frame.
+// Nonlocal SS images use the register-image path at -Oz. Local frames retain
+// scalar outputs so constants and dead fields can still fold; other address
+// spaces use a private SS input image. The scalar path stages BP, DS, ES, and
+// returned FLAGS in SS, then restores BP before generated C accesses its frame.
 static Value *EmitIA16IntCall(CodeGenFunction &CGF, ArrayRef<Value *> Ops,
                               bool PushWord = false) {
   // The legacy lowering uses word pushes and preserves the existing behavior
@@ -1525,9 +1535,22 @@ static Value *EmitIA16IntCall(CodeGenFunction &CGF, ArrayRef<Value *> Ops,
     return EmitIA16RegisterCall(CGF, /*FarCall=*/false, /*ChainCall=*/false,
                                 Ops, /*RegsArgument=*/nullptr, PushWord);
 
+  const unsigned RegisterArg = PushWord ? 2 : 1;
+  const auto *PointerTy = cast<llvm::PointerType>(Ops[RegisterArg]->getType());
+  // The builtin's final pointer address space describes the image segment.
+  // Keep local allocas in scalar form so LLVM can fold their field accesses.
+  bool DirectSSImage =
+      CGF.CGM.getCodeGenOpts().OptimizeSize == 2 &&
+      PointerTy->getAddressSpace() == 2 &&
+      CGF.CGM.getDataLayout().getPointerSizeInBits(2) == 16 &&
+      !isa<AllocaInst>(getUnderlyingObject(Ops[RegisterArg]));
+  if (DirectSSImage)
+    return EmitIA16RegisterCall(CGF, /*FarCall=*/false, /*ChainCall=*/false,
+                                Ops, /*RegsArgument=*/nullptr, PushWord,
+                                /*DirectState=*/true);
+
   auto &Builder = CGF.Builder;
   auto *Int16Ty = CGF.Int16Ty;
-  const unsigned RegisterArg = PushWord ? 2 : 1;
   const bool SSFrame =
       cast<llvm::PointerType>(Ops[RegisterArg]->getType())->getAddressSpace() ==
       2;
