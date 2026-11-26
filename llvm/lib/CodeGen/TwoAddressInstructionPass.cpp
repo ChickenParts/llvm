@@ -1695,7 +1695,15 @@ void TwoAddressInstructionImpl::processTiedPairs(MachineInstr *MI,
       RemovedKillFlag = true;
     }
 
-    // Make sure regA is a legal regclass for the SrcIdx operand.
+    // Make sure regA is a legal regclass for the SrcIdx operand. The source
+    // virtual register's class can be narrower than the instruction's operand
+    // constraint because of its other uses. Propagating that narrower class
+    // would unnecessarily restrict the independent copy created above.
+    if (!SubRegB) {
+      if (const TargetRegisterClass *OperandRC =
+              MI->getRegClassConstraint(SrcIdx, TII, TRI))
+        RC = OperandRC;
+    }
     if (RegA.isVirtual() && RegB.isVirtual())
       MRI->constrainRegClass(RegA, RC);
     MO.setReg(RegA);
