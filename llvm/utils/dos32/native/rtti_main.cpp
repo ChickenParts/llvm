@@ -11,6 +11,10 @@ int main() {
   if (typeid(prefix) != typeid(Derived) || typeid(suffix) != typeid(Derived))
     return 1;
 
+  Derived *whole = dynamic_cast<Derived *>(&suffix);
+  if (whole == nullptr || static_cast<Prefix *>(whole) != &prefix)
+    return 3;
+
   if (dynamic_cast<Suffix *>(&prefix) != &suffix ||
       dynamic_cast<Prefix *>(&suffix) != &prefix)
     return 2;

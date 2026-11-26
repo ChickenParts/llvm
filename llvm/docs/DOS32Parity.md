@@ -140,9 +140,10 @@ retains the static unwind tables and exception data.
 ## Native C++ RTTI guest checkpoint
 
 The checked-in `rtti_main.cpp` and `rtti_objects.cpp` fixture exercises
-polymorphic `typeid`, cross-casts between unrelated bases in both directions,
-a failed pointer cast, and a failed reference cast caught as
-`std::bad_cast`. Compile and link it with the native `clang++` driver and LLD;
+polymorphic `typeid`, a downcast from the non-primary `Suffix` base,
+cross-casts between unrelated bases in both directions, a failed pointer cast,
+and a failed reference cast caught as `std::bad_cast`. Compile and link it with
+the native `clang++` driver and LLD;
 the driver selects the LLVM libc++, libc++abi, libunwind, DOS32 libc, and
 compiler-rt archives. The fixture runs on the pinned MS-DOS 6.22 boot image
 with CWSDPMI r5 at 486/128 MB, returns status 37, and writes exactly
@@ -164,13 +165,12 @@ ChickenDOS guest harness, then records tool, archive, fixture, image, and
 result hashes in `rtti-acceptance.json`. The pinned guest harness hash is
 `2abcd38d3af03c0f7c5e4d04376b355ed9755a6cf50a96c41cc5d7e14bd647e6`.
 
-The secondary-base downcast from `Suffix *` to `Derived *` remains an
-unqualified compiler case. Compiling `rtti_secondary_downcast.cpp` currently
-asserts in `ItaniumCXXABI::emitExactDynamicCast`: the negative base adjustment
-is passed to the unsigned `ConstantInt::get` overload, which trips the
-`APInt::isUIntN` assertion. This occurs during Clang IR generation, before
-linking or guest execution. The passing cross-cast and `bad_cast` cases do not
-cover that downcast adjustment.
+The secondary-base downcast regression is covered by
+`clang/test/CodeGenCXX/dynamic-cast-exact-negative-offset.cpp`, which checks
+the signed `i32 -4` adjustment on i386 and `i64 -8` on x86_64. The emitter now
+constructs the negative `ptrdiff_t` constant with `ConstantInt::getSigned`.
+This fixes the previous `APInt::isUIntN` assertion during IR generation.
+`rtti_secondary_downcast.cpp` remains a small standalone compiler probe.
 
 Reproduce with the assertions-enabled Clang used for the guest fixture:
 
