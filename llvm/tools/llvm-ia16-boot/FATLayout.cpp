@@ -167,7 +167,8 @@ json::Object fieldReport(uint64_t Value, StringRef Source) {
 }
 
 json::Object fieldReport(StringRef Value, StringRef Source) {
-  return json::Object{{"value", Value}, {"source", Source}};
+  // The JSON report outlives the parsed fields that own the text.
+  return json::Object{{"value", Value.str()}, {"source", Source}};
 }
 
 uint16_t read16(ArrayRef<uint8_t> Bytes, size_t Offset) {

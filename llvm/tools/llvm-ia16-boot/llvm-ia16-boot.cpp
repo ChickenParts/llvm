@@ -279,7 +279,7 @@ int main(int Argc, char **Argv) {
     return 1;
   }
   std::string Exe =
-      sys::fs::getMainExecutable(Argv[0], reinterpret_cast<void *>(&main));
+      sys::fs::getMainExecutable(Argv[0], reinterpret_cast<void *>(&sibling));
   if (Clang.empty())
     Clang = sibling(Exe, "clang");
   if (LLD.empty())
