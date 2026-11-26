@@ -197,6 +197,16 @@ if (TARGET llvm-mt)
   list(APPEND LLVM_TEST_DEPENDS llvm-mt)
 endif ()
 
+if (TARGET llvm-ia16-boot)
+  list(APPEND LLVM_TEST_DEPENDS llvm-ia16-boot)
+  if (TARGET clang)
+    list(APPEND LLVM_TEST_DEPENDS clang)
+  endif()
+  if (TARGET lld)
+    list(APPEND LLVM_TEST_DEPENDS lld)
+  endif()
+endif()
+
 # Only built when the AMDGPU target is enabled.
 if (TARGET llvm-calc-occupancy)
   list(APPEND LLVM_TEST_DEPENDS llvm-calc-occupancy)

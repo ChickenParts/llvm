@@ -1,0 +1,10 @@
+# REQUIRES: x86-registered-target, clang, ld.lld, llvm-ia16-boot, ruby
+# RUN: llvm-ia16-boot fat-vbr --clang %clang --lld ld.lld --layout %S/../../../tools/llvm-ia16-boot/examples/fat12.json %S/Inputs/boot.c -o %t.fresh
+# RUN: ruby %S/Inputs/check-fat.rb fresh %t.fresh
+# RUN: ruby %S/Inputs/check-fat.rb volume %t.fresh %t.volume
+# RUN: llvm-ia16-boot fat-vbr --clang %clang --lld ld.lld --layout %S/Inputs/fat12-import.json --from %t.volume %S/Inputs/boot.c -o %t.imported
+# RUN: ruby %S/Inputs/check-fat.rb imported %t.imported %t.fresh
+# RUN: not llvm-ia16-boot fat-vbr --layout %S/Inputs/fat-invalid.json %S/Inputs/boot.c -o %t.invalid 2>&1 | FileCheck %s --check-prefix=INVALID
+# RUN: not llvm-ia16-boot fat-vbr --layout %S/Inputs/fat-mismatch.json --from %t.volume %S/Inputs/boot.c -o %t.mismatch 2>&1 | FileCheck %s --check-prefix=MISMATCH
+# INVALID: bytes_per_sector
+# MISMATCH: contradicts imported volume

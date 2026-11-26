@@ -77,4 +77,54 @@ ia16_add_boot_sector(mbr SOURCE "${CMAKE_CURRENT_SOURCE_DIR}/boot.c"
 
 Build the `mbr` Ninja target. The report is a declared byproduct. Set `TOOL`
 in the call to select an explicit SDK command. CMake can locate the module
-through the installed LLVM CMake package directory.
+through the installed LLVM CMake package directory. Add a `DEPENDS` list for
+headers or other inputs read by the C source; Ninja then rebuilds the sector
+when those inputs change.
+
+## FAT volume boot records
+
+`fat-vbr` builds a standalone 512-byte FAT12, FAT16 or FAT32 volume boot
+record. It reserves the BPB and extended BPB and generates the entry jump and
+signature; C code begins at byte 62 for FAT12/16 and byte 90 for FAT32.
+
+```sh
+llvm-ia16-boot fat-vbr --layout vbr.json --from volume.img boot.c -o vbr.bin
+```
+
+`--from` names a complete, formatted volume image beginning at its boot
+sector, not a partitioned disk image. The command imports the first sector's
+BPB and checks it against the volume's byte length. The input volume is never
+modified. A minimal import layout is `{"format":"fat16"}`; select `fat12`
+or `fat32` for the corresponding filesystem. The report beside `vbr.bin`
+identifies imported, JSON-supplied and generated fields. Numeric overrides
+must agree with the imported volume. The OEM name, volume label and serial
+may be supplied explicitly; the caller is responsible for consistency with
+other filesystem metadata when changing descriptive fields. The SDK installs
+MBR and complete standalone FAT layout examples in
+`share/llvm/ia16-boot/examples`. Their geometry is illustrative; when
+importing an existing volume, use a matching layout or a minimal format-only
+JSON object.
+
+A standalone JSON layout supplies `format` and a `bpb` object containing
+`bytes_per_sector`, `sectors_per_cluster`, `reserved_sector_count`,
+`fat_count`, `root_entry_count`, `total_sector_count`, `media_descriptor`,
+`sectors_per_fat`, `sectors_per_track`, `head_count`, and
+`hidden_sector_count`. FAT32 also accepts `flags`, `version`, `root_cluster`,
+`fsinfo_sector` and `backup_boot_sector`. Optional `oem_name` and
+`extended_bpb` fields describe `drive_number`, `boot_signature`,
+`volume_serial`, `volume_label`, and `filesystem_type`. The tool validates
+512-byte sectors, FAT capacity, cluster-count-derived FAT type and geometry;
+it does not format the filesystem or update its FATs, root directory,
+FSInfo, or backup boot sector. Use a separate filesystem tool to create or
+check the volume, and replace only the intended boot sector on a copy.
+
+The CMake helper accepts `FORMAT fat-vbr` and `FROM "${volume_image}"` in
+addition to the MBR arguments. The volume is a Ninja dependency, as are
+additional files passed through `DEPENDS`.
+
+For the in-tree owned, headless QEMU and read-only filesystem acceptance run,
+use a completed toolchain and a new output directory:
+
+```sh
+ruby llvm/utils/ia16/boot-record-runtime/run.rb /path/to/llvm-ia16-boot NEW_OUTPUT_DIR
+```

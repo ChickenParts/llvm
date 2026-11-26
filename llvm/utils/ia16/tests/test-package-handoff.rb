@@ -95,6 +95,11 @@ def fixture(root, omit_headers: false, source_status: '')
       cmake_dir = File.join(prefix, 'lib/cmake/llvm')
       FileUtils.mkdir_p(cmake_dir)
       File.write(File.join(cmake_dir, 'IA16Boot.cmake'), 'fixture module')
+      example_dir = File.join(prefix, 'share/llvm/ia16-boot/examples')
+      FileUtils.mkdir_p(example_dir)
+      %w[boot.c mbr.json fat12.json fat16.json fat32.json].each do |name|
+        File.write(File.join(example_dir, name), 'fixture example')
+      end
     end
     %w[small tiny medium compact large].each do |model|
       subdir = model == 'small' ? 'baremetal' : "baremetal/#{model}"
@@ -141,6 +146,10 @@ Dir.mktmpdir('ia16-handoff-test-') do |tmp|
   manifest = JSON.parse(File.read(File.join(prefix, 'IA16-HANDOFF.json')))
   assert(manifest.fetch('files').key?('lib/cmake/llvm/IA16Boot.cmake'),
          'handoff omitted IA16 boot CMake integration')
+  %w[boot.c mbr.json fat12.json fat16.json fat32.json].each do |name|
+    assert(manifest.fetch('files').key?("share/llvm/ia16-boot/examples/#{name}"),
+           "handoff omitted boot example #{name}")
+  end
   %w[small tiny medium compact large].each do |model|
     target = 'install-builtins-ia16-none-elf' + (model == 'small' ? '' : "-#{model}")
     assert(target_names.include?(target), "handoff omitted #{model} Ninja install target")

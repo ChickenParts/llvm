@@ -21,10 +21,12 @@ Error checkKeys(const json::Object &Obj, ArrayRef<StringRef> Allowed) {
       return invalid(Twine("unknown field: ") + StringRef(KV.first));
   return Error::success();
 }
-Expected<uint64_t> integer(const json::Object &Obj, StringRef Key, uint64_t Max) {
+Expected<uint64_t> integer(const json::Object &Obj, StringRef Key,
+                           uint64_t Max) {
   auto V = Obj.getInteger(Key);
   if (!V || *V < 0 || uint64_t(*V) > Max)
-    return invalid(Twine("field '") + Key + "' must be an unsigned integer in range");
+    return invalid(Twine("field '") + Key +
+                   "' must be an unsigned integer in range");
   return uint64_t(*V);
 }
 void put32(uint8_t *Out, uint32_t V) {
@@ -34,7 +36,9 @@ void put32(uint8_t *Out, uint32_t V) {
 void putCHS(uint8_t *Out, uint64_t LBA) {
   uint64_t Cylinder = LBA / (255 * 63);
   if (Cylinder > 1023) {
-    Out[0] = 0xfe; Out[1] = 0xff; Out[2] = 0xff;
+    Out[0] = 0xfe;
+    Out[1] = 0xff;
+    Out[2] = 0xff;
     return;
   }
   Out[0] = uint8_t((LBA / 63) % 255);
@@ -57,26 +61,34 @@ Expected<MBRLayout> llvm::ia16boot::parseMBRLayout(const json::Object &Obj) {
   MBRLayout Result;
   put32(Result.Tail.data(), uint32_t(*Signature));
   json::Array ReportEntries;
-  struct Range { uint64_t Begin, End; };
+  struct Range {
+    uint64_t Begin, End;
+  };
   SmallVector<Range, 4> Ranges;
   unsigned Active = 0;
   for (const json::Value &Item : *Partitions) {
     const json::Object *P = Item.getAsObject();
     if (!P)
       return invalid("partition must be an object");
-    if (Error E = checkKeys(*P, {"bootable", "type", "first_lba", "sector_count"}))
+    if (Error E =
+            checkKeys(*P, {"bootable", "type", "first_lba", "sector_count"}))
       return std::move(E);
     auto Bootable = P->getBoolean("bootable");
     if (!Bootable)
       return invalid("partition bootable must be a boolean");
     auto Type = integer(*P, "type", UINT8_MAX);
-    if (!Type) return Type.takeError();
+    if (!Type)
+      return Type.takeError();
     auto First = integer(*P, "first_lba", UINT32_MAX);
-    if (!First) return First.takeError();
+    if (!First)
+      return First.takeError();
     auto Count = integer(*P, "sector_count", UINT32_MAX);
-    if (!Count) return Count.takeError();
-    if (!*Type || !*First || !*Count || *First + *Count > uint64_t(UINT32_MAX) + 1)
-      return invalid("partition type, first_lba and sector_count must be nonzero and fit the LBA space");
+    if (!Count)
+      return Count.takeError();
+    if (!*Type || !*First || !*Count ||
+        *First + *Count > uint64_t(UINT32_MAX) + 1)
+      return invalid("partition type, first_lba and sector_count must be "
+                     "nonzero and fit the LBA space");
     if (*Bootable && ++Active > 1)
       return invalid("at most one partition may be bootable");
     for (const Range &R : Ranges)
@@ -90,14 +102,21 @@ Expected<MBRLayout> llvm::ia16boot::parseMBRLayout(const json::Object &Obj) {
     putCHS(Entry + 5, *First + *Count - 1);
     put32(Entry + 8, uint32_t(*First));
     put32(Entry + 12, uint32_t(*Count));
-    ReportEntries.push_back(json::Object{{"bootable", *Bootable}, {"type", *Type},
-        {"first_lba", *First}, {"sector_count", *Count},
-        {"source", "json"}, {"chs_source", "generated"},
-        {"first_chs", json::Array{Entry[1], Entry[2], Entry[3]}},
-        {"last_chs", json::Array{Entry[5], Entry[6], Entry[7]}}});
+    ReportEntries.push_back(
+        json::Object{{"bootable", *Bootable},
+                     {"type", *Type},
+                     {"first_lba", *First},
+                     {"sector_count", *Count},
+                     {"source", "json"},
+                     {"chs_source", "generated"},
+                     {"first_chs", json::Array{Entry[1], Entry[2], Entry[3]}},
+                     {"last_chs", json::Array{Entry[5], Entry[6], Entry[7]}}});
   }
-  Result.Report = json::Object{{"format", "mbr"},
-      {"disk_signature", json::Object{{"value", *Signature}, {"source", "json"}}},
-      {"partitions", std::move(ReportEntries)}, {"signature_source", "generated"}};
+  Result.Report =
+      json::Object{{"format", "mbr"},
+                   {"disk_signature",
+                    json::Object{{"value", *Signature}, {"source", "json"}}},
+                   {"partitions", std::move(ReportEntries)},
+                   {"signature_source", "generated"}};
   return Result;
 }

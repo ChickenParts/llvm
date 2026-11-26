@@ -1,0 +1,1 @@
+{"format":"fat16","bpb":{"bytes_per_sector":512,"sectors_per_cluster":4,"reserved_sector_count":1,"fat_count":2,"root_entry_count":512,"total_sector_count":131072,"media_descriptor":248,"sectors_per_fat":128,"sectors_per_track":63,"head_count":255,"hidden_sector_count":0}}

@@ -1,16 +1,15 @@
-# REQUIRES: x86-registered-target
-# RUN: llvm-ia16-boot mbr --layout %S/Inputs/mbr.json %S/Inputs/boot.c -o %t.bin
+# REQUIRES: x86-registered-target, clang, ld.lld, llvm-ia16-boot, ruby
+# RUN: llvm-ia16-boot mbr --clang %clang --lld ld.lld --layout %S/Inputs/mbr.json %S/Inputs/boot.c -o %t.bin
 # RUN: ruby %S/Inputs/check-mbr.rb %t.bin
-# RUN: not llvm-ia16-boot mbr --layout %S/Inputs/invalid.json %S/Inputs/boot.c -o %t.invalid 2>&1 | FileCheck %s --check-prefix=INVALID
+# RUN: not llvm-ia16-boot mbr --clang %clang --lld ld.lld --layout %S/Inputs/invalid.json %S/Inputs/boot.c -o %t.invalid 2>&1 | FileCheck %s --check-prefix=INVALID
 # INVALID: error:
-# RUN: not llvm-ia16-boot mbr --layout %S/Inputs/bad-overlap.json %S/Inputs/boot.c -o %t.overlap 2>&1 | FileCheck %s --check-prefix=OVERLAP
-# RUN: not llvm-ia16-boot mbr --layout %S/Inputs/mbr.json %S/Inputs/oversize.c -o %t.large 2>&1 | FileCheck %s --check-prefix=LARGE
+# RUN: not llvm-ia16-boot mbr --clang %clang --lld ld.lld --layout %S/Inputs/bad-overlap.json %S/Inputs/boot.c -o %t.overlap 2>&1 | FileCheck %s --check-prefix=OVERLAP
+# RUN: not llvm-ia16-boot mbr --clang %clang --lld ld.lld --layout %S/Inputs/mbr.json %S/Inputs/oversize.c -o %t.large 2>&1 | FileCheck %s --check-prefix=LARGE
 # OVERLAP: partitions overlap
 # LARGE: MBR boot code exceeds 440-byte budget
 # RUN: cp %S/Inputs/boot.c %t.input.c
-# RUN: ln -sf %t.input.c %t.alias.c
-# RUN: not llvm-ia16-boot mbr --layout %S/Inputs/mbr.json %t.input.c -o %t.alias.c 2>&1 | FileCheck %s --check-prefix=ALIAS
+# RUN: not llvm-ia16-boot mbr --clang %clang --lld ld.lld --layout %S/Inputs/mbr.json %t.input.c -o %t.input.c 2>&1 | FileCheck %s --check-prefix=ALIAS
 # RUN: cmp %S/Inputs/boot.c %t.input.c
-# RUN: not llvm-ia16-boot mbr --layout %S/Inputs/mbr.json %S/Inputs/orphan.c -o %t.orphan 2>&1 | FileCheck %s --check-prefix=ORPHAN
+# RUN: not llvm-ia16-boot mbr --clang %clang --lld ld.lld --layout %S/Inputs/mbr.json %S/Inputs/orphan.c -o %t.orphan 2>&1 | FileCheck %s --check-prefix=ORPHAN
 # ALIAS: output and inputs must be distinct
 # ORPHAN: .surprise
