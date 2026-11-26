@@ -1209,6 +1209,10 @@ def CSR_16 : CalleeSavedRegs<(add SI, DI, BX, BP)>;
 // Win16 Pascal treats BX as scratch; SI, DI and BP are preserved.
 def CSR_16_Pascal : CalleeSavedRegs<(add SI, DI, BP)>;
 
+// IA-16 private helper calls keep the WatCall parameter and result layout,
+// while AX, BX, CX and DX are caller-saved.
+def CSR_16_Internal : CalleeSavedRegs<(add SI, DI, BP)>;
+
 // IA-16 WatCall's call-site mask conservatively preserves only SI, DI and BP.
 // Callees use CSR_16_AllRegs_SaveList and disable their actual argument and
 // result registers during lowering, matching Watcom's per-function contract.

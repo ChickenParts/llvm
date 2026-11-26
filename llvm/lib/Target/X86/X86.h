@@ -28,6 +28,7 @@ namespace llvm {
 class FunctionPass;
 class InstructionSelector;
 class MachineFunction;
+class ModulePass;
 class PassRegistry;
 class X86RegisterBankInfo;
 class X86Subtarget;
@@ -325,6 +326,10 @@ public:
 
 FunctionPass *createX86IA16ReturnIslandsLegacyPass();
 
+/// Marks proven local IA-16 Fast/WatCall calls with a private clobber contract
+/// for AX/BX/CX/DX while leaving argument and return assignments unchanged.
+ModulePass *createX86IA16InternalCallingConvLegacyPass();
+
 /// This pass converts X86 cmov instructions into branch when profitable.
 class X86CmovConversionPass
     : public OptionalPassInfoMixin<X86CmovConversionPass> {
@@ -551,6 +556,7 @@ void initializeX86IA16OptimizeBooleansLegacyPass(PassRegistry &);
 void initializeX86IA16OptimizeESLoadsLegacyPass(PassRegistry &);
 void initializeX86IA16OptimizeZeroStoresLegacyPass(PassRegistry &);
 void initializeX86IA16ReturnIslandsLegacyPass(PassRegistry &);
+void initializeX86IA16InternalCallingConvPass(PassRegistry &);
 void initializeX86FPStackifierLegacyPass(PassRegistry &);
 void initializeX86FastPreTileConfigLegacyPass(PassRegistry &);
 void initializeX86FastTileConfigLegacyPass(PassRegistry &);

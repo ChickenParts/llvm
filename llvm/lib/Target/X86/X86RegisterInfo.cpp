@@ -301,6 +301,10 @@ X86RegisterInfo::getCalleeSavedRegs(const MachineFunction *MF) const {
   if (MF->getFunction().hasFnAttribute("no_callee_saved_registers"))
     return CSR_NoRegs_SaveList;
 
+  if (IsIA16 && F.hasFnAttribute("x86-ia16-internal-call") &&
+      (CC == CallingConv::Fast || CC == CallingConv::X86_WatCall))
+    return CSR_16_Internal_SaveList;
+
   switch (CC) {
   case CallingConv::GHC:
   case CallingConv::HiPE:
@@ -443,6 +447,11 @@ X86RegisterInfo::getCalleeSavedRegs(const MachineFunction *MF) const {
 
 const MCPhysReg *
 X86RegisterInfo::getIPRACSRegs(const MachineFunction *MF) const {
+  if (IsIA16 && MF &&
+      MF->getFunction().hasFnAttribute("x86-ia16-internal-call") &&
+      (MF->getFunction().getCallingConv() == CallingConv::Fast ||
+       MF->getFunction().getCallingConv() == CallingConv::X86_WatCall))
+    return CSR_16_Internal_SaveList;
   if (IsIA16)
     return CSR_16_SaveList;
   return Is64Bit ? CSR_IPRA_64_SaveList : CSR_IPRA_32_SaveList;
@@ -596,6 +605,10 @@ X86RegisterInfo::getCallPreservedMask(const MachineFunction &MF,
   }
 
   return CSR_32_RegMask;
+}
+
+const uint32_t *X86RegisterInfo::getIA16InternalCallPreservedMask() const {
+  return IsIA16 ? CSR_16_Internal_RegMask : CSR_NoRegs_RegMask;
 }
 
 const uint32_t*

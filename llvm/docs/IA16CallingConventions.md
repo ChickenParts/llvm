@@ -56,3 +56,31 @@ argument registers across a call. FastISel routes IA-16 `fastcc` calls through
 SelectionDAG so calls use that dynamic register mask. FastCC remains an LLVM
 internal convention; use the explicit WatCall convention for interfaces that
 must match Watcom code or other translation units.
+
+## Opt-in private call clobbers
+
+`-mllvm -x86-ia16-internal-call-conv` enables a late IA-16 proof pass that can
+mark a narrower set of local calls as clobbering AX, BX, CX, and DX. It does not
+change the function or call-site calling convention. FastCC and WatCall keep
+their existing register argument allocation, multiword and far-pointer
+placement, return-value mapping, and callee cleanup of stack-passed suffixes.
+The option is off by default.
+
+The pass marks a definition only when it has local linkage, has at least one
+use, is nonvariadic, and every use is a direct call with the exact function
+type, calling convention, and matching return and parameter attributes. It
+rejects definitions and calls with Watcom auxiliary or IA-16 ABI attributes,
+`interrupt`, `naked`, or `returns_twice`; definitions containing an outgoing
+`musttail` or inline assembly; calls that are themselves `musttail`; and
+definitions referenced from inline assembly or module assembly. It also
+rejects address-taken functions and any function reachable
+from an interrupt entry. Interrupt reachability follows direct calls and
+aliases. If a reachable function has an indirect or inline-assembly call, the
+pass conservatively treats local address-taken functions and local symbols
+named in assembly as reachable, then follows their direct calls.
+
+These checks run after ordinary optimization and LTO internalization, so an
+LTO-internalized definition can qualify at code generation. This remains a
+compiler-owned local contract: hand-written IR must not attach the
+`x86-ia16-internal-call` marker itself. Use `-mllvm -enable-ipra` separately to
+let IPRA refine call preservation from a function's actual clobbers.
