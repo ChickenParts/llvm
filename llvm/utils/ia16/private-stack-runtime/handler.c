@@ -60,6 +60,7 @@ volatile unsigned short body_flags_observed;
 
 #ifdef TEST_NESTED
 volatile unsigned char nested_depth, nested_ok;
+volatile unsigned short nested_entry_ss, nested_entry_sp;
 #endif
 
 extern unsigned short probe_body_flags(void) __attribute__((address_space(5)));
@@ -82,17 +83,30 @@ void resident_isr(ia16_interrupt_frame_ptr_t frame) {
   ia16_saved_registers_ptr_t regs = ia16_interrupt_registers();
 
 #ifdef TEST_NESTED
+  unsigned long interrupted = ia16_interrupted_stack();
   if (nested_depth) {
-    nested_ok = 1;
+    nested_ok = interrupted == (((unsigned long)nested_entry_ss << 16) |
+                                 (unsigned short)(nested_entry_sp - 6u));
     regs->ax = 0x6969u;
     return;
   }
+#ifdef TEST_SAME_SEGMENT_FOREIGN
+  const unsigned short outer_ss = RUNTIME_CS;
+#else
+  const unsigned short outer_ss = 0x2000u;
+#endif
   volatile unsigned short outer_local = 0x5a3cu;
   unsigned short returned_ax;
   nested_depth = 1;
-  __asm__ volatile("sti\n\tint $0x60\n\tcli"
+  // The fixture links these globals into CS in every memory model. Keep
+  // the SP capture and INT together so they observe the same stack top.
+  __asm__ volatile("movw %%ss, %%cs:nested_entry_ss\n\t"
+                   "movw %%sp, %%cs:nested_entry_sp\n\t"
+                   "sti\n\tint $0x60\n\tcli"
                    : "=a"(returned_ax) : "0"(0x3434u) : "cc", "memory");
-  if (returned_ax != 0x6969u || outer_local != 0x5a3cu)
+  if (returned_ax != 0x6969u || outer_local != 0x5a3cu ||
+      interrupted != (((unsigned long)outer_ss << 16) | (unsigned short)OLD_SP) ||
+      ia16_interrupted_stack() != interrupted)
     nested_ok = 0;
   nested_depth = 0;
 #endif

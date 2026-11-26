@@ -503,7 +503,7 @@ def err_ia16_private_stack_distinct : Error<
 def err_ia16_private_stack_redecl : Error<
   "IA16 private stack redeclaration has different linker operands">;
 def err_ia16_private_tailchain_context : Error<
-  "IA16 terminal tailchain requires an IA16 private-stack interrupt handler">;
+  "IA16 %0 requires an IA16 private-stack interrupt handler">;
 def err_ia16_private_stack_enable_interrupts : Error<
   "IA16 private-stack interrupt handler cannot enable interrupts">;
 def err_ia16_raw_entry_model : Error<

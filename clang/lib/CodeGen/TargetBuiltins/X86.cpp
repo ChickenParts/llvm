@@ -4336,6 +4336,18 @@ Value *CodeGenFunction::EmitX86BuiltinExpr(unsigned BuiltinID,
     return EmitIA16ContextTransfer(*this, E, Ops);
 
   // IA-16 system programming builtins
+  case X86::BI__builtin_ia16_interrupted_stack: {
+    Value *BP = Builder.CreateCall(
+        CGM.getIntrinsic(Intrinsic::frameaddress, AllocaInt8PtrTy),
+        Builder.getInt32(0));
+    Value *SSAddr = Builder.CreateGEP(Int8Ty, BP, Builder.getInt16(8));
+    Value *SS = Builder.CreateAlignedLoad(Int16Ty, SSAddr, llvm::Align(1));
+    Value *SPAddr = Builder.CreateGEP(Int8Ty, BP, Builder.getInt16(10));
+    Value *SP = Builder.CreateAlignedLoad(Int16Ty, SPAddr, llvm::Align(1));
+    return Builder.CreateOr(Builder.CreateShl(Builder.CreateZExt(SS, Int32Ty),
+                                              Builder.getInt32(16)),
+                            Builder.CreateZExt(SP, Int32Ty));
+  }
   case X86::BI__builtin_ia16_interrupt_registers: {
     Value *BP = Builder.CreateCall(
         CGM.getIntrinsic(Intrinsic::frameaddress, AllocaInt8PtrTy),
