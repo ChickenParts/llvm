@@ -137,6 +137,50 @@ The guest probe allocates a `std::string`, throws from a second object file,
 checks the intervening destructor, and returns status 37. The MZ payload
 retains the static unwind tables and exception data.
 
+## Native C++ RTTI guest checkpoint
+
+The checked-in `rtti_main.cpp` and `rtti_objects.cpp` fixture exercises
+polymorphic `typeid`, cross-casts between unrelated bases in both directions,
+a failed pointer cast, and a failed reference cast caught as
+`std::bad_cast`. Compile and link it with the native `clang++` driver and LLD;
+the driver selects the LLVM libc++, libc++abi, libunwind, DOS32 libc, and
+compiler-rt archives. The fixture runs on the pinned MS-DOS 6.22 boot image
+with CWSDPMI r5 at 486/128 MB, returns status 37, and writes exactly
+`DOS32 RTTI PASS\r\n`. The serial marker is emitted by the independent DOSMARK
+COM reporter.
+
+Before running, verify the boot-image reference with ChickenDOS's
+`tools/cdrom/check_refs.rb`. Then pass a fresh output directory:
+
+```sh
+ruby "$source_dir/run-rtti.rb" \
+  --clangxx "$LLVM_TOOLS_DIR/clang++" --resource-dir "$resource_dir" \
+  --boot-image "$MSDOS_BOOT_IMAGE" --cwsdpmi "$CWSDPMI_EXE" \
+  --guest-runner "$MSDOS_GUEST_RUNNER" --out "$DOS32_BUILD/rtti"
+```
+
+The runner verifies SHA-256 pins for the boot image, CWSDPMI executable, and
+ChickenDOS guest harness, then records tool, archive, fixture, image, and
+result hashes in `rtti-acceptance.json`. The pinned guest harness hash is
+`2abcd38d3af03c0f7c5e4d04376b355ed9755a6cf50a96c41cc5d7e14bd647e6`.
+
+The secondary-base downcast from `Suffix *` to `Derived *` remains an
+unqualified compiler case. Compiling `rtti_secondary_downcast.cpp` currently
+asserts in `ItaniumCXXABI::emitExactDynamicCast`: the negative base adjustment
+is passed to the unsigned `ConstantInt::get` overload, which trips the
+`APInt::isUIntN` assertion. This occurs during Clang IR generation, before
+linking or guest execution. The passing cross-cast and `bad_cast` cases do not
+cover that downcast adjustment.
+
+Reproduce with the assertions-enabled Clang used for the guest fixture:
+
+```sh
+"$LLVM_TOOLS_DIR/clang++" --target=i386-pc-msdos \
+  -resource-dir "$resource_dir" -march=i386 -std=c++17 -c \
+  "$source_dir/rtti_secondary_downcast.cpp" \
+  -o "$DOS32_BUILD/rtti-secondary-downcast.o"
+```
+
 ## DOS-hosted compiler bring-up
 
 The native target defines `__MSDOS__`. Its SDK supplies `<endian.h>`,
@@ -532,6 +576,16 @@ ruby llvm/utils/dos32/reference/run.rb \
   "$DJGPP_CXX" "$MSDOS_BOOT_IMAGE" "$CWSDPMI_EXE" "$MSDOS_GUEST_RUNNER" \
   "$DOS32_BUILD/interop"
 ```
+
+The #332 GO32 compatibility runtime follow-up can reuse #331's accepted Clang
+driver and LLD link path. Keep its fixtures Clang-built and use the existing
+object/linker acceptance as an input rather than rebuilding the GO32 COFF,
+archive, relocation, or mixed-object lanes. Focus the new guest checks on DOS
+startup, arguments and environment, heap and file services, process calls,
+constructors, and C++ unwinding under CWSDPMI. Stage only the pinned SDK
+runtime archives needed by this opt-in ABI and link them with LLD. Keep that
+compatibility lane separate from the native `i386-pc-msdos` profile, which
+uses LLVM's runtime archives. The follow-up must not invoke GCC or GNU ld.
 
 ## First DOS-hosted Clang acceptance
 
