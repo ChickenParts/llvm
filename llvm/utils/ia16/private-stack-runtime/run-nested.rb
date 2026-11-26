@@ -37,7 +37,7 @@ models.each do |model|
       common = [clang, '--target=ia16-pc-msdos', '-march=8086', "-mmemory-model=#{model}",
                 "-#{opt}", '-ffreestanding', '-fno-builtin', '-fno-pic', '-fno-unwind-tables',
                 '-fno-asynchronous-unwind-tables', '-nostdinc', '-I', "#{root}/clang/lib/Headers",
-                '-DTEST_NESTED']
+                '-DTEST_NESTED', "-DOLD_SP=#{old_sp}"]
       common << '-DTEST_SAME_SEGMENT_FOREIGN' if ENV['SAME_SEGMENT'] == '1'
       run!(*common, '-c', "#{__dir__}/handler.c", '-o', "#{prefix}-handler.o")
       run!(*common, '-x', 'assembler-with-cpp', "-DOLD_SP=#{old_sp}",
@@ -48,12 +48,29 @@ models.each do |model|
       abort "runtime exceeds 17 boot sectors: #{prefix}" if image.size > 17 * 512
       File.binwrite("#{prefix}.img", image.ljust(1_474_560, "\0"))
       debug = "#{prefix}.debug"
-      system(qemu, '-machine', 'isapc', '-cpu', '486', '-m', '2M', '-display', 'none',
+      qmp = "#{prefix}.qmp"
+      abort "QMP path already exists: #{qmp}" if File.exist?(qmp)
+      pid = Process.spawn(qemu, '-machine', 'isapc', '-cpu', '486', '-m', '2M', '-display', 'none',
              '-monitor', 'none', '-serial', 'none', '-no-reboot', '-boot', 'a',
+             '-qmp', "unix:#{qmp},server=on,wait=off",
              '-drive', "file=#{prefix}.img,format=raw,if=floppy,readonly=on",
              '-debugcon', "file:#{debug}", '-global', 'isa-debugcon.iobase=0xe9',
              '-device', 'isa-debug-exit,iobase=0xf4,iosize=0x04')
-      status = $?.exitstatus
+      begin
+        File.write("#{prefix}.owner", "pid=#{pid}\nqmp=#{qmp}\n")
+        _, guest_status = Process.wait2(pid)
+        pid = nil
+        status = guest_status.exitstatus
+      ensure
+        if pid
+          begin
+            Process.kill('TERM', pid)
+            Process.wait(pid)
+          rescue Errno::ESRCH, Errno::ECHILD
+          end
+        end
+        File.unlink(qmp) if File.socket?(qmp)
+      end
       abort "#{prefix}: guest exit #{status}" unless status == 33 && File.binread(debug).include?('PRIVATE-ISR PASS')
       puts "#{model} #{opt} #{mode}: PASS"
     end

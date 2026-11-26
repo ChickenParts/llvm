@@ -5124,3 +5124,8 @@ let Attributes = [NoThrow] in {
   def __builtin_ia16_intcall_ax_flags : X86NoPrefixBuiltin<
       "unsigned long int(_Constant int, unsigned short)">;
 }
+
+let Attributes = [NoThrow] in {
+  def __builtin_ia16_interrupted_stack :
+      X86NoPrefixBuiltin<"unsigned long int()">;
+}

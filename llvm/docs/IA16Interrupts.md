@@ -120,6 +120,18 @@ to far-data conversion uses SS. These placement and segment rules are the
 linker's and runtime's responsibility; the attribute does not select DGROUP or
 an arbitrary runtime-allocated stack segment.
 
+`ia16_interrupted_stack()` is valid directly in a private-stack interrupt
+handler. It returns an `unsigned long` snapshot with the interrupted SS in the
+high word and SP in the low word. SP points to the original hardware frame's IP
+word, followed by CS and FLAGS; the interrupted pre-INT SP is six bytes higher
+modulo 65536. Each nested invocation has its own snapshot, which remains stable
+when another interrupt uses the transition scratch. The value does not grant
+ownership of stack storage. In particular, `__ia16_intcall_on_stack` requires
+a separately established writable window that is physically disjoint from live
+compiler frames and the other objects described in its contract; the snapshot
+alone does not establish a valid supplied-stack position. In particular, a
+nonempty image placed at the saved SP overwrites the original hardware frame.
+
 A normal return copies all edited register and hardware-frame words back to
 the interrupted stack, restores its SS:SP, pops the nine saved registers, and
 executes IRET. The interrupted stack therefore still requires 18 writable

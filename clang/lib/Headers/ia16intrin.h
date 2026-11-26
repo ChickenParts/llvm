@@ -226,6 +226,10 @@ _Static_assert(__builtin_offsetof(ia16_context_t, flags) == 26,
 #define ia16_interrupt_registers()                                             \
   ((ia16_saved_registers_ptr_t)__builtin_ia16_interrupt_registers())
 
+/* Private-stack interrupt only: interrupted SS in the high word and the SP
+ * of the incoming hardware IP/CS/FLAGS frame in the low word. */
+#define ia16_interrupted_stack() __builtin_ia16_interrupted_stack()
+
 /* Invoke a saved BIOS vector that returns with IRET. Unlike farcall, flags
  * is input as well as output: the target receives those flags with IF/TF
  * cleared and an interrupt return frame containing their unmasked value.

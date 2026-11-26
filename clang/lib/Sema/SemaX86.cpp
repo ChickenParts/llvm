@@ -764,6 +764,7 @@ bool SemaX86::CheckBuiltinFunctionCall(const TargetInfo &TI, unsigned BuiltinID,
        BuiltinID == X86::BI__builtin_ia16_intrchain ||
        BuiltinID == X86::BI__builtin_ia16_intrchain32 ||
        BuiltinID == X86::BI__builtin_ia16_iret_tailchain ||
+       BuiltinID == X86::BI__builtin_ia16_interrupted_stack ||
        BuiltinID == X86::BI__builtin_ia16_interrupt_registers ||
        BuiltinID == X86::BI__builtin_ia16_context_transfer) &&
       TI.getTriple().getArch() != llvm::Triple::ia16)
@@ -826,7 +827,16 @@ bool SemaX86::CheckBuiltinFunctionCall(const TargetInfo &TI, unsigned BuiltinID,
     const auto *FD = SemaRef.getCurFunctionDecl();
     if (!FD || !FD->hasAttr<AnyX86InterruptAttr>() ||
         !FD->hasAttr<IA16PrivateStackAttr>())
-      return Diag(TheCall->getBeginLoc(), diag::err_ia16_private_tailchain_context);
+      return Diag(TheCall->getBeginLoc(), diag::err_ia16_private_tailchain_context)
+             << "terminal tailchain";
+  }
+  if (BuiltinID == X86::BI__builtin_ia16_interrupted_stack) {
+    const auto *FD = SemaRef.getCurFunctionDecl();
+    if (!FD || !FD->hasAttr<AnyX86InterruptAttr>() ||
+        !FD->hasAttr<IA16PrivateStackAttr>())
+      return Diag(TheCall->getBeginLoc(),
+                  diag::err_ia16_private_tailchain_context)
+             << "interrupted stack snapshot";
   }
   if (BuiltinID == X86::BI__builtin_ia16_context_transfer) {
     // The first context-transfer implementation deliberately has one
