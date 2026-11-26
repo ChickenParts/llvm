@@ -4422,6 +4422,24 @@ void X86FrameLowering::determineCalleeSaves(MachineFunction &MF,
   }
 }
 
+void X86FrameLowering::getCalleeSaves(const MachineFunction &MF,
+                                      BitVector &SavedRegs) const {
+  TargetFrameLowering::getCalleeSaves(MF, SavedRegs);
+
+  // IA-16 removes the frame register from the finalized CSI list because the
+  // frame lowering emits its PUSH/POP directly. IPRA must still see that
+  // preservation when it derives the call mask from this function's actual
+  // register usage. Do not infer preservation for raw entry or naked functions
+  // whose register saves follow a separate contract.
+  const Function &Fn = MF.getFunction();
+  if (!IsIA16 || !hasFP(MF) || !MF.getFrameInfo().isCalleeSavedInfoValid() ||
+      Fn.hasFnAttribute(Attribute::Naked) ||
+      Fn.hasFnAttribute("ia16-raw-entry"))
+    return;
+
+  SavedRegs.set(TRI->getFrameRegister(MF));
+}
+
 static bool HasNestArgument(const MachineFunction *MF) {
   const Function &F = MF->getFunction();
   for (Function::const_arg_iterator I = F.arg_begin(), E = F.arg_end(); I != E;

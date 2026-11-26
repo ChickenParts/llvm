@@ -448,10 +448,9 @@ X86RegisterInfo::getCalleeSavedRegs(const MachineFunction *MF) const {
 const MCPhysReg *
 X86RegisterInfo::getIPRACSRegs(const MachineFunction *MF) const {
   if (IsIA16 && MF &&
-      MF->getFunction().hasFnAttribute("x86-ia16-internal-call") &&
       (MF->getFunction().getCallingConv() == CallingConv::Fast ||
        MF->getFunction().getCallingConv() == CallingConv::X86_WatCall))
-    return CSR_16_Internal_SaveList;
+    return MF->getRegInfo().getCalleeSavedRegs();
   if (IsIA16)
     return CSR_16_SaveList;
   return Is64Bit ? CSR_IPRA_64_SaveList : CSR_IPRA_32_SaveList;

@@ -83,4 +83,16 @@ These checks run after ordinary optimization and LTO internalization, so an
 LTO-internalized definition can qualify at code generation. This remains a
 compiler-owned local contract: hand-written IR must not attach the
 `x86-ia16-internal-call` marker itself. Use `-mllvm -enable-ipra` separately to
-let IPRA refine call preservation from a function's actual clobbers.
+let IPRA refine call preservation from a function's actual clobbers. When IPRA
+is enabled, IA-16 reports the BP word saved by the ordinary frame-pointer
+prologue and epilogue even though those instructions are emitted outside the
+finalized callee-saved list. For unmarked FastCC and WatCall functions, IPRA
+uses the per-function ABI save list, including return-register exclusions;
+interrupt-reachable functions therefore keep their established contract.
+
+Both options remain opt-in and should be measured on the target program. In one
+unchanged ChickenDOS acceptance build, baseline CORE/MZ sizes were 46,064 and
+104,907 bytes; IPRA alone produced 46,030 and 104,839 bytes; enabling both
+produced 46,134 and 104,814 bytes. The combined mode reduced the MZ image while
+increasing the CORE image, so this result does not justify enabling either
+option by default.
