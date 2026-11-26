@@ -88,8 +88,13 @@ def fixture(root, omit_headers: false, source_status: '')
     CLANG
     File.write(File.join(tools, 'clang'), clang)
     File.chmod(0o755, File.join(tools, 'clang'))
-    %w[ld.lld llvm-ar llvm-nm llvm-objcopy llvm-objdump llvm-readobj].each do |name|
+    %w[ld.lld llvm-ia16-boot llvm-ar llvm-nm llvm-objcopy llvm-objdump llvm-readobj].each do |name|
       File.write(File.join(tools, name), "fixture tool #{name}\n")
+    end
+    if install_targets.include?('install-llvm-ia16-boot')
+      cmake_dir = File.join(prefix, 'lib/cmake/llvm')
+      FileUtils.mkdir_p(cmake_dir)
+      File.write(File.join(cmake_dir, 'IA16Boot.cmake'), 'fixture module')
     end
     %w[small tiny medium compact large].each do |model|
       subdir = model == 'small' ? 'baremetal' : "baremetal/#{model}"
@@ -127,11 +132,15 @@ Dir.mktmpdir('ia16-handoff-test-') do |tmp|
   assert(status.success?, "fresh handoff failed: #{stderr}")
   targets = File.read(File.join(tmp, 'ninja.log'))
   target_names = targets.lines.map(&:strip)
+  assert(target_names.include?('install-llvm-ia16-boot'),
+         'handoff omitted IA16 BIOS boot tool install target')
   assert(target_names.include?('install-clang-resource-headers'),
          'handoff did not request Clang resource headers')
   assert(!target_names.include?('install-clang-headers'),
          'handoff requested C++ API headers instead of resource headers')
   manifest = JSON.parse(File.read(File.join(prefix, 'IA16-HANDOFF.json')))
+  assert(manifest.fetch('files').key?('lib/cmake/llvm/IA16Boot.cmake'),
+         'handoff omitted IA16 boot CMake integration')
   %w[small tiny medium compact large].each do |model|
     target = 'install-builtins-ia16-none-elf' + (model == 'small' ? '' : "-#{model}")
     assert(target_names.include?(target), "handoff omitted #{model} Ninja install target")

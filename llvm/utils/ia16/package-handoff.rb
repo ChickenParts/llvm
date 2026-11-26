@@ -9,14 +9,14 @@ require 'open3'
 module IA16HandoffPackage
   MANIFEST = 'IA16-HANDOFF.json'
   INSTALL_TARGETS = %w[
-    install-clang install-lld install-clang-resource-headers
+    install-clang install-lld install-clang-resource-headers install-llvm-ia16-boot
     install-llvm-ar install-llvm-nm install-llvm-objcopy
     install-llvm-objdump install-llvm-readobj install-builtins-ia16-none-elf
     install-builtins-ia16-none-elf-tiny install-builtins-ia16-none-elf-medium
     install-builtins-ia16-none-elf-compact install-builtins-ia16-none-elf-large
   ].freeze
   TOOLS = %w[
-    bin/clang bin/ld.lld bin/llvm-ar bin/llvm-nm bin/llvm-objcopy
+    bin/clang bin/ld.lld bin/llvm-ia16-boot bin/llvm-ar bin/llvm-nm bin/llvm-objcopy
     bin/llvm-objdump bin/llvm-readobj
   ].freeze
   HEADERS = %w[ia16intrin.h stddef.h stdint.h].freeze
@@ -191,6 +191,8 @@ module IA16HandoffPackage
       path = File.join(prefix, tool)
       abort "required handoff tool is missing: #{path}" unless File.file?(path)
     end
+    boot_modules = Dir.glob(File.join(prefix, '**', 'IA16Boot.cmake'))
+    abort 'required IA16 boot CMake module is missing or ambiguous' unless boot_modules.one? && File.file?(boot_modules.first)
 
     version = capture!({}, clang, '--version')
     abort "installed Clang does not identify source revision #{revision}" unless version.include?(revision)
@@ -217,7 +219,7 @@ module IA16HandoffPackage
 
     files, links = files_and_links(prefix)
     required = TOOLS + runtimes.values.map { |entry| entry.fetch(:runtime_query_result) } +
-      header_paths.values
+      header_paths.values + [boot_modules.first.delete_prefix(prefix + File::SEPARATOR)]
     missing = required.reject { |path| files.key?(path) || links.key?(path) }
     abort "manifest inputs are missing from installed files: #{missing.join(', ')}" unless missing.empty?
 

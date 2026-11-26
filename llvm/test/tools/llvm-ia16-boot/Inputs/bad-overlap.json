@@ -1,0 +1,1 @@
+{"format":"mbr","disk_signature":0,"partitions":[{"bootable":false,"type":1,"first_lba":1,"sector_count":10},{"bootable":false,"type":6,"first_lba":10,"sector_count":20}]}
