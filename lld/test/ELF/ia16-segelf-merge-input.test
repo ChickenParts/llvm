@@ -1,0 +1,35 @@
+# REQUIRES: x86
+# RUN: split-file %s %t
+# RUN: llvm-mc -triple=ia16-none-elf -filetype=obj %t/input.s -o %t/input.o
+# RUN: ld.lld -m elf_ia16 --orphan-handling=error -T %t/script.ld \
+# RUN:   %t/input.o -o %t/output
+# RUN: llvm-objdump -s --section=_DATA %t/output \
+# RUN:   | FileCheck %s --check-prefix=DATA
+
+## A mergeable string in an explicitly placed IA-16 data segment can have an
+## empty SEGELF companion. Before merge sections are finalized, the primary's
+## parent is already an OutputSection and must not be cast to SyntheticSection.
+
+# DATA: Contents of section _DATA:
+# DATA-NEXT: 1000 68656c6c 6f00
+
+#--- input.s
+.text
+.globl _start
+_start:
+  retw
+
+.section _DATA,"aMS",@progbits,1
+.asciz "hello"
+.section _DATA!,"a",@progbits
+
+#--- script.ld
+ENTRY(_start)
+SECTIONS {
+  _TEXT 0x0000 : { *(.text) }
+  _DATA 0x1000 : { *(_DATA) }
+  .comment 0 : { *(.comment) }
+  .symtab 0 : { *(.symtab) }
+  .shstrtab 0 : { *(.shstrtab) }
+  .strtab 0 : { *(.strtab) }
+}

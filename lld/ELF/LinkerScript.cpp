@@ -1151,7 +1151,19 @@ void LinkerScript::addOrphanSections() {
   ctx.inputSections.resize(n);
 
   for (auto [companion, base] : ia16Companions) {
-    OutputSection *osec = base->getOutputSection();
+    // addOrphanSections runs before OutputSection::finalizeInputSections()
+    // merges MergeInputSections. A merge section assigned by a linker script
+    // still has its OutputSection parent here, but MergeInputSection::getParent
+    // only accepts a SyntheticSection.
+    OutputSection *osec = nullptr;
+    if (auto *merge = dyn_cast<MergeInputSection>(base)) {
+      if (auto *parent = dyn_cast_or_null<OutputSection>(merge->parent))
+        osec = parent;
+      else if (isa_and_nonnull<SyntheticSection>(merge->parent))
+        osec = merge->getOutputSection();
+    } else {
+      osec = base->getOutputSection();
+    }
     if (!osec) {
       add(companion);
       continue;
