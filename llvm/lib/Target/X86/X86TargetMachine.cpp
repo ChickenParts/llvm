@@ -92,6 +92,7 @@ extern "C" LLVM_C_ABI void LLVMInitializeX86Target() {
   initializeX86IA16OptimizeESLoadsLegacyPass(PR);
   initializeX86IA16OptimizeZeroStoresLegacyPass(PR);
   initializeX86IA16ReturnIslandsLegacyPass(PR);
+  initializeX86IA16InternalCallingConvPass(PR);
   initializeX86ExecutionDomainFixPass(PR);
   initializeX86DomainReassignmentLegacyPass(PR);
   initializeX86AvoidSFBLegacyPass(PR);
@@ -458,6 +459,9 @@ void X86PassConfig::addIRPasses() {
 
   if (TM->Options.JMCInstrument)
     addPass(createJMCInstrumenterPass());
+
+  if (TM->getTargetTriple().getArch() == Triple::ia16)
+    addPass(createX86IA16InternalCallingConvLegacyPass());
 }
 
 bool X86PassConfig::addInstSelector() {

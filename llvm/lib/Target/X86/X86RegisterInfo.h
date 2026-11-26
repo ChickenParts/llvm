@@ -101,6 +101,8 @@ public:
   getCalleeSavedRegsViaCopy(const MachineFunction *MF) const;
   const uint32_t *getCallPreservedMask(const MachineFunction &MF,
                                        CallingConv::ID) const override;
+  /// Returns the IA-16 private-helper call mask after call-graph proof.
+  const uint32_t *getIA16InternalCallPreservedMask() const;
   const uint32_t *getNoPreservedMask() const override;
 
   // Calls involved in thread-local variable lookup save more registers than

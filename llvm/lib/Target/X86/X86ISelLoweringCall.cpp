@@ -2686,6 +2686,19 @@ X86TargetLowering::LowerCall(TargetLowering::CallLoweringInfo &CLI,
   X86MachineFunctionInfo *X86Info = MF.getInfo<X86MachineFunctionInfo>();
   bool HasNCSR = (CB && isa<CallInst>(CB) &&
                   CB->hasFnAttr("no_caller_saved_registers"));
+  bool IsIA16InternalCall = Subtarget.isIA16() && CB &&
+                            CB->hasFnAttr("x86-ia16-internal-call");
+  if (IsIA16InternalCall) {
+    const Function *DirectCallee = CB->getCalledFunction();
+    if (!DirectCallee ||
+        !DirectCallee->hasFnAttribute("x86-ia16-internal-call") ||
+        !DirectCallee->hasLocalLinkage() ||
+        DirectCallee->getCallingConv() != CallConv ||
+        DirectCallee->getFunctionType() != CB->getFunctionType() ||
+        (CallConv != CallingConv::Fast &&
+         CallConv != CallingConv::X86_WatCall))
+      report_fatal_error("invalid IA16 internal call contract");
+  }
   // IA-16 WatCall and fastcc callees preserve unused argument registers.
   // SelectionDAG can use the full callee-save set and remove registers used by
   // this call below. FastISel falls back for both conventions. Keep varargs on
@@ -2694,7 +2707,7 @@ X86TargetLowering::LowerCall(TargetLowering::CallLoweringInfo &CLI,
   bool UseDynamicWatCallMask =
       Subtarget.isIA16() &&
       (CallConv == CallingConv::X86_WatCall || CallConv == CallingConv::Fast) &&
-      !isVarArg;
+      !isVarArg && !IsIA16InternalCall;
   bool IsIndirectCall = (CB && isa<CallInst>(CB) && CB->isIndirectCall());
   bool IsCFICall = IsIndirectCall && CLI.CFIType;
   const Module *M = MF.getFunction().getParent();
@@ -2729,6 +2742,9 @@ X86TargetLowering::LowerCall(TargetLowering::CallLoweringInfo &CLI,
     isTailCall = false;
 
   // IA-16: no tail call optimization — no TC_RETURN ISel patterns for i16.
+  // If tail calls are enabled here, sibling-call checks must compare the
+  // private call-site/callee clobber contract as well as calling-convention
+  // IDs: an ordinary Fast/WatCall caller cannot tail-jump to a marked helper.
   if (Subtarget.isIA16())
     isTailCall = false;
 
@@ -3294,6 +3310,8 @@ X86TargetLowering::LowerCall(TargetLowering::CallLoweringInfo &CLI,
 
   // Add a register mask operand representing the call-preserved registers.
   const uint32_t *Mask = [&]() -> const uint32_t * {
+    if (IsIA16InternalCall)
+      return RegInfo->getIA16InternalCallPreservedMask();
     auto AdaptedCC = CallConv;
     // If HasNCSR is asserted (attribute NoCallerSavedRegisters exists),
     // use X86_INTR calling convention because it has the same CSR mask
