@@ -50,14 +50,17 @@
 
 #include "X86TargetTransformInfo.h"
 #include "llvm/ADT/SmallBitVector.h"
+#include "llvm/ADT/StringExtras.h"
 #include "llvm/Analysis/TargetTransformInfo.h"
 #include "llvm/CodeGen/Analysis.h"
 #include "llvm/CodeGen/BasicTTIImpl.h"
 #include "llvm/CodeGen/CostTable.h"
 #include "llvm/CodeGen/TargetLowering.h"
+#include "llvm/IR/InlineAsm.h"
 #include "llvm/IR/InstIterator.h"
 #include "llvm/IR/IntrinsicInst.h"
 #include <optional>
+#include <tuple>
 
 using namespace llvm;
 
@@ -7381,6 +7384,40 @@ bool X86TTIImpl::isExpensiveToSpeculativelyExecute(const Instruction *I) const {
 }
 
 bool X86TTIImpl::isFCmpOrdCheaperThanFCmpZero(Type *Ty) const { return false; }
+
+unsigned X86TTIImpl::getInlineCallPenalty(const Function *Caller,
+                                         const CallBase &Call,
+                                         unsigned DefaultCallPenalty) const {
+  if (!ST->isIA16() || !Caller->hasOptSize() || !Call.isInlineAsm())
+    return DefaultCallPenalty;
+
+  // The IA16 firmware-call builtins put the register loads, INT and state
+  // capture in a single IR instruction. Estimate the expanded text size
+  // conservatively at three bytes per assembly instruction and charge each
+  // estimated byte at the inliner's default instruction weight.
+  constexpr unsigned SizeCostPerInstruction = 3 * 5;
+  const auto *Asm = cast<InlineAsm>(Call.getCalledOperand());
+  SmallVector<StringRef, 32> Lines;
+  Asm->getAsmString().split(Lines, '\n', -1, false);
+  SmallVector<StringRef, 4> Statements;
+  unsigned NumInstructions = 0;
+  bool HasInterrupt = false;
+  for (StringRef Line : Lines) {
+    Statements.clear();
+    Line.split('#').first.split(Statements, ';', -1, false);
+    for (StringRef Statement : Statements) {
+      auto [Mnemonic, Rest] = getToken(Statement);
+      while (Mnemonic.ends_with(":"))
+        std::tie(Mnemonic, Rest) = getToken(Rest);
+      if (Mnemonic.empty() || Mnemonic.starts_with("."))
+        continue;
+      ++NumInstructions;
+      HasInterrupt |= Mnemonic.equals_insensitive("int");
+    }
+  }
+  return HasInterrupt ? SizeCostPerInstruction * NumInstructions
+                      : DefaultCallPenalty;
+}
 
 bool X86TTIImpl::areInlineCompatible(const Function *Caller,
                                      const Function *Callee) const {

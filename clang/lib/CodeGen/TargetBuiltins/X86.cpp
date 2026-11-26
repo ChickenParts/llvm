@@ -1382,7 +1382,7 @@ static Value *EmitIA16RegisterCall(CodeGenFunction &CGF, bool FarCall,
       DirectState ? Ops[RegisterArg]->getType()->getPointerAddressSpace() : 2;
   const bool DSImage = ImageAS == 0;
   const bool FarImage = ImageAS == 3;
-  // DirectState lets an ordinary -Oz INT call use a nonlocal register image in
+  // DirectState lets a size-optimized INT call use a nonlocal register image in
   // place. Other calls retain their existing local-state or staging rules.
   AllocaInst *LocalState =
       ChainCall && FarCall ? getExactIA16SSRegsAlloca(CGF, Ops[1]) : nullptr;
@@ -1566,7 +1566,8 @@ static Value *EmitIA16RegisterCall(CodeGenFunction &CGF, bool FarCall,
 
 // An ordinary INT call has a register-frame ABI, but keeping that frame as an
 // opaque memory image prevents the optimizer from dropping dead output fields.
-// Nonlocal DS, SS, and far images use the register-image path at -Oz. Local frames retain
+// Nonlocal DS, SS, and far images use the register-image path in size builds.
+// Local frames retain
 // scalar outputs so constants and dead fields can still fold; other address
 // spaces use a private SS input image. The scalar path stages BP, DS, ES, and
 // returned FLAGS in SS, then restores BP before generated C accesses its frame.
@@ -1589,7 +1590,7 @@ static Value *EmitIA16IntCall(CodeGenFunction &CGF, ArrayRef<Value *> Ops,
   const bool DirectImageType =
       ((ImageAS == 0 || ImageAS == 2) && PointerBits == 16) ||
       (ImageAS == 3 && PointerBits == 32);
-  if (CGF.CGM.getCodeGenOpts().OptimizeSize == 2 && DirectImageType &&
+  if (CGF.CGM.getCodeGenOpts().OptimizeSize && DirectImageType &&
       !isa<AllocaInst>(getUnderlyingObject(Ops[RegisterArg])))
     return EmitIA16RegisterCall(CGF, /*FarCall=*/false, /*ChainCall=*/false,
                                 Ops, /*RegsArgument=*/nullptr, PushWord,

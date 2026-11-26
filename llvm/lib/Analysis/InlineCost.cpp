@@ -360,7 +360,7 @@ protected:
   virtual void onMissedSimplification() {}
 
   /// Account for inline assembly instructions.
-  virtual void onInlineAsm(const InlineAsm &Arg) {}
+  virtual void onInlineAsm(const CallBase &Call, const InlineAsm &Arg) {}
 
   /// Start accounting potential benefits due to SROA for the given alloca.
   virtual void onInitializeSROAArg(AllocaInst *Arg) {}
@@ -794,7 +794,12 @@ class InlineCostCallAnalyzer final : public CallAnalyzer {
   // Parses the inline assembly argument to account for its cost. Inline
   // assembly instructions incur higher costs for inlining since they cannot be
   // analyzed and optimized.
-  void onInlineAsm(const InlineAsm &Arg) override {
+  void onInlineAsm(const CallBase &Call, const InlineAsm &Arg) override {
+    // Let the target price expanded inline assembly in size builds. An
+    // explicit per-instruction override takes precedence over that estimate.
+    const Function *Caller = CandidateCall.getCaller();
+    if (Caller->hasOptSize() && !InlineAsmInstrCost.getNumOccurrences())
+      addCost(TTI.getInlineCallPenalty(Caller, Call, 0));
     if (!InlineAsmInstrCost)
       return;
     SmallVector<StringRef, 4> AsmStrs;
@@ -2484,7 +2489,7 @@ bool CallAnalyzer::visitCallBase(CallBase &Call) {
     ContainsNoDuplicateCall = true;
 
   if (InlineAsm *InlineAsmOp = dyn_cast<InlineAsm>(Call.getCalledOperand()))
-    onInlineAsm(*InlineAsmOp);
+    onInlineAsm(Call, *InlineAsmOp);
 
   Function *F = Call.getCalledFunction();
   bool IsIndirectCall = !F;

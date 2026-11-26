@@ -245,6 +245,8 @@ public:
   bool isFCmpOrdCheaperThanFCmpZero(Type *Ty) const override;
   bool areInlineCompatible(const Function *Caller,
                            const Function *Callee) const override;
+  unsigned getInlineCallPenalty(const Function *Caller, const CallBase &Call,
+                                unsigned DefaultCallPenalty) const override;
   bool areTypesABICompatible(const Function *Caller, const Function *Callee,
                              ArrayRef<Type *> Type) const override;
 
