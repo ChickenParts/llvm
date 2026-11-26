@@ -94,6 +94,8 @@ public:
 
   void determineCalleeSaves(MachineFunction &MF, BitVector &SavedRegs,
                             RegScavenger *RS = nullptr) const override;
+  void getCalleeSaves(const MachineFunction &MF,
+                      BitVector &SavedRegs) const override;
 
   bool
   assignCalleeSavedSpillSlots(MachineFunction &MF,
