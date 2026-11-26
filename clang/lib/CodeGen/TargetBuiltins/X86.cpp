@@ -1378,21 +1378,25 @@ static Value *EmitIA16RegisterCall(CodeGenFunction &CGF, bool FarCall,
   auto &Builder = CGF.Builder;
   auto *Int16Ty = CGF.Int16Ty;
   const unsigned RegisterArg = PushWord ? 2 : 1;
-  // DirectState lets an ordinary -Oz INT call use a nonlocal SS image in
+  const unsigned ImageAS =
+      DirectState ? Ops[RegisterArg]->getType()->getPointerAddressSpace() : 2;
+  const bool DSImage = ImageAS == 0;
+  const bool FarImage = ImageAS == 3;
+  // DirectState lets an ordinary -Oz INT call use a nonlocal register image in
   // place. Other calls retain their existing local-state or staging rules.
   AllocaInst *LocalState =
       ChainCall && FarCall ? getExactIA16SSRegsAlloca(CGF, Ops[1]) : nullptr;
   bool UseLocalState = LocalState != nullptr ||
                        (ChainCall && FarCall &&
                         isIA16SSRegsParameter(CGF, RegsArgument, Ops[1]));
-  Value *Stack = nullptr;
+  Value *Image = nullptr;
   Value *TargetStack = nullptr;
   if (DirectState) {
     assert(!FarCall && !ChainCall && !UseLocalState &&
            "direct register images are only used for ordinary intcalls");
-    Stack = Ops[RegisterArg];
+    Image = Ops[RegisterArg];
   } else if (UseLocalState) {
-    Stack = LocalState ? static_cast<Value *>(LocalState) : Ops[1];
+    Image = LocalState ? static_cast<Value *>(LocalState) : Ops[1];
     RawAddress Target = CGF.CreateTempAllocaWithoutCast(
         llvm::ArrayType::get(Int16Ty, 2), CharUnits::fromQuantity(2),
         "ia16.target");
@@ -1411,31 +1415,31 @@ static Value *EmitIA16RegisterCall(CodeGenFunction &CGF, bool FarCall,
         Int16Ty, FarCall ? 12 : (PushWord ? 11 : 10));
     RawAddress Frame = CGF.CreateTempAllocaWithoutCast(
         FrameTy, CharUnits::fromQuantity(2), "ia16.regs");
-    Stack = Frame.getPointer();
+    Image = Frame.getPointer();
     for (unsigned I = 0; I != (ChainCall ? 10u : 9u); ++I) {
       Value *Src = Builder.CreateConstGEP1_32(Int16Ty, Ops[RegisterArg], I);
-      Value *Dst = Builder.CreateConstGEP1_32(Int16Ty, Stack, I);
+      Value *Dst = Builder.CreateConstGEP1_32(Int16Ty, Image, I);
       Builder.CreateAlignedStore(
           Builder.CreateAlignedLoad(Int16Ty, Src, llvm::Align(2)), Dst,
           llvm::Align(2));
     }
     if (FarCall) {
       Builder.CreateAlignedStore(Builder.CreateTrunc(Ops[0], Int16Ty),
-                                 Builder.CreateConstGEP1_32(Int16Ty, Stack, 10),
+                                 Builder.CreateConstGEP1_32(Int16Ty, Image, 10),
                                  llvm::Align(2));
       Builder.CreateAlignedStore(
           Builder.CreateTrunc(Builder.CreateLShr(Ops[0], 16), Int16Ty),
-          Builder.CreateConstGEP1_32(Int16Ty, Stack, 11), llvm::Align(2));
+          Builder.CreateConstGEP1_32(Int16Ty, Image, 11), llvm::Align(2));
     } else if (PushWord) {
       Builder.CreateAlignedStore(
-          Ops[1], Builder.CreateConstGEP1_32(Int16Ty, Stack, 10),
+          Ops[1], Builder.CreateConstGEP1_32(Int16Ty, Image, 10),
           llvm::Align(2));
     }
   }
 
   // Preserve every compiler-visible register. In particular, BP may be the
-  // frame pointer, and SI holds the SS-relative staging-frame offset. The
-  // interrupt/driver is allowed to replace all nine exposed input registers.
+  // frame pointer, and SI holds the image offset. The interrupt/driver may
+  // replace all nine exposed input registers.
   std::string Asm =
       "pushw %ax\n\tpushw %bx\n\tpushw %cx\n\tpushw %dx\n\t"
       "pushw %di\n\tpushw %bp\n\tpushw %ds\n\tpushw %es\n\tpushw %si\n\t";
@@ -1459,11 +1463,33 @@ static Value *EmitIA16RegisterCall(CodeGenFunction &CGF, bool FarCall,
     else
       Asm += "pushw %ss:22(%si)\n\tpushw %ss:20(%si)\n\t";
   }
-  Asm += "movw %ss:0(%si), %ax\n\tmovw %ss:2(%si), %bx\n\t"
-         "movw %ss:4(%si), %cx\n\tmovw %ss:6(%si), %dx\n\t"
-         "movw %ss:10(%si), %di\n\tmovw %ss:12(%si), %bp\n\t"
-         "movw %ss:14(%si), %ds\n\tmovw %ss:16(%si), %es\n\t"
-         "movw %ss:8(%si), %si\n\t";
+  if (FarImage)
+    Asm += "movw %bx, %es\n\t";
+  StringRef ImageSegment = FarImage ? "%es:" : DSImage ? "" : "%ss:";
+  auto imageWord = [ImageSegment](unsigned Offset) {
+    return (Twine(ImageSegment) + Twine(Offset) + "(%si)").str();
+  };
+  auto loadRegister = [&](unsigned Offset, StringRef Register) {
+    Asm += (Twine("movw ") + imageWord(Offset) + ", " + Register + "\n\t").str();
+  };
+  loadRegister(0, "%ax");
+  loadRegister(2, "%bx");
+  loadRegister(4, "%cx");
+  loadRegister(6, "%dx");
+  loadRegister(10, "%di");
+  loadRegister(12, "%bp");
+  if (DSImage || FarImage) {
+    // Keep the image segment and SI usable through the last memory operand.
+    // The temporary SI word is popped before INT so the payload stays at SP.
+    loadRegister(DSImage ? 16 : 14, DSImage ? "%es" : "%ds");
+    Asm += "pushw " + imageWord(8) + "\n\t";
+    loadRegister(DSImage ? 14 : 16, DSImage ? "%ds" : "%es");
+    Asm += "popw %si\n\t";
+  } else {
+    loadRegister(14, "%ds");
+    loadRegister(16, "%es");
+    loadRegister(8, "%si");
+  }
   if (FarCall)
     Asm += "lretw\n2:\n\t";
   else
@@ -1472,33 +1498,51 @@ static Value *EmitIA16RegisterCall(CodeGenFunction &CGF, bool FarCall,
            "\n\t";
   // Capture FLAGS before any flag-changing instruction, then use BP as an
   // SS-based view of the complete returned register snapshot on the stack.
+  const unsigned SavedSIOffset = PushWord ? 22 : 20;
   Asm += "pushfw\n\tpushw %es\n\tpushw %ds\n\tpushw %bp\n\t"
          "pushw %di\n\tpushw %si\n\tpushw %dx\n\tpushw %cx\n\t"
          "pushw %bx\n\tpushw %ax\n\tmovw %sp, %bp\n\t"
-         "movw %ss:" + std::to_string(PushWord ? 22 : 20) +
+         "movw %ss:" + std::to_string(SavedSIOffset) +
          "(%bp), %si\n\tcld\n\t";
-  // Both snapshots are disjoint SS objects. All registers have been captured
-  // and the C caller's DS/ES/SI/DI/CX are still saved below them, so a bounded
-  // string copy avoids twenty unrolled memory operations without exposing
-  // transient segment values to register allocation.
+  // Copy the returned snapshot from SS to the original image. The caller's
+  // DS is four bytes above its saved SI. The far image segment is in its
+  // saved BX, fourteen bytes above SI.
   Asm += "movw %si, %di\n\tmovw %bp, %si\n\t"
-         "pushw %ss\n\tpopw %ds\n\tpushw %ss\n\tpopw %es\n\t"
-         "movw $$10, %cx\n\trep movsw\n\t";
-  Asm += "addw $$" + std::to_string(PushWord ? 22 : 20) +
-         ", %sp\n\tpopw %si\n\tpopw %es\n\tpopw %ds\n\t"
+         "pushw %ss\n\tpopw %ds\n\t";
+  if (DSImage || FarImage)
+    Asm += "pushw %ss:" +
+           std::to_string(SavedSIOffset + (DSImage ? 4 : 14)) +
+           "(%bp)\n\t";
+  else
+    Asm += "pushw %ss\n\t";
+  Asm += "popw %es\n\tmovw $$10, %cx\n\trep movsw\n\t";
+  if (DirectState)
+    Asm += "leaw " + std::to_string(SavedSIOffset) + "(%bp), %sp\n\t";
+  else
+    Asm += "addw $$" + std::to_string(SavedSIOffset) + ", %sp\n\t";
+  Asm += "popw %si\n\tpopw %es\n\tpopw %ds\n\t"
          "popw %bp\n\tpopw %di\n\tpopw %dx\n\tpopw %cx\n\t"
          "popw %bx\n\tpopw %ax";
   if (ChainCall)
     Asm += "\n\tpopfw\n\tcld";
-  SmallVector<llvm::Type *, 2> ParamTypes{Int16Ty};
-  SmallVector<Value *, 2> CallArgs{Builder.CreatePtrToInt(Stack, Int16Ty)};
+  Value *PackedImage = Builder.CreatePtrToInt(
+      Image, FarImage ? Builder.getInt32Ty() : Int16Ty);
+  Value *ImageOffset =
+      FarImage ? Builder.CreateTrunc(PackedImage, Int16Ty) : PackedImage;
+  SmallVector<llvm::Type *, 3> ParamTypes{Int16Ty};
+  SmallVector<Value *, 3> CallArgs{ImageOffset};
   std::string Constraints = "{si},";
   if (DirectState && PushWord) {
     ParamTypes.push_back(Int16Ty);
     CallArgs.push_back(Ops[1]);
     Constraints += "{ax},";
   }
-  if (UseLocalState) {
+  if (FarImage) {
+    ParamTypes.push_back(Int16Ty);
+    CallArgs.push_back(
+        Builder.CreateTrunc(Builder.CreateLShr(PackedImage, 16), Int16Ty));
+    Constraints += "{bx},";
+  } else if (UseLocalState) {
     ParamTypes.push_back(Int16Ty);
     CallArgs.push_back(Builder.CreatePtrToInt(TargetStack, Int16Ty));
     Constraints += "{bx},";
@@ -1510,7 +1554,7 @@ static Value *EmitIA16RegisterCall(CodeGenFunction &CGF, bool FarCall,
   Value *Call = Builder.CreateCall(IA, CallArgs);
   if (!UseLocalState && !DirectState) {
     for (unsigned I = 0; I != 10; ++I) {
-      Value *Src = Builder.CreateConstGEP1_32(Int16Ty, Stack, I);
+      Value *Src = Builder.CreateConstGEP1_32(Int16Ty, Image, I);
       Value *Dst = Builder.CreateConstGEP1_32(Int16Ty, Ops[RegisterArg], I);
       Builder.CreateAlignedStore(
           Builder.CreateAlignedLoad(Int16Ty, Src, llvm::Align(2)), Dst,
@@ -1522,7 +1566,7 @@ static Value *EmitIA16RegisterCall(CodeGenFunction &CGF, bool FarCall,
 
 // An ordinary INT call has a register-frame ABI, but keeping that frame as an
 // opaque memory image prevents the optimizer from dropping dead output fields.
-// Nonlocal SS images use the register-image path at -Oz. Local frames retain
+// Nonlocal DS, SS, and far images use the register-image path at -Oz. Local frames retain
 // scalar outputs so constants and dead fields can still fold; other address
 // spaces use a private SS input image. The scalar path stages BP, DS, ES, and
 // returned FLAGS in SS, then restores BP before generated C accesses its frame.
@@ -1539,21 +1583,21 @@ static Value *EmitIA16IntCall(CodeGenFunction &CGF, ArrayRef<Value *> Ops,
   const auto *PointerTy = cast<llvm::PointerType>(Ops[RegisterArg]->getType());
   // The builtin's final pointer address space describes the image segment.
   // Keep local allocas in scalar form so LLVM can fold their field accesses.
-  bool DirectSSImage =
-      CGF.CGM.getCodeGenOpts().OptimizeSize == 2 &&
-      PointerTy->getAddressSpace() == 2 &&
-      CGF.CGM.getDataLayout().getPointerSizeInBits(2) == 16 &&
-      !isa<AllocaInst>(getUnderlyingObject(Ops[RegisterArg]));
-  if (DirectSSImage)
+  const unsigned ImageAS = PointerTy->getAddressSpace();
+  const unsigned PointerBits =
+      CGF.CGM.getDataLayout().getPointerSizeInBits(ImageAS);
+  const bool DirectImageType =
+      ((ImageAS == 0 || ImageAS == 2) && PointerBits == 16) ||
+      (ImageAS == 3 && PointerBits == 32);
+  if (CGF.CGM.getCodeGenOpts().OptimizeSize == 2 && DirectImageType &&
+      !isa<AllocaInst>(getUnderlyingObject(Ops[RegisterArg])))
     return EmitIA16RegisterCall(CGF, /*FarCall=*/false, /*ChainCall=*/false,
                                 Ops, /*RegsArgument=*/nullptr, PushWord,
                                 /*DirectState=*/true);
 
   auto &Builder = CGF.Builder;
   auto *Int16Ty = CGF.Int16Ty;
-  const bool SSFrame =
-      cast<llvm::PointerType>(Ops[RegisterArg]->getType())->getAddressSpace() ==
-      2;
+  const bool SSFrame = ImageAS == 2;
   const unsigned FrameWords = SSFrame ? 4 : 5;
   auto *FrameTy =
       llvm::ArrayType::get(Int16Ty, FrameWords + (PushWord ? 1 : 0));

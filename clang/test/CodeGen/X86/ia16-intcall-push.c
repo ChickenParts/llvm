@@ -27,7 +27,7 @@ void plain_ss(unsigned short word, ss_regs_t regs) {
   __ia16_intcall(0x2f, regs);
 }
 
-void pushed_far(unsigned short word, ia16_regs_t *regs) {
+void pushed_data(unsigned short word, ia16_regs_t *regs) {
   __ia16_intcall_push(0x2f, word, regs);
 }
 
@@ -62,17 +62,11 @@ unsigned short direct_ss_plain(ia16_regs_t *regs, unsigned long sft) {
 // IR: tail call addrspace(0) void asm sideeffect
 // IR-SAME: "{si},~{memory},~{dirflag},~{fpsr},~{flags}"
 
-// A non-SS register image gets a private SS staging word, used without relying
-// on the caller's DS or on PUSH immediate support.
-// IR-LABEL: define{{.*}} void @pushed_far(
-// IR: alloca [6 x i16], align 2, addrspace(2)
-// IR: pushw %ss:10(%si)
-// IR: int $$47
-// IR: pushfw
-// IR: movw %ss:18(%bp), %si
-// IR: popw %ss:8(%si)
-// IR: popw %es
-// IR: popw %ds
+// The ordinary small-model data pointer supplies a DS-relative image offset.
+// IR-LABEL: define{{.*}} void @pushed_data(
+// IR-NOT: alloca
+// IR: tail call addrspace(0) void asm sideeffect
+// IR-SAME: "{si},{ax},~{memory},~{dirflag},~{fpsr},~{flags}"
 
 // ASM-LABEL: pushed_ss:
 // ASM: #APP
@@ -84,7 +78,7 @@ unsigned short direct_ss_plain(ia16_regs_t *regs, unsigned long sft) {
 // ASM-NEXT: pushfw
 // ASM: movw %ss:22(%bp), %si
 // ASM: rep movsw
-// ASM: addw $22, %sp
+// ASM-NEXT: leaw 22(%bp), %sp
 
 // A constant is also moved through AX because 8086 has no PUSH immediate.
 // ASM-LABEL: pushed_constant:
@@ -131,6 +125,8 @@ unsigned short direct_ss_plain(ia16_regs_t *regs, unsigned long sft) {
 // scalar staging so existing optimization behavior is unchanged there.
 // O2-IR-LABEL: define{{.*}} void @pushed_ss(
 // O2-IR: alloca [5 x i16], align 2, addrspace(2)
+// O2-IR-LABEL: define{{.*}} void @pushed_data(
+// O2-IR: alloca [6 x i16], align 2, addrspace(2)
 // O2-IR-LABEL: define{{.*}} i16 @direct_ss_push(
 // O2-IR: alloca [5 x i16], align 2, addrspace(2)
 // DIRECT-ASM-LABEL: direct_ss_plain:

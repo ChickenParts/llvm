@@ -26,7 +26,7 @@ void bios_axbx_i386(unsigned short ax, unsigned short bx) {
 }
 
 // IR-LABEL: define{{.*}} void @bios_copy(
-// IR: alloca [7 x i16], align 2, addrspace(2)
+// IR: alloca [5 x i16], align 2, addrspace(2)
 // IR: call{{.*}}{ i16, i16, i16, i16, i16, i16 } asm sideeffect
 // IR-SAME: int $$21
 // IR-SAME: "={ax},={bx},={cx},={dx},={di},={si},5,0,2,3,4,~{memory},~{dirflag},~{fpsr},~{flags}"
@@ -44,18 +44,24 @@ void bios_axbx_i386(unsigned short ax, unsigned short bx) {
 // ASM: #APP
 // ASM-NEXT: pushw %bp
 // ASM-NEXT: pushw %si
-// ASM-NEXT: movw %ds, %ss:10(%si)
-// ASM-NEXT: movw %es, %ss:12(%si)
+// ASM-NEXT: pushw %ds
+// ASM-NEXT: pushw %es
 // ASM-NEXT: movw %ss:(%si), %bp
 // ASM-NEXT: movw %ss:4(%si), %ds
 // ASM-NEXT: movw %ss:6(%si), %es
 // ASM-NEXT: movw %ss:8(%si), %bx
 // ASM-NEXT: movw %ss:2(%si), %si
 // ASM-NEXT: int $21
-// ASM: movw %ss:10(%si), %ax
-// ASM-NEXT: movw %ax, %ds
-// ASM-NEXT: movw %ss:12(%si), %ax
-// ASM-NEXT: movw %ax, %es
+// ASM: movw %ss:16(%bp), %si
+// ASM-NEXT: popw %ax
+// ASM-NEXT: popw %ss:(%si)
+// ASM-NEXT: popw %ss:4(%si)
+// ASM-NEXT: popw %ss:6(%si)
+// ASM-NEXT: popw %ss:8(%si)
+// ASM-NEXT: movw %ax, %si
+// ASM-NEXT: popw %ax
+// ASM-NEXT: popw %es
+// ASM-NEXT: popw %ds
 // ASM: cld
 // ASM-NOT: rep movsw
 // ASM-LABEL: driver_call:

@@ -42,9 +42,9 @@ void axbx_only(void) {
   __ia16_intcall_axbx(0x16, 0x1111, 0x2222);
 }
 
-// AX/BX/CX/DX/DI/SI outputs are exposed as register values. The SS-frame path
-// keeps its five remaining inputs scalar and uses a four-word private record
-// for BP/DS/ES/FLAGS outputs; caller DS/ES are preserved on the stack.
+// For local frames, AX/BX/CX/DX/DI/SI outputs are exposed as register values.
+// The five remaining inputs stay scalar and a four-word private record holds
+// BP/DS/ES/FLAGS outputs; caller DS/ES are preserved on the stack.
 // BP/DS/ES/FLAGS remain SS-staged; BP is restored before generated C code uses
 // its frame pointer. Memory clobbers describe unrestricted BIOS memory effects.
 // IR-LABEL: define dso_local i16 @key()
@@ -55,20 +55,20 @@ void axbx_only(void) {
 // IR: call addrspace(0) { i16, i16, i16, i16, i16, i16 } asm sideeffect
 // IR-SAME: "=&{ax},=&{bx},=&{cx},=&{dx},=&{di},=&{si},5,0,2,3,4,imr,imr,imr,imr,imr,~{memory},~{dirflag},~{fpsr},~{flags}"
 // IR-LABEL: define dso_local void @ss_frame(
-// IR: call addrspace(0) { i16, i16, i16, i16, i16, i16 } asm sideeffect
-// IR-SAME: "=&{ax},=&{bx},=&{cx},=&{dx},=&{di},=&{si},5,0,2,3,4,imr,imr,imr,imr,imr,~{memory},~{dirflag},~{fpsr},~{flags}"
+// IR-NOT: alloca
+// IR: call addrspace(0) void asm sideeffect
+// IR-SAME: "{si},~{memory},~{dirflag},~{fpsr},~{flags}"
 // IR-LABEL: define dso_local i16 @bp_si_result()
 // IR: call addrspace(0) { i16, i16, i16, i16, i16, i16 } asm sideeffect
 // IR-SAME: "=&{ax},=&{bx},=&{cx},=&{dx},=&{di},=&{si},5,0,2,3,4,imr,imr,imr,imr,imr,~{memory},~{dirflag},~{fpsr},~{flags}"
 // IR: [[SI:%.*]] = extractvalue { i16, i16, i16, i16, i16, i16 } {{.*}}, 5
 // IR: [[BP:%.*]] = load i16, ptr addrspace(2) %ia16.intcall, align 2
 // IR: xor i16 [[BP]], [[SI]]
-// The far-frame fallback still snapshots all five inputs into its seven-word
-// private image before entering the opaque operation.
+// The opaque far-frame operation takes the input offset and segment.
 // IR-LABEL: define dso_local void @full_frame(
-// IR: alloca [5 x i16], align 2, addrspace(2)
-// IR: call addrspace(0) { i16, i16, i16, i16, i16, i16 } asm sideeffect
-// IR-SAME: "={ax},={bx},={cx},={dx},={di},={si},5,0,2,3,4,~{memory},~{dirflag},~{fpsr},~{flags}"
+// IR-NOT: alloca
+// IR: call addrspace(0) void asm sideeffect
+// IR-SAME: "{si},{bx},~{memory},~{dirflag},~{fpsr},~{flags}"
 // A no-output AX/BX-only call exposes the BIOS register effects to register
 // allocation while retaining AX and BX as tied inputs.
 // AXBX-IR-LABEL: define dso_local void @axbx_only()
@@ -132,20 +132,19 @@ void axbx_only(void) {
 // ASM-NEXT: popw %bp
 // ASM: cld
 // ASM: retw
-// Variable inputs spilled from LLVM values remain SS-relative. BP is read last
-// because it may also hold the frame base for the spills.
+// The opaque SS frame is read directly. One writeback uses the saved original
+// offset and leaves the caller's frame usable.
 // ASM-LABEL: ss_frame:
 // ASM: #APP
-// ASM: movw %ss:{{.*}}(%bp), %ax
-// ASM: movw %ss:{{.*}}(%bp), %ax
-// ASM: movw %ss:{{.*}}(%bp), %bx
-// ASM: movw %ss:{{.*}}(%bp), %si
-// ASM-NEXT: movw %ss:{{.*}}(%bp), %bp
+// ASM: movw %ss:(%si), %ax
+// ASM-NEXT: movw %ss:2(%si), %bx
+// ASM: movw %ss:8(%si), %si
 // ASM-NEXT: int $21
-// ASM: popw %ss:6(%si)
-// ASM-NEXT: movw %ax, %si
-// ASM-NEXT: popw %ax
+// ASM-NEXT: pushfw
+// ASM: movw %ss:20(%bp), %si
+// ASM: rep movsw
+// ASM-NEXT: leaw 20(%bp), %sp
+// ASM-NEXT: popw %si
 // ASM-NEXT: popw %es
 // ASM-NEXT: popw %ds
-// ASM-NEXT: popw %bp
 // ASM-NEXT: popw %bp
