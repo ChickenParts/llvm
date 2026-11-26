@@ -1803,7 +1803,7 @@ llvm::Value *ItaniumCXXABI::emitExactDynamicCast(
   if (!ExactCastInfo.Offset.isZero()) {
     CharUnits::QuantityType Offset = ExactCastInfo.Offset.getQuantity();
     llvm::Constant *OffsetConstant =
-        llvm::ConstantInt::get(CGF.PtrDiffTy, -Offset);
+        llvm::ConstantInt::getSigned(CGF.PtrDiffTy, -Offset);
     AdjustedThisPtr = CGF.Builder.CreateInBoundsGEP(CGF.CharTy, AdjustedThisPtr,
                                                     OffsetConstant);
     PerformPostCastAuthentication = CGF.getLangOpts().PointerAuthCalls;
