@@ -170,7 +170,17 @@ bool Go32Writer::collectChunks() {
 
   auto sortByName = [](std::vector<Chunk *> &chunks) {
     llvm::stable_sort(chunks, [](Chunk *a, Chunk *b) {
-      return a->getSectionName() < b->getSectionName();
+      auto rank = [](StringRef name) {
+        if (name == ".ctor" || name == ".dtor")
+          return 1;
+        if (name == ".ctors" || name == ".dtors")
+          return 2;
+        return 0;
+      };
+      StringRef aName = a->getSectionName(), bName = b->getSectionName();
+      if (rank(aName) != rank(bName))
+        return rank(aName) < rank(bName);
+      return aName < bName;
     });
   };
   sortByName(ctorChunks);
