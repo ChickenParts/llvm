@@ -2319,6 +2319,7 @@ bool Sema::CheckTSBuiltinFunctionCall(const TargetInfo &TI, unsigned BuiltinID,
     if (BuiltinID == clang::X86::BI__builtin_ia16_intcall ||
         BuiltinID == clang::X86::BI__builtin_ia16_intcall_push ||
         BuiltinID == clang::X86::BI__builtin_ia16_intcall_on_stack ||
+        BuiltinID == clang::X86::BI__builtin_ia16_intcall_on_stack_ax ||
         BuiltinID == clang::X86::BI__builtin_ia16_intcall_axbx ||
         BuiltinID == clang::X86::BI__builtin_ia16_intcall_ax ||
         BuiltinID == clang::X86::BI__builtin_ia16_intcall_ax_flags ||
