@@ -689,6 +689,8 @@ option(LLVM_ENABLE_LIBEDIT "Use libedit if available." ON)
 option(LLVM_ENABLE_LIBPFM "Use libpfm for performance counters if available." ON)
 
 option(LLVM_ENABLE_THREADS "Use threads if available." ON)
+option(LLVM_ENABLE_DOS_THREADS
+  "Enable the opt-in DOS32 cooperative threading runtime." OFF)
 
 set(LLVM_ENABLE_ICU "OFF" CACHE STRING "Use ICU for text encoding conversion support if available. Can be ON, OFF, or FORCE_ON")
 
@@ -1430,6 +1432,9 @@ endif()
 # Put this before tblgen. Else we have a circular dependence.
 add_subdirectory(lib/Demangle)
 add_subdirectory(lib/Support)
+if(LLVM_ENABLE_DOS_THREADS)
+  add_subdirectory(utils/dos32/host/threads)
+endif()
 add_subdirectory(lib/TableGen)
 
 add_subdirectory(utils/TableGen)
