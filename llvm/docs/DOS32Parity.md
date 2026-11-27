@@ -577,24 +577,22 @@ ruby llvm/utils/dos32/reference/run.rb \
   "$DOS32_BUILD/interop"
 ```
 
-The #332 GO32 compatibility runtime follow-up can reuse #331's accepted Clang
-driver and LLD link path. Keep its fixtures Clang-built and use the existing
-object/linker acceptance as an input rather than rebuilding the GO32 COFF,
-archive, relocation, or mixed-object lanes. Focus the new guest checks on DOS
-startup, arguments and environment, heap and file services, process calls,
-constructors, and C++ unwinding under CWSDPMI. Stage only the pinned SDK
-runtime archives needed by this opt-in ABI and link them with LLD. Keep that
-compatibility lane separate from the native `i386-pc-msdos` profile, which
-uses LLVM's runtime archives. The follow-up must not invoke GCC or GNU ld.
+The maintained #332 GO32 compatibility runtime fixture reuses #331's accepted
+Clang driver and LLD link path. It uses the existing object/linker acceptance
+as an input rather than rebuilding the GO32 COFF, archive, relocation, or
+mixed-object lanes. This compatibility lane is separate from the native
+`i386-pc-msdos` profile, which uses LLVM's runtime archives, and does not
+invoke GCC or GNU ld.
 
 ## GO32 runtime service slice
 
 The maintained runtime fixture adds Clang-built heap, binary-file, process,
-and `atexit` checks to the accepted GO32 link path. It stages only `crt0.o`,
-`libstdc++.a`, `libm.a`, `libgcc.a`, and `libc.a` from the pinned DJGPP 2.05 /
-GCC 12.2 SDK. Clang links them through LLD with `-nostdlib`, the explicit
-GO32 stub, and `-fno-use-cxa-atexit` at compile time to match the SDK's legacy
-`atexit` ABI. The fixture source and all staged archive hashes are recorded in
+global constructor/destructor, and C++ exception checks to the accepted GO32
+link path. It stages only `crt0.o`, `libstdc++.a`, `libm.a`, `libgcc.a`, and
+`libc.a` from the pinned DJGPP 2.05 / GCC 12.2 SDK. Clang links them through
+LLD with `-nostdlib`, the explicit GO32 stub, and `-fno-use-cxa-atexit` at
+compile time to match the SDK's legacy `atexit` ABI. The fixture source,
+linker map, tool hashes, and staged archive hashes are recorded in
 `runtime-provenance.json`. The run does not invoke GCC or GNU ld.
 
 ```sh
@@ -612,27 +610,40 @@ allocation, and zero-filled `calloc` over 196,611 bytes. It also round-tripped
 an 8-byte binary file containing NUL, Ctrl-Z, CR/LF, and high-bit bytes through
 create, write, seek, read, `fstat`, `stat`, unlink, and a missing-path check.
 The child process received a quoted `"two words"` argument, an inherited
-environment variable, and returned status 37 through `spawnl(P_WAIT)`. An
-`atexit` callback emitted the final completion marker. The test passed with no
-failure lines, QEMU exit status 0, and the boot image unchanged.
+environment variable, and returned status 37 through `spawnl(P_WAIT)`.
+
+The C++ checks verify two dynamically initialized globals in both the parent
+and the spawned child. The LLD map contains exactly the two constructor input
+sections: `runtime-ctors.o:(.ctors)` at `00031a00` and the pinned
+`libstdc++.a` member `eh_alloc.o:(.ctors)` at `00031a04`; this also covers the
+archive constructor whose 16-byte alignment exposed the previous null-entry
+fault. A separate Clang-built translation unit throws an `int`; the parent
+catches that exact type and verifies a stack cleanup destructor ran. The
+child emits its two global-destructor markers but never emits `DONE`. In the
+parent, `MAIN_DONE` is followed by the `atexit` callback, both global
+destructors, and only then the final `DONE` marker from the last destructor.
+The runner checks this complete serial order and the two map entries.
+
+The guest passed with no failure lines, QEMU exit status 0, and the boot image
+unchanged. These checks qualify this exercised Clang C++ runtime path; they do
+not establish broad GO32 runtime parity.
 
 The November 26, 2026 guest evidence records `RUNTIME.EXE` SHA-256
-`8e75a7312126b0909abd0bb0bfc93c68c2603f1347c0e969d1e23aa34eff4dde`,
+`b17214405d37102e2dfe96f27b216c7f3afc20df24ce6f3431fcd2cbdcd62ee0`,
+`RUNTIME.MAP` SHA-256
+`d8e2d3c1aa79bb1120a35f3ee683049a21468bd6fe11b065d7601622bdc79d41`, and
 `result.json` SHA-256
-`df72e57c178cc85e51ea96ad5714f295aec7dfbbfedc6366a1ed05acd1ae0536`, and
-serial markers `DOS32REF_BEGIN`, `DOS32REF_MAIN_DONE`, and `DOS32REF_DONE`.
-The result also records the pinned boot image hash
+`b9ea2330e4a38582e08871a8c2b5f7935eb6248e96bceb8fdae28bc2db11cb1b`. Its
+serial markers, in order, are `DOS32REF_BEGIN`, `DOS32REF_THROW_OK`,
+`DOS32REF_CHILD_DTOR_2`, `DOS32REF_CHILD_DTOR`, `DOS32REF_MAIN_DONE`,
+`DOS32REF_ATEXIT`, `DOS32REF_PARENT_DTOR_2`, `DOS32REF_PARENT_DTOR_1`, and
+`DOS32REF_DONE`. The result also records the pinned boot image hash
 `439e68b58b0f9b227521da331ce094d4aba2d20854cf9801670f145703fad5a0` and
 CWSDPMI r5 hash
 `d382764a98cd86e604a817564283df62ac852b17f39eac76e2e34cd98352e5c8`.
 
-Global C++ constructor/destructor coverage remains open. A separate
-two-global-object Clang fixture using this GO32 link route faulted in CWSDPMI
-at EIP 0 before its first serial marker. This is recorded as a qualification
-gap for follow-up with the [GO32 LLD work in #331](https://github.com/ChickenParts/llvm/issues/331);
-the passing service fixture does not claim global constructor/destructor
-support. This slice exercises the external DPMI provider through GO32 startup;
-it does not qualify direct DPMI allocation, callback, or DOS buffer APIs.
+This slice exercises the external DPMI provider through GO32 startup; it does
+not qualify direct DPMI allocation, callback, or DOS buffer APIs.
 
 ## First DOS-hosted Clang acceptance
 
