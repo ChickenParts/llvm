@@ -10,6 +10,8 @@ abort 'Usage: run-sdk.rb PACKAGE_DIR BOOT_IMAGE CWSDPMI_EXE MSDOS_GUEST_RB OUTPU
 package, boot, dpmi, runner = ARGV.first(4).map { |path| File.realpath(path) }
 output = File.expand_path(ARGV.last)
 abort "Output already exists: #{output}" if File.exist?(output) || File.symlink?(output)
+memory = Integer(ENV.fetch('DOS32_SDK_MEMORY_MB', '256'), 10)
+abort 'DOS32_SDK_MEMORY_MB must be a positive integer' unless memory.positive?
 
 files = %w[CLANG.EXE CLANGXX.EXE LLD.EXE LLVM-AR.EXE HDRS.OVL].map { |name| File.join(package, name) }
 directories = %w[HDRS SDK].map { |name| File.join(package, name) }
@@ -22,8 +24,10 @@ end
 
 FileUtils.mkdir_p(output)
 disk = File.join(output, 'sdk.img')
-cylinders = 520
-media = DOS32GuestDisk.format(disk, cylinders)
+# The native Clang and LLD executables are large. Keep the disk within DOS
+# 6.22's CHS range and use 8 KB clusters to stay within FAT16's cluster cap.
+cylinders = 760
+media = DOS32GuestDisk.format(disk, cylinders, sectors_per_cluster: 16)
 run!('mcopy', '-i', media, '-s', *files, *directories, '::')
 
 sources = {
@@ -82,7 +86,7 @@ batch = [
   ':RFAIL', 'A:\DOSMARK DOSSDK_FAIL: run', ':END'
 ]
 guest = File.join(output, 'guest')
-run!('ruby', runner, '--name', 'DOSSDK', '--memory', '256', '--config', 'FILES=64',
+run!('ruby', runner, '--name', 'DOSSDK', '--memory', memory.to_s, '--config', 'FILES=64',
      '--boot-image', boot, '--program', File.join(output, 'DOSMARK.COM'),
      '--stage', "#{dpmi}=CWSDPMI.EXE", '--out', guest,
      *([reporter_source] + source_paths).flat_map { |path| ['--source', path] },

@@ -77,7 +77,7 @@ void lld::unlinkAsync(StringRef path) {
       sys::fs::remove(tmpName);
   }
   sys::fs::remove(path);
-#elif LLVM_SUPPORTS_STD_THREADS
+#elif LLVM_SUPPORTS_STD_THREADS && LLVM_ON_UNIX
   if (parallel::strategy.ThreadsRequested == 1)
     return;
 
