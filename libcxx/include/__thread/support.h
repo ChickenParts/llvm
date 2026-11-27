@@ -112,6 +112,8 @@ _LIBCPP_END_NAMESPACE_STD
 #    include <__thread/support/pthread.h>
 #  elif _LIBCPP_HAS_THREAD_API_C11
 #    include <__thread/support/c11.h>
+#  elif _LIBCPP_HAS_THREAD_API_DOS32
+#    include <__thread/support/dos32.h>
 #  elif _LIBCPP_HAS_THREAD_API_WIN32
 #    include <__thread/support/windows.h>
 #  else

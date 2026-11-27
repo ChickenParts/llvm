@@ -12,6 +12,8 @@ endif()
 get_filename_component(repo "${CMAKE_CURRENT_SOURCE_DIR}/../../../.." ABSOLUTE)
 set(libc "${repo}/libc")
 set(lld "${LLVM_TOOLS_DIR}/ld.lld")
+option(DOS32_ENABLE_COOPERATIVE_THREADS
+  "Build and install the opt-in native DOS32 cooperative thread runtime." OFF)
 
 find_package(Python3 REQUIRED COMPONENTS Interpreter)
 set(hdrgen "${libc}/utils/hdrgen")
@@ -252,9 +254,27 @@ add_dos32_image(dos32_native NATIVE.EXE probe.c malloc_header_probe.c)
 add_dos32_image(dos32_child CHILD.EXE child.c)
 add_dependencies(dos32_native dos32_child)
 
+if(DOS32_ENABLE_COOPERATIVE_THREADS)
+  add_library(dos32_thread_runtime STATIC
+    threads/thread_runtime.c
+    threads/context_i386.S)
+  set_target_properties(dos32_thread_runtime PROPERTIES
+    OUTPUT_NAME DOS32THREADS)
+  target_include_directories(dos32_thread_runtime PRIVATE
+    "${sdk_headers}"
+    "${CMAKE_CURRENT_SOURCE_DIR}/threads/include")
+  target_link_libraries(dos32_thread_runtime PRIVATE dos32_flags)
+  install(FILES "${CMAKE_CURRENT_SOURCE_DIR}/threads/include/dos32/thread_runtime.h"
+          DESTINATION lib/dos32/include/dos32)
+endif()
+
 # Install with the compiler resource directory as CMAKE_INSTALL_PREFIX.
 install(TARGETS dos32_runtime ARCHIVE DESTINATION lib/dos32)
 install(FILES "$<TARGET_FILE:dos32_runtime>" DESTINATION lib/dos32 RENAME DOS32.A)
+if(DOS32_ENABLE_COOPERATIVE_THREADS)
+  install(FILES "$<TARGET_FILE:dos32_thread_runtime>"
+          DESTINATION lib/dos32/threaded RENAME DOS32THREADS.A)
+endif()
 install(FILES $<TARGET_OBJECTS:dos32_crt> DESTINATION lib/dos32 RENAME crt0.o)
 install(FILES $<TARGET_OBJECTS:dos32_debug_crt> DESTINATION lib/dos32 RENAME dbgcrt.o)
 install(FILES $<TARGET_OBJECTS:dos32_loader> DESTINATION lib/dos32 RENAME loader.o)

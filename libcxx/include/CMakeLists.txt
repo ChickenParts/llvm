@@ -832,6 +832,7 @@ set(files
   __thread/poll_with_backoff.h
   __thread/support.h
   __thread/support/c11.h
+  __thread/support/dos32.h
   __thread/support/external.h
   __thread/support/pthread.h
   __thread/support/windows.h
@@ -1473,6 +1474,7 @@ set(files
   __cxx03/__thread/poll_with_backoff.h
   __cxx03/__thread/support.h
   __cxx03/__thread/support/c11.h
+  __cxx03/__thread/support/dos32.h
   __cxx03/__thread/support/external.h
   __cxx03/__thread/support/pthread.h
   __cxx03/__thread/support/windows.h
