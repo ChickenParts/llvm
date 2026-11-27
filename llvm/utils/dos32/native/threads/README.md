@@ -71,12 +71,9 @@ guest handoff without reconfiguring the shared build:
 
 ```sh
 ruby llvm/utils/dos32/native/threads/run.rb \
-  --clang /mnt/build/llvm/powerpc/bin/clang \
-  --resource-dir /mnt/build/llvm/dos32/handoff-334/7efb4dfe0582/resource \
-  --boot-image /home/blanham/.local/share/chickendos/refs/msdos/6.22/boot.img \
-  --cwsdpmi /mnt/build/llvm/dos32/rtti-332/shared-214815a/guest/staged/CWSDPMI.EXE \
-  --guest-runner /home/blanham/projects/ChickenDOS/test/dos_tests/msdos_guest.rb \
-  --out /mnt/build/llvm/dos32/libcxx-threads/runtime-substrate
+  --clang "$LLVM_TOOLS_DIR/clang" --resource-dir "$DOS32_BASE_RESOURCE" \
+  --boot-image "$MSDOS_BOOT_IMAGE" --cwsdpmi "$CWSDPMI_EXE" \
+  --guest-runner "$MSDOS_GUEST_RUNNER" --out "$DOS32_BUILD/runtime-substrate"
 ```
 
 `libcxx/run.rb` builds the libc++ guest fixture and runtime archive, compiles
@@ -87,18 +84,21 @@ with `LIBCXX_ENABLE_THREADS=ON`, `LIBCXX_HAS_DOS32_THREAD_API=ON`, and
 join and detach, distinct thread IDs/stacks, contended `std::mutex`, condition
 variable notify/wait, `std::call_once`, and `std::notify_all_at_thread_exit`.
 
+For a threaded SDK used to build LLVM tools, also enable
+`LIBCXX_ENABLE_LOCALIZATION` and `LIBCXX_USE_COMPILER_RT`. The localized
+profile ran a `std::thread` worker that formatted and checked a string through
+`std::ostringstream` on the pinned DOS guest. This qualification uses the
+staged single-threaded libc++abi. Interleaved C++ exceptions across tasks
+still require a threaded libc++abi and guest qualification.
+
 ```sh
 ruby llvm/utils/dos32/native/threads/libcxx/run.rb \
-  --clang /mnt/build/llvm/powerpc/bin/clang \
-  --resource-dir /mnt/build/llvm/dos32/handoff-334/7efb4dfe0582/resource \
-  --libcxx-build /mnt/build/llvm/dos32/libcxx-threads/libcxx \
-  --boot-image /home/blanham/.local/share/chickendos/refs/msdos/6.22/boot.img \
-  --cwsdpmi /mnt/build/llvm/dos32/rtti-332/shared-214815a/guest/staged/CWSDPMI.EXE \
-  --guest-runner /home/blanham/projects/ChickenDOS/test/dos_tests/msdos_guest.rb \
-  --out /mnt/build/llvm/dos32/libcxx-threads/acceptance
+  --clang "$LLVM_TOOLS_DIR/clang" --resource-dir "$DOS32_BASE_RESOURCE" \
+  --libcxx-build "$DOS32_THREADED_LIBCXX_BUILD" \
+  --boot-image "$MSDOS_BOOT_IMAGE" --cwsdpmi "$CWSDPMI_EXE" \
+  --guest-runner "$MSDOS_GUEST_RUNNER" --out "$DOS32_BUILD/libcxx-thread-acceptance"
 ```
 
-The runner stages a private overlay under `acceptance/staged-sdk/lib/dos32`:
-the public include root is `include`, and the archive is
-`threaded/DOS32THREADS.A`. No shared SDK or compiler resource directory is
-modified.
+The runner stages a private overlay under the selected output directory at
+`staged-sdk/lib/dos32`. The public include root is `include`, and the archive
+is `threaded/DOS32THREADS.A`.
