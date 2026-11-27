@@ -7,6 +7,12 @@
 #include <sys/farptr.h>
 
 static volatile unsigned CallbackCount;
+static volatile unsigned ProtectedInterruptCount;
+volatile unsigned ProcessorExceptionCount;
+volatile unsigned short ProcessorExceptionDataSelector;
+
+extern void dos32dpmi_trigger_protected_interrupt(void);
+extern void dos32dpmi_breakpoint_exception_handler(void);
 
 static void serial_write(const char *Text) {
   static int Initialized;
@@ -81,8 +87,13 @@ static int check_memory_block(void) {
     return 0;
   serial_write("DOS32DPMI_MEMORY_ALLOC_OK\r\n");
 
-  int Selector = __dpmi_allocate_ldt_descriptors(1);
-  int Good = Selector >= 0 && Block.address != 0;
+  int Good = __dpmi_lock_linear_region(&Block) == 0;
+  int RegionLocked = Good;
+  if (Good)
+    serial_write("DOS32DPMI_MEMORY_LOCK_OK\r\n");
+
+  int Selector = Good ? __dpmi_allocate_ldt_descriptors(1) : -1;
+  Good = Good && Selector >= 0 && Block.address != 0;
   if (Good)
     serial_write("DOS32DPMI_MEMORY_MAP_ALLOC_OK\r\n");
 
@@ -104,6 +115,15 @@ static int check_memory_block(void) {
   if (Good)
     serial_write("DOS32DPMI_MEMORY_USE_OK\r\n");
 
+  if (RegionLocked) {
+    if (__dpmi_unlock_linear_region(&Block) != 0)
+      Good = 0;
+    else {
+      serial_write("DOS32DPMI_MEMORY_UNLOCK_OK\r\n");
+      RegionLocked = 0;
+    }
+  }
+
   int MapReleased = Selector < 0;
   if (Selector >= 0) {
     MapReleased = __dpmi_free_ldt_descriptor(Selector) == 0;
@@ -113,7 +133,7 @@ static int check_memory_block(void) {
       serial_write("DOS32DPMI_MEMORY_MAP_FREE_OK\r\n");
   }
 
-  if (MapReleased) {
+  if (MapReleased && !RegionLocked) {
     if (__dpmi_free_memory(Block.handle) != 0)
       Good = 0;
     else
@@ -181,6 +201,123 @@ static int check_dos_transfer(void) {
 static void callback_handler(_go32_dpmi_registers *Regs) {
   ++CallbackCount;
   Regs->x.ax = 0x5a5a;
+}
+
+static void protected_interrupt_handler(void) { ++ProtectedInterruptCount; }
+
+static int same_protected_address(__dpmi_paddr Left, __dpmi_paddr Right) {
+  return Left.offset32 == Right.offset32 && Left.selector == Right.selector;
+}
+
+static int check_protected_interrupt(void) {
+  enum { InterruptVector = 0x60 };
+  __dpmi_paddr Previous = {};
+  if (__dpmi_get_protected_mode_interrupt_vector(InterruptVector, &Previous) !=
+      0)
+    return 0;
+  serial_write("DOS32DPMI_PM_INTERRUPT_SAVE_OK\r\n");
+
+  _go32_dpmi_seginfo Handler = {};
+  Handler.pm_offset = (unsigned long)(uintptr_t)protected_interrupt_handler;
+  Handler.pm_selector = _go32_my_cs();
+  if (_go32_dpmi_allocate_iret_wrapper(&Handler) != 0)
+    return 0;
+
+  __dpmi_paddr Installed = {Handler.pm_offset, Handler.pm_selector};
+  int Good = __dpmi_set_protected_mode_interrupt_vector(InterruptVector,
+                                                        &Installed) == 0;
+  int VectorInstalled = Good;
+  if (Good) {
+    __dpmi_paddr Current = {};
+    Good = __dpmi_get_protected_mode_interrupt_vector(InterruptVector,
+                                                      &Current) == 0 &&
+           same_protected_address(Current, Installed);
+  }
+  if (Good)
+    serial_write("DOS32DPMI_PM_INTERRUPT_INSTALL_OK\r\n");
+
+  if (Good) {
+    dos32dpmi_trigger_protected_interrupt();
+    Good = ProtectedInterruptCount == 1;
+  }
+  if (Good)
+    serial_write("DOS32DPMI_PM_INTERRUPT_DELIVER_OK\r\n");
+
+  int VectorRestored = !VectorInstalled;
+  if (VectorInstalled) {
+    VectorRestored =
+        __dpmi_set_protected_mode_interrupt_vector(InterruptVector, &Previous) ==
+        0;
+    if (VectorRestored) {
+      __dpmi_paddr Current = {};
+      VectorRestored =
+          __dpmi_get_protected_mode_interrupt_vector(InterruptVector,
+                                                     &Current) == 0 &&
+          same_protected_address(Current, Previous);
+    }
+    if (!VectorRestored)
+      Good = 0;
+    else
+      serial_write("DOS32DPMI_PM_INTERRUPT_RESTORE_OK\r\n");
+  }
+
+  if (VectorRestored && _go32_dpmi_free_iret_wrapper(&Handler) != 0)
+    Good = 0;
+  return Good;
+}
+
+static int check_processor_exception(void) {
+  enum { BreakpointVector = 3 };
+  __dpmi_paddr Previous = {};
+  if (__dpmi_get_processor_exception_handler_vector(BreakpointVector,
+                                                      &Previous) != 0)
+    return 0;
+  serial_write("DOS32DPMI_PROCESSOR_EXCEPTION_SAVE_OK\r\n");
+
+  ProcessorExceptionDataSelector = _go32_my_ds();
+  if (ProcessorExceptionDataSelector == 0)
+    return 0;
+
+  __dpmi_paddr Installed = {
+      (unsigned long)(uintptr_t)dos32dpmi_breakpoint_exception_handler,
+      _go32_my_cs()};
+  int Good = __dpmi_set_processor_exception_handler_vector(BreakpointVector,
+                                                           &Installed) == 0;
+  int VectorInstalled = Good;
+  if (Good) {
+    __dpmi_paddr Current = {};
+    Good = __dpmi_get_processor_exception_handler_vector(BreakpointVector,
+                                                         &Current) == 0 &&
+           same_protected_address(Current, Installed);
+  }
+  if (Good)
+    serial_write("DOS32DPMI_PROCESSOR_EXCEPTION_INSTALL_OK\r\n");
+
+  if (Good) {
+    __builtin_debugtrap();
+    Good = ProcessorExceptionCount == 1;
+  }
+  if (Good)
+    serial_write("DOS32DPMI_PROCESSOR_EXCEPTION_DELIVER_OK\r\n");
+
+  int VectorRestored = !VectorInstalled;
+  if (VectorInstalled) {
+    VectorRestored = __dpmi_set_processor_exception_handler_vector(
+                         BreakpointVector, &Previous) == 0;
+    if (VectorRestored) {
+      __dpmi_paddr Current = {};
+      VectorRestored =
+          __dpmi_get_processor_exception_handler_vector(BreakpointVector,
+                                                        &Current) == 0 &&
+          same_protected_address(Current, Previous);
+    }
+    if (!VectorRestored)
+      Good = 0;
+    else
+      serial_write("DOS32DPMI_PROCESSOR_EXCEPTION_RESTORE_OK\r\n");
+  }
+
+  return Good;
 }
 
 static int check_callback(void) {
@@ -254,6 +391,18 @@ int main(void) {
     return 1;
   }
   serial_write("DOS32DPMI_TRANSFER_OK\r\n");
+
+  if (!check_protected_interrupt()) {
+    serial_write("DOS32DPMI_FAIL:protected-mode interrupt\r\n");
+    return 1;
+  }
+  serial_write("DOS32DPMI_PM_INTERRUPT_OK\r\n");
+
+  if (!check_processor_exception()) {
+    serial_write("DOS32DPMI_FAIL:processor exception\r\n");
+    return 1;
+  }
+  serial_write("DOS32DPMI_PROCESSOR_EXCEPTION_OK\r\n");
 
   if (!check_callback()) {
     serial_write("DOS32DPMI_FAIL:real mode callback\r\n");

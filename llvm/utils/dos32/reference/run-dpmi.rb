@@ -86,6 +86,7 @@ abort "Output already exists: #{output}" if File.exist?(output) || File.symlink?
 FileUtils.mkdir_p(output)
 
 source = File.expand_path('dpmi.c', __dir__)
+trigger_source = File.expand_path('dpmi-trigger.S', __dir__)
 transfer_data = [0x00, 0x44, 0x50, 0x4d, 0x49, 0x1a, 0x80, 0xff, 0x0d, 0x0a, 0x7f].pack('C*')
 transfer_path = File.join(output, 'DPMI.DAT')
 File.binwrite(transfer_path, transfer_data)
@@ -110,6 +111,7 @@ substitutions = {
   'GO32_STUB' => shell_path.call(paths.fetch(:stub)),
   'GO32_STUB_DEP' => ninja_path.call(paths.fetch(:stub)),
   'SOURCE' => ninja_path.call(source),
+  'TRIGGER_SOURCE' => ninja_path.call(trigger_source),
   'CRT0' => shell_path.call(staged_archives.fetch('crt0.o')),
   'CRT0_DEP' => ninja_path.call(staged_archives.fetch('crt0.o')),
   'LIBC' => shell_path.call(staged_archives.fetch('libc.a')),
@@ -133,7 +135,7 @@ abort 'DOS guest failed' unless system(
   'ruby', paths.fetch(:runner), '--name', 'DOS32DPMI', '--boot-image', paths.fetch(:boot),
   '--program', File.join(output, 'DPMI.EXE'), '--memory', '128', '--cpu', '486',
   '--stage', "#{paths.fetch(:dpmi)}=CWSDPMI.EXE", '--stage', "#{transfer_path}=DPMI.DAT",
-  '--source', source, '--out', guest, '--autoexec', autoexec
+  '--source', source, '--source', trigger_source, '--out', guest, '--autoexec', autoexec
 )
 
 result_path = File.join(guest, 'result.json')
@@ -149,26 +151,28 @@ abort "Incomplete DOS guest result: #{result_path}" unless result.fetch('finishe
 
 serial = File.binread(File.join(guest, 'serial.log'))
 markers = serial.gsub("\r\n", "\n").lines.map(&:chomp).grep(/\ADOS32DPMI_/)
-expected = %w[
-  DOS32DPMI_BEGIN DOS32DPMI_DESCRIPTOR_ALLOC_OK DOS32DPMI_DESCRIPTOR_FREE_OK
+version_marker = 'DOS32DPMI_VERSION 0.90'
+reject_error_marker = markers[4]
+expected = ['DOS32DPMI_BEGIN', version_marker, 'DOS32DPMI_DESCRIPTOR_ALLOC_OK',
+            'DOS32DPMI_DESCRIPTOR_FREE_OK', reject_error_marker, *%w[
   DOS32DPMI_DESCRIPTOR_REJECT_OK DOS32DPMI_DESCRIPTOR_OK
-  DOS32DPMI_MEMORY_ALLOC_OK DOS32DPMI_MEMORY_MAP_ALLOC_OK DOS32DPMI_MEMORY_MAP_OK
-  DOS32DPMI_MEMORY_USE_OK DOS32DPMI_MEMORY_MAP_FREE_OK DOS32DPMI_MEMORY_FREE_OK
-  DOS32DPMI_MEMORY_OK DOS32DPMI_TRANSFER_OK DOS32DPMI_CALLBACK_OK DOS32DPMI_DONE
-]
-unless markers.length == expected.length + 3 && markers[0] == expected[0] &&
-       markers[1].match?(/\ADOS32DPMI_VERSION [0-9]+\.[0-9]{2}\z/) &&
-       markers[2..3] == expected[1..2] &&
-       markers[4].match?(/\ADOS32DPMI_DESCRIPTOR_REJECT_ERROR 0x[0-9a-f]{4}\z/) &&
-       markers[5..6] == expected[3..4] &&
-       markers[1] == 'DOS32DPMI_VERSION 0.90' &&
-       markers[7] == 'DOS32DPMI_MEMORY_API_0501' &&
-       markers[8..14] == expected[5..11] && markers[15..] == expected.drop(12)
+  DOS32DPMI_MEMORY_API_0501
+  DOS32DPMI_MEMORY_ALLOC_OK DOS32DPMI_MEMORY_LOCK_OK
+  DOS32DPMI_MEMORY_MAP_ALLOC_OK DOS32DPMI_MEMORY_MAP_OK DOS32DPMI_MEMORY_USE_OK
+  DOS32DPMI_MEMORY_UNLOCK_OK DOS32DPMI_MEMORY_MAP_FREE_OK DOS32DPMI_MEMORY_FREE_OK
+  DOS32DPMI_MEMORY_OK DOS32DPMI_TRANSFER_OK
+  DOS32DPMI_PM_INTERRUPT_SAVE_OK DOS32DPMI_PM_INTERRUPT_INSTALL_OK
+  DOS32DPMI_PM_INTERRUPT_DELIVER_OK DOS32DPMI_PM_INTERRUPT_RESTORE_OK
+  DOS32DPMI_PM_INTERRUPT_OK
+  DOS32DPMI_PROCESSOR_EXCEPTION_SAVE_OK DOS32DPMI_PROCESSOR_EXCEPTION_INSTALL_OK
+  DOS32DPMI_PROCESSOR_EXCEPTION_DELIVER_OK DOS32DPMI_PROCESSOR_EXCEPTION_RESTORE_OK
+  DOS32DPMI_PROCESSOR_EXCEPTION_OK DOS32DPMI_CALLBACK_OK DOS32DPMI_DONE
+]]
+unless reject_error_marker&.match?(/\ADOS32DPMI_DESCRIPTOR_REJECT_ERROR 0x[0-9a-f]{4}\z/) &&
+       markers == expected
   abort "Unexpected DPMI event order: #{markers.inspect}"
 end
 
-version_marker = markers.fetch(1)
-reject_error_marker = markers.fetch(4)
 reject_error = reject_error_marker.split.last.delete_prefix('0x').to_i(16)
 
 tool_inputs = %i[clang lld].to_h do |key|
@@ -185,7 +189,9 @@ provenance = {
   lld_version: lld_version,
   tools: tool_inputs,
   fixed_inputs: fixed_inputs,
-  fixture_source: {path: source, sha256: sha256(source)},
+  fixture_sources: [source, trigger_source].map do |path|
+    {path: path, sha256: sha256(path)}
+  end,
   transfer_file: {path: transfer_path, sha256: sha256(transfer_path), bytes: File.size(transfer_path)},
   dpmi_version: version_marker.delete_prefix('DOS32DPMI_VERSION '),
   linear_memory_service: 'INT 31h AX=0501h',
