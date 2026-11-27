@@ -6,6 +6,20 @@
 #include <condition_variable>
 #include <cstdio>
 #include <mutex>
+#include <thread>
+
+#if LLVM_ENABLE_THREADS && defined(LLVM_ON_DOS) && LLVM_SUPPORTS_STD_THREADS
+static_assert(LLVM_THREADING_USE_STD_CALL_ONCE == 1,
+              "DOS task switching requires the standard call_once path");
+#endif
+
+static llvm::once_flag OnceFlag;
+static unsigned OnceCalls;
+
+static void initialize_once() {
+  ++OnceCalls;
+  std::this_thread::yield();
+}
 
 int main() {
   llvm::ThreadPoolStrategy Strategy;
@@ -33,6 +47,8 @@ int main() {
 
       std::unique_lock<std::mutex> Lock(Mutex);
       Condition.wait(Lock, [&] { return Started == 2; });
+
+      llvm::call_once(OnceFlag, initialize_once);
     });
   }
   Pool.wait();
@@ -40,6 +56,8 @@ int main() {
   if (Started != 2 || WorkerIDs[0] == 0 || WorkerIDs[1] == 0 ||
       WorkerIDs[0] == WorkerIDs[1])
     return 3;
+  if (OnceCalls != 1)
+    return 4;
 
   std::puts("DOS32 LLVM THREADPOOL PASS");
   return 37;

@@ -23,7 +23,6 @@
 
 /* Define if threads enabled */
 #cmakedefine01 LLVM_ENABLE_THREADS
-#cmakedefine01 LLVM_ENABLE_DOS_THREADS
 
 /* Has gcc/MSVC atomic intrinsics */
 #cmakedefine01 LLVM_HAS_ATOMICS
