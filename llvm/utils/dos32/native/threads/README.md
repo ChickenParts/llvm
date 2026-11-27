@@ -32,12 +32,12 @@ implicitly yields.
 ## Internal ABI and limits
 
 - The main task is created implicitly with a nonzero id. The runtime supports
-  up to seven additional tasks, with a 256 KB default stack per task.
-- Worker stacks are allocated from the DOS32 heap. The stock DOS32 link script
-  reserves 256 KB, which is not enough for the default worker stack plus the
-  runtime's task-local allocations. Applications that create workers with a
-  zero stack-size argument must reserve a larger heap with
-  `__dos32_heap_size`.
+  up to seven additional tasks, with a 16 KB default stack per task. Hosted
+  DOS tools can set the weak absolute symbol `__dos32_thread_stack_size` to
+  reserve a larger default without changing ordinary DOS32 applications.
+- Worker stacks are allocated from the DOS32 heap. Applications that request
+  larger stacks must reserve enough heap for them and the runtime's other
+  allocations.
 - Each task has its own stack and saved i386 callee-saved registers. The
   context switch does not save x87 or SIMD state.
 - `dos32_thread_get_specific` and `dos32_thread_set_specific` access one
@@ -141,8 +141,6 @@ symbols and the actual guest behavior instead of requiring fixed hashes for
 those rebuildable archives. It pins the DOS32 runtime archive member layout,
 boot image, CWSDPMI, and ChickenDOS guest runner. The private resource overlay
 stages the current public thread API header and verifies it against the source.
-It also raises the private link-script heap reservation to 1 MB for these
-multi-worker fixtures; the SDK resource remains unchanged.
 
 ```sh
 ruby llvm/utils/dos32/native/threads/emutls/run.rb \
