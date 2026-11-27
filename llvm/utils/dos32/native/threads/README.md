@@ -38,8 +38,7 @@ implicitly yields.
 - `dos32_thread_get_specific` and `dos32_thread_set_specific` access one
   pointer in the task control block. TSS keys provide a separate 16-slot
   per-task value table. The runtime invokes key destructors at task exit for
-  up to four passes, allowing destructors to repopulate a key. This TSS API is
-  not compiler TLS or C++ `thread_local`.
+  up to four passes, allowing destructors to repopulate a key.
 - Mutex acquisition yields while another task owns the lock. Condition waits
   release the supplied mutex, sleep until signaled, and reacquire it before
   returning. Callers must use a predicate loop. Signal and broadcast make
@@ -47,9 +46,17 @@ implicitly yields.
 - libc++ uses the DOS32 TSS API to run its thread-specific cleanup and supports
   `std::notify_all_at_thread_exit`. The C++ guest fixture checks that this
   cleanup runs before a joined worker becomes finished.
-- Compiler-generated C++ `thread_local` storage and its object destructors are
-  not implemented by this checkpoint. Cancellation, POSIX `pthread` symbols,
-  and exiting the process from a worker are also unsupported.
+- The opt-in archive includes an `-femulated-tls` provider for compiler TLS.
+  It keeps a separate emutls object table and C++ TLS destructor list in each
+  task's TSS. Object destructors run in reverse registration order while that
+  task's TLS storage is still available; storage is reclaimed after the list
+  drains. The DOS32 libc exit hook cleans the exiting task before global C++
+  destructors. A worker that calls `std::exit` therefore cleans its own TLS
+  and does not run the suspended main task's TLS destructors.
+- Emutls control indices are shared between tasks. This provider relies on the
+  scheduler's cooperative execution: no task switch occurs during index
+  assignment or allocation. Do not use it with preemptive scheduling.
+- Cancellation and POSIX `pthread` symbols are unsupported.
 
 The runtime archive is installed only when the standalone native runtime is
 configured with `DOS32_ENABLE_COOPERATIVE_THREADS=ON`. libc++ selects the DOS32
@@ -102,3 +109,36 @@ ruby llvm/utils/dos32/native/threads/libcxx/run.rb \
 The runner stages a private overlay under the selected output directory at
 `staged-sdk/lib/dos32`. The public include root is `include`, and the archive
 is `threaded/DOS32THREADS.A`.
+
+## Compiler TLS and exit acceptance
+
+`emutls/run.rb` builds the opt-in archive from the scheduler, context switch,
+and emutls provider. It adds the DOS-only weak cleanup hook to a private copy
+of `libdos32_runtime.a`; the input resource tree remains unchanged. The runner
+uses `-femulated-tls`, explicit LLD selection, and the matching threaded
+libc++abi profile. It checks archive extraction in the linker maps and records
+all source, tool, SDK, executable, and guest-result hashes.
+
+The pinned DOS guests verify main TLS initialization from an early global
+constructor, two isolated workers and the main task, reverse TLS destructor
+order, TLS access from destructors, and cleanup before later global
+destructors. Separate invocations exercise normal return, `std::exit`, and
+`std::exit` called by a worker; the worker-exit fixture also confirms that the
+suspended main task's TLS destructors do not run. A no-scheduler program
+checks that the weak hook leaves the default exit path usable. The threaded
+libc++abi lane overlaps two active typed exceptions and checks each worker's
+`std::current_exception` result.
+
+The exception-isolation lane requires a libc++abi built with
+`LIBCXXABI_ENABLE_THREADS=ON` and `-femulated-tls`, plus the matching localized
+threaded libc++ and libunwind archives. The runner checks the ABI's TLS-global
+symbols and the actual guest behavior instead of requiring fixed hashes for
+those rebuildable archives. It pins the DOS32 runtime archive member layout,
+thread API header, boot image, CWSDPMI, and ChickenDOS guest runner.
+
+```sh
+ruby llvm/utils/dos32/native/threads/emutls/run.rb \
+  --clang "$LLVM_TOOLS_DIR/clang" --resource-dir "$DOS32_THREADED_RESOURCE" \
+  --boot-image "$MSDOS_BOOT_IMAGE" --cwsdpmi "$CWSDPMI_EXE" \
+  --guest-runner "$MSDOS_GUEST_RUNNER" --out "$DOS32_BUILD/emutls-acceptance"
+```

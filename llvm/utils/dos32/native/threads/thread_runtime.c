@@ -73,7 +73,7 @@ static int Initialized;
 static ThreadTlsKey TlsKeys[THREAD_TLS_KEY_COUNT];
 static int TlsExitRegistered;
 
-static void cleanup_main_tls(void);
+static void cleanup_exit_tls(void);
 
 extern void dos32_context_switch(ThreadContext *from, ThreadContext *to);
 
@@ -204,7 +204,14 @@ static void cleanup_thread_tls(ThreadControl *thread) {
     thread->tls_values[slot] = 0;
 }
 
-static void cleanup_main_tls(void) { cleanup_thread_tls(&Threads[0]); }
+static void cleanup_exit_tls(void) {
+  if (TlsExitRegistered && Current)
+    cleanup_thread_tls(Current);
+}
+
+// libc calls this before global C++ destructors so the exiting task's TLS
+// teardown does not depend on atexit registration order.
+void __dos32_cleanup_exit_tls(void) { cleanup_exit_tls(); }
 
 // Save the current task only at explicit runtime yield or wait points. This
 // runtime does not switch tasks from a timer or interrupt handler.
@@ -621,7 +628,7 @@ int dos32_tls_create(dos32_tls_key_t *key,
     return DOS32_THREAD_INVALID;
   initialize_runtime();
   if (!TlsExitRegistered) {
-    if (atexit(cleanup_main_tls) != 0)
+    if (atexit(cleanup_exit_tls) != 0)
       return DOS32_THREAD_NO_KEY;
     TlsExitRegistered = 1;
   }

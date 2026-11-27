@@ -19,11 +19,22 @@ namespace LIBC_NAMESPACE_DECL {
 
 extern "C" void __cxa_finalize(void *);
 
+#ifdef LIBC_TARGET_OS_IS_DOS32
+// Cooperative DOS32 thread runtimes provide this hook to destroy the exiting
+// task's emulated TLS before global C++ destructors run. Keep the
+// single-threaded runtime independent of the optional scheduler archive.
+extern "C" void __dos32_cleanup_exit_tls(void) __attribute__((weak));
+#endif
+
 // TODO: use recursive mutex to protect this routine.
 [[noreturn]] LLVM_LIBC_FUNCTION(void, exit, (int status)) {
 #ifdef LIBC_COPT_SUPPORT_THREADS
   // Call TLS destructors, if supported by the target.
   internal::call_atexit_callbacks();
+#endif
+#ifdef LIBC_TARGET_OS_IS_DOS32
+  if (__dos32_cleanup_exit_tls)
+    __dos32_cleanup_exit_tls();
 #endif
   __cxa_finalize(nullptr);
   internal::exit(status);

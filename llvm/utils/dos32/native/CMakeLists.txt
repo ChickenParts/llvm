@@ -256,6 +256,7 @@ add_dependencies(dos32_native dos32_child)
 
 if(DOS32_ENABLE_COOPERATIVE_THREADS)
   add_library(dos32_thread_runtime STATIC
+    threads/emutls/thread_local_runtime.cpp
     threads/thread_runtime.c
     threads/context_i386.S)
   set_target_properties(dos32_thread_runtime PROPERTIES
