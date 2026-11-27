@@ -539,18 +539,30 @@ continues to be interpreted as UTC by this runtime.
 
 ### Native console control and signals
 
-The `i386-pc-msdos` SDK leaves Ctrl-Break and processor-fault delivery to
-the DOS/DPMI host. It provides no application-level `<signal.h>`, signal
-registration, or `raise` API. The DJGPP-compatible profile uses the
-user-supplied SDK's signal implementation.
+The native `i386-pc-msdos` SDK provides the ISO C signal numbers, `signal`,
+`raise`, and `abort`. DOS reflects Ctrl-C and Ctrl-Break through INT 23h; both
+are delivered as `SIGINT`. The protected-mode interrupt stub only records a
+pending signal. The C handler runs at the public `read` return boundary, after
+the DOS transfer buffer has been copied, so it does not run inside the DOS
+callback or while the shared transfer buffer is live. A pending signal raised
+by another DOS call is delivered at the next completed `read`.
 
-On MS-DOS 6.22 with CWSDPMI r5 and `BREAK ON`, a native child reading the
-console through `read` stayed alive after QEMU delivered either Ctrl-C or
-Ctrl-Break. The following input line reached the child unchanged. The parent
-observed DOS termination type 0 and exit status 71, then successfully
-launched a second child and collected status 37. A plain input run checks
-the same byte sequence without a control key. The runner also verifies that
-compiling against the native SDK rejects `<signal.h>`.
+`SIG_DFL` terminates with a normal DOS termination type (0) and status
+`128 + signum`; default Ctrl-C and Ctrl-Break therefore exit with status 130.
+`SIG_IGN` lets the read continue. `abort` delivers `SIGABRT` to a registered
+handler, then terminates with status 134 if that handler returns or is ignored.
+Software `raise` supports `SIGABRT`, `SIGFPE`, `SIGILL`, `SIGINT`, `SIGSEGV`,
+and `SIGTERM`. Hardware processor exceptions remain under the DOS/DPMI host's
+control and are not converted into C signals. If the DPMI INT 23h setup cannot
+lock its handler state or install the vector, software registration and
+`raise` still work, but console control delivery is unavailable.
+
+The pinned MS-DOS 6.22/CWSDPMI r5 guest runner checks plain input, caught and
+ignored Ctrl-C and Ctrl-Break, default termination for each key, software
+handler replacement/`raise`, default `raise`, and caught/ignored `abort`. Each
+lane checks the exact DOS child status and launches a second child to prove
+parent recovery. The C/DOS interrupt stub and pending-data pages are locked
+with DPMI 0600h and unlocked when the process exits.
 
 ```sh
 ruby llvm/utils/dos32/native/run-console-break.rb \
@@ -558,15 +570,25 @@ ruby llvm/utils/dos32/native/run-console-break.rb \
   "$DOS32_BUILD/console-break"
 ```
 
+Append a staged resource directory as the final argument when validating a
+private SDK resource prefix.
+
 ### Native long filenames
 
-MS-DOS 6.22 with DOSLFN 0.41f and CWSDPMI r5 provides a positive LFN
-control. A Clang/LLD-built DJGPP client detected the LFN API and read the
-sentinel byte from a staged VFAT filename containing a space. In the same
-guest the native `i386-pc-msdos` client failed to open that name. Host-side
-FAT inspection confirmed the full name and its distinct 8.3 alias.
-The native client read the exact bytes through the 8.3 alias in both the
-plain MS-DOS and DOSLFN lanes. Use the driver from the
+The native file services use the DOS long-filename API when available.
+The runtime uses 8.3 calls when a long-filename function reports that it
+is unavailable. Ordinary file errors are returned directly. LLVM Support
+uses the same API for path operations and closes the host's directory-search
+handle when the iterator is exhausted or its last copy is destroyed.
+
+The paired guest checks use MS-DOS 6.22 and CWSDPMI r5 with and without
+DOSLFN 0.41f. A DJGPP-compatible client checks for the host API independently.
+The native client tests the 8.3 alias in both guests, then checks long-name
+open, create, append, truncate, stat, rename, canonicalization, and removal
+in the LFN guest. It also runs a native child using its full long path.
+Host-side FAT inspection verifies the exact names and bytes for two files
+with the same short-name stem.
+Use the driver from the
 [DOSLFN 0.41f archive](https://www.ibiblio.org/pub/micro/pc-stuff/freedos/files/util/system/doslfn/0.41f/).
 Its executable SHA-256 is
 `bbc8347e95bdf5df6a9d226bd66a009fbc9003cce86b786b7c738e406f223251`.
@@ -577,8 +599,9 @@ ruby llvm/utils/dos32/native/run-lfn.rb \
   "$CWSDPMI_EXE" "$DOSLFN_COM" "$MSDOS_GUEST_RUNNER" "$DOS32_BUILD/lfn"
 ```
 
-The native file services use the DOS 8.3 APIs. Native VFAT dispatch and
-directory enumeration are tracked in [#357](https://github.com/ChickenParts/llvm/issues/357).
+Pass `--host-filesystem-exe DOSFS.EXE` to also exercise DOS-hosted LLVM
+Support path handling and directory iteration in both guests.
+See [#357](https://github.com/ChickenParts/llvm/issues/357).
 Native C signals and console-break handling are tracked in
 [#356](https://github.com/ChickenParts/llvm/issues/356).
 

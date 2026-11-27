@@ -31,6 +31,8 @@ foreach(source IN LISTS sdk_header_sources)
   file(MAKE_DIRECTORY "${destination_dir}")
   configure_file("${source}" "${sdk_headers}/${relative}" COPYONLY)
 endforeach()
+configure_file("${libc}/include/dos/signal.h" "${sdk_headers}/signal.h"
+               COPYONLY)
 
 # Generate the public declarations for the entrypoints built below.
 function(add_dos32_header name)
@@ -183,6 +185,8 @@ add_library(dos32_runtime STATIC
   "${libc}/startup/baremetal/fini.cpp"
   "${libc}/startup/baremetal/init.cpp"
   "${libc}/startup/dos/start.cpp"
+  "${libc}/startup/dos/signal.S"
+  "${libc}/src/signal/dos/signal.cpp"
   "${libc}/src/__support/OSUtil/dos/io.cpp"
   "${libc}/src/__support/OSUtil/dos/stdio.cpp")
 foreach(name IN LISTS dos32_string_functions)
@@ -284,6 +288,8 @@ install(FILES $<TARGET_OBJECTS:dos32_debug_crt> DESTINATION lib/dos32 RENAME dbg
 install(FILES $<TARGET_OBJECTS:dos32_loader> DESTINATION lib/dos32 RENAME loader.o)
 install(FILES "${script}" DESTINATION lib/dos32 RENAME dos32.ld)
 install(FILES "${libc}/include/__llvm-libc-common.h"
+        DESTINATION lib/dos32/include)
+install(FILES "${libc}/include/dos/signal.h"
         DESTINATION lib/dos32/include)
 install(DIRECTORY "${libc}/include/llvm-libc-macros"
                   "${libc}/include/llvm-libc-types"

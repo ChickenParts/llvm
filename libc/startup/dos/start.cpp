@@ -17,6 +17,7 @@
 
 extern "C" int dos_main(int argc, char **argv, char **envp) asm("main");
 extern "C" uint16_t __llvm_libc_dos_environment_segment;
+extern "C" void __llvm_libc_dos_signal_initialize(void);
 
 namespace LIBC_NAMESPACE_DECL {
 AppProperties app{};
@@ -129,6 +130,7 @@ extern "C" [[noreturn]] void __llvm_libc_dos_start(uint32_t info_offset) {
   envp[entries] = nullptr;
   app.env_ptr = reinterpret_cast<uintptr_t *>(envp);
   environ = envp;
+  __llvm_libc_dos_signal_initialize();
 
   // At most 63 single-byte arguments separated by single spaces fit in
   // the tail. Provide room for argv[0] and the terminating null pointer.

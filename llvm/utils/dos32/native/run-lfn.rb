@@ -5,9 +5,20 @@
 require 'digest'
 require 'json'
 require 'open3'
+require 'optparse'
 require 'shellwords'
 
-abort 'Usage: run-lfn.rb CLANG LLD DJGPP_ROOT GO32_STUB BOOT_IMAGE CWSDPMI_EXE DOSLFN_COM MSDOS_GUEST_RB OUTPUT' unless ARGV.length == 9
+resource_override = nil
+host_filesystem_exe = nil
+parser = OptionParser.new do |opts|
+  opts.banner = 'Usage: run-lfn.rb [OPTIONS] CLANG LLD DJGPP_ROOT GO32_STUB BOOT_IMAGE CWSDPMI_EXE DOSLFN_COM MSDOS_GUEST_RB OUTPUT'
+  opts.on('--resource-dir DIR', 'Test a staged native SDK') { |dir| resource_override = File.expand_path(dir) }
+  opts.on('--host-filesystem-exe PATH', 'Also run the LLVM Support filesystem fixture') do |path|
+    host_filesystem_exe = File.realpath(path)
+  end
+end
+parser.parse!
+abort parser.to_s unless ARGV.length == 9
 clang, lld, sdk, stub, boot, dpmi, doslfn, runner = ARGV.first(8).map { |path| File.expand_path(path) }
 out = File.join(File.realpath(File.dirname(ARGV.last)), File.basename(ARGV.last))
 repo = File.realpath(File.expand_path('../../../..', __dir__))
@@ -28,9 +39,10 @@ source = File.join(__dir__, 'lfn-probe.c')
 reporter_source = File.expand_path('../host/DOSMARK.asm', __dir__)
 escape = ->(path) { path.gsub('$', '$$').gsub(' ', '$ ').gsub(':', '$:') }
 shell = ->(path) { Shellwords.escape(path).gsub('$', '$$') }
+native_resource = resource_override ? "-resource-dir=#{shell.call(resource_override)}" : ''
 File.write(File.join(out, 'build.ninja'), <<~NINJA)
   rule native
-    command = #{shell.call(clang)} --target=i386-pc-msdos -std=c23 -O2 -Wall -Wextra -Werror $in -o $out
+    command = #{shell.call(clang)} --target=i386-pc-msdos #{native_resource} -std=c23 -O2 -Wall -Wextra -Werror $in -o $out
   rule go32
     command = #{shell.call(clang)} --target=i386-pc-msdosdjgpp --gcc-toolchain=#{shell.call(sdk)} -std=gnu23 -O2 -Wall -Wextra -Werror -fuse-ld=lld --ld-path=#{shell.call(lld)} -Wl,--go32-stub=#{shell.call(stub)} $in -o $out
   rule marker
@@ -45,8 +57,9 @@ seed = File.join(out, 'seed.txt')
 File.binwrite(seed, "Y\n")
 resource, status = Open3.capture2e(clang, '--print-resource-dir')
 abort resource unless status.success?
-native_archive = File.join(resource.strip, 'lib/dos32/libdos32_runtime.a')
+native_archive = File.join(resource_override || resource.strip, 'lib/dos32/libdos32_runtime.a')
 inputs = [source, clang, lld, native_archive, *pins.keys].to_h { |path| [path, hash.call(path)] }
+inputs[host_filesystem_exe] = hash.call(host_filesystem_exe) if host_filesystem_exe
 File.write(File.join(out, 'provenance.json'), JSON.pretty_generate(inputs) + "\n")
 
 def expect_status(batch, command, status)
@@ -59,17 +72,36 @@ end
   batch << 'DOSLFN' if has_lfn
   batch.concat(['SET LFN=Y', 'CWSDPMI -p', 'DOSMARK DOS32LFN_BEGIN'])
   expected = ['DOS32LFN_BEGIN', has_lfn ? 'DOS32LFN_HOST_OK' : 'DOS32LFN_HOST_UNSUPPORTED',
-              'DOS32LFN_NATIVE_LONG_REJECTED', 'DOS32LFN_NATIVE_ALIAS_OK', 'DOS32LFN_DONE']
+              'DOS32LFN_NATIVE_ALIAS_OK']
   expect_status(batch, 'GO32LFN', has_lfn ? 37 : 23)
   batch << "DOSMARK #{expected[1]}"
-  expect_status(batch, 'NATLFN', 20)
-  batch << "DOSMARK #{expected[2]}"
   expect_status(batch, 'NATLFN SHORT', 37)
-  batch.concat(["DOSMARK #{expected[3]}", "DOSMARK #{expected[4]}", 'GOTO END', ':FAIL',
+  batch << "DOSMARK #{expected[2]}"
+  expect_status(batch, 'NATLFN', has_lfn ? 37 : 20)
+  expected << (has_lfn ? 'DOS32LFN_NATIVE_LONG_OK' : 'DOS32LFN_NATIVE_LONG_REJECTED')
+  batch << "DOSMARK #{expected.last}"
+  if has_lfn
+    expect_status(batch, 'NATLFN MUTATE', 37)
+    expected << 'DOS32LFN_NATIVE_MUTATIONS_OK'
+    batch << "DOSMARK #{expected.last}"
+  end
+  if host_filesystem_exe
+    expect_status(batch, has_lfn ? 'DOSFS LFN' : 'DOSFS', 37)
+    expected << 'DOS32LFN_HOSTED_FILESYSTEM_OK'
+    batch << "DOSMARK #{expected.last}"
+  end
+  expected << 'DOS32LFN_DONE'
+  batch.concat(["DOSMARK #{expected.last}", 'GOTO END', ':FAIL',
                 'DOSMARK DOS32LFN_FAIL: unexpected status', ':END'])
   stages = { 'CWSDPMI.EXE' => dpmi, 'DeepName Control.txt' => seed,
              'NATLFN.EXE' => File.join(out, 'NATLFN.EXE'), 'GO32LFN.EXE' => File.join(out, 'GO32LFN.EXE') }
-  stages['DOSLFN.COM'] = doslfn if has_lfn
+  if has_lfn
+    stages['DOSLFN.COM'] = doslfn
+    child = File.join(out, 'CHILD.EXE')
+    File.link(File.join(out, 'NATLFN.EXE'), child)
+    stages['CHILD.EXE'] = child
+  end
+  stages['DOSFS.EXE'] = host_filesystem_exe if host_filesystem_exe
   abort "DOS guest failed: #{lane}" unless system(
     'ruby', runner, '--name', 'DOS32LFN', '--boot-image', boot, '--program', File.join(out, 'DOSMARK.COM'),
     '--out', guest, '--source', source, '--cpu', '486', '--memory', '128',
@@ -89,5 +121,15 @@ end
     line.match?(/\Adeepna~1\s+txt\s/i) && line.include?('DeepName Control.txt')
   end
   abort "Missing VFAT name and distinct alias: #{lane}" unless has_long_entry
-  puts "PASS #{lane}: host capability, native long-name rejection, and exact 8.3 alias read"
+  if has_lfn
+    {'DeepName Renamed One.txt' => 'ABC', 'DeepName Created Two.txt' => '4Z'}.each do |name, bytes|
+      abort "Missing exact VFAT name: #{name}" unless directory.include?(name)
+      path = File.join(guest, name)
+      abort "Could not read #{name}" unless system('mcopy', '-i', File.join(guest, 'dos32lfn.img'), "::#{name}", path)
+      abort "Unexpected contents: #{name}" unless File.binread(path) == bytes
+    end
+    abort 'Stale long names remain' if directory.include?('DeepName Created One.txt') ||
+                                      directory.include?('DeepName Remove Me.txt')
+  end
+  puts "PASS #{lane}: exact 8.3 alias and expected native long-name behavior"
 end

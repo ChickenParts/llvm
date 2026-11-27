@@ -7,11 +7,19 @@
 #include "hdr/types/ssize_t.h"
 #include "src/__support/macros/config.h"
 
+#include <stdint.h>
+
 namespace LIBC_NAMESPACE_DECL {
 
 int setmode(int fd, int mode);
 
 namespace dos {
+
+// The private DOS directory-search ABI uses caller-owned opaque storage. Keep
+// this large enough for future search state while the current implementation
+// needs only the DOS search handle or the legacy DTA.
+constexpr size_t DOS_LFN_FIND_STATE_SIZE = 64;
+constexpr size_t DOS_LFN_FIND_NAME_SIZE = 260;
 
 // Transfer at most DOS32_TRANSFER_SIZE bytes and return negative errno on
 // error.
@@ -28,6 +36,21 @@ bool descriptorModeIsSet(int fd);
 // return -1 and set errno when DOS could not load the child.
 extern "C" int __llvm_libc_dos_exec_wait(const char *path,
                                          const char *command_tail);
+
+// Private LLVM Support directory-search interface. The caller must zero the
+// state before its first use and keep it alive until close_ex. Return 0 when
+// an entry is produced, 1 at end of search, and -1 with errno on error. The
+// first/next routines close the search on end or error; close_ex also handles
+// early iterator destruction and is safe to call repeatedly. Size, date, and
+// time outputs are optional; attributes and the name buffer are required.
+extern "C" int __llvm_libc_dos_find_first_ex(
+    const char *pattern, void *state, size_t state_size, char *name,
+    size_t name_size, unsigned *attributes, uint32_t *size, uint16_t *date,
+    uint16_t *time);
+extern "C" int __llvm_libc_dos_find_next_ex(
+    void *state, size_t state_size, char *name, size_t name_size,
+    unsigned *attributes, uint32_t *size, uint16_t *date, uint16_t *time);
+extern "C" int __llvm_libc_dos_find_close_ex(void *state, size_t state_size);
 
 } // namespace LIBC_NAMESPACE_DECL
 

@@ -14,6 +14,8 @@
 
 namespace LIBC_NAMESPACE_DECL {
 
+extern "C" void __llvm_libc_dos_signal_shutdown(void);
+
 struct __llvm_libc_stdio_cookie {
   unsigned handle;
 };
@@ -73,6 +75,7 @@ extern "C" ssize_t __llvm_libc_stdio_write(void *cookie, const char *buffer,
 }
 
 extern "C" [[noreturn]] void __llvm_libc_exit(int status) {
+  __llvm_libc_dos_signal_shutdown();
   asm volatile("int $0x21" : : "a"(0x4c00 | (status & 0xff)) : "cc", "memory");
   __builtin_trap();
 }

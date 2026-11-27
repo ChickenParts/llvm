@@ -7,6 +7,7 @@
 //===----------------------------------------------------------------------===//
 
 #include <cerrno>
+#include <cstdint>
 #include <cstdlib>
 #include <cstring>
 #include <fcntl.h>
@@ -16,10 +17,18 @@
 #include <unistd.h>
 
 extern "C" int __llvm_libc_dos_chdir(const char *path);
-extern "C" int __llvm_libc_dos_find_first(const char *pattern, void *state,
-                                          char *name, unsigned *attributes);
-extern "C" int __llvm_libc_dos_find_next(void *state, char *name,
-                                         unsigned *attributes);
+extern "C" int __llvm_libc_dos_find_first_ex(const char *pattern, void *state,
+                                             size_t state_size, char *name,
+                                             size_t name_size,
+                                             unsigned *attributes,
+                                             uint32_t *size, uint16_t *date,
+                                             uint16_t *time);
+extern "C" int __llvm_libc_dos_find_next_ex(void *state, size_t state_size,
+                                            char *name, size_t name_size,
+                                            unsigned *attributes,
+                                            uint32_t *size, uint16_t *date,
+                                            uint16_t *time);
+extern "C" int __llvm_libc_dos_find_close_ex(void *state, size_t state_size);
 extern "C" int __llvm_libc_dos_mkdir(const char *path);
 extern "C" int __llvm_libc_dos_rename(const char *from, const char *to);
 extern "C" uint64_t __llvm_libc_dos_path_identity(const char *path);
@@ -315,9 +324,14 @@ void mapped_file_region::randomAccessImpl() {}
 int mapped_file_region::alignment() { return Process::getPageSizeEstimate(); }
 
 namespace {
+// Keep these sizes in sync with the private DOS Support ABI in libc io.h.
+constexpr size_t DOS_DIRECTORY_STATE_SIZE = 64;
+constexpr size_t DOS_DIRECTORY_NAME_SIZE = 260;
+
 struct DOSDirectoryState {
-  uint8_t DTA[43];
+  alignas(8) uint8_t State[DOS_DIRECTORY_STATE_SIZE];
 };
+static_assert(sizeof(DOSDirectoryState) == DOS_DIRECTORY_STATE_SIZE);
 
 static file_type directoryEntryType(unsigned Attributes) {
   return Attributes & 0x10 ? file_type::directory_file
@@ -325,6 +339,11 @@ static file_type directoryEntryType(unsigned Attributes) {
 }
 
 static bool isDotEntry(StringRef Name) { return Name == "." || Name == ".."; }
+
+static bool hasTerminatedName(const char *Name) {
+  return Name[0] != '\0' &&
+         std::memchr(Name, '\0', DOS_DIRECTORY_NAME_SIZE) != nullptr;
+}
 
 static std::error_code installDirectoryEntry(detail::DirIterState &It,
                                              const char *Name,
@@ -345,19 +364,32 @@ std::error_code detail::directory_iterator_construct(DirIterState &It,
   auto *State = new (std::nothrow) DOSDirectoryState{};
   if (!State)
     return make_error_code(errc::not_enough_memory);
-  char Name[13] = {};
+  char Name[DOS_DIRECTORY_NAME_SIZE] = {};
   unsigned Attributes = 0;
-  const int Result = __llvm_libc_dos_find_first(Pattern.c_str(), State->DTA,
-                                                Name, &Attributes);
+  const int Result = __llvm_libc_dos_find_first_ex(
+      Pattern.c_str(), State->State, sizeof(State->State), Name, sizeof(Name),
+      &Attributes, nullptr, nullptr, nullptr);
   if (Result < 0) {
+    const std::error_code EC = errnoAsErrorCode();
+    __llvm_libc_dos_find_close_ex(State->State, sizeof(State->State));
     delete State;
-    return errnoAsErrorCode();
+    return EC;
   }
   if (Result > 0) {
+    if (__llvm_libc_dos_find_close_ex(State->State, sizeof(State->State)) < 0) {
+      const std::error_code EC = errnoAsErrorCode();
+      delete State;
+      return EC;
+    }
     delete State;
     It.IterationHandle = 0;
     It.CurrentEntry = directory_entry();
     return {};
+  }
+  if (!hasTerminatedName(Name)) {
+    __llvm_libc_dos_find_close_ex(State->State, sizeof(State->State));
+    delete State;
+    return make_error_code(errc::filename_too_long);
   }
 
   It.IterationHandle = reinterpret_cast<intptr_t>(State);
@@ -370,11 +402,16 @@ std::error_code detail::directory_iterator_construct(DirIterState &It,
 }
 
 std::error_code detail::directory_iterator_destruct(DirIterState &It) {
-  if (It.IterationHandle)
-    delete reinterpret_cast<DOSDirectoryState *>(It.IterationHandle);
+  std::error_code EC;
+  if (It.IterationHandle) {
+    auto *State = reinterpret_cast<DOSDirectoryState *>(It.IterationHandle);
+    if (__llvm_libc_dos_find_close_ex(State->State, sizeof(State->State)) < 0)
+      EC = errnoAsErrorCode();
+    delete State;
+  }
   It.IterationHandle = 0;
   It.CurrentEntry = directory_entry();
-  return {};
+  return EC;
 }
 
 std::error_code detail::directory_iterator_increment(DirIterState &It) {
@@ -383,14 +420,23 @@ std::error_code detail::directory_iterator_increment(DirIterState &It) {
   if (!State)
     return {};
 
-  char Name[13] = {};
+  char Name[DOS_DIRECTORY_NAME_SIZE] = {};
   unsigned Attributes = 0;
   for (;;) {
-    const int Result = __llvm_libc_dos_find_next(State->DTA, Name, &Attributes);
+    const int Result = __llvm_libc_dos_find_next_ex(
+        State->State, sizeof(State->State), Name, sizeof(Name), &Attributes,
+        nullptr, nullptr, nullptr);
     if (Result > 0)
       return directory_iterator_destruct(It);
-    if (Result < 0)
-      return errnoAsErrorCode();
+    if (Result < 0) {
+      const std::error_code EC = errnoAsErrorCode();
+      directory_iterator_destruct(It);
+      return EC;
+    }
+    if (!hasTerminatedName(Name)) {
+      directory_iterator_destruct(It);
+      return make_error_code(errc::filename_too_long);
+    }
     if (!isDotEntry(Name))
       return installDirectoryEntry(It, Name, Attributes);
   }

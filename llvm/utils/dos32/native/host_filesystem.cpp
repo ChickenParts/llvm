@@ -8,10 +8,12 @@
 #include "llvm/Support/Signals.h"
 #include "llvm/Support/raw_ostream.h"
 
+#include <cerrno>
 #include <cstdio>
 #include <cstring>
 #include <fcntl.h>
 #include <unistd.h>
+#include <utility>
 
 namespace fs = llvm::sys::fs;
 namespace path = llvm::sys::path;
@@ -33,12 +35,164 @@ static bool is83(llvm::StringRef Name) {
          Name.find('.', Dot + 1) == llvm::StringRef::npos;
 }
 
-int main() {
+static bool fileContains(const char *Path, const char *Expected) {
+  const int FD = ::open(Path, O_RDONLY);
+  if (FD < 0)
+    return false;
+  const size_t Size = std::strlen(Expected);
+  char Bytes[32] = {};
+  const bool ReadExpected =
+      Size < sizeof(Bytes) &&
+      ::read(FD, Bytes, Size) == static_cast<ssize_t>(Size) &&
+      std::memcmp(Bytes, Expected, Size) == 0;
+  char Extra = 0;
+  const bool AtEOF = ::read(FD, &Extra, 1) == 0;
+  return ::close(FD) == 0 && ReadExpected && AtEOF;
+}
+
+static int checkLongNames(bool ExpectLFN) {
+  const char *LongControl = "DeepName Control.txt";
+  const char *ShortControl = "DEEPNA~1.TXT";
+  fs::file_status LongStatus, ShortStatus;
+  std::error_code LongStatusError = fs::status(LongControl, LongStatus);
+  if (ExpectLFN) {
+    if (LongStatusError || !fs::is_regular_file(LongStatus))
+      return fail(48, "lfn-control-status");
+    if (fs::status(ShortControl, ShortStatus) ||
+        !fs::equivalent(LongStatus, ShortStatus))
+      return fail(49, "lfn-control-alias");
+
+    llvm::SmallString<260> Canonical;
+    if (fs::real_path(LongControl, Canonical) ||
+        !path::filename(Canonical).equals_insensitive(LongControl))
+      return fail(50, "lfn-control-canonical-name");
+  } else if (LongStatusError != std::errc::no_such_file_or_directory) {
+    return fail(51, "plain-host-long-name-status");
+  } else {
+    const int LongFD = ::open(LongControl, O_RDONLY);
+    if (LongFD >= 0) {
+      ::close(LongFD);
+      return fail(51, "plain-host-long-name-opened");
+    }
+    if (errno != ENOENT)
+      return fail(51, "plain-host-long-name-open-error");
+  }
+
+  const char *ReadPath = ExpectLFN ? LongControl : ShortControl;
+  int ControlFD = ::open(ReadPath, O_RDONLY);
+  if (ControlFD < 0)
+    return fail(52, "lfn-control-open");
+  char ControlBytes[2] = {};
+  const bool ReadControl =
+      ::read(ControlFD, ControlBytes, sizeof(ControlBytes)) ==
+          static_cast<ssize_t>(sizeof(ControlBytes)) &&
+      ControlBytes[0] == 'Y' && ControlBytes[1] == '\n';
+  if (::close(ControlFD) != 0 || !ReadControl)
+    return fail(53, "lfn-control-bytes");
+
+  if (!ExpectLFN)
+    return 0;
+
+  if (fs::create_directory("FS_LFN", false))
+    return fail(54, "lfn-mkdir");
+  const char *Alpha = "FS_LFN\\Shared Stem Alpha.txt";
+  const char *Beta = "FS_LFN\\Shared Stem Beta.txt";
+  const char *Renamed = "FS_LFN\\Shared Stem Alpha Renamed.txt";
+  for (const auto &File :
+       {std::pair<const char *, const char *>{Alpha, "alpha"},
+        {Beta, "beta"}}) {
+    int FD = ::open(File.first, O_CREAT | O_EXCL | O_WRONLY, 0666);
+    if (FD < 0)
+      return fail(55, "lfn-create");
+    const size_t Size = std::strlen(File.second);
+    const bool Wrote =
+        ::write(FD, File.second, Size) == static_cast<ssize_t>(Size);
+    if (::close(FD) != 0 || !Wrote)
+      return fail(56, "lfn-write");
+  }
+
+  fs::file_status AlphaStatus, BetaStatus;
+  if (fs::status(Alpha, AlphaStatus) || fs::status(Beta, BetaStatus) ||
+      !fs::is_regular_file(AlphaStatus) || !fs::is_regular_file(BetaStatus) ||
+      AlphaStatus.getSize() != 5 || BetaStatus.getSize() != 4 ||
+      fs::equivalent(AlphaStatus, BetaStatus))
+    return fail(57, "lfn-status-identities");
+  if (!fileContains(Alpha, "alpha") || !fileContains(Beta, "beta"))
+    return fail(57, "lfn-file-bytes");
+
+  llvm::SmallString<260> AlphaCanonical, BetaCanonical;
+  if (fs::real_path(Alpha, AlphaCanonical) ||
+      fs::real_path(Beta, BetaCanonical) ||
+      !path::filename(AlphaCanonical)
+           .equals_insensitive("Shared Stem Alpha.txt") ||
+      !path::filename(BetaCanonical).equals_insensitive("Shared Stem Beta.txt"))
+    return fail(58, "lfn-canonical-names");
+
+  if (fs::rename(Alpha, Renamed))
+    return fail(59, "lfn-rename");
+  if (fs::status(Alpha, AlphaStatus) != std::errc::no_such_file_or_directory ||
+      fs::status(Renamed, AlphaStatus) || AlphaStatus.getSize() != 5 ||
+      !fileContains(Renamed, "alpha"))
+    return fail(60, "lfn-renamed-status");
+
+  {
+    std::error_code EC;
+    fs::directory_iterator It("FS_LFN", EC), End;
+    if (EC || It == End)
+      return fail(61, "lfn-iterator-open");
+    {
+      fs::directory_iterator Copy = It;
+      if (Copy == End)
+        return fail(61, "lfn-iterator-copy");
+    }
+
+    unsigned Entries = 0;
+    bool SawBeta = false, SawRenamed = false;
+    while (It != End) {
+      llvm::StringRef Name = path::filename(It->path());
+      SawBeta |= Name == "Shared Stem Beta.txt";
+      SawRenamed |= Name == "Shared Stem Alpha Renamed.txt";
+      if (Name != "Shared Stem Beta.txt" &&
+          Name != "Shared Stem Alpha Renamed.txt")
+        return fail(62, "lfn-iterator-name-truncated");
+      ++Entries;
+      It.increment(EC);
+      if (EC)
+        return fail(63, "lfn-iterator-next");
+    }
+    if (Entries != 2 || !SawBeta || !SawRenamed)
+      return fail(64, "lfn-iterator-entries");
+  }
+
+  for (unsigned I = 0; I != 8; ++I) {
+    std::error_code EC;
+    {
+      fs::directory_iterator Early("FS_LFN", EC), End;
+      if (EC || Early == End)
+        return fail(65, "lfn-iterator-early-open");
+      fs::directory_iterator Copy = Early;
+      if (Copy == End)
+        return fail(65, "lfn-iterator-early-copy");
+    }
+  }
+
+  if (fs::remove(Renamed) || fs::remove(Beta) || fs::remove("FS_LFN"))
+    return fail(66, "lfn-cleanup");
+  return 0;
+}
+
+int main(int Argc, char **Argv) {
+  const bool ExpectLFN = Argc == 2 && std::strcmp(Argv[1], "LFN") == 0;
+  if (Argc > 2 || (Argc == 2 && !ExpectLFN))
+    return fail(67, "usage");
+
   llvm::SmallString<128> Root;
   if (std::error_code EC = fs::current_path(Root))
     return fail(1, "initial-cwd");
   if (Root.size() < 3 || Root[1] != ':')
     return fail(2, "drive-cwd");
+  if (const int Result = checkLongNames(ExpectLFN))
+    return Result;
 
   if (std::error_code EC = fs::create_directory("FS_TEST", false))
     return fail(3, "mkdir");

@@ -4,13 +4,13 @@
 
 require 'digest'
 require 'json'
-require 'open3'
 require 'shellwords'
 require 'socket'
 
-abort 'Usage: run-console-break.rb CLANG BOOT_IMAGE CWSDPMI_EXE MSDOS_GUEST_RB OUTPUT' unless ARGV.length == 5
+abort 'Usage: run-console-break.rb CLANG BOOT_IMAGE CWSDPMI_EXE MSDOS_GUEST_RB OUTPUT [RESOURCE_DIR]' unless (5..6).cover?(ARGV.length)
 clang, boot, dpmi, runner = ARGV.first(4).map { |path| File.realpath(path) }
 out = File.join(File.realpath(File.dirname(ARGV.fetch(4))), File.basename(ARGV.fetch(4)))
+resource_dir = ARGV[5] && File.realpath(ARGV[5])
 repo = File.realpath(File.expand_path('../../../..', __dir__))
 abort 'Use a fresh output directory outside the repository' if out == repo || out.start_with?(repo + '/')
 Dir.mkdir(out)
@@ -28,22 +28,16 @@ source = File.join(__dir__, 'console-break.c')
 reporter_source = File.expand_path('../host/DOSMARK.asm', __dir__)
 ninja_path = ->(path) { path.gsub('$', '$$').gsub(' ', '$ ').gsub(':', '$:') }
 shell = ->(path) { Shellwords.escape(path).gsub('$', '$$') }
-# Use the Clang driver's normal resource selection and static native SDK link.
+resource_option = resource_dir ? "-resource-dir #{shell.call(resource_dir)}" : ''
 File.write(File.join(out, 'build.ninja'), <<~NINJA)
   rule c
-    command = #{shell.call(clang)} --target=i386-pc-msdos -std=c23 -O2 -Wall -Wextra -Werror $in -o $out
+    command = #{shell.call(clang)} --target=i386-pc-msdos #{resource_option} -std=c23 -O2 -Wall -Wextra -Werror $in -o $out
   rule marker
     command = nasm -w+error -f bin $in -o $out
   build CTLPROBE.EXE: c #{ninja_path.call(source)}
   build DOSMARK.COM: marker #{ninja_path.call(reporter_source)}
-  build SIGNAL.EXE: c signal-header.c
 NINJA
-File.write(File.join(out, 'signal-header.c'), "#include <signal.h>\nint main(void) { return raise(SIGINT); }\n")
-abort 'Could not build the DOS32 console fixture' unless system('ninja', '-C', out, 'CTLPROBE.EXE', 'DOSMARK.COM')
-diagnostic, status = Open3.capture2e('ninja', '-C', out, 'SIGNAL.EXE')
-File.write(File.join(out, 'signal-header.log'), diagnostic)
-abort 'Expected the native SDK to reject <signal.h>' if status.success? ||
-                                                       !diagnostic.include?("'signal.h' file not found")
+abort 'Could not build the DOS32 signal and console fixture' unless system('ninja', '-C', out, 'CTLPROBE.EXE', 'DOSMARK.COM')
 
 def qmp(socket, command, arguments = {})
   socket.puts(JSON.generate(execute: command, arguments: arguments))
@@ -71,14 +65,39 @@ end
 
 batch = [
   'SET TMP=A:', 'SET TEMP=A:', 'CWSDPMI -p', 'BREAK ON',
-  'DOSMARK DOS32BREAK_BEGIN', 'CTLPROBE.EXE > OUTPUT.BIN',
+  'DOSMARK DOS32BREAK_BEGIN', 'CTLPROBE.EXE @MODE@ > OUTPUT.BIN',
   'IF ERRORLEVEL 38 GOTO FAIL', 'IF NOT ERRORLEVEL 37 GOTO FAIL',
   'DOSMARK DOS32BREAK_DONE', 'GOTO END', ':FAIL',
-  'DOSMARK DOS32BREAK_FAIL: expected status 37', ':END'
+  'DOSMARK DOS32BREAK_FAIL: expected child status', ':END'
 ]
-expected_markers = %w[DOS32BREAK_BEGIN DOS32BREAK_READY DOS32BREAK_DONE]
-expected_output = "n\r\n".b + [71, 37].pack('v*')
-{ 'control' => [], 'ctrl-c' => %w[ctrl c], 'ctrl-break' => %w[ctrl pause] }.each do |lane, chord|
+lanes = {
+  'control' => {mode: 'catch-control', chord: [], console: true,
+                status: 71, output: "n\r\n".b + [71, 37].pack('v*')},
+  'ctrl-c' => {mode: 'catch-event', chord: %w[ctrl c], console: true,
+               status: 71, output: "n\r\n".b + [71, 37].pack('v*')},
+  'ctrl-break' => {mode: 'catch-event', chord: %w[ctrl pause], console: true,
+                   status: 71, output: "n\r\n".b + [71, 37].pack('v*')},
+  'ctrl-c-ignore' => {mode: 'ignore-event', chord: %w[ctrl c], console: true,
+                      status: 71, output: "n\r\n".b + [71, 37].pack('v*')},
+  'ctrl-break-ignore' => {mode: 'ignore-event', chord: %w[ctrl pause], console: true,
+                          status: 71, output: "n\r\n".b + [71, 37].pack('v*')},
+  'ctrl-c-default' => {mode: 'default-event', chord: %w[ctrl c], console: true,
+                       status: 130, output: [130, 37].pack('v*')},
+  'ctrl-break-default' => {mode: 'default-event', chord: %w[ctrl pause], console: true,
+                           status: 130, output: [130, 37].pack('v*')},
+  'software' => {mode: 'software', chord: [], console: false,
+                 status: 143, output: [143, 37].pack('v*')},
+  'abort-caught' => {mode: 'abort-caught', chord: [], console: false,
+                     status: 134, output: 'A'.b + [134, 37].pack('v*')},
+  'abort-ignored' => {mode: 'abort-ignored', chord: [], console: false,
+                      status: 134, output: [134, 37].pack('v*')}
+}.freeze
+lanes.each do |lane, configuration|
+  lane_batch = batch.join('\n').gsub('@MODE@', configuration.fetch(:mode))
+  expected_lane_batch = batch.join("\r\n").gsub('@MODE@', configuration.fetch(:mode))
+  expected_markers = ['DOS32BREAK_BEGIN']
+  expected_markers << 'DOS32BREAK_READY' if configuration.fetch(:console)
+  expected_markers << 'DOS32BREAK_DONE'
   guest = File.join(out, lane)
   serial = File.join(guest, 'serial.log')
   monitor = File.join(out, "#{lane}.sock")
@@ -88,31 +107,33 @@ expected_output = "n\r\n".b + [71, 37].pack('v*')
     '--program', File.join(out, 'CTLPROBE.EXE'), '--out', guest,
     '--source', source, '--stage', "#{dpmi}=CWSDPMI.EXE",
     '--stage', "#{File.join(out, 'DOSMARK.COM')}=DOSMARK.COM", '--cpu', '486', '--memory', '128',
-    '--autoexec', batch.join('\n'), '--extra-qemu=-qmp',
+    '--autoexec', lane_batch, '--extra-qemu=-qmp',
     "--extra-qemu=unix:#{monitor},server=on,wait=off",
-    '--extra-qemu=-name', "--extra-qemu=llvm-dos32-console-#{lane}",
+    '--extra-qemu=-name', "--extra-qemu=llvm-dos32-signal-#{lane}",
     out: File.join(out, "#{lane}.log"), err: [:child, :out]
   )
   guest_status = nil
   socket = nil
   begin
-    loop do
-      finished = Process.waitpid2(pid, Process::WNOHANG)
-      if finished
-        guest_status = finished.last
-        raise "DOS guest exited before console readiness: #{lane}"
+    if configuration.fetch(:console)
+      loop do
+        finished = Process.waitpid2(pid, Process::WNOHANG)
+        if finished
+          guest_status = finished.last
+          raise "DOS guest exited before console readiness: #{lane}"
+        end
+        break if File.file?(serial) && File.binread(serial).include?("DOS32BREAK_READY\r\n")
+        sleep 0.05
       end
-      break if File.file?(serial) && File.binread(serial).include?("DOS32BREAK_READY\r\n")
-      sleep 0.05
+      socket = open_monitor(monitor)
+      unless configuration.fetch(:chord).empty?
+        send_keys(socket, configuration.fetch(:chord))
+        sleep 0.15 # Release the chord before typing the control input.
+      end
+      send_keys(socket, ['n'])
+      sleep 0.15
+      send_keys(socket, ['ret'])
     end
-    socket = open_monitor(monitor)
-    unless chord.empty?
-      send_keys(socket, chord)
-      sleep 0.15 # Release the chord before typing the control input.
-    end
-    send_keys(socket, ['n'])
-    sleep 0.15
-    send_keys(socket, ['ret'])
     guest_status = Process.waitpid2(pid).last
     raise "DOS guest failed: #{lane}" unless guest_status.success?
   ensure
@@ -129,18 +150,20 @@ expected_output = "n\r\n".b + [71, 37].pack('v*')
   end
 
   result = JSON.parse(File.read(File.join(guest, 'result.json')))
+  lane_batch = lane_batch.gsub("\n", "\r\n")
   unless result.fetch('finished') && result.fetch('failure_lines').empty? &&
          result.fetch('qemu_exit_status').zero? && result.fetch('boot_image_unchanged') &&
          result.fetch('cpu') == '486' && result.fetch('memory_mb') == 128 &&
-         result.fetch('autoexec_bat') == (['@ECHO OFF'] + batch).join("\r\n") + "\r\n" &&
+         result.fetch('autoexec_bat') == "@ECHO OFF\r\n#{expected_lane_batch}\r\n" &&
          File.binread(serial).lines.map(&:chomp) == expected_markers
-    abort "Incomplete guest console acceptance: #{lane}"
+    abort "Incomplete guest signal acceptance: #{lane}"
   end
   output = File.join(guest, 'OUTPUT.BIN')
   abort "Could not read the DOS result: #{lane}" unless system(
     'mcopy', '-i', File.join(guest, 'dos32break.img'), '::OUTPUT.BIN', output
   )
   actual = File.binread(output)
-  abort "Unexpected console bytes or DOS child status in #{lane}: #{actual.unpack1('H*')}" unless actual == expected_output
-  puts "PASS #{lane}: console line, normal child exit 71, and subsequent child exit 37"
+  expected_output = configuration.fetch(:output)
+  abort "Unexpected bytes or DOS child status in #{lane}: #{actual.unpack1('H*')}" unless actual == expected_output
+  puts "PASS #{lane}: child status #{configuration.fetch(:status)} and parent recovery"
 end
