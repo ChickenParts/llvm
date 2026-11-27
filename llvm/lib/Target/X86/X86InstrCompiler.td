@@ -1440,7 +1440,7 @@ def IA16_CONTEXT_TRANSFER_DIRECT : PseudoI<(outs),
 // A returning far callback bridge consumes an SS-qualified five-word record
 // and returns its AX result. The pseudo preserves the caller's stack pair and
 // FLAGS; the far Watcall target owns its ordinary callee-saved registers.
-let isPseudo = 1, isCodeGenOnly = 1, isBarrier = 1, hasSideEffects = 1,
+let isPseudo = 1, isCodeGenOnly = 1, hasSideEffects = 1,
     mayLoad = 1, mayStore = 1, hasNoSchedulingInfo = 1,
     Defs = [AX, BX, CX, DX, DI, EFLAGS, DF, FPSW],
     Uses = [AX, SI, ES, ESP, SS, CS, EFLAGS, DF] in {
