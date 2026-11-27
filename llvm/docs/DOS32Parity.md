@@ -587,6 +587,52 @@ runtime archives needed by this opt-in ABI and link them with LLD. Keep that
 compatibility lane separate from the native `i386-pc-msdos` profile, which
 uses LLVM's runtime archives. The follow-up must not invoke GCC or GNU ld.
 
+## GO32 runtime service slice
+
+The maintained runtime fixture adds Clang-built heap, binary-file, process,
+and `atexit` checks to the accepted GO32 link path. It stages only `crt0.o`,
+`libstdc++.a`, `libm.a`, `libgcc.a`, and `libc.a` from the pinned DJGPP 2.05 /
+GCC 12.2 SDK. Clang links them through LLD with `-nostdlib`, the explicit
+GO32 stub, and `-fno-use-cxa-atexit` at compile time to match the SDK's legacy
+`atexit` ABI. The fixture source and all staged archive hashes are recorded in
+`runtime-provenance.json`. The run does not invoke GCC or GNU ld.
+
+```sh
+ruby llvm/utils/dos32/reference/run-runtime.rb \
+  --clangxx "$CLANGXX" --lld "$LLD" --gcc-toolchain "$DJGPP_ROOT" \
+  --go32-stub "$GO32_STUB" --boot-image "$MSDOS_BOOT_IMAGE" \
+  --cwsdpmi "$CWSDPMI_EXE" --guest-runner "$MSDOS_GUEST_RUNNER" \
+  --out "$DOS32_BUILD/runtime-332"
+```
+
+On the pinned MS-DOS 6.22 image with CWSDPMI r5, QEMU 486, and 128 MB, the
+guest checked the parent arguments, 8-byte allocation alignment, 65,535- and
+65,536-byte allocation boundaries, `realloc` preservation with an interleaved
+allocation, and zero-filled `calloc` over 196,611 bytes. It also round-tripped
+an 8-byte binary file containing NUL, Ctrl-Z, CR/LF, and high-bit bytes through
+create, write, seek, read, `fstat`, `stat`, unlink, and a missing-path check.
+The child process received a quoted `"two words"` argument, an inherited
+environment variable, and returned status 37 through `spawnl(P_WAIT)`. An
+`atexit` callback emitted the final completion marker. The test passed with no
+failure lines, QEMU exit status 0, and the boot image unchanged.
+
+The November 26, 2026 guest evidence records `RUNTIME.EXE` SHA-256
+`8e75a7312126b0909abd0bb0bfc93c68c2603f1347c0e969d1e23aa34eff4dde`,
+`result.json` SHA-256
+`df72e57c178cc85e51ea96ad5714f295aec7dfbbfedc6366a1ed05acd1ae0536`, and
+serial markers `DOS32REF_BEGIN`, `DOS32REF_MAIN_DONE`, and `DOS32REF_DONE`.
+The result also records the pinned boot image hash
+`439e68b58b0f9b227521da331ce094d4aba2d20854cf9801670f145703fad5a0` and
+CWSDPMI r5 hash
+`d382764a98cd86e604a817564283df62ac852b17f39eac76e2e34cd98352e5c8`.
+
+Global C++ constructor/destructor coverage remains open. A separate
+two-global-object Clang fixture using this GO32 link route faulted in CWSDPMI
+at EIP 0 before its first serial marker. This is recorded as a qualification
+gap for follow-up with the [GO32 LLD work in #331](https://github.com/ChickenParts/llvm/issues/331);
+the passing service fixture does not claim global constructor/destructor
+support.
+
 ## First DOS-hosted Clang acceptance
 
 Use native TableGen binaries when cross-building Clang. The host harness below
