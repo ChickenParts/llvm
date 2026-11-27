@@ -14,6 +14,7 @@ the actual guest. The first reference guest uses a 486.
 | [#332](https://github.com/ChickenParts/llvm/issues/332) | DPMI, startup, runtime services, and C/C++ SDK |
 | [#333](https://github.com/ChickenParts/llvm/issues/333) | Build, package, and execute Clang on DOS |
 | [#334](https://github.com/ChickenParts/llvm/issues/334) | Reproducible packages, debugging, and end-to-end acceptance |
+| [#347](https://github.com/ChickenParts/llvm/issues/347) | Native DOS32 cooperative threading and libc++ thread primitives |
 
 Clang and LLD build the native DOS32 runtime from LLVM sources. The DOS-hosted
 compiler will use that runtime. The explicit DJGPP target supports applications
@@ -171,6 +172,27 @@ the signed `i32 -4` adjustment on i386 and `i64 -8` on x86_64. The emitter now
 constructs the negative `ptrdiff_t` constant with `ConstantInt::getSigned`.
 This fixes the previous `APInt::isUIntN` assertion during IR generation.
 `rtti_secondary_downcast.cpp` remains a small standalone compiler probe.
+
+## Native DOS32 cooperative threads checkpoint
+
+The opt-in runtime in `llvm/utils/dos32/native/threads` schedules up to seven
+additional i386 tasks on separate 16 KB default stacks. Scheduling is
+cooperative: tasks switch only at explicit yield and blocking synchronization
+operations. DOS and DPMI calls remain synchronous and stall every task until
+the call returns. The runtime archive is installed only with
+`DOS32_ENABLE_COOPERATIVE_THREADS=ON`; the libc++ platform API is selected
+separately with `LIBCXX_HAS_DOS32_THREAD_API=ON` and
+`LIBCXX_ENABLE_THREADS=ON`. Default DOS32 applications retain the existing
+single-thread profile.
+
+The libc++ guest checkpoint tests real `std::thread` create/join/detach,
+`std::mutex`, condition-variable wait/notify, `std::call_once`, and
+`std::notify_all_at_thread_exit`. It builds with Clang/LLD and Ninja, runs on
+the pinned MS-DOS 6.22/CWSDPMI r5 guest at 486/128 MB, and verifies exactly
+`DOS32 LIBCXX THREADS PASS\r\n`. The runner records the tool, SDK, fixture,
+image, and guest result hashes. Compiler-generated C++ `thread_local`
+isolation and destruction are a separate checkpoint; this result does not
+qualify hosted Clang's multi-worker workload or full pthread compatibility.
 
 Reproduce with the assertions-enabled Clang used for the guest fixture:
 

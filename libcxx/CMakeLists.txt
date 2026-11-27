@@ -319,6 +319,8 @@ option(LIBCXX_HAS_EXTERNAL_THREAD_API
   "Build libc++ with an externalized threading API.
    This option may only be set to ON when LIBCXX_ENABLE_THREADS=ON." OFF)
 option(LIBCXX_HAS_C11_THREAD_API "Ignore auto-detection and force use of C11 thread API" OFF)
+option(LIBCXX_HAS_DOS32_THREAD_API
+  "Use the native DOS32 cooperative threading API." OFF)
 
 if (APPLE)
   set(LIBCXX_PSTL_BACKEND_DEFAULT_VALUE "libdispatch")
@@ -410,6 +412,16 @@ if (LIBCXX_HAS_WIN32_THREAD_API)
     message(FATAL_ERROR "The options LIBCXX_HAS_WIN32_THREAD_API"
                         " and LIBCXX_HAS_C11_THREAD_API cannot be both"
                         " set to ON at the same time.")
+  endif()
+endif()
+
+if (LIBCXX_HAS_DOS32_THREAD_API)
+  if (NOT LIBCXX_ENABLE_THREADS)
+    message(FATAL_ERROR "LIBCXX_HAS_DOS32_THREAD_API requires LIBCXX_ENABLE_THREADS=ON.")
+  endif()
+  if (LIBCXX_HAS_PTHREAD_API OR LIBCXX_HAS_EXTERNAL_THREAD_API OR
+      LIBCXX_HAS_WIN32_THREAD_API OR LIBCXX_HAS_C11_THREAD_API)
+    message(FATAL_ERROR "LIBCXX_HAS_DOS32_THREAD_API cannot be combined with another thread API.")
   endif()
 endif()
 
@@ -752,6 +764,7 @@ config_define(${LIBCXX_HAS_PTHREAD_API} _LIBCPP_HAS_THREAD_API_PTHREAD)
 config_define(${LIBCXX_HAS_EXTERNAL_THREAD_API} _LIBCPP_HAS_THREAD_API_EXTERNAL)
 config_define(${LIBCXX_HAS_WIN32_THREAD_API} _LIBCPP_HAS_THREAD_API_WIN32)
 config_define(${LIBCXX_HAS_C11_THREAD_API} _LIBCPP_HAS_THREAD_API_C11)
+config_define(${LIBCXX_HAS_DOS32_THREAD_API} _LIBCPP_HAS_THREAD_API_DOS32)
 config_define(${LIBCXX_HAS_MUSL_LIBC} _LIBCPP_HAS_MUSL_LIBC)
 config_define_if(LIBCXX_NO_VCRUNTIME _LIBCPP_NO_VCRUNTIME)
 config_define(${LIBCXX_ENABLE_FILESYSTEM} _LIBCPP_HAS_FILESYSTEM)

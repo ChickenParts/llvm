@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 
-#include "thread_runtime.h"
+#include <dos32/thread_runtime.h>
 
 #include <assert.h>
 #include <stdint.h>
@@ -25,6 +25,16 @@ static unsigned ready_count;
 static unsigned finished_count;
 static unsigned start_workers;
 static unsigned protected_count;
+static dos32_tls_key_t tls_key;
+static unsigned tls_destructor_calls;
+static unsigned tls_destructor_errors;
+
+static void tls_destructor(void *value) {
+  if (value)
+    ++tls_destructor_calls;
+  else
+    ++tls_destructor_errors;
+}
 
 extern int dos32_thread_api_probe(void);
 
@@ -35,7 +45,9 @@ static void *worker(void *argument) {
 
   if (dos32_thread_get_specific() != 0 ||
       dos32_thread_set_specific(&worker_specific[id]) != DOS32_THREAD_OK ||
-      dos32_thread_get_specific() != &worker_specific[id])
+      dos32_thread_get_specific() != &worker_specific[id] ||
+      dos32_tls_set(tls_key, &worker_specific[id]) != DOS32_THREAD_OK ||
+      dos32_tls_get(tls_key) != &worker_specific[id])
     return (void *)(uintptr_t)1;
   stack_addresses[id] = (uintptr_t)&stack_marker;
 
@@ -79,8 +91,9 @@ int main(void) {
   static unsigned main_specific;
 
   assert(dos32_thread_api_probe() == DOS32_THREAD_OK);
-  assert(dos32_thread_self() == 0);
+  assert(dos32_thread_self() != 0);
   assert(dos32_thread_set_specific(&main_specific) == DOS32_THREAD_OK);
+  assert(dos32_tls_create(&tls_key, tls_destructor) == DOS32_THREAD_OK);
   assert(dos32_mutex_init(&gate) == DOS32_THREAD_OK);
   assert(dos32_condition_init(&ready_condition) == DOS32_THREAD_OK);
   assert(dos32_condition_init(&start_condition) == DOS32_THREAD_OK);
@@ -119,6 +132,8 @@ int main(void) {
     assert((uintptr_t)result == i + 101);
     assert(dos32_thread_join(stale, 0) == DOS32_THREAD_INVALID);
   }
+  assert(tls_destructor_calls == WORKER_COUNT);
+  assert(tls_destructor_errors == 0);
   assert(dos32_thread_get_specific() == &main_specific);
 
   for (unsigned i = 0; i < REPEATED_CREATES; ++i) {

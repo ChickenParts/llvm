@@ -1,13 +1,21 @@
 // SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 
-#include "thread_runtime.h"
+#include <dos32/thread_runtime.h>
 
+#include <errno.h>
 #include <stdlib.h>
+#include <time.h>
 
 enum {
   THREAD_SLOT_COUNT = 8,
   THREAD_SLOT_MASK = THREAD_SLOT_COUNT - 1,
   THREAD_SLOT_BITS = 3,
+  THREAD_MAIN_ID = 1,
+  THREAD_TLS_KEY_COUNT = 16,
+  THREAD_TLS_KEY_MASK = THREAD_TLS_KEY_COUNT - 1,
+  THREAD_TLS_KEY_BITS = 4,
+  THREAD_TLS_GENERATION_MASK = 0x0fffffff,
+  THREAD_TLS_DESTRUCTOR_ITERATIONS = 4,
   THREAD_GENERATION_MASK = 0x1fffffff,
   THREAD_MIN_STACK_SIZE = 1024,
   THREAD_DEFAULT_STACK_SIZE = 16 * 1024
@@ -23,6 +31,7 @@ enum ThreadState {
   THREAD_RUNNABLE,
   THREAD_BLOCKED_JOIN,
   THREAD_BLOCKED_CONDITION,
+  THREAD_BLOCKED_TIMED_CONDITION,
   THREAD_FINISHED
 };
 
@@ -37,9 +46,20 @@ typedef struct ThreadControl {
   void *argument;
   void *result;
   void *specific;
+  void *tls_values[THREAD_TLS_KEY_COUNT];
   struct ThreadControl *joiner;
   void *wait_object;
+  uint64_t wakeup_time_ns;
+  int timed_out;
+  int timed_error;
+  int detached;
 } ThreadControl;
+
+typedef struct {
+  dos32_tls_destructor_fn destructor;
+  uint32_t generation;
+  int allocated;
+} ThreadTlsKey;
 
 _Static_assert((THREAD_SLOT_COUNT & THREAD_SLOT_MASK) == 0,
                "thread slot count must be a power of two");
@@ -50,17 +70,97 @@ static ThreadControl Threads[THREAD_SLOT_COUNT];
 static ThreadControl *Current;
 static unsigned LastSlot;
 static int Initialized;
+static ThreadTlsKey TlsKeys[THREAD_TLS_KEY_COUNT];
+static int TlsExitRegistered;
+
+static void cleanup_main_tls(void);
 
 extern void dos32_context_switch(ThreadContext *from, ThreadContext *to);
 
 static void initialize_runtime(void) {
   if (Initialized)
     return;
-  Threads[0].id = 0;
+  Threads[0].id = THREAD_MAIN_ID;
   Threads[0].state = THREAD_RUNNING;
   Current = &Threads[0];
   LastSlot = 0;
   Initialized = 1;
+}
+
+static int read_time_ns(clockid_t clock_id, uint64_t *result) {
+  struct timespec now;
+  int base = clock_id == CLOCK_REALTIME
+                 ? TIME_UTC
+                 : clock_id == CLOCK_MONOTONIC ? TIME_MONOTONIC : 0;
+  if (!base || timespec_get(&now, base) != base || now.tv_sec < 0 ||
+      now.tv_nsec < 0 || now.tv_nsec >= 1000000000L)
+    return 0;
+  if ((uint64_t)now.tv_sec > UINT64_MAX / 1000000000ULL)
+    *result = UINT64_MAX;
+  else
+    *result = (uint64_t)now.tv_sec * 1000000000ULL +
+              (uint64_t)now.tv_nsec;
+  return 1;
+}
+
+static void release_thread_slot(ThreadControl *thread) {
+  free(thread->stack);
+  thread->stack = 0;
+  thread->stack_size = 0;
+  thread->id = 0;
+  thread->state = THREAD_FREE;
+  thread->function = 0;
+  thread->argument = 0;
+  thread->result = 0;
+  thread->specific = 0;
+  for (unsigned i = 0; i < THREAD_TLS_KEY_COUNT; ++i)
+    thread->tls_values[i] = 0;
+  thread->joiner = 0;
+  thread->wait_object = 0;
+  thread->wakeup_time_ns = 0;
+  thread->timed_out = 0;
+  thread->timed_error = 0;
+  thread->detached = 0;
+  thread->context.stack_pointer = 0;
+}
+
+static void reap_detached_threads(void) {
+  for (unsigned slot = 1; slot < THREAD_SLOT_COUNT; ++slot) {
+    ThreadControl *thread = &Threads[slot];
+    if (thread != Current && thread->state == THREAD_FINISHED &&
+        thread->detached && !thread->joiner)
+      release_thread_slot(thread);
+  }
+}
+
+static void wake_expired_timed_waiters(void) {
+  uint64_t now;
+  if (!read_time_ns(CLOCK_REALTIME, &now)) {
+    for (unsigned slot = 0; slot < THREAD_SLOT_COUNT; ++slot) {
+      ThreadControl *thread = &Threads[slot];
+      if (thread->state != THREAD_BLOCKED_TIMED_CONDITION)
+        continue;
+      dos32_condition_t *condition = thread->wait_object;
+      thread->state = THREAD_RUNNABLE;
+      thread->wait_object = 0;
+      thread->timed_error = 1;
+      if (condition && condition->waiters)
+        --condition->waiters;
+    }
+    return;
+  }
+  for (unsigned slot = 0; slot < THREAD_SLOT_COUNT; ++slot) {
+    ThreadControl *thread = &Threads[slot];
+    if (thread->state != THREAD_BLOCKED_TIMED_CONDITION ||
+        thread->wakeup_time_ns > now)
+      continue;
+    dos32_condition_t *condition = thread->wait_object;
+    thread->state = THREAD_RUNNABLE;
+    thread->wait_object = 0;
+    thread->timed_out = 1;
+    if (condition && condition->waiters)
+      --condition->waiters;
+  }
 }
 
 static unsigned thread_slot(const ThreadControl *thread) {
@@ -75,6 +175,37 @@ static ThreadControl *find_thread(dos32_thread_t id) {
   return thread->state != THREAD_FREE && thread->id == id ? thread : 0;
 }
 
+static unsigned tls_slot(dos32_tls_key_t key) {
+  unsigned slot = key & THREAD_TLS_KEY_MASK;
+  uint32_t generation = key >> THREAD_TLS_KEY_BITS;
+  if (!generation || !TlsKeys[slot].allocated ||
+      TlsKeys[slot].generation != generation)
+    return THREAD_TLS_KEY_COUNT;
+  return slot;
+}
+
+static void cleanup_thread_tls(ThreadControl *thread) {
+  for (unsigned iteration = 0;
+       iteration < THREAD_TLS_DESTRUCTOR_ITERATIONS; ++iteration) {
+    int called_destructor = 0;
+    for (unsigned slot = 0; slot < THREAD_TLS_KEY_COUNT; ++slot) {
+      void *value = thread->tls_values[slot];
+      dos32_tls_destructor_fn destructor = TlsKeys[slot].destructor;
+      thread->tls_values[slot] = 0;
+      if (!value || !TlsKeys[slot].allocated || !destructor)
+        continue;
+      called_destructor = 1;
+      destructor(value);
+    }
+    if (!called_destructor)
+      break;
+  }
+  for (unsigned slot = 0; slot < THREAD_TLS_KEY_COUNT; ++slot)
+    thread->tls_values[slot] = 0;
+}
+
+static void cleanup_main_tls(void) { cleanup_thread_tls(&Threads[0]); }
+
 // Save the current task only at explicit runtime yield or wait points. This
 // runtime does not switch tasks from a timer or interrupt handler.
 static int schedule(void) {
@@ -82,17 +213,26 @@ static int schedule(void) {
   if (previous->state == THREAD_RUNNING)
     previous->state = THREAD_RUNNABLE;
 
-  for (unsigned distance = 1; distance < THREAD_SLOT_COUNT; ++distance) {
-    unsigned slot = (LastSlot + distance) & THREAD_SLOT_MASK;
-    ThreadControl *next = &Threads[slot];
-    if (next->state != THREAD_RUNNABLE)
-      continue;
+  for (;;) {
+    reap_detached_threads();
+    wake_expired_timed_waiters();
+    for (unsigned distance = 1; distance < THREAD_SLOT_COUNT; ++distance) {
+      unsigned slot = (LastSlot + distance) & THREAD_SLOT_MASK;
+      ThreadControl *next = &Threads[slot];
+      if (next->state != THREAD_RUNNABLE)
+        continue;
 
-    next->state = THREAD_RUNNING;
-    Current = next;
-    LastSlot = slot;
-    dos32_context_switch(&previous->context, &next->context);
-    return 1;
+      next->state = THREAD_RUNNING;
+      Current = next;
+      LastSlot = slot;
+      dos32_context_switch(&previous->context, &next->context);
+      reap_detached_threads();
+      return 1;
+    }
+
+    if (previous->state == THREAD_BLOCKED_TIMED_CONDITION)
+      continue;
+    break;
   }
 
   if (previous->state == THREAD_RUNNABLE)
@@ -103,6 +243,7 @@ static int schedule(void) {
 static void thread_finished(void *result) __attribute__((noreturn));
 static void thread_finished(void *result) {
   ThreadControl *finished = Current;
+  cleanup_thread_tls(finished);
   finished->result = result;
   finished->state = THREAD_FINISHED;
   if (finished->joiner &&
@@ -174,8 +315,14 @@ int dos32_thread_create(dos32_thread_t *id, dos32_thread_fn function,
   thread->argument = argument;
   thread->result = 0;
   thread->specific = 0;
+  for (unsigned i = 0; i < THREAD_TLS_KEY_COUNT; ++i)
+    thread->tls_values[i] = 0;
   thread->joiner = 0;
   thread->wait_object = 0;
+  thread->wakeup_time_ns = 0;
+  thread->timed_out = 0;
+  thread->timed_error = 0;
+  thread->detached = 0;
   initialize_context(thread);
   *id = thread->id;
   return DOS32_THREAD_OK;
@@ -203,18 +350,19 @@ int dos32_thread_join(dos32_thread_t id, void **result) {
 
   if (result)
     *result = thread->result;
-  free(thread->stack);
-  thread->stack = 0;
-  thread->stack_size = 0;
-  thread->id = 0;
-  thread->state = THREAD_FREE;
-  thread->function = 0;
-  thread->argument = 0;
-  thread->result = 0;
-  thread->specific = 0;
-  thread->joiner = 0;
-  thread->wait_object = 0;
-  thread->context.stack_pointer = 0;
+  release_thread_slot(thread);
+  return DOS32_THREAD_OK;
+}
+
+int dos32_thread_detach(dos32_thread_t id) {
+  initialize_runtime();
+  ThreadControl *thread = find_thread(id);
+  if (!thread)
+    return DOS32_THREAD_INVALID;
+  if (thread->joiner || thread->detached)
+    return DOS32_THREAD_PERMISSION;
+  thread->detached = 1;
+  reap_detached_threads();
   return DOS32_THREAD_OK;
 }
 
@@ -262,6 +410,16 @@ int dos32_mutex_lock(dos32_mutex_t *mutex) {
   return DOS32_THREAD_OK;
 }
 
+int dos32_mutex_trylock(dos32_mutex_t *mutex) {
+  if (!mutex)
+    return DOS32_THREAD_INVALID;
+  initialize_runtime();
+  if (mutex->locked)
+    return mutex->owner == Current->id ? DOS32_THREAD_DEADLOCK
+                                      : DOS32_THREAD_BUSY;
+  return dos32_mutex_lock(mutex);
+}
+
 int dos32_mutex_unlock(dos32_mutex_t *mutex) {
   if (!mutex)
     return DOS32_THREAD_INVALID;
@@ -271,6 +429,77 @@ int dos32_mutex_unlock(dos32_mutex_t *mutex) {
   mutex->locked = 0;
   mutex->owner = 0;
   return DOS32_THREAD_OK;
+}
+
+int dos32_mutex_destroy(dos32_mutex_t *mutex) {
+  if (!mutex)
+    return DOS32_THREAD_INVALID;
+  return mutex->locked ? DOS32_THREAD_BUSY : DOS32_THREAD_OK;
+}
+
+int dos32_recursive_mutex_init(dos32_recursive_mutex_t *mutex) {
+  if (!mutex)
+    return DOS32_THREAD_INVALID;
+  mutex->mutex.locked = 0;
+  mutex->mutex.owner = 0;
+  mutex->owner = 0;
+  mutex->depth = 0;
+  return DOS32_THREAD_OK;
+}
+
+int dos32_recursive_mutex_lock(dos32_recursive_mutex_t *mutex) {
+  if (!mutex)
+    return DOS32_THREAD_INVALID;
+  initialize_runtime();
+  if (mutex->depth && mutex->owner == Current->id) {
+    if (mutex->depth == UINT32_MAX)
+      return DOS32_THREAD_BUSY;
+    ++mutex->depth;
+    return DOS32_THREAD_OK;
+  }
+  int status = dos32_mutex_lock(&mutex->mutex);
+  if (status != DOS32_THREAD_OK)
+    return status;
+  mutex->owner = Current->id;
+  mutex->depth = 1;
+  return DOS32_THREAD_OK;
+}
+
+int dos32_recursive_mutex_trylock(dos32_recursive_mutex_t *mutex) {
+  if (!mutex)
+    return DOS32_THREAD_INVALID;
+  initialize_runtime();
+  if (mutex->depth && mutex->owner == Current->id) {
+    if (mutex->depth == UINT32_MAX)
+      return DOS32_THREAD_BUSY;
+    ++mutex->depth;
+    return DOS32_THREAD_OK;
+  }
+  int status = dos32_mutex_trylock(&mutex->mutex);
+  if (status != DOS32_THREAD_OK)
+    return status;
+  mutex->owner = Current->id;
+  mutex->depth = 1;
+  return DOS32_THREAD_OK;
+}
+
+int dos32_recursive_mutex_unlock(dos32_recursive_mutex_t *mutex) {
+  if (!mutex)
+    return DOS32_THREAD_INVALID;
+  initialize_runtime();
+  if (!mutex->depth || mutex->owner != Current->id)
+    return DOS32_THREAD_PERMISSION;
+  if (--mutex->depth)
+    return DOS32_THREAD_OK;
+  mutex->owner = 0;
+  return dos32_mutex_unlock(&mutex->mutex);
+}
+
+int dos32_recursive_mutex_destroy(dos32_recursive_mutex_t *mutex) {
+  if (!mutex)
+    return DOS32_THREAD_INVALID;
+  return mutex->depth ? DOS32_THREAD_BUSY
+                      : dos32_mutex_destroy(&mutex->mutex);
 }
 
 int dos32_condition_init(dos32_condition_t *condition) {
@@ -309,6 +538,45 @@ int dos32_condition_wait(dos32_condition_t *condition,
   return dos32_mutex_lock(mutex);
 }
 
+int dos32_condition_timedwait(dos32_condition_t *condition,
+                              dos32_mutex_t *mutex,
+                              uint64_t absolute_time_ns) {
+  if (!condition || !mutex)
+    return DOS32_THREAD_INVALID;
+  initialize_runtime();
+  if (!mutex->locked || mutex->owner != Current->id)
+    return DOS32_THREAD_PERMISSION;
+
+  uint64_t now;
+  if (!read_time_ns(CLOCK_REALTIME, &now))
+    return DOS32_THREAD_TIME_ERROR;
+  if (absolute_time_ns <= now)
+    return DOS32_THREAD_TIMEOUT;
+
+  ThreadControl *waiter = Current;
+  ++condition->waiters;
+  int status = dos32_mutex_unlock(mutex);
+  if (status != DOS32_THREAD_OK) {
+    --condition->waiters;
+    return status;
+  }
+  waiter->wait_object = condition;
+  waiter->wakeup_time_ns = absolute_time_ns;
+  waiter->timed_out = 0;
+  waiter->timed_error = 0;
+  waiter->state = THREAD_BLOCKED_TIMED_CONDITION;
+  schedule();
+
+  waiter->wait_object = 0;
+  waiter->wakeup_time_ns = 0;
+  status = dos32_mutex_lock(mutex);
+  if (status != DOS32_THREAD_OK)
+    return status;
+  if (waiter->timed_error)
+    return DOS32_THREAD_TIME_ERROR;
+  return waiter->timed_out ? DOS32_THREAD_TIMEOUT : DOS32_THREAD_OK;
+}
+
 static int wake_condition(dos32_condition_t *condition, int all) {
   if (!condition)
     return DOS32_THREAD_INVALID;
@@ -316,10 +584,15 @@ static int wake_condition(dos32_condition_t *condition, int all) {
   for (unsigned slot = 0; slot < THREAD_SLOT_COUNT; ++slot) {
     ThreadControl *thread = &Threads[slot];
     if (thread->state != THREAD_BLOCKED_CONDITION ||
-        thread->wait_object != condition)
-      continue;
+        thread->wait_object != condition) {
+      if (thread->state != THREAD_BLOCKED_TIMED_CONDITION ||
+          thread->wait_object != condition)
+        continue;
+    }
     thread->state = THREAD_RUNNABLE;
     thread->wait_object = 0;
+    thread->timed_out = 0;
+    thread->timed_error = 0;
     if (condition->waiters)
       --condition->waiters;
     if (!all)
@@ -334,4 +607,69 @@ int dos32_condition_signal(dos32_condition_t *condition) {
 
 int dos32_condition_broadcast(dos32_condition_t *condition) {
   return wake_condition(condition, 1);
+}
+
+int dos32_condition_destroy(dos32_condition_t *condition) {
+  if (!condition)
+    return DOS32_THREAD_INVALID;
+  return condition->waiters ? DOS32_THREAD_BUSY : DOS32_THREAD_OK;
+}
+
+int dos32_tls_create(dos32_tls_key_t *key,
+                     dos32_tls_destructor_fn destructor) {
+  if (!key)
+    return DOS32_THREAD_INVALID;
+  initialize_runtime();
+  if (!TlsExitRegistered) {
+    if (atexit(cleanup_main_tls) != 0)
+      return DOS32_THREAD_NO_KEY;
+    TlsExitRegistered = 1;
+  }
+  for (unsigned slot = 0; slot < THREAD_TLS_KEY_COUNT; ++slot) {
+    ThreadTlsKey *candidate = &TlsKeys[slot];
+    if (candidate->allocated)
+      continue;
+    uint32_t generation =
+        (candidate->generation + 1) & THREAD_TLS_GENERATION_MASK;
+    if (!generation)
+      generation = 1;
+    candidate->generation = generation;
+    candidate->destructor = destructor;
+    candidate->allocated = 1;
+    *key = (generation << THREAD_TLS_KEY_BITS) | slot;
+    return DOS32_THREAD_OK;
+  }
+  return DOS32_THREAD_NO_KEY;
+}
+
+void *dos32_tls_get(dos32_tls_key_t key) {
+  initialize_runtime();
+  unsigned slot = tls_slot(key);
+  return slot == THREAD_TLS_KEY_COUNT ? 0 : Current->tls_values[slot];
+}
+
+int dos32_tls_set(dos32_tls_key_t key, void *value) {
+  initialize_runtime();
+  unsigned slot = tls_slot(key);
+  if (slot == THREAD_TLS_KEY_COUNT)
+    return DOS32_THREAD_NO_KEY;
+  Current->tls_values[slot] = value;
+  return DOS32_THREAD_OK;
+}
+
+int dos32_thread_sleep_for(uint64_t nanoseconds) {
+  if (!nanoseconds)
+    return DOS32_THREAD_OK;
+  uint64_t now;
+  if (!read_time_ns(CLOCK_MONOTONIC, &now))
+    return DOS32_THREAD_TIME_ERROR;
+  uint64_t deadline = nanoseconds > UINT64_MAX - now
+                          ? UINT64_MAX
+                          : now + nanoseconds;
+  do {
+    dos32_thread_yield();
+    if (!read_time_ns(CLOCK_MONOTONIC, &now))
+      return DOS32_THREAD_TIME_ERROR;
+  } while (now < deadline);
+  return DOS32_THREAD_OK;
 }

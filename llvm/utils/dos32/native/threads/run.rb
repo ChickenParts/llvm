@@ -51,7 +51,7 @@ repo = File.expand_path('../../../../..', source_dir)
 fixture = File.join(source_dir, 'fixture.c')
 api_probe = File.join(source_dir, 'thread_api_probe.cpp')
 runtime_source = File.join(source_dir, 'thread_runtime.c')
-runtime_header = File.join(source_dir, 'thread_runtime.h')
+runtime_header = File.join(source_dir, 'include/dos32/thread_runtime.h')
 context_source = File.join(source_dir, 'context_i386.S')
 reporter_source = File.expand_path('../../host/DOSMARK.asm', source_dir)
 [fixture, api_probe, runtime_source, runtime_header, context_source, reporter_source].each do |path|
@@ -72,25 +72,26 @@ ninja_path = ->(path) { path.gsub('$', '$$').gsub(' ', '$ ').gsub(':', '$:') }
 clang = Shellwords.escape(paths.fetch(:clang))
 clangxx = Shellwords.escape(paths.fetch(:clangxx))
 resource = Shellwords.escape(paths.fetch(:resource_dir))
+thread_include = Shellwords.escape(File.join(source_dir, 'include'))
 llvm_ar = Shellwords.escape(paths.fetch(:llvm_ar))
 reporter = ninja_path.call(reporter_source)
 File.write(File.join(output, 'build.ninja'), <<~NINJA)
   ninja_required_version = 1.10
 
   rule c
-    command = #{clang} --target=i386-pc-msdos -resource-dir #{resource} -march=i386 -std=c11 -O2 -Wall -Wextra -Werror -MD -MF "$out.d" -MT "$out" -c "$in" -o "$out"
+    command = #{clang} --target=i386-pc-msdos -resource-dir #{resource} -march=i386 -I #{thread_include} -std=c11 -O2 -Wall -Wextra -Werror -MD -MF "$out.d" -MT "$out" -c "$in" -o "$out"
     depfile = $out.d
     deps = gcc
     description = CC $out with Clang
 
   rule runtime_c
-    command = #{clang} --target=i386-pc-msdos -resource-dir #{resource} -march=i386 -std=c11 -O2 -Wall -Wextra -Werror -ffreestanding -fno-pic -fno-pie -fno-stack-protector -fno-asynchronous-unwind-tables -MD -MF "$out.d" -MT "$out" -c "$in" -o "$out"
+    command = #{clang} --target=i386-pc-msdos -resource-dir #{resource} -march=i386 -I #{thread_include} -std=c11 -O2 -Wall -Wextra -Werror -ffreestanding -fno-pic -fno-pie -fno-stack-protector -fno-asynchronous-unwind-tables -MD -MF "$out.d" -MT "$out" -c "$in" -o "$out"
     depfile = $out.d
     deps = gcc
     description = CC $out with Clang
 
   rule cxx
-    command = #{clangxx} --target=i386-pc-msdos -resource-dir #{resource} -march=i386 -std=c++17 -O2 -Wall -Wextra -Werror -fno-exceptions -fno-rtti -fno-threadsafe-statics -MD -MF "$out.d" -MT "$out" -c "$in" -o "$out"
+    command = #{clangxx} --target=i386-pc-msdos -resource-dir #{resource} -march=i386 -I #{thread_include} -std=c++17 -O2 -Wall -Wextra -Werror -fno-exceptions -fno-rtti -fno-threadsafe-statics -MD -MF "$out.d" -MT "$out" -c "$in" -o "$out"
     depfile = $out.d
     deps = gcc
     description = CXX $out with Clang

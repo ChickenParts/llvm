@@ -144,20 +144,30 @@ std::optional<errc> __win_err_to_errc(int err) {
 namespace {
 #if _LIBCPP_HAS_THREADS
 
-//  GLIBC also uses 1024 as the maximum buffer size internally.
-constexpr size_t strerror_buff_size = 1024;
-
 string do_strerror_r(int ev);
 
 #  ifdef _WIN32
 string do_strerror_r(int ev) {
+  constexpr size_t strerror_buff_size = 1024;
   char buffer[strerror_buff_size];
   if (::strerror_s(buffer, strerror_buff_size, ev) == 0)
     return string(buffer);
   std::snprintf(buffer, strerror_buff_size, "unknown error %d", ev);
   return string(buffer);
 }
+#  elif _LIBCPP_LIBC_LLVM_LIBC && defined(_LIBCPP_HAS_THREAD_API_DOS32) && \
+      _LIBCPP_HAS_THREAD_API_DOS32
+string do_strerror_r(int ev) {
+  const int old_errno = errno;
+  const char* error_message = ::strerror(ev);
+  string result = error_message ? string(error_message) : string();
+  errno = old_errno;
+  return result;
+}
 #  else
+
+// GLIBC also uses 1024 as the maximum buffer size internally.
+constexpr size_t strerror_buff_size = 1024;
 
 // Only one of the two following functions will be used, depending on
 // the return type of strerror_r:
