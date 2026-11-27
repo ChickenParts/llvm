@@ -1437,6 +1437,17 @@ def IA16_CONTEXT_TRANSFER_DIRECT : PseudoI<(outs),
     Requires<[IsIA16Target]>;
 }
 
+// A returning far callback bridge consumes an SS-qualified five-word record
+// and returns its AX result. The pseudo preserves the caller's stack pair and
+// FLAGS; the far Watcall target owns its ordinary callee-saved registers.
+let isPseudo = 1, isCodeGenOnly = 1, isBarrier = 1, hasSideEffects = 1,
+    mayLoad = 1, mayStore = 1, hasNoSchedulingInfo = 1,
+    Defs = [AX, BX, CX, DX, DI, EFLAGS, DF, FPSW],
+    Uses = [AX, SI, ES, ESP, SS, CS, EFLAGS, DF] in {
+def IA16_CALL_ON_STACK : PseudoI<(outs), (ins), []>,
+    Requires<[IsIA16Target]>;
+}
+
 // A private-stack IA-16 interrupt keeps the ordinary X86_INTR calling
 // convention and saved-register layout, but changes the stack pair around the
 // compiler-owned prologue/epilogue.  The three linker symbols are carried as

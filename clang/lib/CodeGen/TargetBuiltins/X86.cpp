@@ -1845,6 +1845,36 @@ static Value *EmitIA16RegisterCall32(CodeGenFunction &CGF,
   return Call;
 }
 
+// Build the SS-qualified transition record for the compiler-owned far call
+// pseudo. The target pointer remains typed as a far Watcall function in the
+// header and is split into its architectural offset/segment words there.
+static Value *EmitIA16CallOnStack(CodeGenFunction &CGF,
+                                  ArrayRef<Value *> Ops) {
+  auto &Builder = CGF.Builder;
+  auto *Int16Ty = CGF.Int16Ty;
+  auto Frame = CGF.CreateTempAlloca(
+      llvm::ArrayType::get(Int16Ty, 5), getLangASFromTargetAS(2),
+      CharUnits::fromQuantity(2), "ia16.call.stack");
+  Value *Stack = Frame.getPointer();
+
+  // Keep the record layout consumed by the late IA16 pseudo: segment, top,
+  // bottom, target segment, target offset. These stores are deliberately
+  // volatile because the backend reads the record through SS:SI.
+  const unsigned SourceIndices[] = {0, 2, 1, 4, 3};
+  for (unsigned I = 0; I != 5; ++I) {
+    Value *Address = Builder.CreateConstGEP1_32(Int16Ty, Stack, I);
+    auto *Store = Builder.CreateAlignedStore(Ops[SourceIndices[I]], Address,
+                                             llvm::Align(2));
+    Store->setVolatile(true);
+  }
+
+  CallInst *Call = Builder.CreateCall(
+      CGF.CGM.getIntrinsic(Intrinsic::x86_ia16_call_on_stack),
+      {Stack, Ops[5]});
+  Call->setDoesNotThrow();
+  return Call;
+}
+
 Value *CodeGenFunction::EmitX86BuiltinExpr(unsigned BuiltinID,
                                            const CallExpr *E) {
   if (BuiltinID == Builtin::BI__builtin_cpu_is)
@@ -4380,6 +4410,8 @@ Value *CodeGenFunction::EmitX86BuiltinExpr(unsigned BuiltinID,
     return EmitIA16IntCallOnStack(*this, Ops, false);
   case X86::BI__builtin_ia16_intcall_on_stack_ax:
     return EmitIA16IntCallOnStack(*this, Ops, true);
+  case X86::BI__builtin_ia16_call_on_stack:
+    return EmitIA16CallOnStack(*this, Ops);
   case X86::BI__builtin_ia16_intcall_axbx:
     return EmitIA16IntCallAXBX(*this, Ops);
   case X86::BI__builtin_ia16_intcall_ax:

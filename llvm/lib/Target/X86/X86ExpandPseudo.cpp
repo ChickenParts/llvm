@@ -537,6 +537,141 @@ bool X86ExpandPseudoImpl::expandMI(MachineBasicBlock &MBB,
     MBB.erase(MBBI);
     return true;
   }
+  case X86::IA16_CALL_ON_STACK: {
+    if (!STI->isIA16())
+      report_fatal_error("IA16 call-on-stack pseudo requires an IA16 target");
+
+    MachineFunction &MF = *MBB.getParent();
+    auto AddAddress = [](MachineInstrBuilder &MIB, Register Base, int Offset,
+                         Register Segment) {
+      MIB.addReg(Base)
+          .addImm(1)
+          .addReg(X86::NoRegister)
+          .addImm(Offset)
+          .addReg(Segment);
+    };
+    auto AddVolatileMemory = [&](MachineInstrBuilder &MIB,
+                                 MachineMemOperand::Flags Flags,
+                                 unsigned Size = 2) {
+      MIB.addMemOperand(MF.getMachineMemOperand(
+          MachinePointerInfo(), Flags | MachineMemOperand::MOVolatile, Size,
+          Align(1)));
+    };
+    auto LoadWord = [&](Register Base, int Offset, Register Segment,
+                        Register Dst) {
+      MachineInstrBuilder Load =
+          BuildMI(MBB, MBBI, DL, TII->get(X86::MOV16rm), Dst);
+      AddAddress(Load, Base, Offset, Segment);
+      AddVolatileMemory(Load, MachineMemOperand::MOLoad);
+    };
+    auto PushWord = [&](Register Base, int Offset, Register Segment) {
+      MachineInstrBuilder Push =
+          BuildMI(MBB, MBBI, DL, TII->get(X86::PUSH16rmm));
+      AddAddress(Push, Base, Offset, Segment);
+      AddVolatileMemory(Push, MachineMemOperand::MOLoad);
+    };
+    auto MovRR = [&](Register Dst, Register Src) {
+      BuildMI(MBB, MBBI, DL, TII->get(X86::MOV16rr), Dst).addReg(Src);
+    };
+    auto Unary = [&](unsigned Opc, Register Reg) {
+      BuildMI(MBB, MBBI, DL, TII->get(Opc), Reg).addReg(Reg);
+    };
+    auto Binary = [&](unsigned Opc, Register Dst, Register LHS,
+                      Register RHS) {
+      BuildMI(MBB, MBBI, DL, TII->get(Opc), Dst).addReg(LHS).addReg(RHS);
+    };
+
+    // Save the caller's flags and transition registers on its current stack.
+    BuildMI(MBB, MBBI, DL, TII->get(X86::PUSHF16));
+    BuildMI(MBB, MBBI, DL, TII->get(X86::CLI));
+    BuildMI(MBB, MBBI, DL, TII->get(X86::PUSH16r)).addReg(X86::SI);
+    BuildMI(MBB, MBBI, DL, TII->get(X86::PUSH16r)).addReg(X86::DI);
+    BuildMI(MBB, MBBI, DL, TII->get(X86::PUSHES16));
+    for (unsigned Offset = 0; Offset != 10; Offset += 2)
+      PushWord(X86::SI, Offset, X86::SS);
+
+    BuildMI(MBB, MBBI, DL, TII->get(X86::MOV16rs), X86::SI).addReg(X86::SS);
+    MovRR(X86::DI, X86::SP);
+    BuildMI(MBB, MBBI, DL, TII->get(X86::MOV16sr), X86::ES).addReg(X86::SI);
+    LoadWord(X86::DI, 8, X86::ES, X86::DX);  // Target segment.
+    LoadWord(X86::DI, 6, X86::ES, X86::CX);  // Stack top.
+
+    // Select the current stack only when SS matches and its original SP lies
+    // within [bottom, top). A mask-based select keeps this pseudo local to one
+    // machine block and uses only 8086 instructions.
+    MovRR(X86::BX, X86::DX);
+    Binary(X86::XOR16rr, X86::BX, X86::BX, X86::SI);
+    Unary(X86::NEG16r, X86::BX);
+    Binary(X86::SBB16rr, X86::BX, X86::BX, X86::BX);
+    Unary(X86::NOT16r, X86::BX);  // FFFF only when the segments match.
+
+    MovRR(X86::DX, X86::DI);
+    BuildMI(MBB, MBBI, DL, TII->get(X86::ADD16ri8), X86::DX)
+        .addReg(X86::DX)
+        .addImm(18);
+    MachineInstrBuilder LowerBound =
+        BuildMI(MBB, MBBI, DL, TII->get(X86::CMP16rm));
+    LowerBound.addReg(X86::DX);
+    AddAddress(LowerBound, X86::DI, 4, X86::ES);
+    AddVolatileMemory(LowerBound, MachineMemOperand::MOLoad);
+    Binary(X86::SBB16rr, X86::DX, X86::DX, X86::DX);
+    Unary(X86::NOT16r, X86::DX);  // FFFF when original SP >= bottom.
+    Binary(X86::AND16rr, X86::BX, X86::BX, X86::DX);
+
+    MovRR(X86::DX, X86::DI);
+    BuildMI(MBB, MBBI, DL, TII->get(X86::ADD16ri8), X86::DX)
+        .addReg(X86::DX)
+        .addImm(18);
+    BuildMI(MBB, MBBI, DL, TII->get(X86::CMP16rr))
+        .addReg(X86::DX)
+        .addReg(X86::CX);
+    Binary(X86::SBB16rr, X86::DX, X86::DX, X86::DX);
+    Binary(X86::AND16rr, X86::BX, X86::BX, X86::DX);
+
+    MovRR(X86::DX, X86::DI);
+    Binary(X86::AND16rr, X86::DX, X86::DX, X86::BX);
+    Unary(X86::NOT16r, X86::BX);
+    Binary(X86::AND16rr, X86::BX, X86::BX, X86::CX);
+    Binary(X86::OR16rr, X86::DX, X86::DX, X86::BX);
+
+    LoadWord(X86::DI, 8, X86::ES, X86::CX);  // Target segment.
+    BuildMI(MBB, MBBI, DL, TII->get(X86::MOV16sr), X86::SS).addReg(X86::CX);
+    MovRR(X86::SP, X86::DX);
+
+    // The callback sees the saved caller FLAGS and a clear DF. Its far return
+    // leaves the temporary stack pointer below the transition record.
+    BuildMI(MBB, MBBI, DL, TII->get(X86::PUSH16r)).addReg(X86::SI);
+    BuildMI(MBB, MBBI, DL, TII->get(X86::PUSH16r)).addReg(X86::DI);
+    PushWord(X86::DI, 2, X86::ES);
+    PushWord(X86::DI, 0, X86::ES);
+    MovRR(X86::SI, X86::SP);
+    PushWord(X86::DI, 16, X86::ES);
+    BuildMI(MBB, MBBI, DL, TII->get(X86::POPF16));
+    BuildMI(MBB, MBBI, DL, TII->get(X86::CLD));
+    MachineInstrBuilder FarCall =
+        BuildMI(MBB, MBBI, DL, TII->get(X86::FARCALL16m));
+    AddAddress(FarCall, X86::SI, 0, X86::SS);
+    AddVolatileMemory(FarCall, MachineMemOperand::MOLoad, 4);
+
+    BuildMI(MBB, MBBI, DL, TII->get(X86::CLI));
+    BuildMI(MBB, MBBI, DL, TII->get(X86::ADD16ri8), X86::SP)
+        .addReg(X86::SP)
+        .addImm(4);
+    BuildMI(MBB, MBBI, DL, TII->get(X86::POP16r), X86::DI);
+    BuildMI(MBB, MBBI, DL, TII->get(X86::POP16r), X86::SI);
+    BuildMI(MBB, MBBI, DL, TII->get(X86::MOV16sr), X86::SS).addReg(X86::SI);
+    MovRR(X86::SP, X86::DI);
+    BuildMI(MBB, MBBI, DL, TII->get(X86::ADD16ri8), X86::SP)
+        .addReg(X86::SP)
+        .addImm(10);
+    BuildMI(MBB, MBBI, DL, TII->get(X86::POPES16));
+    BuildMI(MBB, MBBI, DL, TII->get(X86::POP16r), X86::DI);
+    BuildMI(MBB, MBBI, DL, TII->get(X86::POP16r), X86::SI);
+    BuildMI(MBB, MBBI, DL, TII->get(X86::POPF16));
+
+    MBB.erase(MBBI);
+    return true;
+  }
   case X86::IA16_PRIVATE_INTR_ENTRY:
   case X86::IA16_PRIVATE_INTR_FRAME_COPY:
   case X86::IA16_PRIVATE_INTR_EXIT:

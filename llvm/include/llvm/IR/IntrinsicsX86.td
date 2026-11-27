@@ -63,6 +63,13 @@ let TargetPrefix = "x86" in {
   def int_x86_ia16_iret_tailchain :
       Intrinsic<[], [llvm_i16_ty, llvm_i16_ty],
                 [IntrNoReturn, IntrHasSideEffects]>;
+
+  // Call a typed far Watcall callback after staging the five-word transition
+  // record in SS. The callback may access arbitrary memory and changes the
+  // machine register state, FLAGS, and active stack while it runs.
+  def int_x86_ia16_call_on_stack :
+      Intrinsic<[llvm_i16_ty], [LLVMQualPointerType<2>, llvm_i16_ty],
+                [IntrReadMem, IntrWriteMem, IntrHasSideEffects]>;
 }
 
 //===----------------------------------------------------------------------===//

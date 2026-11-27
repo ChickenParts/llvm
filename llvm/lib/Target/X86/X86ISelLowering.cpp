@@ -28627,6 +28627,33 @@ static SDValue LowerINTRINSIC_W_CHAIN(SDValue Op, const X86Subtarget &Subtarget,
   if (!IntrData) {
     switch (IntNo) {
 
+    case Intrinsic::x86_ia16_call_on_stack: {
+      if (!Subtarget.isIA16())
+        report_fatal_error(
+            "llvm.x86.ia16.call.on.stack requires an IA16 target");
+
+      SDLoc DL(Op);
+      SDValue Stack = Op.getOperand(2);
+      SDValue Context = Op.getOperand(3);
+
+      // The compiler-owned pseudo reads the five-word transition record from
+      // SS:SI and enters the far Watcall target with its context in AX.
+      SDValue Chain = Op.getOperand(0);
+      SDValue Glue;
+      Chain = DAG.getCopyToReg(Chain, DL, X86::SI, Stack, Glue);
+      Glue = Chain.getValue(1);
+      Chain = DAG.getCopyToReg(Chain, DL, X86::AX, Context, Glue);
+      Glue = Chain.getValue(1);
+
+      SDValue Ops[] = {Chain, Glue};
+      SDNode *Call = DAG.getMachineNode(
+          X86::IA16_CALL_ON_STACK, DL, DAG.getVTList(MVT::Other, MVT::Glue),
+          Ops);
+      SDValue Result = DAG.getCopyFromReg(SDValue(Call, 0), DL, X86::AX,
+                                          MVT::i16, SDValue(Call, 1));
+      return DAG.getMergeValues({Result, Result.getValue(1)}, DL);
+    }
+
     case Intrinsic::x86_ia16_iret_tailchain: {
       // Keep the LLVM-facing ABI in legal IA-16 words.  The public builtin
       // accepts one packed i32 and splits it in Clang CodeGen after evaluating
