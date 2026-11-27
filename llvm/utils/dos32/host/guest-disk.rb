@@ -5,7 +5,7 @@ module DOS32GuestDisk
   HEADS = 16
   SECTORS_PER_TRACK = 63
 
-  def self.format(path, cylinders)
+  def self.format(path, cylinders, sectors_per_cluster: 8)
     total = cylinders * HEADS * SECTORS_PER_TRACK
     start = SECTORS_PER_TRACK
     sectors = total - start
@@ -18,7 +18,8 @@ module DOS32GuestDisk
       image.write(mbr)
       image.truncate(total * 512)
     end
-    unless system('mkfs.fat', '-F', '16', '-s', '8', '-h', start.to_s, '-g',
+    unless system('mkfs.fat', '-F', '16', '-s', sectors_per_cluster.to_s,
+                  '-h', start.to_s, '-g',
                   "#{HEADS}/#{SECTORS_PER_TRACK}", '-D', '0x80', '-n', 'LLVMHOST',
                   '--invariant', "--offset=#{start}", path, (sectors / 2).to_s)
       abort "Formatting the DOS guest disk failed: #{path}"
