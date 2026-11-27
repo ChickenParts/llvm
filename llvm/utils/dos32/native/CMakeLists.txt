@@ -13,7 +13,7 @@ get_filename_component(repo "${CMAKE_CURRENT_SOURCE_DIR}/../../../.." ABSOLUTE)
 set(libc "${repo}/libc")
 set(lld "${LLVM_TOOLS_DIR}/ld.lld")
 option(DOS32_ENABLE_COOPERATIVE_THREADS
-  "Build and install the opt-in native DOS32 cooperative thread runtime." OFF)
+  "Build and install the opt-in native DOS32 cooperative threading SDK." OFF)
 
 find_package(Python3 REQUIRED COMPONENTS Interpreter)
 set(hdrgen "${libc}/utils/hdrgen")
@@ -264,7 +264,10 @@ if(DOS32_ENABLE_COOPERATIVE_THREADS)
   target_include_directories(dos32_thread_runtime PRIVATE
     "${sdk_headers}"
     "${CMAKE_CURRENT_SOURCE_DIR}/threads/include")
+  target_compile_definitions(dos32_thread_runtime PRIVATE
+    LIBC_TARGET_OS_IS_DOS32)
   target_link_libraries(dos32_thread_runtime PRIVATE dos32_flags)
+  add_dependencies(dos32_thread_runtime dos32_headers)
   install(FILES "${CMAKE_CURRENT_SOURCE_DIR}/threads/include/dos32/thread_runtime.h"
           DESTINATION lib/dos32/include/dos32)
 endif()
