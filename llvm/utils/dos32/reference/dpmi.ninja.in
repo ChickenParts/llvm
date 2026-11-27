@@ -1,0 +1,13 @@
+# SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+
+rule clang
+  command = @CLANG@ --target=i386-pc-msdosdjgpp -march=i386 -std=gnu11 -O2 -Wall -Wextra -Werror -isystem @SDK_INCLUDE@ -c $in -o $out
+  description = Clang GO32 $out
+
+rule link
+  command = @CLANG@ --target=i386-pc-msdosdjgpp --gcc-toolchain=@SDK_ROOT@ -fuse-ld=lld --ld-path=@LLD@ -march=i386 -nostdlib -Wl,--go32-stub=@GO32_STUB@ @CRT0@ $in @LIBGCC@ @LIBC@ @LIBGCC@ -s -o DPMI.EXE
+  description = LLD GO32 DPMI.EXE
+
+build dpmi.o: clang @SOURCE@ | @CLANG_DEP@ @SDK_INCLUDE_DEP@
+build DPMI.EXE: link dpmi.o | @CLANG_DEP@ @LLD_DEP@ @GO32_STUB_DEP@ @CRT0_DEP@ @LIBGCC_DEP@ @LIBC_DEP@
+default DPMI.EXE
