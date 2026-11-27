@@ -47,7 +47,7 @@ typedef struct dos32_once {
   uint32_t state;
 } dos32_once_t;
 
-// A zero stack size selects the 16 KB default. The initial thread is created
+// A zero stack size selects the 256 KB default. The initial thread is created
 // implicitly and has a nonzero id. All created threads must be joined or
 // detached.
 int dos32_thread_create(dos32_thread_t *thread, dos32_thread_fn function,

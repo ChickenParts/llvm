@@ -13,8 +13,7 @@ PINS = {
   boot_image: '439e68b58b0f9b227521da331ce094d4aba2d20854cf9801670f145703fad5a0',
   cwsdpmi: 'd382764a98cd86e604a817564283df62ac852b17f39eac76e2e34cd98352e5c8',
   guest_runner: '2abcd38d3af03c0f7c5e4d04376b355ed9755a6cf50a96c41cc5d7e14bd647e6',
-  dos32_runtime: 'd71f2e0e2ef2b6493676d8ab7ad0c392988f9947989ede2a76cebaf7f74a7fad',
-  thread_header: '93282139a224b1d3516acb02b9b7988871010cbed85757415767e28160b29245'
+  dos32_runtime: 'd71f2e0e2ef2b6493676d8ab7ad0c392988f9947989ede2a76cebaf7f74a7fad'
 }.freeze
 
 options = {}
@@ -44,9 +43,9 @@ paths[:llvm_ar] = File.realpath(File.join(paths.fetch(:tools_dir), 'llvm-ar'))
 paths[:llvm_nm] = File.realpath(File.join(paths.fetch(:tools_dir), 'llvm-nm'))
 paths[:lld] = File.expand_path(File.join(paths.fetch(:tools_dir), 'ld.lld'))
 paths[:dos32_lib] = File.join(paths.fetch(:resource_dir), 'lib/dos32')
+paths[:dos32_linker_script] = File.join(paths.fetch(:dos32_lib), 'dos32.ld')
 paths[:base_runtime] = File.join(paths.fetch(:dos32_lib), 'libdos32_runtime.a')
 paths[:threaded_archive] = File.join(paths.fetch(:dos32_lib), 'threaded/DOS32THREADS.A')
-paths[:thread_header] = File.join(paths.fetch(:dos32_lib), 'include/dos32/thread_runtime.h')
 paths[:libcxx] = File.join(paths.fetch(:dos32_lib), 'libc++.a')
 paths[:libcxxabi] = File.join(paths.fetch(:dos32_lib), 'libc++abi.a')
 paths[:libunwind] = File.join(paths.fetch(:dos32_lib), 'libunwind.a')
@@ -58,7 +57,6 @@ PINS.each do |key, expected|
          when :cwsdpmi then paths.fetch(:cwsdpmi)
          when :guest_runner then paths.fetch(:guest_runner)
          when :dos32_runtime then paths.fetch(:base_runtime)
-         when :thread_header then paths.fetch(:thread_header)
          end
   abort "missing acceptance input: #{path}" unless File.file?(path)
   actual = sha256.call(path)
@@ -82,10 +80,9 @@ cmake_source = File.join(repo, 'llvm/utils/dos32/native/CMakeLists.txt')
 reporter_source = File.join(repo, 'llvm/utils/dos32/host/DOSMARK.asm')
 inputs = [runtime_source, runtime_header, context_source, tls_provider,
           tls_fixture, exception_fixture, worker_exit_fixture, legacy_fixture, exit_source,
-          cmake_source, reporter_source, File.expand_path(__FILE__)]
+          cmake_source, reporter_source, paths.fetch(:dos32_linker_script),
+          File.expand_path(__FILE__)]
 inputs.each { |path| abort "missing acceptance input: #{path}" unless File.file?(path) }
-abort 'thread API header does not match the tested SDK profile' unless
-  sha256.call(runtime_header) == PINS.fetch(:thread_header)
 
 abi_symbols, abi_status = Open3.capture2e(paths.fetch(:llvm_nm), '-g', paths.fetch(:libcxxabi))
 abort "llvm-nm failed for threaded libc++abi: #{abi_symbols}" unless abi_status.success?
@@ -137,8 +134,32 @@ FileUtils.mkdir_p(overlay_lib)
 link_readonly(File.join(paths.fetch(:resource_dir), 'include'), File.join(overlay, 'include'))
 Dir.children(paths.fetch(:dos32_lib)).each do |name|
   next if %w[DOS32.A libdos32_runtime.a threaded].include?(name)
-  link_readonly(File.join(paths.fetch(:dos32_lib), name), File.join(overlay_lib, name))
+  source = File.join(paths.fetch(:dos32_lib), name)
+  if name == 'include'
+    FileUtils.cp_r(source, overlay_lib)
+    FileUtils.copy_file(runtime_header,
+                        File.join(overlay_lib, 'include/dos32/thread_runtime.h'))
+  elsif name == 'dos32.ld'
+    script = File.binread(source)
+    default_heap = 'PROVIDE(__dos32_heap_size = 0x40000);'
+    abort 'unexpected DOS32 linker script heap default' unless script.scan(default_heap).length == 1
+    destination = File.join(overlay_lib, name)
+    File.binwrite(destination,
+                  script.sub(default_heap, 'PROVIDE(__dos32_heap_size = 0x100000);'))
+  else
+    link_readonly(source, File.join(overlay_lib, name))
+  end
 end
+staged_thread_header = File.join(overlay_lib, 'include/dos32/thread_runtime.h')
+abort 'staged thread API header differs from current source' unless
+  File.binread(staged_thread_header) == File.binread(runtime_header)
+staged_dos32_linker_script = File.join(overlay_lib, 'dos32.ld')
+base_dos32_linker_script = File.binread(paths.fetch(:dos32_linker_script))
+expected_dos32_linker_script = base_dos32_linker_script.sub(
+  'PROVIDE(__dos32_heap_size = 0x40000);',
+  'PROVIDE(__dos32_heap_size = 0x100000);')
+abort 'private DOS32 linker script does not reserve 1 MB for the TLS fixtures' unless
+  File.binread(staged_dos32_linker_script) == expected_dos32_linker_script
 threaded_overlay = File.join(overlay_lib, 'threaded')
 FileUtils.mkdir_p(threaded_overlay)
 Dir.children(File.join(paths.fetch(:dos32_lib), 'threaded')).each do |name|
@@ -408,7 +429,9 @@ manifest = {
     base_runtime_sha256: sha256.call(paths.fetch(:base_runtime)),
     patched_runtime_sha256: sha256.call(File.join(overlay_lib, 'libdos32_runtime.a')),
     threaded_archive_sha256: sha256.call(File.join(threaded_overlay, 'DOS32THREADS.A')),
-    thread_header_sha256: sha256.call(paths.fetch(:thread_header))
+    thread_header_sha256: sha256.call(staged_thread_header),
+    dos32_linker_script_sha256: sha256.call(staged_dos32_linker_script),
+    dos32_heap_reservation: '0x100000'
   },
   guest_inputs: {runner_sha256: PINS.fetch(:guest_runner),
                  boot_image_sha256: PINS.fetch(:boot_image),
