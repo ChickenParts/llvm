@@ -26,7 +26,8 @@
 //===----------------------------------------------------------------------===//
 
 #if LLVM_ENABLE_THREADS == 0 ||                                                \
-    (!defined(_WIN32) && !defined(HAVE_PTHREAD_H))
+    (!defined(_WIN32) && !defined(HAVE_PTHREAD_H) &&                           \
+     !(defined(LLVM_ON_DOS) && LLVM_ENABLE_DOS_THREADS))
 
 using namespace llvm;
 
@@ -59,6 +60,9 @@ static int computeHostNumHardwareThreads();
 #ifdef _WIN32
 #include "Windows/Threading.inc"
 #endif
+#if defined(LLVM_ON_DOS) && LLVM_ENABLE_DOS_THREADS
+#include "DOS/Threading.inc"
+#endif
 
 using namespace llvm;
 
@@ -78,6 +82,7 @@ unsigned llvm::ThreadPoolStrategy::compute_thread_count() const {
   return std::min((unsigned)MaxThreadCount, ThreadsRequested);
 }
 
+#if defined(LLVM_ON_UNIX) || defined(_WIN32)
 #if defined(__APPLE__)
   // Darwin's default stack size for threads except the main one is only 512KB,
   // which is not enough for some/many normal LLVM compilations. This implements
@@ -91,6 +96,7 @@ const std::optional<unsigned> llvm::thread::DefaultStackSize = 8 * 1024 * 1024;
 const std::optional<unsigned> llvm::thread::DefaultStackSize = 4 * 1024 * 1024;
 #else
 const std::optional<unsigned> llvm::thread::DefaultStackSize;
+#endif
 #endif
 
 

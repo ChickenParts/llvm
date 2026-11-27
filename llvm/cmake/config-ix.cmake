@@ -130,7 +130,7 @@ if(APPLE)
 endif()
 
 # library checks
-if(NOT WIN32)
+if(NOT WIN32 AND NOT CMAKE_SYSTEM_NAME STREQUAL "MSDOS")
   check_library_exists(pthread pthread_create "" HAVE_LIBPTHREAD)
   if (HAVE_LIBPTHREAD)
     check_library_exists(pthread pthread_rwlock_init "" HAVE_PTHREAD_RWLOCK_INIT)
@@ -159,7 +159,7 @@ endif()
 # Keep the dlopen and rt library checks after FindThreads so that
 # CMAKE_REQUIRED_LIBRARIES includes pthread. glibc versions before 2.34 may
 # need pthread to satisfy librt dependencies.
-if(NOT WIN32)
+if(NOT WIN32 AND NOT CMAKE_SYSTEM_NAME STREQUAL "MSDOS")
   check_library_exists(dl dlopen "" HAVE_LIBDL)
   check_library_exists(rt shm_open "" HAVE_LIBRT)
 endif()
@@ -639,8 +639,130 @@ endif( MSVC )
 
 if( LLVM_ENABLE_THREADS )
   # Check if threading primitives aren't supported on this platform
-  if( NOT HAVE_PTHREAD_H AND NOT WIN32 )
+  if(CMAKE_SYSTEM_NAME STREQUAL "MSDOS")
+    if(NOT LLVM_ENABLE_DOS_THREADS)
+      set(LLVM_ENABLE_THREADS 0)
+    endif()
+  elseif( NOT HAVE_PTHREAD_H AND NOT WIN32 )
     set(LLVM_ENABLE_THREADS 0)
+  endif()
+endif()
+
+if(LLVM_ENABLE_DOS_THREADS)
+  if(NOT CMAKE_SYSTEM_NAME STREQUAL "MSDOS")
+    message(FATAL_ERROR
+      "LLVM_ENABLE_DOS_THREADS is only supported for the MSDOS host profile")
+  endif()
+  if(NOT LLVM_ENABLE_THREADS)
+    message(FATAL_ERROR
+      "LLVM_ENABLE_DOS_THREADS requires LLVM_ENABLE_THREADS=ON")
+  endif()
+  if(NOT CMAKE_CXX_COMPILER_ID MATCHES "Clang")
+    message(FATAL_ERROR
+      "LLVM_ENABLE_DOS_THREADS requires Clang's -femulated-tls support")
+  endif()
+
+  # Native DOS32 supports emulated TLS, not ELF TLS relocations. Limit this to
+  # C and C++ sources so assembly files do not receive a compiler-only option.
+  add_compile_options(
+    "$<$<OR:$<COMPILE_LANGUAGE:C>,$<COMPILE_LANGUAGE:CXX>>:-femulated-tls>")
+
+  set(LLVM_DOS32_THREADS_LIBRARY "" CACHE FILEPATH
+    "Path to the threaded DOS32 SDK's thread and emulated-TLS archive")
+  set(LLVM_DOS32_THREADS_INCLUDE_DIR "" CACHE PATH
+    "Path to the threaded DOS32 SDK's lib/dos32/include directory")
+  if(LLVM_DOS32_THREADS_LIBRARY AND NOT LLVM_DOS32_THREADS_INCLUDE_DIR)
+    get_filename_component(_dos32_threads_lib_dir
+      "${LLVM_DOS32_THREADS_LIBRARY}" DIRECTORY)
+    get_filename_component(_dos32_lib_dir
+      "${_dos32_threads_lib_dir}" DIRECTORY)
+    set(LLVM_DOS32_THREADS_INCLUDE_DIR "${_dos32_lib_dir}/include"
+      CACHE PATH "Path to the threaded DOS32 SDK's lib/dos32/include directory"
+      FORCE)
+  endif()
+
+  # Native LLVM targets also need the DOS C SDK headers when the profile is
+  # built with -nostdlibinc. Make them visible to Support's dependencies as
+  # well as the direct thread-runtime probe below.
+  if(LLVM_DOS32_THREADS_INCLUDE_DIR)
+    include_directories(SYSTEM "${LLVM_DOS32_THREADS_INCLUDE_DIR}")
+  endif()
+
+  # Do not advertise DOS thread support based on headers alone. libc++ must
+  # expose and link std::thread, and the SDK must provide its scheduler ABI.
+  unset(LLVM_DOS32_THREADS_LINKS CACHE)
+  cmake_push_check_state()
+  string(APPEND CMAKE_REQUIRED_FLAGS " -femulated-tls")
+  if(LLVM_DOS32_THREADS_LIBRARY)
+    list(APPEND CMAKE_REQUIRED_LIBRARIES "${LLVM_DOS32_THREADS_LIBRARY}")
+  endif()
+  if(LLVM_DOS32_THREADS_INCLUDE_DIR)
+    # CMAKE_REQUIRED_INCLUDES emits -I before libc++'s include path, causing
+    # libc++'s include_next wrappers to resolve the DOS C headers incorrectly.
+    string(APPEND CMAKE_REQUIRED_FLAGS
+      " -isystem \"${LLVM_DOS32_THREADS_INCLUDE_DIR}\"")
+  endif()
+  # Cross-compilation toolchains can set this to STATIC_LIBRARY to avoid
+  # linking during capability probes. This check must link an executable so
+  # missing scheduler and emulated-TLS providers cannot pass silently.
+  if(DEFINED CMAKE_TRY_COMPILE_TARGET_TYPE)
+    set(_dos32_saved_try_compile_target_type_defined TRUE)
+    set(_dos32_saved_try_compile_target_type
+      "${CMAKE_TRY_COMPILE_TARGET_TYPE}")
+  else()
+    set(_dos32_saved_try_compile_target_type_defined FALSE)
+  endif()
+  set(CMAKE_TRY_COMPILE_TARGET_TYPE EXECUTABLE)
+  check_cxx_source_compiles([[
+    #include <condition_variable>
+    #include <mutex>
+    #include <thread>
+    #include <dos32/thread_runtime.h>
+    #if !defined(_LIBCPP_VERSION)
+    #error DOS32 threading requires libc++
+    #endif
+    #if !defined(_LIBCPP_HAS_THREADS) || !_LIBCPP_HAS_THREADS
+    #error A threaded libc++ is required for DOS32 threading
+    #endif
+    struct ThreadLocalState {
+      int value = 0;
+      ~ThreadLocalState() {}
+    };
+    thread_local ThreadLocalState threadLocalState;
+    int main() {
+      dos32_thread_t main_id = dos32_thread_self();
+      std::mutex mutex;
+      std::condition_variable condition;
+      bool ready = false;
+      std::thread worker([&] {
+        threadLocalState.value = 1;
+        std::lock_guard<std::mutex> lock(mutex);
+        ready = true;
+        condition.notify_one();
+      });
+      std::unique_lock<std::mutex> lock(mutex);
+      condition.wait(lock, [&] { return ready; });
+      lock.unlock();
+      worker.join();
+      return main_id == 0 || dos32_thread_self() != main_id;
+    }
+  ]] LLVM_DOS32_THREADS_LINKS)
+  if(_dos32_saved_try_compile_target_type_defined)
+    set(CMAKE_TRY_COMPILE_TARGET_TYPE
+      "${_dos32_saved_try_compile_target_type}")
+  else()
+    unset(CMAKE_TRY_COMPILE_TARGET_TYPE)
+  endif()
+  unset(_dos32_saved_try_compile_target_type_defined)
+  unset(_dos32_saved_try_compile_target_type)
+  cmake_pop_check_state()
+  if(NOT LLVM_DOS32_THREADS_LINKS)
+    message(FATAL_ERROR
+      "LLVM_ENABLE_DOS_THREADS requires a working threaded DOS32 SDK: "
+      "libc++ std::thread must compile and link with DOS32THREADS.A and "
+      "<dos32/thread_runtime.h>. Set LLVM_DOS32_THREADS_LIBRARY to the "
+      "SDK archive and LLVM_DOS32_THREADS_INCLUDE_DIR if the header is not "
+      "at lib/dos32/include.")
   endif()
 endif()
 

@@ -84,6 +84,10 @@ elseif( CMAKE_HOST_UNIX )
   endif()
 endif( WIN32 )
 
+if(LLVM_ENABLE_DOS_THREADS)
+  list(APPEND system_libs "${LLVM_DOS32_THREADS_LIBRARY}")
+endif()
+
 set(WL "")
 if(CMAKE_VERSION VERSION_GREATER_EQUAL "3.25"
    AND MSVC
@@ -351,6 +355,11 @@ add_llvm_component_library(LLVMSupport
   LINK_COMPONENTS
   Demangle
   )
+
+if(LLVM_ENABLE_DOS_THREADS)
+  target_include_directories(LLVMSupport SYSTEM PRIVATE
+    "${LLVM_DOS32_THREADS_INCLUDE_DIR}")
+endif()
 
 # Link ICU library if it is an external library.
 if(ICU_FOUND AND NOT HAVE_WINDOWS_ICU)
