@@ -20,10 +20,22 @@ entry:
 ; ASM-LABEL: invoke:
 ; ASM: pushfw
 ; ASM-NEXT: cli
+; ASM: pushw %ss:(%si)
+; ASM-NEXT: pushw %ss:2(%si)
+; ASM-NEXT: pushw %ss:4(%si)
+; ASM-NEXT: pushw %ss:6(%si)
+; ASM-NEXT: pushw %ss:8(%si)
 ; ASM: movw %ss, %si
 ; ASM-NEXT: movw %sp, %di
-; ASM: pushw %ss:(%si)
+; ASM-NEXT: movw %si, %es
+; ASM-NEXT: movw %es:8(%di), %dx
+; ASM-NEXT: movw %es:6(%di), %cx
+; ASM: movw %cx, %ss
+; ASM-NEXT: movw %dx, %sp
+; ASM: pushw %es:2(%di)
+; ASM-NEXT: pushw %es:(%di)
 ; ASM: lcallw *%ss:(%si)
+; ASM-NEXT: cli
 ; ASM: popfw
 
 ; NON-IA16: llvm.x86.ia16.call.on.stack requires an IA16 target
