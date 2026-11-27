@@ -190,9 +190,17 @@ The libc++ guest checkpoint tests real `std::thread` create/join/detach,
 `std::notify_all_at_thread_exit`. It builds with Clang/LLD and Ninja, runs on
 the pinned MS-DOS 6.22/CWSDPMI r5 guest at 486/128 MB, and verifies exactly
 `DOS32 LIBCXX THREADS PASS\r\n`. The runner records the tool, SDK, fixture,
-image, and guest result hashes. Compiler-generated C++ `thread_local`
-isolation and destruction are a separate checkpoint; this result does not
-qualify hosted Clang's multi-worker workload or full pthread compatibility.
+image, and guest result hashes.
+
+The same opt-in archive provides compiler-emulated TLS when applications
+compile with `-femulated-tls` and link `DOS32THREADS.A`. The
+[TLS guest fixture](../utils/dos32/native/threads/README.md#compiler-tls-and-exit-acceptance)
+verifies separate values on the main task and two workers, reverse TLS
+destruction order, TLS access during destruction, and cleanup of the calling
+task before global destructors on return from `main` and `std::exit`. An
+exception-isolation lane uses a threaded libc++abi with emulated TLS and
+overlaps active C++ exceptions on two workers. The suite also exercises
+normal exit in a threadless executable.
 
 Reproduce with the assertions-enabled Clang used for the guest fixture:
 
