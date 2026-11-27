@@ -60,9 +60,18 @@ end
 if threaded_package
   thread_fixture = File.expand_path('threads/sdk-threaded.cpp', __dir__)
   abort "Missing threaded SDK fixture: #{thread_fixture}" unless File.file?(thread_fixture)
-  thread_fixture = File.join(output, 'THREAD.CPP')
-  FileUtils.cp(File.expand_path('threads/sdk-threaded.cpp', __dir__), thread_fixture)
-  source_paths << thread_fixture
+  staged_fixture = File.join(output, 'THREAD.CPP')
+  FileUtils.cp(thread_fixture, staged_fixture)
+  thread_response = File.join(output, 'THREAD.RSP')
+  # COMMAND.COM also counts the executable name against its line limit.
+  File.binwrite(thread_response, <<~RSP.gsub("\n", "\r\n"))
+    -resource-dir C:/SDK
+    -ivfsoverlay C:/HDRS.OVL
+    -femulated-tls THREAD.CPP
+    C:/SDK/LIB/DOS32/THREADED/THREADS.A
+    -o THREAD.EXE
+  RSP
+  source_paths.concat([staged_fixture, thread_response])
 end
 run!('mcopy', '-i', media, *source_paths, '::')
 
@@ -100,11 +109,13 @@ batch = [
 if threaded_package
   batch.insert(batch.index('A:\DOSMARK DOSSDK_DONE'), *[
     'A:\DOSMARK DOSSDK_THREADS_COMPILE',
-    "CLANGXX.EXE #{flags} -femulated-tls THREAD.CPP #{thread_archive_dos_path} -o THREAD.EXE",
+    'CLANGXX.EXE @THREAD.RSP',
     'IF ERRORLEVEL 1 GOTO TFAIL', 'IF NOT EXIST THREAD.EXE GOTO TFAIL',
     'A:\DOSMARK DOSSDK_THREADS_RUN', 'THREAD.EXE > THREADS.OUT',
     'IF ERRORLEVEL 38 GOTO TFAIL', 'IF NOT ERRORLEVEL 37 GOTO TFAIL',
-    'A:\DOSMARK DOSSDK_THREADS_DONE', 'GOTO END',
+    'A:\DOSMARK DOSSDK_THREADS_DONE'
+  ])
+  batch.insert(batch.index(':END'), *[
     ':TFAIL', 'A:\DOSMARK DOSSDK_FAIL: threaded SDK', 'GOTO END'
   ])
 end
