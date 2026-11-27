@@ -1,8 +1,10 @@
 # SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 
 rule clangxx
-  command = @CLANGXX@ --target=i386-pc-msdosdjgpp -march=i386 -std=gnu++17 -fno-use-cxa-atexit -O2 -Wall -Wextra -Werror -isystem @SDK_INCLUDE@ -c $in -o $out
+  command = @CLANGXX@ --target=i386-pc-msdosdjgpp --gcc-toolchain=@SDK_ROOT@ -march=i386 -std=gnu++17 -O2 -Wall -Wextra -Werror -MD -MF $out.d -c $in -o $out
   description = Clang GO32 $out
+  depfile = $out.d
+  deps = gcc
 
 rule link
   command = @CLANGXX@ --target=i386-pc-msdosdjgpp --gcc-toolchain=@SDK_ROOT@ -fuse-ld=lld --ld-path=@LLD@ -march=i386 -nostdlib -Wl,--go32-stub=@GO32_STUB@ -Wl,-Map=RUNTIME.MAP @CRT0@ $in @LIBSTDCXX@ @LIBM@ @LIBGCC@ @LIBC@ @LIBGCC@ -s -o RUNTIME.EXE

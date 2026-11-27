@@ -580,20 +580,17 @@ assembler's bytes for both relocation forms and rejects a PE image-relative
 relocation. Regular read-only data uses `.rodata`, which the DJGPP script loads
 inside its text image. The earlier `.rdata` orphan was absent at runtime.
 
-Use a reference DJGPP SDK installed under one prefix. The existing driver path
-uses the SDK's C headers and delegates the link to its GNU driver, which selects
-startup, libraries, GNU ld and the GO32 executable stub. That path remains the
-default for DJGPP interoperability; the LLVM-native DOS toolchain is a separate
-configuration and does not inherit the DJGPP SDK runtime.
+Use a reference DJGPP SDK installed under one prefix. The legacy driver path
+delegates linking to the SDK's GNU driver. For an LLVM-only compiler and
+linker workflow, select the LLD path below. The native `i386-pc-msdos` target
+uses its own LLVM runtime and SDK.
 
 ```sh
 "$CLANG" --target=i386-pc-msdosdjgpp --gcc-toolchain="$DJGPP_ROOT" \
   source.c -o program.exe
 ```
 
-Use `clang++` to select the SDK's C++ linker driver. Supply DJGPP libstdc++
-header directories explicitly when compiling sources that include them.
-The first guest suite passed
+The first guest suite using the reference linker passed
 the reference, both directions of mixed GCC/Clang C calls with relocated data,
 and a Clang-built C `main` with arguments, environment, temporary-file I/O and
 an `atexit` callback. Each executable uses the pinned DJGPP runtime and GNU
@@ -601,9 +598,7 @@ linker on MS-DOS 6.22 with CWSDPMI r5. A fifth guest lane verifies an exception
 thrown by Clang C++ code, a destructor run during unwinding, and a typed
 handler compiled by DJGPP GCC. The executable uses DJGPP's C++ and unwind
 libraries. The driver lane builds and runs the C startup probe using one Clang
-invocation and writes a GNU linker map. Qualify the remaining C++ runtime,
-DPMI and system services under #332. Native LLD, broader COFF sections and
-archives, and specialty relocations remain in #331.
+invocation and writes a GNU linker map.
 
 ## Native LLD DJGPP link checkpoint
 
@@ -644,10 +639,9 @@ GO32 v2.05 executable passed the startup, arguments, environment and
 temporary-file probe under MS-DOS 6.22 with CWSDPMI r5. The driver regression
 also checks explicit LLD selection, direct linker arguments, C++ runtime order,
 the missing-stub diagnostic, `-nostdlib`, and that the default GNU route is
-unchanged. A C++17 executable linked its original Clang-built main and throwing
-object directly with LLD and passed the same guest probe, including cross-object
-exception unwinding and cleanup. Broader COFF section and relocation coverage
-remains open in #331.
+unchanged. The C++17 guest passed cross-object exception unwinding and cleanup.
+Both directions of mixed C calls also passed when LLD linked Clang objects
+with existing DJGPP reference objects.
 
 ```sh
 ruby llvm/utils/dos32/reference/run.rb \
@@ -657,23 +651,40 @@ ruby llvm/utils/dos32/reference/run.rb \
   "$DOS32_BUILD/interop"
 ```
 
-The maintained #332 GO32 compatibility runtime fixture reuses #331's accepted
-Clang driver and LLD link path. It uses the existing object/linker acceptance
-as an input rather than rebuilding the GO32 COFF, archive, relocation, or
-mixed-object lanes. This compatibility lane is separate from the native
-`i386-pc-msdos` profile, which uses LLVM's runtime archives, and does not
-invoke GCC or GNU ld.
+### Unmodified zlib applications
+
+The zlib 1.3.1 guest check compiles the upstream `minigzip.c`, `example.c`, and
+the library sources with Clang at `-O2`, with function and data sections and
+DWARF 5 line tables. It creates a static GO32 archive with `llvm-ar` and links
+both applications through the Clang driver and LLD. The runner verifies each
+executable's MZ stub, linked DWARF, and archive extraction.
+
+```sh
+ruby llvm/utils/dos32/reference/run-zlib.rb \
+  --tools "$LLVM_TOOLS_DIR" --sdk-root "$DJGPP_ROOT" \
+  --go32-stub "$GO32_STUB" --boot-image "$MSDOS_BOOT_IMAGE" \
+  --cwsdpmi "$CWSDPMI_EXE" --guest-runner "$MSDOS_GUEST_RUNNER" \
+  --zlib "$ZLIB_1_3_1_TAR_XZ" --out "$DOS32_BUILD/go32-zlib"
+```
+
+On MS-DOS 6.22 with CWSDPMI r5, `minigzip` compresses and decompresses
+65,537 bytes through redirected streams and named files. The host compares the
+exact restored bytes and independently decompresses both guest-generated
+streams. The guest rejects a gzip stream with a corrupted checksum and runs the
+upstream compression and dictionary tests in `example.c`.
 
 ## GO32 runtime service slice
 
 The maintained runtime fixture adds Clang-built heap, binary-file, process,
-global constructor/destructor, and C++ exception checks to the accepted GO32
+global constructor/destructor, RTTI, and C++ exception checks to the accepted GO32
 link path. It stages only `crt0.o`, `libstdc++.a`, `libm.a`, `libgcc.a`, and
 `libc.a` from the pinned DJGPP 2.05 / GCC 12.2 SDK. Clang links them through
-LLD with `-nostdlib`, the explicit GO32 stub, and `-fno-use-cxa-atexit` at
-compile time to match the SDK's legacy `atexit` ABI. The fixture source,
-linker map, tool hashes, and staged archive hashes are recorded in
-`runtime-provenance.json`. The run does not invoke GCC or GNU ld.
+LLD with `-nostdlib` and the explicit GO32 stub. The DJGPP profile selects the
+SDK's C and C++ headers and uses the SDK's legacy `atexit` ABI. The fixture
+source, linker map, tool hashes, and staged archive hashes are recorded in
+`runtime-provenance.json`. These are user-supplied compatibility inputs. The
+native LLVM DOS32 SDK package uses LLVM's runtime and ships separately from
+the DJGPP SDK, CWSDPMI and the DOS boot image.
 
 ```sh
 ruby llvm/utils/dos32/reference/run-runtime.rb \
@@ -693,20 +704,23 @@ The child process received a quoted `"two words"` argument, an inherited
 environment variable, and returned status 37 through `spawnl(P_WAIT)`.
 
 The C++ checks verify two dynamically initialized globals in both the parent
-and the spawned child. The LLD map contains exactly the two constructor input
-sections: `runtime-ctors.o:(.ctors)` at `00031a00` and the pinned
-`libstdc++.a` member `eh_alloc.o:(.ctors)` at `00031a04`; this also covers the
-archive constructor whose 16-byte alignment exposed the previous null-entry
-fault. A separate Clang-built translation unit throws an `int`; the parent
+and the spawned child. The LLD map contains two adjacent constructor entries
+from `runtime-ctors.o` and the pinned `libstdc++.a` member `eh_alloc.o`. The
+archive member's 16-byte input alignment exposed the previous null-entry
+fault. A separate Clang-built translation unit throws an `int`. The parent
 catches that exact type and verifies a stack cleanup destructor ran. The
-child emits its two global-destructor markers but never emits `DONE`. In the
+guest exercises `std::string`, multiple-inheritance RTTI cross-casts and
+downcasts, and a rejecting reference cast caught as `std::bad_cast`. Another
+check exercises the SDK's 64-bit unsigned division and remainder helpers on
+i386.
+
+The child emits its two global-destructor markers but never emits `DONE`. In the
 parent, `MAIN_DONE` is followed by the `atexit` callback, both global
 destructors, and only then the final `DONE` marker from the last destructor.
 The runner checks this complete serial order and the two map entries.
 
 The guest passed with no failure lines, QEMU exit status 0, and the boot image
-unchanged. These checks qualify this exercised Clang C++ runtime path; they do
-not establish broad GO32 runtime parity.
+unchanged.
 
 The November 26, 2026 guest evidence records `RUNTIME.EXE` SHA-256
 `b17214405d37102e2dfe96f27b216c7f3afc20df24ce6f3431fcd2cbdcd62ee0`,

@@ -8,6 +8,8 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
+#include <string>
+#include <typeinfo>
 #include <unistd.h>
 
 extern "C" {
@@ -16,6 +18,7 @@ int dos32_runtime_child_run = 0;
 int dos32_runtime_atexit_seen = 0;
 int dos32_runtime_constructors_ok();
 void dos32_runtime_throw(int *CleanupSeen);
+void dos32_runtime_bad_cast();
 }
 
 extern "C" void dos32_runtime_serial(const char *Text) {
@@ -63,6 +66,27 @@ static bool check_cpp_unwinding() {
     return false;
   dos32_runtime_serial("DOS32REF_THROW_OK\r\n");
   return true;
+}
+
+static bool check_cpp_library() {
+  try {
+    dos32_runtime_bad_cast();
+    return false;
+  } catch (const std::bad_cast &Error) {
+    if (typeid(Error) != typeid(std::bad_cast) || !*Error.what())
+      return false;
+  }
+  const std::string Prefix = "DJGPP compatibility:";
+  const std::string Result = Prefix + " libstdc++ on DOS";
+  return Result == "DJGPP compatibility: libstdc++ on DOS" &&
+         Result.substr(Prefix.size()) == " libstdc++ on DOS";
+}
+
+static bool check_builtins() {
+  // The variable 64-bit divisor requires the i386 runtime division helper.
+  volatile uint64_t Divisor = UINT64_C(0x100000003);
+  return UINT64_C(0x90000001c) / Divisor == 9 &&
+         UINT64_C(0x90000001c) % Divisor == 1;
 }
 
 static bool check_heap() {
@@ -171,6 +195,16 @@ int main(int Argc, char **Argv) {
     fail("typed exception catch or stack cleanup");
     return 1;
   }
+  if (!check_cpp_library()) {
+    fail("libstdc++ string, RTTI or bad_cast");
+    return 1;
+  }
+  dos32_runtime_serial("DOS32REF_CPP_OK\r\n");
+  if (!check_builtins()) {
+    fail("unsigned 64-bit division and remainder");
+    return 1;
+  }
+  dos32_runtime_serial("DOS32REF_BUILTINS_OK\r\n");
   if (!check_heap()) {
     fail("heap alignment, calloc, realloc, or 64KB boundary");
     return 1;

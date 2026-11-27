@@ -135,7 +135,6 @@ substitutions = {
   'LLD' => shell_path.call(lld),
   'LLD_DEP' => ninja_path.call(lld),
   'SDK_ROOT' => shell_path.call(sdk_root),
-  'SDK_INCLUDE' => shell_path.call(sdk_include),
   'SDK_INCLUDE_DEP' => ninja_path.call(sdk_include),
   'GO32_STUB' => shell_path.call(paths.fetch(:stub)),
   'GO32_STUB_DEP' => ninja_path.call(paths.fetch(:stub)),
@@ -166,6 +165,9 @@ abort "Missing LLD link map: #{link_map}" unless File.file?(link_map)
 map_text = File.read(link_map)
 [/runtime-ctors\.o/, /eh_alloc\.o:\(\.ctors\)/].each do |pattern|
   abort "LLD map does not extract #{pattern}" unless pattern.match?(map_text)
+end
+%w[_udivdi3.o _umoddi3.o dyncast.o].each do |member|
+  abort "LLD map does not extract #{member}" unless map_text.include?("#{member}:(.text")
 end
 ctor_inputs = map_text.lines.grep(/\.ctors/i)
 unless ctor_inputs.length == 2 &&
@@ -204,7 +206,8 @@ abort "Incomplete DOS guest result: #{result_path}" unless result.fetch('finishe
 serial = File.binread(File.join(guest, 'serial.log'))
 markers = serial.gsub("\r\n", "\n").lines.map(&:chomp).grep(/\ADOS32REF_/)
 expected = %w[
-  DOS32REF_BEGIN DOS32REF_THROW_OK DOS32REF_CHILD_DTOR_2 DOS32REF_CHILD_DTOR
+  DOS32REF_BEGIN DOS32REF_THROW_OK DOS32REF_CPP_OK DOS32REF_BUILTINS_OK
+  DOS32REF_CHILD_DTOR_2 DOS32REF_CHILD_DTOR
   DOS32REF_MAIN_DONE DOS32REF_ATEXIT DOS32REF_PARENT_DTOR_2
   DOS32REF_PARENT_DTOR_1 DOS32REF_DONE
 ]
