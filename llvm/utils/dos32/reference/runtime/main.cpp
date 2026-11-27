@@ -10,7 +10,25 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
+extern "C" {
+int dos32_runtime_parent_run = 0;
+int dos32_runtime_child_run = 0;
+int dos32_runtime_atexit_seen = 0;
+int dos32_runtime_constructors_ok();
+void dos32_runtime_throw(int *CleanupSeen);
+}
+
 extern "C" void dos32_runtime_serial(const char *Text) {
+  static bool Initialized = false;
+  if (!Initialized) {
+    outportb(0x3fb, 0x80);
+    outportb(0x3f8, 1);
+    outportb(0x3f9, 0);
+    outportb(0x3fb, 3);
+    outportb(0x3f9, 0);
+    outportb(0x3fc, 3);
+    Initialized = true;
+  }
   while (*Text) {
     while (!(inportb(0x3fd) & 0x20))
       ;
@@ -28,7 +46,24 @@ static void fail(const char *Text) {
   dos32_runtime_fail(Text);
 }
 
-static void complete() { dos32_runtime_serial("DOS32REF_DONE\r\n"); }
+static void complete() {
+  dos32_runtime_atexit_seen = 1;
+  dos32_runtime_serial("DOS32REF_ATEXIT\r\n");
+}
+
+static bool check_cpp_unwinding() {
+  int CleanupSeen = 0;
+  bool Caught = false;
+  try {
+    dos32_runtime_throw(&CleanupSeen);
+  } catch (int Value) {
+    Caught = Value == 42;
+  }
+  if (!Caught || CleanupSeen != 1)
+    return false;
+  dos32_runtime_serial("DOS32REF_THROW_OK\r\n");
+  return true;
+}
 
 static bool check_heap() {
   const size_t SmallBoundary = 65535;
@@ -100,6 +135,10 @@ static bool check_binary_file() {
 
 static int child(int Argc, char **Argv) {
   const char *Token = getenv("DOS32_CHILD_TOKEN");
+  if (!dos32_runtime_constructors_ok()) {
+    fail("child global constructor order");
+    return 83;
+  }
   return Argc == 4 && !strcmp(Argv[1], "child") &&
                  !strcmp(Argv[2], "two words") && !strcmp(Argv[3], "tail") &&
                  Token && !strcmp(Token, "inherited")
@@ -108,16 +147,17 @@ static int child(int Argc, char **Argv) {
 }
 
 int main(int Argc, char **Argv) {
-  if (Argc > 1 && !strcmp(Argv[1], "child"))
+  if (Argc > 1 && !strcmp(Argv[1], "child")) {
+    dos32_runtime_child_run = 1;
     return child(Argc, Argv);
+  }
 
-  outportb(0x3fb, 0x80);
-  outportb(0x3f8, 1);
-  outportb(0x3f9, 0);
-  outportb(0x3fb, 3);
-  outportb(0x3f9, 0);
-  outportb(0x3fc, 3);
+  dos32_runtime_parent_run = 1;
   dos32_runtime_serial("DOS32REF_BEGIN\r\n");
+  if (!dos32_runtime_constructors_ok()) {
+    fail("parent global constructor order");
+    return 1;
+  }
   if (atexit(complete) != 0) {
     fail("atexit registration");
     return 1;
@@ -125,6 +165,10 @@ int main(int Argc, char **Argv) {
 
   if (Argc != 2 || !Argv[0][0] || Argv[2] || strcmp(Argv[1], "parent")) {
     fail("startup arguments");
+    return 1;
+  }
+  if (!check_cpp_unwinding()) {
+    fail("typed exception catch or stack cleanup");
     return 1;
   }
   if (!check_heap()) {

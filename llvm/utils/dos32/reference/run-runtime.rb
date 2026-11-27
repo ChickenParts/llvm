@@ -125,6 +125,8 @@ clangxx = paths.fetch(:clangxx)
 lld = paths.fetch(:lld)
 sdk_include = File.join(sdk_root, 'i586-pc-msdosdjgpp/sys-include')
 main_source = File.expand_path('runtime/main.cpp', __dir__)
+ctors_source = File.expand_path('runtime/ctors.cpp', __dir__)
+thrower_source = File.expand_path('runtime/thrower.cpp', __dir__)
 ninja_path = ->(path) { path.gsub('$', '$$').gsub(' ', '$ ').gsub(':', '$:') }
 shell_path = ->(path) { Shellwords.escape(path).gsub('$', '$$') }
 substitutions = {
@@ -138,6 +140,8 @@ substitutions = {
   'GO32_STUB' => shell_path.call(paths.fetch(:stub)),
   'GO32_STUB_DEP' => ninja_path.call(paths.fetch(:stub)),
   'MAIN_SOURCE' => ninja_path.call(main_source),
+  'CTORS_SOURCE' => ninja_path.call(ctors_source),
+  'THROWER_SOURCE' => ninja_path.call(thrower_source),
   'CRT0' => shell_path.call(staged_archives.fetch('crt0.o')),
   'CRT0_DEP' => ninja_path.call(staged_archives.fetch('crt0.o')),
   'LIBSTDCXX' => shell_path.call(staged_archives.fetch('libstdc++.a')),
@@ -157,6 +161,19 @@ version, status = Open3.capture2e(clangxx, '--version')
 abort version unless status.success?
 abort 'Ninja build failed: RUNTIME.EXE' unless system('ninja', '-C', output, 'RUNTIME.EXE')
 
+link_map = File.join(output, 'RUNTIME.MAP')
+abort "Missing LLD link map: #{link_map}" unless File.file?(link_map)
+map_text = File.read(link_map)
+[/runtime-ctors\.o/, /eh_alloc\.o:\(\.ctors\)/].each do |pattern|
+  abort "LLD map does not extract #{pattern}" unless pattern.match?(map_text)
+end
+ctor_inputs = map_text.lines.grep(/\.ctors/i)
+unless ctor_inputs.length == 2 &&
+       ctor_inputs.any? { |line| line.include?('runtime-ctors.o') } &&
+       ctor_inputs.any? { |line| line.include?('eh_alloc.o') }
+  abort "LLD map does not show both constructor inputs: #{ctor_inputs.inspect}"
+end
+
 guest_index = 1
 guest = lambda do |index|
   File.join(output, 'guest-runs', 'msdos-6.22-cwsdpmi-r5-go32-runtime',
@@ -166,6 +183,7 @@ guest_index += 1 while File.exist?(guest.call(guest_index))
 guest = guest.call(guest_index)
 autoexec = 'SET TMP=A:\\nSET TEMP=A:\\nRUNTIME parent'
 source_args = ['--source', main_source]
+source_args.concat(['--source', ctors_source, '--source', thrower_source])
 abort 'DOS guest failed' unless system(
   'ruby', paths.fetch(:runner), '--name', 'DOS32REF', '--boot-image', paths.fetch(:boot),
   '--program', File.join(output, 'RUNTIME.EXE'), '--config', 'FILES=64',
@@ -185,7 +203,11 @@ abort "Incomplete DOS guest result: #{result_path}" unless result.fetch('finishe
                                                          result.fetch('autoexec_bat') == expected_autoexec
 serial = File.binread(File.join(guest, 'serial.log'))
 markers = serial.gsub("\r\n", "\n").lines.map(&:chomp).grep(/\ADOS32REF_/)
-expected = %w[DOS32REF_BEGIN DOS32REF_MAIN_DONE DOS32REF_DONE]
+expected = %w[
+  DOS32REF_BEGIN DOS32REF_THROW_OK DOS32REF_CHILD_DTOR_2 DOS32REF_CHILD_DTOR
+  DOS32REF_MAIN_DONE DOS32REF_ATEXIT DOS32REF_PARENT_DTOR_2
+  DOS32REF_PARENT_DTOR_1 DOS32REF_DONE
+]
 abort "Unexpected runtime event order: #{markers.inspect}" unless markers == expected
 
 tool_inputs = %i[clangxx lld].to_h do |key|
@@ -197,7 +219,12 @@ provenance = {
   clangxx_version: version,
   tools: tool_inputs,
   fixed_inputs: fixed_inputs,
-  fixture_sources: {main_source => sha256(main_source)},
+  fixture_sources: [main_source, ctors_source, thrower_source].to_h do |source|
+    [source, sha256(source)]
+  end,
+  link_map: link_map,
+  link_map_sha256: sha256(link_map),
+  constructor_input_lines: ctor_inputs,
   staged_archives: staged_archives.to_h { |name, path| [name, {path: path, sha256: sha256(path)}] },
   guest_result: result_path,
   guest_result_sha256: sha256(result_path),
