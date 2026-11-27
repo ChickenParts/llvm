@@ -197,6 +197,11 @@ X86MCAsmInfoGNUCOFF::X86MCAsmInfoGNUCOFF(const Triple &Triple,
     : MCAsmInfoGNUCOFF(Options) {
   assert((Triple.isOSWindowsOrUEFI() || isDJGPP(Triple)) &&
          "unsupported GNU COFF target");
+  // GO32 links debug sections at address zero, so their offsets use ordinary
+  // absolute relocations.
+  if (isDJGPP(Triple))
+    NeedsDwarfSectionOffsetDirective = false;
+
   if (Triple.isX86_64()) {
     InternalSymbolPrefix = ".L";
     CodePointerSize = 8;

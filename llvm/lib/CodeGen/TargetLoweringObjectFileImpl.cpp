@@ -69,6 +69,7 @@
 #include "llvm/Support/Path.h"
 #include "llvm/Support/raw_ostream.h"
 #include "llvm/Target/TargetMachine.h"
+#include "llvm/TargetParser/DJGPP.h"
 #include "llvm/TargetParser/Triple.h"
 #include <cassert>
 #include <string>
@@ -1817,6 +1818,10 @@ MCSection *TargetLoweringObjectFileCOFF::SelectSectionForGlobal(
 
   if ((EmitUniquedSection && !Kind.isCommon()) || GO->hasComdat()) {
     SmallString<256> Name = getCOFFSectionNameForUniqueGlobal(Kind);
+    const bool IsDJGPP = isDJGPP(TM.getTargetTriple());
+    // GO32 consumes the GNU read-only section family from its COFF inputs.
+    if (IsDJGPP && (Kind.isReadOnly() || Kind.isReadOnlyWithRel()))
+      Name = ".rodata";
 
     unsigned Characteristics = getCOFFSectionFlags(Kind, TM);
 
@@ -1840,7 +1845,8 @@ MCSection *TargetLoweringObjectFileCOFF::SelectSectionForGlobal(
 
       if (const auto *F = dyn_cast<Function>(GO))
         if (std::optional<StringRef> Prefix = F->getSectionPrefix())
-          raw_svector_ostream(Name) << '$' << *Prefix;
+          // GNU GO32 uses dot-delimited text subsections; PE uses '$'.
+          raw_svector_ostream(Name) << (IsDJGPP ? '.' : '$') << *Prefix;
 
       // Append "$symbol" to the section name *before* IR-level mangling is
       // applied when targetting mingw. This is what GCC does, and the ld.bfd

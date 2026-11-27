@@ -43,10 +43,13 @@ constexpr uint32_t go32ImageBase = 0x1000;
 enum class Go32SectionKind { Text, Data, Bss, Debug, Ignore, Unsupported };
 
 Go32SectionKind classifySection(StringRef name) {
+  // Accept the generic COFF names emitted by earlier LLVM GO32 builds.
   if (name == ".text" || name.starts_with(".text.") ||
+      name.starts_with(".text$") ||
       name.starts_with(".gnu.linkonce.t") ||
       name.starts_with(".gnu.linkonce.r") || name.starts_with(".const") ||
-      name.starts_with(".ro"))
+      name.starts_with(".ro") || name == ".rdata" ||
+      name.starts_with(".rdata.") || name.starts_with(".rdata$"))
     return Go32SectionKind::Text;
   if (name == ".bss" || name.starts_with(".gnu.linkonce.b"))
     return Go32SectionKind::Bss;

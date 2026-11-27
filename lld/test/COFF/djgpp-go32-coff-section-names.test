@@ -1,0 +1,40 @@
+# REQUIRES: x86
+# RUN: yaml2obj %s -o %t.o
+# RUN: ld.lld -m i386go32 --entry=start -o %t.exe %t.o
+# RUN: llvm-readobj --file-headers --sections %t.exe | FileCheck %s --check-prefix=SECTIONS
+# RUN: llvm-objdump -s --section=.text %t.exe | FileCheck %s --check-prefix=TEXT
+
+# GO32 collects GNU .text.* and .rodata sections into the text image area.
+# LLVM's generic COFF lowering also produces .text$unlikely and .rdata, so
+# those sections must land in the same output section.
+# SECTIONS: SectionCount: 3
+# SECTIONS: Name: .text
+# SECTIONS: Name: .data
+# SECTIONS: Name: .bss
+# SECTIONS-NOT: Name: .rdata
+# TEXT: Contents of section .text:
+# TEXT: c3909090
+# TEXT-NEXT: {{[[:xdigit:]]+}} 90c39090
+# TEXT-NEXT: {{[[:xdigit:]]+}} 78563412
+
+--- !COFF
+header:
+  Machine: IMAGE_FILE_MACHINE_I386
+sections:
+  - Name: .text
+    Characteristics: [ IMAGE_SCN_CNT_CODE, IMAGE_SCN_MEM_EXECUTE, IMAGE_SCN_MEM_READ ]
+    SectionData: c3
+  - Name: .text$unlikely
+    Characteristics: [ IMAGE_SCN_CNT_CODE, IMAGE_SCN_MEM_EXECUTE, IMAGE_SCN_MEM_READ ]
+    SectionData: 90c3
+  - Name: .rdata
+    Characteristics: [ IMAGE_SCN_CNT_INITIALIZED_DATA, IMAGE_SCN_MEM_READ ]
+    SectionData: 78563412
+symbols:
+  - Name: start
+    Value: 0
+    SectionNumber: 1
+    SimpleType: IMAGE_SYM_TYPE_NULL
+    ComplexType: IMAGE_SYM_DTYPE_FUNCTION
+    StorageClass: IMAGE_SYM_CLASS_EXTERNAL
+...
