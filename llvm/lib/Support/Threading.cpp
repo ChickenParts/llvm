@@ -27,7 +27,7 @@
 
 #if LLVM_ENABLE_THREADS == 0 ||                                                \
     (!defined(_WIN32) && !defined(HAVE_PTHREAD_H) &&                           \
-     !(defined(LLVM_ON_DOS) && LLVM_ENABLE_DOS_THREADS))
+     !defined(LLVM_ON_DOS))
 
 using namespace llvm;
 
@@ -60,7 +60,7 @@ static int computeHostNumHardwareThreads();
 #ifdef _WIN32
 #include "Windows/Threading.inc"
 #endif
-#if defined(LLVM_ON_DOS) && LLVM_ENABLE_DOS_THREADS
+#if defined(LLVM_ON_DOS)
 #include "DOS/Threading.inc"
 #endif
 
