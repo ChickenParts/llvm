@@ -94,7 +94,8 @@ static unsigned short next_word(void) {
 }
 
 // IR-LABEL: define{{.*}} void @direct
-// IR: call addrspace(0) void asm sideeffect
+// IR-NOT: asm
+// IR: call addrspace(1) void @llvm.x86.ia16.context.transfer.immediate(
 // IR-NEXT: unreachable
 // IR-LABEL: define{{.*}} void @dynamic_flags_context
 // IR: alloca [14 x i16], align 2, addrspace(2)

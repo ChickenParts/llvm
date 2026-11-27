@@ -1,5 +1,5 @@
 // RUN: %clang_cc1 -triple ia16-pc-msdos -std=gnu23 -O2 -Werror=unknown-attributes -emit-llvm -o - %s | FileCheck %s --check-prefix=OPT
-// RUN: %clang_cc1 -triple ia16-pc-msdos -std=gnu23 -Werror=unknown-attributes -emit-llvm -o - %s | FileCheck %s
+// RUN: %clang_cc1 -triple ia16-pc-msdos -std=gnu23 -Werror=unknown-attributes -emit-llvm -o - %s | FileCheck %s --implicit-check-not=' asm '
 
 typedef struct { unsigned short ip, cs, flags; } ia16_interrupt_frame_t;
 typedef ia16_interrupt_frame_t __attribute__((address_space(2))) *ia16_interrupt_frame_ptr_t;
@@ -21,10 +21,7 @@ typedef ia16_interrupt_frame_t __attribute__((address_space(2))) *ia16_interrupt
 }
 
 // CHECK-LABEL: define{{.*}} void @chain(
-// CHECK: asm sideeffect "pushfw
-// CHECK-SAME: andw $$64767
-// CHECK-SAME: lretw
-// CHECK-SAME: popfw
+// CHECK: call{{.*}} void @llvm.x86.ia16.firmware.register.frame(i16{{.*}}, i8 0, i8 3, i8 2)
 void chain(unsigned long vector, void *regs) {
   __builtin_ia16_intrchain(vector, regs);
 }

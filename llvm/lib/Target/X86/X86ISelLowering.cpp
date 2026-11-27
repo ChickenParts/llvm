@@ -27281,6 +27281,7 @@ static SDValue recoverFramePointer(SelectionDAG &DAG, const Function *Fn,
 
 SDValue X86TargetLowering::LowerINTRINSIC_WO_CHAIN(SDValue Op,
                                                    SelectionDAG &DAG) const {
+  unsigned IntNo = Op.getConstantOperandVal(0);
   // Helper to detect if the operand is CUR_DIRECTION rounding mode.
   auto isRoundModeCurDirection = [](SDValue Rnd) {
     if (auto *C = dyn_cast<ConstantSDNode>(Rnd))
@@ -27319,7 +27320,6 @@ SDValue X86TargetLowering::LowerINTRINSIC_WO_CHAIN(SDValue Op,
   };
 
   SDLoc dl(Op);
-  unsigned IntNo = Op.getConstantOperandVal(0);
   MVT VT = Op.getSimpleValueType();
   const IntrinsicData* IntrData = getIntrinsicWithoutChain(IntNo);
 
@@ -28626,6 +28626,246 @@ static SDValue LowerINTRINSIC_W_CHAIN(SDValue Op, const X86Subtarget &Subtarget,
   const IntrinsicData *IntrData = getIntrinsicWithChain(IntNo);
   if (!IntrData) {
     switch (IntNo) {
+
+    case Intrinsic::x86_ia16_call_on_stack: {
+      if (!Subtarget.isIA16())
+        report_fatal_error(
+            "llvm.x86.ia16.call.on.stack requires an IA16 target");
+
+      SDLoc DL(Op);
+      SDValue Stack = Op.getOperand(2);
+      SDValue Context = Op.getOperand(3);
+
+      // The compiler-owned pseudo reads the five-word transition record from
+      // SS:SI and enters the far Watcall target with its context in AX.
+      SDValue Chain = Op.getOperand(0);
+      SDValue Glue;
+      Chain = DAG.getCopyToReg(Chain, DL, X86::SI, Stack, Glue);
+      Glue = Chain.getValue(1);
+      Chain = DAG.getCopyToReg(Chain, DL, X86::AX, Context, Glue);
+      Glue = Chain.getValue(1);
+
+      SDValue Ops[] = {Chain, Glue};
+      SDNode *Call = DAG.getMachineNode(
+          X86::IA16_CALL_ON_STACK, DL, DAG.getVTList(MVT::Other, MVT::Glue),
+          Ops);
+      SDValue Result = DAG.getCopyFromReg(SDValue(Call, 0), DL, X86::AX,
+                                          MVT::i16, SDValue(Call, 1));
+      return DAG.getMergeValues({Result, Result.getValue(1)}, DL);
+    }
+
+    case Intrinsic::x86_ia16_firmware_frame32:
+    case Intrinsic::x86_ia16_firmware_foreign_stack:
+    case Intrinsic::x86_ia16_firmware_register_frame:
+    case Intrinsic::x86_ia16_firmware_scalar_int: {
+      if (!Subtarget.isIA16())
+        report_fatal_error("IA16 firmware intrinsics require an IA16 target");
+
+      SDLoc DL(Op);
+      SDValue Chain = Op.getOperand(0), Glue;
+      auto UseRegister = [&](unsigned Reg, unsigned Operand) {
+        Chain = DAG.getCopyToReg(Chain, DL, Reg, Op.getOperand(Operand), Glue);
+        Glue = Chain.getValue(1);
+      };
+      auto Immediate = [&](unsigned Operand) {
+        return DAG.getTargetConstant(Op.getConstantOperandVal(Operand), DL,
+                                     MVT::i8);
+      };
+      unsigned Opcode;
+      SmallVector<SDValue, 5> Operands;
+      UseRegister(X86::SI, 2);
+      switch (IntNo) {
+      case Intrinsic::x86_ia16_firmware_frame32: {
+        if (!Subtarget.hasISA386())
+          report_fatal_error("IA16 32-bit firmware frame requires 80386");
+        unsigned ChainMode = Op.getConstantOperandVal(4);
+        if (ChainMode > 1)
+          report_fatal_error("invalid IA16 firmware frame chain mode");
+        if (ChainMode && DAG.getMachineFunction().getFunction().getCallingConv() !=
+                             CallingConv::X86_IA16_InterruptService32)
+          report_fatal_error("IA16 saved-vector firmware chain requires an "
+                             "interrupt service32 function");
+        Opcode = X86::IA16_FIRMWARE_FRAME32;
+        Operands = {Immediate(3), Immediate(4)};
+        break;
+      }
+      case Intrinsic::x86_ia16_firmware_foreign_stack:
+        Opcode = X86::IA16_FIRMWARE_FOREIGN_STACK;
+        Operands = {Immediate(3)};
+        break;
+      case Intrinsic::x86_ia16_firmware_register_frame: {
+        // Layout bits describe far call, chain, pushed word, direct image,
+        // and a separately staged local target, in that order.
+        unsigned Variant = Op.getConstantOperandVal(6);
+        unsigned ImageAS = Op.getConstantOperandVal(7);
+        bool UsesAX = (Variant & (4 | 8)) == (4 | 8);
+        bool UsesBX = ImageAS == 3 || (Variant & 16);
+        if (UsesAX)
+          UseRegister(X86::AX, 4);
+        if (UsesBX)
+          UseRegister(X86::BX, 3);
+        if (UsesAX && UsesBX)
+          Opcode = X86::IA16_FIRMWARE_REGISTER_FRAME_AXBX;
+        else if (UsesAX)
+          Opcode = X86::IA16_FIRMWARE_REGISTER_FRAME_AX;
+        else if (UsesBX)
+          Opcode = X86::IA16_FIRMWARE_REGISTER_FRAME_BX;
+        else
+          Opcode = X86::IA16_FIRMWARE_REGISTER_FRAME;
+        Operands = {Immediate(5), Immediate(6), Immediate(7)};
+        break;
+      }
+      case Intrinsic::x86_ia16_firmware_scalar_int:
+        Opcode = X86::IA16_FIRMWARE_SCALAR_INT;
+        UseRegister(X86::AX, 3);
+        UseRegister(X86::CX, 4);
+        UseRegister(X86::DX, 5);
+        UseRegister(X86::DI, 6);
+        Operands = {Immediate(7), Immediate(8)};
+        break;
+      default:
+        llvm_unreachable("unexpected firmware intrinsic");
+      }
+      Operands.append({Chain, Glue});
+      Chain = SDValue(
+          DAG.getMachineNode(Opcode, DL, MVT::Other, MVT::Glue, Operands), 0);
+      if (IntNo != Intrinsic::x86_ia16_firmware_scalar_int)
+        return Chain;
+
+      Glue = Chain.getValue(1);
+      SmallVector<SDValue, 7> Results;
+      for (unsigned Reg : {X86::AX, X86::BX, X86::CX, X86::DX, X86::DI, X86::SI}) {
+        SDValue Result = DAG.getCopyFromReg(Chain, DL, Reg, MVT::i16, Glue);
+        Results.push_back(Result);
+        Chain = Result.getValue(1);
+        Glue = Result.getValue(2);
+      }
+      Results.push_back(Chain);
+      return DAG.getMergeValues(Results, DL);
+    }
+
+    case Intrinsic::x86_ia16_firmware_int_ax:
+    case Intrinsic::x86_ia16_firmware_int_ax_flags:
+    case Intrinsic::x86_ia16_firmware_int_axbx: {
+      if (!Subtarget.isIA16())
+        report_fatal_error("IA16 firmware intrinsics require an IA16 target");
+
+      SDLoc DL(Op);
+      bool Has386 = Subtarget.hasISA386();
+      bool HasBXInput = IntNo == Intrinsic::x86_ia16_firmware_int_axbx;
+      bool ReturnsFlags = IntNo == Intrinsic::x86_ia16_firmware_int_ax_flags;
+      unsigned Opcode;
+      if (HasBXInput)
+        Opcode = Has386 ? X86::IA16_FIRMWARE_AXBX32 : X86::IA16_FIRMWARE_AXBX16;
+      else if (ReturnsFlags)
+        Opcode = Has386 ? X86::IA16_FIRMWARE_FLAGS32
+                        : X86::IA16_FIRMWARE_FLAGS16;
+      else
+        Opcode = Has386 ? X86::IA16_FIRMWARE_AX32 : X86::IA16_FIRMWARE_AX16;
+
+      SDValue Chain = DAG.getCopyToReg(Op.getOperand(0), DL, X86::AX,
+                                       Op.getOperand(3), SDValue());
+      if (HasBXInput)
+        Chain = DAG.getCopyToReg(Chain, DL, X86::BX, Op.getOperand(4),
+                                 Chain.getValue(1));
+      SDValue Vector = DAG.getTargetConstant(Op.getConstantOperandVal(2), DL,
+                                             MVT::i8);
+      SDValue FirmwareCall(DAG.getMachineNode(Opcode, DL, MVT::Other, MVT::Glue,
+                                             {Vector, Chain, Chain.getValue(1)}),
+                           0);
+      if (HasBXInput)
+        return FirmwareCall;
+
+      SDValue AX = DAG.getCopyFromReg(FirmwareCall, DL, X86::AX, MVT::i16,
+                                      FirmwareCall.getValue(1));
+      if (!ReturnsFlags)
+        return DAG.getMergeValues({AX, AX.getValue(1)}, DL);
+
+      SDValue Flags = DAG.getCopyFromReg(AX.getValue(1), DL, X86::DX, MVT::i16,
+                                         AX.getValue(2));
+      return DAG.getMergeValues({AX, Flags, Flags.getValue(1)}, DL);
+    }
+
+    case Intrinsic::x86_ia16_read_flags:
+    case Intrinsic::x86_ia16_write_flags:
+      if (!Subtarget.isIA16())
+        report_fatal_error("IA16 FLAGS intrinsics require an IA16 target");
+      DAG.getMachineFunction().getFrameInfo()
+          .setHasCopyImplyingStackAdjustment(true);
+      return Op;
+
+    case Intrinsic::x86_ia16_read_eflags:
+    case Intrinsic::x86_ia16_write_eflags:
+    case Intrinsic::x86_ia16_read_cr4:
+    case Intrinsic::x86_ia16_write_cr4:
+    case Intrinsic::x86_ia16_cpuid:
+    case Intrinsic::x86_ia16_rdtsc:
+    case Intrinsic::x86_ia16_rdmsr:
+    case Intrinsic::x86_ia16_wrmsr:
+    case Intrinsic::x86_ia16_cmpxchg8b: {
+      if (!Subtarget.isIA16())
+        report_fatal_error("IA16 system intrinsics require an IA16 target");
+
+      unsigned Opcode;
+      X86IA16CPUFloor CPUFloor = X86IA16CPUFloor::I80586;
+      switch (IntNo) {
+      case Intrinsic::x86_ia16_read_eflags:
+        CPUFloor = X86IA16CPUFloor::I80386;
+        Opcode = X86::IA16_READ_EFLAGS32;
+        break;
+      case Intrinsic::x86_ia16_write_eflags:
+        CPUFloor = X86IA16CPUFloor::I80386;
+        Opcode = X86::IA16_WRITE_EFLAGS32;
+        break;
+      case Intrinsic::x86_ia16_read_cr4:
+        Opcode = X86::IA16_READ_CR4;
+        break;
+      case Intrinsic::x86_ia16_write_cr4:
+        Opcode = X86::IA16_WRITE_CR4;
+        break;
+      case Intrinsic::x86_ia16_cpuid:
+        CPUFloor = X86IA16CPUFloor::I80486;
+        Opcode = X86::IA16_CPUID;
+        break;
+      case Intrinsic::x86_ia16_rdtsc:
+        Opcode = X86::IA16_RDTSC;
+        break;
+      case Intrinsic::x86_ia16_rdmsr:
+        Opcode = X86::IA16_RDMSR;
+        break;
+      case Intrinsic::x86_ia16_wrmsr:
+        Opcode = X86::IA16_WRMSR;
+        break;
+      case Intrinsic::x86_ia16_cmpxchg8b:
+        Opcode = X86::IA16_CMPXCHG8B;
+        if (!Subtarget.hasCX8())
+          report_fatal_error("IA16 CMPXCHG8B requires the CX8 feature");
+        break;
+      default:
+        llvm_unreachable("unexpected IA16 system intrinsic");
+      }
+      if (!isX86IA16CPUFloorAvailable(CPUFloor, Subtarget))
+        report_fatal_error(Twine("IA16 system intrinsic requires ") +
+                           getX86IA16CPUFloorName(CPUFloor));
+
+      SDLoc DL(Op);
+      SDValue Chain = DAG.getCopyToReg(Op.getOperand(0), DL, X86::SI,
+                                       Op.getOperand(2), SDValue());
+      if (Opcode != X86::IA16_CMPXCHG8B)
+        return SDValue(DAG.getMachineNode(Opcode, DL, MVT::Other,
+                                          {Chain, Chain.getValue(1)}), 0);
+
+      unsigned SegmentKind = Op.getConstantOperandVal(5);
+      if (SegmentKind > 3)
+        report_fatal_error("invalid IA16 CMPXCHG8B segment kind");
+      Chain = DAG.getCopyToReg(Chain, DL, X86::AX, Op.getOperand(3),
+                               Chain.getValue(1));
+      Chain = DAG.getCopyToReg(Chain, DL, X86::DI, Op.getOperand(4),
+                               Chain.getValue(1));
+      SDValue Kind = DAG.getTargetConstant(SegmentKind, DL, MVT::i16);
+      return SDValue(DAG.getMachineNode(Opcode, DL, MVT::Other,
+                                        {Kind, Chain, Chain.getValue(1)}), 0);
+    }
 
     case Intrinsic::x86_ia16_iret_tailchain: {
       // Keep the LLVM-facing ABI in legal IA-16 words.  The public builtin

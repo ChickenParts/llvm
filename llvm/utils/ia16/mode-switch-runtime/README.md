@@ -26,3 +26,6 @@ the negative lane changes the expected visit count and must exit with status
 9. The NMI port handling is test-machine policy, not a general preservation
 contract. The test uses a tiny-model COM program and QEMU's 486 CPU; it does
 not establish behavior on physical 386 hardware or in V86 mode.
+
+Each lane also emits LLVM IR and requires the native mode-switch intrinsic
+and no inline assembly anywhere in the translation unit.

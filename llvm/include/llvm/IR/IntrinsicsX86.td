@@ -58,6 +58,30 @@ let TargetPrefix = "x86" in {
       [LLVMQualPointerType<2>, llvm_i16_ty],
       [IntrHasSideEffects, ImmArg<ArgIndex<1>>]>;
 
+  // Register-only firmware calls. Keep both results of the FLAGS form in
+  // legal IA16 words so the backend can capture them in AX and DX.
+  def int_x86_ia16_firmware_int_ax : Intrinsic<[llvm_i16_ty],
+      [llvm_i8_ty, llvm_i16_ty], [ImmArg<ArgIndex<0>>]>;
+  def int_x86_ia16_firmware_int_ax_flags : Intrinsic<[llvm_i16_ty, llvm_i16_ty],
+      [llvm_i8_ty, llvm_i16_ty], [ImmArg<ArgIndex<0>>]>;
+  def int_x86_ia16_firmware_int_axbx : Intrinsic<[],
+      [llvm_i8_ty, llvm_i16_ty, llvm_i16_ty], [ImmArg<ArgIndex<0>>]>;
+
+  // Firmware calls using SS-relative staging, or a directly addressed
+  // caller-owned register frame. Vector and layout operands are immediates.
+  def int_x86_ia16_firmware_frame32 : Intrinsic<[],
+      [llvm_i16_ty, llvm_i8_ty, llvm_i8_ty],
+      [ImmArg<ArgIndex<1>>, ImmArg<ArgIndex<2>>]>;
+  def int_x86_ia16_firmware_foreign_stack : Intrinsic<[],
+      [llvm_i16_ty, llvm_i8_ty], [ImmArg<ArgIndex<1>>]>;
+  def int_x86_ia16_firmware_register_frame : Intrinsic<[],
+      [llvm_i16_ty, llvm_i16_ty, llvm_i16_ty, llvm_i8_ty, llvm_i8_ty, llvm_i8_ty],
+      [ImmArg<ArgIndex<3>>, ImmArg<ArgIndex<4>>, ImmArg<ArgIndex<5>>]>;
+  def int_x86_ia16_firmware_scalar_int : Intrinsic<
+      [llvm_i16_ty, llvm_i16_ty, llvm_i16_ty, llvm_i16_ty, llvm_i16_ty, llvm_i16_ty],
+      [llvm_i16_ty, llvm_i16_ty, llvm_i16_ty, llvm_i16_ty, llvm_i16_ty,
+       llvm_i8_ty, llvm_i8_ty], [ImmArg<ArgIndex<5>>, ImmArg<ArgIndex<6>>]>;
+
   // Non-returning context transfer. The record is normalized by Clang into
   // the IA-16 SS address space before this intrinsic is formed. The second
   // form carries a constant IP/CS/FLAGS triple and expands to the direct
@@ -71,6 +95,18 @@ let TargetPrefix = "x86" in {
                 [IntrNoReturn, IntrHasSideEffects,
                  ImmArg<ArgIndex<1>>, ImmArg<ArgIndex<2>>,
                  ImmArg<ArgIndex<3>>]>;
+  // A completely constant context can initialize the destination stack
+  // directly without materializing a record on the current stack.
+  def int_x86_ia16_context_transfer_immediate : Intrinsic<[],
+      [llvm_i16_ty, llvm_i16_ty, llvm_i16_ty, llvm_i16_ty, llvm_i16_ty,
+       llvm_i16_ty, llvm_i16_ty, llvm_i16_ty, llvm_i16_ty, llvm_i16_ty,
+       llvm_i16_ty, llvm_i16_ty, llvm_i16_ty, llvm_i16_ty],
+      [IntrNoReturn, IntrHasSideEffects, ImmArg<ArgIndex<0>>,
+       ImmArg<ArgIndex<1>>, ImmArg<ArgIndex<2>>, ImmArg<ArgIndex<3>>,
+       ImmArg<ArgIndex<4>>, ImmArg<ArgIndex<5>>, ImmArg<ArgIndex<6>>,
+       ImmArg<ArgIndex<7>>, ImmArg<ArgIndex<8>>, ImmArg<ArgIndex<9>>,
+       ImmArg<ArgIndex<10>>, ImmArg<ArgIndex<11>>, ImmArg<ArgIndex<12>>,
+       ImmArg<ArgIndex<13>>]>;
 
   // Terminal transfer to a saved 16:16 vector.  The backend stages the
   // packed offset/segment pair before restoring the interrupted stack and
@@ -78,6 +114,13 @@ let TargetPrefix = "x86" in {
   def int_x86_ia16_iret_tailchain :
       Intrinsic<[], [llvm_i16_ty, llvm_i16_ty],
                 [IntrNoReturn, IntrHasSideEffects]>;
+
+  // Call a typed far Watcall callback after staging the five-word transition
+  // record in SS. The callback may access arbitrary memory and changes the
+  // machine register state, FLAGS, and active stack while it runs.
+  def int_x86_ia16_call_on_stack :
+      Intrinsic<[llvm_i16_ty], [LLVMQualPointerType<2>, llvm_i16_ty],
+                [IntrHasSideEffects]>;
 }
 
 //===----------------------------------------------------------------------===//
@@ -7404,5 +7447,49 @@ def int_x86_avx512_vbmacxor_v32hi :
   ClangBuiltin<"__builtin_ia32_bmacxor16x16x16_v32hi">,
   DefaultAttrsIntrinsic<[llvm_v32i16_ty], [llvm_v32i16_ty, llvm_v32i16_ty, llvm_v32i16_ty],
                         [IntrNoMem]>;
+}
+
+// IA-16 scalar/system intrinsics. These are separate from the generic x86
+// intrinsics because IA-16 has 16-bit C `int` and returns register images
+// through its split 16-bit register representation.
+let TargetPrefix = "x86" in {
+  def int_x86_ia16_read_flags :
+      Intrinsic<[llvm_i16_ty], [], [IntrHasSideEffects]>;
+  def int_x86_ia16_write_flags :
+      Intrinsic<[], [llvm_i16_ty], [IntrHasSideEffects]>;
+
+  // The 32-bit flag image crosses the instruction boundary through a stack
+  // slot so IA-16 register allocation never needs an arbitrary GR32 value.
+  def int_x86_ia16_read_eflags : Intrinsic<[], [LLVMQualPointerType<2>], []>;
+  def int_x86_ia16_write_eflags :
+      Intrinsic<[], [LLVMQualPointerType<2>], []>;
+
+  def int_x86_ia16_cpuid :
+      Intrinsic<[], [LLVMQualPointerType<2>],
+                [IntrArgMemOnly, IntrHasSideEffects,
+                 NoCapture<ArgIndex<0>>]>;
+  def int_x86_ia16_rdtsc :
+      Intrinsic<[], [LLVMQualPointerType<2>], [NoCapture<ArgIndex<0>>]>;
+  def int_x86_ia16_rdmsr :
+      Intrinsic<[], [LLVMQualPointerType<2>],
+                [IntrArgMemOnly, IntrHasSideEffects,
+                 NoCapture<ArgIndex<0>>]>;
+  def int_x86_ia16_wrmsr :
+      Intrinsic<[], [LLVMQualPointerType<2>],
+                [NoCapture<ArgIndex<0>>]>;
+
+  def int_x86_ia16_read_cr4 :
+      Intrinsic<[], [LLVMQualPointerType<2>],
+                [IntrArgMemOnly, IntrWriteMem, IntrHasSideEffects,
+                 WriteOnly<ArgIndex<0>>,
+                 NoCapture<ArgIndex<0>>]>;
+  def int_x86_ia16_write_cr4 :
+      Intrinsic<[], [LLVMQualPointerType<2>], []>;
+
+  def int_x86_ia16_cmpxchg8b :
+      Intrinsic<[], [LLVMQualPointerType<2>, llvm_i16_ty, llvm_i16_ty,
+                     llvm_i16_ty],
+                [IntrHasSideEffects, ImmArg<ArgIndex<3>>,
+                 NoCapture<ArgIndex<0>>]>;
 }
 //===----------------------------------------------------------------------===//

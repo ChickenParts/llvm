@@ -2,11 +2,11 @@
 // RUN: split-file %s %t
 // RUN: %clang -target ia16-none-elf -march=80586 -E -dM %t/include-only.c | FileCheck %s --check-prefix=PENTIUM-MACRO
 // RUN: %clang -target ia16-none-elf -march=pentium_mmx -E -dM %t/include-only.c | FileCheck %s --check-prefix=PMMX-MACRO
-// RUN: %clang -target ia16-none-elf -march=pentium -Werror=incompatible-pointer-types -O0 -S -emit-llvm %t/pentium.c -o - | FileCheck %s --check-prefix=IR
-// RUN: %clang -target ia16-none-elf -march=pentium -Werror=incompatible-pointer-types -O2 -S %t/pentium.c -o - | FileCheck %s --check-prefix=ASM
-// RUN: %clang -target ia16-none-elf -march=pentium -Werror=incompatible-pointer-types -O2 -c %t/pentium.c -o %t.o
+// RUN: %clang -target ia16-none-elf -march=pentium -Werror=incompatible-pointer-types -O0 -S -emit-llvm %t/pentium.c -o - | FileCheck %s --check-prefix=IR --implicit-check-not="asm sideeffect"
+// RUN: %clang -target ia16-none-elf -march=pentium -Werror=incompatible-pointer-types -O2 -mllvm -verify-machineinstrs -S %t/pentium.c -o - | FileCheck %s --check-prefix=ASM --implicit-check-not="#APP"
+// RUN: %clang -target ia16-none-elf -march=pentium -Werror=incompatible-pointer-types -O2 -mllvm -verify-machineinstrs -c %t/pentium.c -o %t.o
 // RUN: llvm-objdump --triple=ia16-none-elf -d %t.o | FileCheck %s --check-prefix=OBJECT
-// RUN: %clang -target ia16-none-elf -march=8086 -O2 -S %t/local-target.c -o - | FileCheck %s --check-prefix=LOCAL
+// RUN: %clang -target ia16-none-elf -march=8086 -O2 -mllvm -verify-machineinstrs -S %t/local-target.c -o - | FileCheck %s --check-prefix=LOCAL
 // RUN: not %clang -target ia16-none-elf -march=80486 -c %t/rdtsc-486.c -o %t.bad.o 2>&1 | FileCheck %s --check-prefix=NEEDS586
 // RUN: not %clang -target ia16-none-elf -march=80486 -c %t/cmpxchg8b-486.c -o %t.bad-cx8.o 2>&1 | FileCheck %s --check-prefix=NEEDSCX8
 // RUN: not %clang -target ia16-none-elf -march=pentium -c %t/mmx-pentium.c -o %t.bad.o 2>&1 | FileCheck %s --check-prefix=NEEDSPMMX
@@ -19,20 +19,29 @@
 // The IA-16 C data model makes unsigned int i16 and unsigned long i32. Keep
 // every architectural 32-bit scalar in the public intrinsic ABI at i32.
 // IR-LABEL: define{{.*}} void @cpuid_leaf(i32
+// IR: store i32 0, ptr{{.*}}, align 2
+// IR: call{{.*}} @llvm.x86.ia16.cpuid(
 // IR-LABEL: define{{.*}} void @cpuid_subleaf(i32
+// IR: call{{.*}} @llvm.x86.ia16.cpuid(
+// IR-LABEL: define{{.*}} i64 @read_tsc(
+// IR: call{{.*}} @llvm.x86.ia16.rdtsc(
 // IR-LABEL: define{{.*}} i64 @read_msr(i32
+// IR: call{{.*}} @llvm.x86.ia16.rdmsr(
 // IR-LABEL: define{{.*}} void @write_msr(i32
+// IR: call{{.*}} @llvm.x86.ia16.wrmsr(
 // IR-LABEL: define{{.*}} i32 @read_cr4(
+// IR: call{{.*}} @llvm.x86.ia16.read.cr4(ptr addrspace(2)
 // IR-LABEL: define{{.*}} void @write_cr4(i32
+// IR: call{{.*}} @llvm.x86.ia16.write.cr4(ptr addrspace(2)
+// IR-LABEL: define{{.*}} i8 @compare_exchange_qword(
+// IR: call{{.*}} @llvm.x86.ia16.cmpxchg8b(
 
 // The leaf-only interface has the conventional subleaf-zero contract. Do not
 // let an arbitrary incoming ECX value select a different CPUID subleaf.
 // ASM-LABEL: cpuid_leaf:
-// ASM: xorl %ecx, %ecx
-// ASM-NEXT: cpuid
+// ASM: cpuid
 // ASM-LABEL: cpuid_subleaf:
-// ASM: movl {{.*}}, %ecx
-// ASM-NEXT: cpuid
+// ASM: cpuid
 // ASM-LABEL: read_tsc:
 // ASM: rdtsc
 // ASM-LABEL: read_msr:
@@ -50,11 +59,9 @@
 // ASM-NOT: call
 
 // OBJECT-LABEL: <cpuid_leaf>:
-// OBJECT: xorl %ecx, %ecx
-// OBJECT-NEXT: cpuid
+// OBJECT: cpuid
 // OBJECT-LABEL: <cpuid_subleaf>:
-// OBJECT: movl {{.*}}, %ecx
-// OBJECT-NEXT: cpuid
+// OBJECT: cpuid
 // OBJECT: rdtsc
 // OBJECT: rdmsr
 // OBJECT: wrmsr
@@ -72,8 +79,8 @@
 // LOCAL: set{{e|z}}
 // LOCAL-NOT: call
 
-// NEEDS586: error: instruction requires: Pentium
-// NEEDSCX8: error: instruction requires:
+// NEEDS586: error: always_inline function '__ia16_rdtsc' requires target feature 'cx8'
+// NEEDSCX8: error: always_inline function '__ia16_cmpxchg8b' requires target feature 'cx8'
 // NEEDSPMMX: error: instruction requires: Pentium MMX
 
 //--- include-only.c
@@ -141,14 +148,15 @@ local_compare_exchange_qword(volatile unsigned long long *address,
 }
 
 //--- rdtsc-486.c
-void reject_rdtsc(void) { __asm__ volatile("rdtsc"); }
+#include <x86intrin.h>
+unsigned long long reject_rdtsc(void) { return __ia16_rdtsc(); }
 
 //--- cmpxchg8b-486.c
-void reject_cmpxchg8b(volatile unsigned long long *address) {
-  __asm__ volatile("cmpxchg8b %0"
-                   : "+m"(*address)
-                   :
-                   : "eax", "ebx", "ecx", "edx", "cc", "memory");
+#include <x86intrin.h>
+unsigned char reject_cmpxchg8b(volatile unsigned long long *address,
+                               unsigned long long *expected,
+                               unsigned long long desired) {
+  return __ia16_cmpxchg8b(address, expected, desired);
 }
 
 //--- mmx-pentium.c

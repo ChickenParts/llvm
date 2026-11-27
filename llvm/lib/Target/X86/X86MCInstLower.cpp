@@ -20,6 +20,7 @@
 #include "MCTargetDesc/X86ShuffleDecode.h"
 #include "MCTargetDesc/X86TargetStreamer.h"
 #include "X86AsmPrinter.h"
+#include "X86IA16FirmwareEmitter.h"
 #include "X86MachineFunctionInfo.h"
 #include "X86RegisterInfo.h"
 #include "X86ShuffleDecodeConstantPool.h"
@@ -2392,6 +2393,78 @@ void X86AsmPrinter::emitInstruction(const MachineInstr *MI) {
   bool IsTailJump = false;
 
   switch (MI->getOpcode()) {
+  case X86::IA16_READ_EFLAGS32:
+  case X86::IA16_WRITE_EFLAGS32:
+  case X86::IA16_READ_CR4:
+  case X86::IA16_WRITE_CR4:
+  case X86::IA16_CPUID:
+  case X86::IA16_RDTSC:
+  case X86::IA16_RDMSR:
+  case X86::IA16_WRMSR:
+  case X86::IA16_CMPXCHG8B: {
+    auto EmitSystemInstruction = [&](MCInst Inst) {
+      EmitAndCountInstruction(Inst);
+    };
+    X86IA16FirmwareEmitter Emitter(OutContext, *OutStreamer,
+                                   EmitSystemInstruction);
+    unsigned Opcode = MI->getOpcode();
+    unsigned SegmentKind =
+        Opcode == X86::IA16_CMPXCHG8B ? MI->getOperand(0).getImm() : 0;
+    Emitter.emitSystemOperation(Opcode, SegmentKind);
+    return;
+  }
+  case X86::IA16_FIRMWARE_AX16:
+  case X86::IA16_FIRMWARE_FLAGS16:
+  case X86::IA16_FIRMWARE_AXBX16:
+  case X86::IA16_FIRMWARE_AX32:
+  case X86::IA16_FIRMWARE_FLAGS32:
+  case X86::IA16_FIRMWARE_AXBX32:
+  case X86::IA16_FIRMWARE_FRAME32:
+  case X86::IA16_FIRMWARE_FOREIGN_STACK:
+  case X86::IA16_FIRMWARE_REGISTER_FRAME:
+  case X86::IA16_FIRMWARE_REGISTER_FRAME_AX:
+  case X86::IA16_FIRMWARE_REGISTER_FRAME_BX:
+  case X86::IA16_FIRMWARE_REGISTER_FRAME_AXBX:
+  case X86::IA16_FIRMWARE_SCALAR_INT: {
+    auto EmitFirmwareInstruction = [&](MCInst Inst) {
+      EmitAndCountInstruction(Inst);
+    };
+    X86IA16FirmwareEmitter Emitter(OutContext, *OutStreamer,
+                                   EmitFirmwareInstruction);
+    auto Imm = [&](unsigned I) { return MI->getOperand(I).getImm(); };
+    switch (MI->getOpcode()) {
+    case X86::IA16_FIRMWARE_AX16:
+    case X86::IA16_FIRMWARE_FLAGS16:
+    case X86::IA16_FIRMWARE_AXBX16:
+    case X86::IA16_FIRMWARE_AX32:
+    case X86::IA16_FIRMWARE_FLAGS32:
+    case X86::IA16_FIRMWARE_AXBX32: {
+      unsigned Opcode = MI->getOpcode();
+      bool Has386 = Opcode == X86::IA16_FIRMWARE_AX32 ||
+                    Opcode == X86::IA16_FIRMWARE_FLAGS32 ||
+                    Opcode == X86::IA16_FIRMWARE_AXBX32;
+      bool ReturnsFlags = Opcode == X86::IA16_FIRMWARE_FLAGS16 ||
+                          Opcode == X86::IA16_FIRMWARE_FLAGS32;
+      bool ReturnsAX = Opcode != X86::IA16_FIRMWARE_AXBX16 &&
+                       Opcode != X86::IA16_FIRMWARE_AXBX32;
+      Emitter.emitCompactInterrupt(Imm(0), Has386, ReturnsAX, ReturnsFlags);
+      break;
+    }
+    case X86::IA16_FIRMWARE_FRAME32:
+      Emitter.emitFrame32(Imm(0), Imm(1));
+      break;
+    case X86::IA16_FIRMWARE_FOREIGN_STACK:
+      Emitter.emitForeignStack(Subtarget->hasISA386(), Imm(0));
+      break;
+    case X86::IA16_FIRMWARE_SCALAR_INT:
+      Emitter.emitScalarInterrupt(Imm(0), Imm(1));
+      break;
+    default:
+      Emitter.emitRegisterFrame(Imm(0), Imm(1), Imm(2));
+      break;
+    }
+    return;
+  }
   case X86::IA16_MODE_SWITCH: {
     // Keep the transition as one machine instruction until emission so no
     // scheduling, spill or relaxation can separate CR0 from the far jump.

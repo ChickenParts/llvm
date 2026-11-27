@@ -32,6 +32,10 @@ The caller must arrange every condition below before entering the sequence:
   contain the current frame, stack and all interrupt/fault scratch needed by
   the caller. All descriptor accessed bits must already be set or the GDT must
   be writable. FS and GS must not be used until independently made valid.
+  The table intrinsics take generic near pointers, which address through DS;
+  as with other near-data C code, generic pointers to stack objects require
+  DS and SS to have the same base. The compiler's private transition frame is
+  explicitly SS-relative.
 * Install the GDT before entering, keep it valid throughout protected mode, and
   provide matching real-mode CS, DS, ES and SS values when leaving. Preserve
   the old GDTR/IDTR and restore them before re-enabling events. Segment
@@ -43,6 +47,6 @@ The caller must arrange every condition below before entering the sequence:
 
 The C23-only disposable guest regression checks two round trips, CR0, segment
 registers, SP, GDTR, IDTR, restored IF and a DOS INT 21h call. It includes an
-incorrect-visit-count negative control. Qualification of this native intrinsic
-implementation remains pending. See ``llvm/utils/ia16/mode-switch-runtime/README.md``
-for the runner.
+incorrect-visit-count negative control. The FreeDOS/QEMU 486 qualification
+passes at ``-O0`` and ``-Oz``, with assembly-free LLVM IR. See
+``llvm/utils/ia16/mode-switch-runtime/README.md`` for the runner.

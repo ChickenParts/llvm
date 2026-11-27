@@ -1,9 +1,9 @@
 // REQUIRES: x86-registered-target
-// RUN: %clang -target ia16-none-elf -march=8086 -std=gnu23 -Werror -I %S/../../../lib/Headers -O0 -S -emit-llvm %s -o - | FileCheck %s --check-prefix=IR
-// RUN: %clang -target ia16-none-elf -march=8086 -std=gnu23 -Werror -I %S/../../../lib/Headers -O2 -S -emit-llvm %s -o - | FileCheck %s --check-prefix=IR
-// RUN: %clang -target ia16-none-elf -march=8086 -std=gnu23 -Werror -I %S/../../../lib/Headers -O0 -S %s -o - | FileCheck %s --check-prefix=ASM
-// RUN: %clang -target ia16-none-elf -march=8086 -std=gnu23 -Werror -I %S/../../../lib/Headers -O2 -S %s -o - | FileCheck %s --check-prefix=ASM
-// RUN: %clang -target ia16-none-elf -march=8086 -std=gnu23 -Werror -I %S/../../../lib/Headers -Oz -S %s -o - | FileCheck %s --check-prefix=ASM
+// RUN: %clang -target ia16-none-elf -march=8086 -std=gnu23 -Werror -I %S/../../../lib/Headers -O0 -S -emit-llvm %s -o - | FileCheck %s --check-prefix=IR --implicit-check-not="asm sideeffect"
+// RUN: %clang -target ia16-none-elf -march=8086 -std=gnu23 -Werror -I %S/../../../lib/Headers -O2 -S -emit-llvm %s -o - | FileCheck %s --check-prefix=IR --implicit-check-not="asm sideeffect"
+// RUN: %clang -target ia16-none-elf -march=8086 -std=gnu23 -Werror -I %S/../../../lib/Headers -O0 -mllvm -verify-machineinstrs -S %s -o - | FileCheck %s --check-prefix=ASM --implicit-check-not="#APP"
+// RUN: %clang -target ia16-none-elf -march=8086 -std=gnu23 -Werror -I %S/../../../lib/Headers -O2 -mllvm -verify-machineinstrs -S %s -o - | FileCheck %s --check-prefix=ASM --implicit-check-not="#APP"
+// RUN: %clang -target ia16-none-elf -march=8086 -std=gnu23 -Werror -I %S/../../../lib/Headers -Oz -S %s -o - | FileCheck %s --check-prefix=ASM --implicit-check-not="#APP"
 
 #include <ia16intrin.h>
 
@@ -60,81 +60,48 @@ void write_between_stores(unsigned short flags) {
 }
 
 // IR-LABEL: define{{.*}} i16 @read_flags(
-// IR: call{{.*}} i16 asm sideeffect "pushfw\0A\09popw $0"{{.*}}~{cc}{{.*}}~{memory}
+// IR: call{{.*}} @llvm.x86.ia16.read.flags()
 // IR-LABEL: define{{.*}} void @write_flags(
-// IR: call{{.*}} void asm sideeffect "pushw $0\0A\09popfw"{{.*}}~{cc}{{.*}}~{dirflag}{{.*}}~{memory}
+// IR: call{{.*}} @llvm.x86.ia16.write.flags(i16
 // IR-LABEL: define{{.*}} i32 @read_eflags(
-// IR: call{{.*}} void asm sideeffect "pushfl\0A\09popl %eax\0A\09movl %eax, $0"{{.*}}~{cc}{{.*}}~{memory}
+// IR: call{{.*}} @llvm.x86.ia16.read.eflags(ptr addrspace(2)
 // IR-LABEL: define{{.*}} void @write_eflags(
-// IR: call{{.*}} void asm sideeffect "movl $0, %eax\0A\09pushl %eax\0A\09popfl"{{.*}}~{cc}{{.*}}~{dirflag}{{.*}}~{memory}
+// IR: call{{.*}} @llvm.x86.ia16.write.eflags(ptr addrspace(2)
 // IR-LABEL: define{{.*}} i16 @read_between_stores(
 // IR: store i16 1, ptr @ordered_memory
-// IR: call{{.*}} i16 asm sideeffect "pushfw
+// IR: call{{.*}} @llvm.x86.ia16.read.flags()
 // IR: store i16 2, ptr @ordered_memory
 // IR-LABEL: define{{.*}} void @write_between_stores(
 // IR: store i16 1, ptr @ordered_memory
-// IR: call{{.*}} void asm sideeffect "pushw
+// IR: call{{.*}} @llvm.x86.ia16.write.flags(i16
 // IR: store i16 2, ptr @ordered_memory
 
 // ASM-LABEL: read_flags:
-// ASM: #APP
-// ASM-NEXT: pushfw
+// ASM: pushfw
 // ASM-NEXT: popw {{%.*}}
-// ASM-NEXT: #NO_APP
 // ASM-LABEL: write_flags:
-// ASM: #APP
-// ASM-NEXT: pushw {{%.*}}
-// ASM-NEXT: popfw
-// ASM-NEXT: #NO_APP
+// ASM: {{pushw %[a-z]+[[:space:]]+popfw}}
 // ASM-LABEL: read_flags_twice:
-// ASM: #APP
-// ASM-NEXT: pushfw
+// ASM: pushfw
 // ASM-NEXT: popw {{%.*}}
-// ASM-NEXT: #NO_APP
-// ASM: #APP
-// ASM-NEXT: pushfw
+// ASM: pushfw
 // ASM-NEXT: popw {{%.*}}
-// ASM-NEXT: #NO_APP
 // ASM-LABEL: write_flags_twice:
-// ASM: #APP
-// ASM-NEXT: pushw {{%.*}}
-// ASM-NEXT: popfw
-// ASM-NEXT: #NO_APP
-// ASM: #APP
-// ASM-NEXT: pushw {{%.*}}
-// ASM-NEXT: popfw
-// ASM-NEXT: #NO_APP
+// ASM: {{pushw %[a-z]+[[:space:]]+popfw}}
+// ASM: {{pushw %[a-z]+[[:space:]]+popfw}}
 // ASM-LABEL: read_eflags:
-// ASM: #APP
-// ASM-NEXT: pushfl
-// ASM-NEXT: popl %eax
-// ASM-NEXT: movl %eax, {{.*}}
-// ASM-NEXT: #NO_APP
+// ASM: pushfl
+// ASM: popl %eax
 // ASM-LABEL: write_eflags:
-// ASM: #APP
-// ASM-NEXT: movl {{.*}}, %eax
-// ASM-NEXT: pushl %eax
+// ASM: pushl {{.*}}
 // ASM-NEXT: popfl
-// ASM-NEXT: #NO_APP
 // ASM-LABEL: write_eflags_twice:
-// ASM: #APP
-// ASM-NEXT: movl {{.*}}, %eax
-// ASM-NEXT: pushl %eax
+// ASM: pushl {{.*}}
 // ASM-NEXT: popfl
-// ASM-NEXT: #NO_APP
-// ASM: #APP
-// ASM-NEXT: movl {{.*}}, %eax
-// ASM-NEXT: pushl %eax
+// ASM: pushl {{.*}}
 // ASM-NEXT: popfl
-// ASM-NEXT: #NO_APP
 // ASM-LABEL: read_eflags_twice:
-// ASM: #APP
-// ASM-NEXT: pushfl
+// ASM: pushfl
 // ASM: popl %eax
-// ASM-NEXT: movl %eax, {{.*}}
-// ASM-NEXT: #NO_APP
-// ASM: #APP
-// ASM-NEXT: pushfl
+// ASM: pushfl
 // ASM: popl %eax
-// ASM-NEXT: movl %eax, {{.*}}
-// ASM-NEXT: #NO_APP

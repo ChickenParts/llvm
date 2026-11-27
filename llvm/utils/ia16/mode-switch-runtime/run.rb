@@ -31,15 +31,22 @@ end
 graph = ["clang = #{clang}", "ld = #{ld}", "headerdir = #{File.dirname(header)}",
          "probe = #{probe}", "script = #{script}",
          'rule cc', '  command = $clang --target=ia16-pc-msdos -march=i386 -mmemory-model=tiny -std=c23 -ffreestanding -fno-stack-protector -fno-builtin $opt $extra -I$headerdir -c $probe -o $out',
+         'rule ir', '  command = $clang --target=ia16-pc-msdos -march=i386 -mmemory-model=tiny -std=c23 -ffreestanding -fno-stack-protector -fno-builtin $opt $extra -I$headerdir -S -emit-llvm $probe -o $out',
          'rule link', '  command = $ld -m elf_ia16 --oformat=binary -T $script $in -o $out']
 lanes = { 'o0' => ['-O0', '', 1], 'oz' => ['-Oz', '', 1],
           'negative' => ['-Oz', '-DIA16_NEGATIVE_COMPARE', 9] }
 lanes.each do |name, (opt, extra, _expected)|
   graph += ["build #{name}.o: cc $probe | #{header}", "  opt = #{opt}", "  extra = #{extra}",
+            "build #{name}.ll: ir $probe | #{header}", "  opt = #{opt}", "  extra = #{extra}",
             "build #{name}.com: link #{name}.o | $script"]
 end
 File.write(File.join(output, 'build.ninja'), graph.join("\n") + "\n")
-run!('ninja', '-C', output, *lanes.keys.map { |n| "#{n}.com" })
+run!('ninja', '-C', output, *lanes.keys.flat_map { |n| ["#{n}.com", "#{n}.ll"] })
+lanes.each_key do |name|
+  ir = File.read(File.join(output, "#{name}.ll"))
+  abort "#{name}: inline assembly found in LLVM IR" if ir.match?(/\basm\b/)
+  abort "#{name}: missing native mode intrinsic" unless ir.include?('@llvm.x86.ia16.mode.switch')
+end
 manifest = { 'input_sha256' => input_hashes, 'lanes' => {} }
 lanes.each do |name, (_, _, expected)|
   disk = File.join(output, "#{name}.img")

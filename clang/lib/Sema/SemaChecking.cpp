@@ -2320,6 +2320,7 @@ bool Sema::CheckTSBuiltinFunctionCall(const TargetInfo &TI, unsigned BuiltinID,
         BuiltinID == clang::X86::BI__builtin_ia16_intcall_push ||
         BuiltinID == clang::X86::BI__builtin_ia16_intcall_on_stack ||
         BuiltinID == clang::X86::BI__builtin_ia16_intcall_on_stack_ax ||
+        BuiltinID == clang::X86::BI__builtin_ia16_call_on_stack ||
         BuiltinID == clang::X86::BI__builtin_ia16_intcall_axbx ||
         BuiltinID == clang::X86::BI__builtin_ia16_intcall_ax ||
         BuiltinID == clang::X86::BI__builtin_ia16_intcall_ax_flags ||
@@ -2343,6 +2344,17 @@ bool Sema::CheckTSBuiltinFunctionCall(const TargetInfo &TI, unsigned BuiltinID,
         BuiltinID == clang::X86::BI__builtin_ia16_read_ss ||
         BuiltinID == clang::X86::BI__builtin_ia16_read_sp ||
         BuiltinID == clang::X86::BI__builtin_ia16_mode_switch ||
+        BuiltinID == clang::X86::BI__builtin_ia16_read_flags ||
+        BuiltinID == clang::X86::BI__builtin_ia16_write_flags ||
+        BuiltinID == clang::X86::BI__builtin_ia16_read_eflags ||
+        BuiltinID == clang::X86::BI__builtin_ia16_write_eflags ||
+        BuiltinID == clang::X86::BI__builtin_ia16_cpuid ||
+        BuiltinID == clang::X86::BI__builtin_ia16_rdtsc ||
+        BuiltinID == clang::X86::BI__builtin_ia16_rdmsr ||
+        BuiltinID == clang::X86::BI__builtin_ia16_wrmsr ||
+        BuiltinID == clang::X86::BI__builtin_ia16_read_cr4 ||
+        BuiltinID == clang::X86::BI__builtin_ia16_write_cr4 ||
+        BuiltinID == clang::X86::BI__builtin_ia16_cmpxchg8b ||
         BuiltinID == clang::X86::BI__builtin_ia32_readeflags_u32 ||
         BuiltinID == clang::X86::BI__builtin_ia32_writeeflags_u32)
       return X86().CheckBuiltinFunctionCall(TI, BuiltinID, TheCall);

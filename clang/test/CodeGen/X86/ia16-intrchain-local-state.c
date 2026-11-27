@@ -1,9 +1,9 @@
 // REQUIRES: x86-registered-target
-// RUN: %clang -target ia16-none-elf -march=8086 -std=gnu23 -Werror -O0 -S -emit-llvm %s -o - | FileCheck %s --check-prefix=IR
-// RUN: %clang -target ia16-none-elf -march=8086 -std=gnu23 -Werror -O0 -S -emit-llvm %s -o - | FileCheck %s --check-prefix=FAR
-// RUN: %clang -target ia16-none-elf -march=8086 -std=gnu23 -Werror -O0 -S %s -o - | FileCheck %s --check-prefix=ASM
-// RUN: %clang -target ia16-none-elf -march=8086 -mmemory-model=large -std=gnu23 -Werror -O0 -S -emit-llvm %s -o - | FileCheck %s --check-prefix=LARGE
-// RUN: %clang -target ia16-none-elf -march=8086 -mmemory-model=compact -std=gnu23 -Werror -O0 -S -emit-llvm %s -o - | FileCheck %s --check-prefix=COMPACT
+// RUN: %clang -target ia16-none-elf -march=8086 -std=gnu23 -Werror -O0 -S -emit-llvm %s -o - | FileCheck %s --check-prefix=IR --implicit-check-not=' asm '
+// RUN: %clang -target ia16-none-elf -march=8086 -std=gnu23 -Werror -O0 -S -emit-llvm %s -o - | FileCheck %s --check-prefix=FAR --implicit-check-not=' asm '
+// RUN: %clang -target ia16-none-elf -march=8086 -std=gnu23 -Werror -O0 -S %s -o - | FileCheck %s --check-prefix=ASM --implicit-check-not=#APP
+// RUN: %clang -target ia16-none-elf -march=8086 -mmemory-model=large -std=gnu23 -Werror -O0 -S -emit-llvm %s -o - | FileCheck %s --check-prefix=LARGE --implicit-check-not=' asm '
+// RUN: %clang -target ia16-none-elf -march=8086 -mmemory-model=compact -std=gnu23 -Werror -O0 -S -emit-llvm %s -o - | FileCheck %s --check-prefix=COMPACT --implicit-check-not=' asm '
 #include <ia16intrin.h>
 
 typedef __ia16_regs __attribute__((address_space(3))) *far_regs_ptr;
@@ -75,10 +75,7 @@ void unknown_state(__ia16_regs *regs) {
 // IR: alloca %struct.__ia16_regs, align 2, addrspace(2)
 // IR: alloca [2 x i16], align 2, addrspace(2)
 // IR-NOT: alloca [12 x i16]
-// IR: asm sideeffect
-// IR-SAME: pushw %ss:2(%bx)
-// IR-SAME: pushw %ss:0(%bx)
-// IR-SAME: {si},{bx},~{memory}
+// IR: call{{.*}} void @llvm.x86.ia16.firmware.register.frame(i16{{.*}}, i8 0, i8 19, i8 2)
 
 // An explicit SS frame argument is also usable in place. Unknown/generic
 // pointers below keep their independent staging image.
@@ -86,8 +83,7 @@ void unknown_state(__ia16_regs *regs) {
 // IR: alloca [2 x i16], align 2, addrspace(2)
 // IR-NOT: alloca [12 x i16]
 // IR: ptrtoint ptr addrspace(2) {{.*}} to i16
-// IR: asm sideeffect
-// IR-SAME: {si},{bx},~{memory}
+// IR: call{{.*}} void @llvm.x86.ia16.firmware.register.frame(i16{{.*}}, i8 0, i8 19, i8 2)
 // IR-NOT: load i16, ptr addrspace(2)
 // IR-NOT: store i16
 
@@ -95,9 +91,7 @@ void unknown_state(__ia16_regs *regs) {
 // complete, aligned register-frame type, retain the bounded private image.
 // IR-LABEL: define dso_local void @opaque_ss_argument(
 // IR: alloca [12 x i16], align 2, addrspace(2)
-// IR: asm sideeffect
-// IR-SAME: pushw %ss:22(%si)
-// IR-SAME: {si},~{memory}
+// IR: call{{.*}} void @llvm.x86.ia16.firmware.register.frame(i16{{.*}}, i8 0, i8 3, i8 2)
 
 // A pointer explicitly converted through the far address space is no longer
 // proven to identify the same SS object: the cast synthesizes DS:offset.
@@ -105,9 +99,7 @@ void unknown_state(__ia16_regs *regs) {
 // FAR-LABEL: define dso_local void @near_far_near_direct()
 // FAR-NOT: define dso_local void @member_with_canary(
 // FAR: alloca [12 x i16], align 2, addrspace(2)
-// FAR: asm sideeffect
-// FAR-SAME: pushw %ss:22(%si)
-// FAR-SAME: {si},~{memory}
+// FAR: call{{.*}} void @llvm.x86.ia16.firmware.register.frame(i16{{.*}}, i8 0, i8 3, i8 2)
 
 // A pointer to a member is a GEP, so it keeps the bounded generic staging and
 // cannot use adjacent wrapper storage as target scratch. The volatile canary
@@ -115,10 +107,7 @@ void unknown_state(__ia16_regs *regs) {
 // IR-LABEL: define dso_local void @member_with_canary(
 // IR: alloca [12 x i16], align 2, addrspace(2)
 // IR: store volatile i16 23205
-// IR: asm sideeffect
-// IR-SAME: pushw %ss:22(%si)
-// IR-SAME: pushw %ss:20(%si)
-// IR-SAME: {si},~{memory}
+// IR: call{{.*}} void @llvm.x86.ia16.firmware.register.frame(i16{{.*}}, i8 0, i8 3, i8 2)
 // IR: load volatile i16
 
 // A stack object with a trailing canary uses the generic path as well.
@@ -126,28 +115,22 @@ void unknown_state(__ia16_regs *regs) {
 // IR: alloca %struct.guarded_regs, align 2, addrspace(2)
 // IR: alloca [12 x i16], align 2, addrspace(2)
 // IR: store volatile i16 23205
-// IR: asm sideeffect
-// IR-SAME: pushw %ss:22(%si)
-// IR-SAME: {si},~{memory}
+// IR: call{{.*}} void @llvm.x86.ia16.firmware.register.frame(i16{{.*}}, i8 0, i8 3, i8 2)
 // IR: load volatile i16
 
 // Even an all-zero first-member GEP from a 20-byte local wrapper is rejected.
 // IR-LABEL: define dso_local void @local_zero_gep()
 // IR: alloca %struct.exact_regs_wrapper, align 2, addrspace(2)
 // IR: alloca [12 x i16], align 2, addrspace(2)
-// IR: asm sideeffect
-// IR-SAME: pushw %ss:22(%si)
-// IR-SAME: {si},~{memory}
+// IR: call{{.*}} void @llvm.x86.ia16.firmware.register.frame(i16{{.*}}, i8 0, i8 3, i8 2)
 
 // Global and caller-provided pointers also retain the generic path.
 // IR-LABEL: define dso_local void @global_state()
 // IR: alloca [12 x i16], align 2, addrspace(2)
-// IR: asm sideeffect
-// IR-SAME: {si},~{memory}
+// IR: call{{.*}} void @llvm.x86.ia16.firmware.register.frame(i16{{.*}}, i8 0, i8 3, i8 2)
 // IR-LABEL: define dso_local void @unknown_state(
 // IR: alloca [12 x i16], align 2, addrspace(2)
-// IR: asm sideeffect
-// IR-SAME: {si},~{memory}
+// IR: call{{.*}} void @llvm.x86.ia16.firmware.register.frame(i16{{.*}}, i8 0, i8 3, i8 2)
 
 // The direct path remains entirely 8086-compatible.
 // ASM-LABEL: local_exact:
@@ -172,14 +155,11 @@ void unknown_state(__ia16_regs *regs) {
 // LARGE-LABEL: define dso_local void @local_exact()
 // LARGE-NOT: define dso_local void @near_far_near_direct()
 // LARGE: alloca [12 x i16], align 2, addrspace(2)
-// LARGE: asm sideeffect
-// LARGE-SAME: {si},~{memory}
+// LARGE: call{{.*}} void @llvm.x86.ia16.firmware.register.frame(i16{{.*}}, i8 0, i8 3, i8 2)
 // LARGE-LABEL: define dso_local void @unknown_state(
 // LARGE: alloca [12 x i16], align 2, addrspace(2)
-// LARGE: asm sideeffect
-// LARGE-SAME: {si},~{memory}
+// LARGE: call{{.*}} void @llvm.x86.ia16.firmware.register.frame(i16{{.*}}, i8 0, i8 3, i8 2)
 // COMPACT-LABEL: define dso_local void @local_exact()
 // COMPACT-NOT: define dso_local void @near_far_near_direct()
 // COMPACT: alloca [12 x i16], align 2, addrspace(2)
-// COMPACT: asm sideeffect
-// COMPACT-SAME: {si},~{memory}
+// COMPACT: call{{.*}} void @llvm.x86.ia16.firmware.register.frame(i16{{.*}}, i8 0, i8 3, i8 2)

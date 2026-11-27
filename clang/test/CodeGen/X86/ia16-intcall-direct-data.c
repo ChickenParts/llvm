@@ -1,6 +1,6 @@
 // REQUIRES: x86-registered-target
-// RUN: %clang --target=ia16-none-elf -march=8086 -mmemory-model=small -Oz -ffreestanding -S -emit-llvm %s -o - | FileCheck %s --check-prefix=IR
-// RUN: %clang --target=ia16-none-elf -march=8086 -mmemory-model=small -Oz -ffreestanding -S %s -o - | FileCheck %s --check-prefix=ASM
+// RUN: %clang --target=ia16-none-elf -march=8086 -mmemory-model=small -Oz -ffreestanding -S -emit-llvm %s -o - | FileCheck %s --check-prefix=IR --implicit-check-not=' asm '
+// RUN: %clang --target=ia16-none-elf -march=8086 -mmemory-model=small -Oz -ffreestanding -S %s -o - | FileCheck %s --check-prefix=ASM --implicit-check-not=#APP
 
 #include <ia16intrin.h>
 
@@ -18,14 +18,12 @@ void far_push(far_regs_t regs, unsigned short word) {
 // existing offset (and segment for the far case) to one memory operation.
 // IR-LABEL: define {{.*}} @near_push(
 // IR-NOT: alloca
-// IR: call {{(addrspace\(0\) )?}}void asm sideeffect
-// IR-SAME: "{si},{ax},~{memory},~{dirflag},~{fpsr},~{flags}"
+// IR: call{{.*}} void @llvm.x86.ia16.firmware.register.frame(i16{{.*}}, i8 47, i8 12, i8 0)
 // IR-NOT: store
 // IR: ret void
 // IR-LABEL: define {{.*}} @far_push(
 // IR-NOT: alloca
-// IR: call {{(addrspace\(0\) )?}}void asm sideeffect
-// IR-SAME: "{si},{ax},{bx},~{memory},~{dirflag},~{fpsr},~{flags}"
+// IR: call{{.*}} void @llvm.x86.ia16.firmware.register.frame(i16{{.*}}, i8 47, i8 12, i8 3)
 // IR-NOT: store
 // IR: ret void
 
@@ -39,7 +37,7 @@ void far_push(far_regs_t regs, unsigned short word) {
 // ASM-NEXT: int $47
 // ASM: pushw %ss:26(%bp)
 // ASM-NEXT: popw %es
-// ASM: rep movsw
+// ASM: rep{{[; ]}}movsw
 // ASM-LABEL: far_push:
 // ASM: movw %bx, %es
 // ASM-NEXT: movw %es:(%si), %ax
@@ -49,4 +47,4 @@ void far_push(far_regs_t regs, unsigned short word) {
 // ASM-NEXT: int $47
 // ASM: pushw %ss:36(%bp)
 // ASM-NEXT: popw %es
-// ASM: rep movsw
+// ASM: rep{{[; ]}}movsw

@@ -1416,6 +1416,51 @@ def FAR_STORE8_DISP : PseudoI<(outs),
     Requires<[In16BitMode]>;
 }
 
+// The firmware can read and write arbitrary memory. Keep register setup and
+// result extraction glued to the call while exposing its clobbers to RA.
+let isPseudo = 1, isCodeGenOnly = 1, hasSideEffects = 1, mayLoad = 1,
+    mayStore = 1, hasNoSchedulingInfo = 1 in {
+let Uses = [AX, SP, SS] in {
+let Defs = [AX, BX, CX, DX, SI, DI, EFLAGS, DF, FPSW] in {
+def IA16_FIRMWARE_AX16 : PseudoI<(outs), (ins i8imm:$vector), []>;
+def IA16_FIRMWARE_FLAGS16 : PseudoI<(outs), (ins i8imm:$vector), []>;
+}
+let Defs = [AX, EFLAGS, DF, FPSW] in
+def IA16_FIRMWARE_AX32 : PseudoI<(outs), (ins i8imm:$vector), []>;
+let Defs = [AX, DX, EFLAGS, DF, FPSW] in
+def IA16_FIRMWARE_FLAGS32 : PseudoI<(outs), (ins i8imm:$vector), []>;
+}
+let Uses = [AX, BX, SP, SS] in {
+let Defs = [AX, BX, CX, DX, SI, DI, EFLAGS, DF, FPSW] in
+def IA16_FIRMWARE_AXBX16 : PseudoI<(outs), (ins i8imm:$vector), []>;
+let Defs = [EFLAGS, DF, FPSW] in
+def IA16_FIRMWARE_AXBX32 : PseudoI<(outs), (ins i8imm:$vector), []>;
+}
+}
+
+// Opaque during register allocation. The firmware's temporary stack and
+// segment registers exist only inside each expanded instruction sequence.
+let isPseudo = 1, isCodeGenOnly = 1, hasSideEffects = 1, mayLoad = 1,
+    mayStore = 1, hasNoSchedulingInfo = 1 in {
+let Uses = [SI, SP, SS], Defs = [EFLAGS, DF, FPSW] in {
+def IA16_FIRMWARE_FRAME32 : PseudoI<(outs), (ins i8imm:$vector, i8imm:$chain), []>;
+def IA16_FIRMWARE_FOREIGN_STACK : PseudoI<(outs), (ins i8imm:$axonly), []>;
+}
+let Defs = [EFLAGS, DF, FPSW] in {
+multiclass IA16RegisterFrame<list<Register> Inputs> {
+  let Uses = !listconcat([SI, SP, SS], Inputs) in
+  def NAME : PseudoI<(outs), (ins i8imm:$vector, i8imm:$variant, i8imm:$imageas), []>;
+}
+defm IA16_FIRMWARE_REGISTER_FRAME : IA16RegisterFrame<[]>;
+defm IA16_FIRMWARE_REGISTER_FRAME_AX : IA16RegisterFrame<[AX]>;
+defm IA16_FIRMWARE_REGISTER_FRAME_BX : IA16RegisterFrame<[BX]>;
+defm IA16_FIRMWARE_REGISTER_FRAME_AXBX : IA16RegisterFrame<[AX, BX]>;
+}
+let Uses = [SI, AX, CX, DX, DI, SP, SS],
+    Defs = [AX, BX, CX, DX, DI, SI, EFLAGS, DF, FPSW] in
+def IA16_FIRMWARE_SCALAR_INT : PseudoI<(outs), (ins i8imm:$vector, i8imm:$push), []>;
+}
+
 // Complete context transfers are deliberately late pseudos. Register
 // allocation sees one opaque operation with every architectural register
 // clobbered, while X86ExpandPseudo emits the source snapshot loads and all
@@ -1435,6 +1480,16 @@ def IA16_CONTEXT_TRANSFER_DIRECT : PseudoI<(outs),
     [(int_x86_ia16_context_transfer_direct GR16_ADDR:$ctx, (i16 timm:$ip),
                                            (i16 timm:$cs), (i16 timm:$flags))]>,
     Requires<[IsIA16Target]>;
+def IA16_CONTEXT_TRANSFER_IMMEDIATE : PseudoI<(outs),
+    (ins i16imm:$ax, i16imm:$bx, i16imm:$cx, i16imm:$dx, i16imm:$si,
+         i16imm:$di, i16imm:$bp, i16imm:$ds, i16imm:$es, i16imm:$ss,
+         i16imm:$sp, i16imm:$cs, i16imm:$ip, i16imm:$flags),
+    [(int_x86_ia16_context_transfer_immediate
+        (i16 timm:$ax), (i16 timm:$bx), (i16 timm:$cx), (i16 timm:$dx),
+        (i16 timm:$si), (i16 timm:$di), (i16 timm:$bp), (i16 timm:$ds),
+        (i16 timm:$es), (i16 timm:$ss), (i16 timm:$sp), (i16 timm:$cs),
+        (i16 timm:$ip), (i16 timm:$flags))]>,
+    Requires<[IsIA16Target]>;
 }
 
 // Ordered IA16 mode-control operations. The mode switch pseudo remains opaque
@@ -1443,36 +1498,47 @@ let isPseudo = 1, isCodeGenOnly = 1, hasSideEffects = 1, mayLoad = 1,
     mayStore = 1, hasNoSchedulingInfo = 1 in {
 let Uses = [DS] in {
 def IA16_SGDT : PseudoI<(outs), (ins GR16_ADDR:$ptr),
-    [(int_x86_ia16_sgdt GR16_ADDR:$ptr)]>, Requires<[IsIA16Target]>;
+    [(int_x86_ia16_sgdt GR16_ADDR:$ptr)]>, Requires<[IsIA16Target, Has386]>;
 def IA16_SIDT : PseudoI<(outs), (ins GR16_ADDR:$ptr),
-    [(int_x86_ia16_sidt GR16_ADDR:$ptr)]>, Requires<[IsIA16Target]>;
+    [(int_x86_ia16_sidt GR16_ADDR:$ptr)]>, Requires<[IsIA16Target, Has386]>;
 def IA16_LGDT : PseudoI<(outs), (ins GR16_ADDR:$ptr),
-    [(int_x86_ia16_lgdt GR16_ADDR:$ptr)]>, Requires<[IsIA16Target]>;
+    [(int_x86_ia16_lgdt GR16_ADDR:$ptr)]>, Requires<[IsIA16Target, Has386]>;
 def IA16_LIDT : PseudoI<(outs), (ins GR16_ADDR:$ptr),
-    [(int_x86_ia16_lidt GR16_ADDR:$ptr)]>, Requires<[IsIA16Target]>;
+    [(int_x86_ia16_lidt GR16_ADDR:$ptr)]>, Requires<[IsIA16Target, Has386]>;
 }
 let Defs = [EAX], Uses = [SS] in
 def IA16_READ_CR0 : PseudoI<(outs), (ins GR16_ADDR:$ptr),
-    [(int_x86_ia16_read_cr0 GR16_ADDR:$ptr)]>, Requires<[IsIA16Target]>;
+    [(int_x86_ia16_read_cr0 GR16_ADDR:$ptr)]>, Requires<[IsIA16Target, Has386]>;
 let Defs = [EAX, EFLAGS, CS, DS, ES, SS], Uses = [SS, ESP] in
 def IA16_MODE_SWITCH : PseudoI<(outs), (ins GR16_ADDR:$ptr, i16imm:$enter),
     [(int_x86_ia16_mode_switch GR16_ADDR:$ptr, (i16 timm:$enter))]>,
-    Requires<[IsIA16Target]>;
+    Requires<[IsIA16Target, Has386]>;
 let Uses = [CS] in
 def IA16_READ_CS : PseudoI<(outs GR16:$dst), (ins),
-    [(set GR16:$dst, (int_x86_ia16_read_cs))]>, Requires<[IsIA16Target]>;
+    [(set GR16:$dst, (int_x86_ia16_read_cs))]>, Requires<[IsIA16Target, Has386]>;
 let Uses = [DS] in
 def IA16_READ_DS : PseudoI<(outs GR16:$dst), (ins),
-    [(set GR16:$dst, (int_x86_ia16_read_ds))]>, Requires<[IsIA16Target]>;
+    [(set GR16:$dst, (int_x86_ia16_read_ds))]>, Requires<[IsIA16Target, Has386]>;
 let Uses = [ES] in
 def IA16_READ_ES : PseudoI<(outs GR16:$dst), (ins),
-    [(set GR16:$dst, (int_x86_ia16_read_es))]>, Requires<[IsIA16Target]>;
+    [(set GR16:$dst, (int_x86_ia16_read_es))]>, Requires<[IsIA16Target, Has386]>;
 let Uses = [SS] in
 def IA16_READ_SS : PseudoI<(outs GR16:$dst), (ins),
-    [(set GR16:$dst, (int_x86_ia16_read_ss))]>, Requires<[IsIA16Target]>;
+    [(set GR16:$dst, (int_x86_ia16_read_ss))]>, Requires<[IsIA16Target, Has386]>;
 let Uses = [ESP] in
 def IA16_READ_SP : PseudoI<(outs GR16:$dst), (ins),
-    [(set GR16:$dst, (int_x86_ia16_read_sp))]>, Requires<[IsIA16Target]>;
+    [(set GR16:$dst, (int_x86_ia16_read_sp))]>, Requires<[IsIA16Target, Has386]>;
+}
+
+// A returning far callback bridge consumes an SS-qualified five-word record
+// and returns its AX result. The pseudo preserves the caller's stack pair and
+// FLAGS; the far Watcall target owns its ordinary callee-saved registers.
+let isPseudo = 1, isCodeGenOnly = 1, hasSideEffects = 1,
+    mayLoad = 1, mayStore = 1, hasNoSchedulingInfo = 1,
+    Defs = [AX, BX, CX, DX, EFLAGS, DF, FPSW],
+    Uses = [AX, SI, ES, ESP, SS, CS] in {
+def IA16_CALL_ON_STACK : PseudoI<(outs), (ins), []>,
+    Requires<[IsIA16Target]>;
 }
 
 // A private-stack IA-16 interrupt keeps the ordinary X86_INTR calling
@@ -2837,6 +2903,50 @@ def : Pat<(mul (loadi32 addr:$src1), imm:$src2),
           (IMUL32rmi addr:$src1, imm:$src2)>;
 def : Pat<(mul (loadi64 addr:$src1), i64immSExt32:$src2),
           (IMUL64rmi32 addr:$src1, i64immSExt32:$src2)>;
+
+// IA-16 scalar/system intrinsics. The flag and control-register 32-bit forms
+// use explicit stack memory operands so the 16-bit allocator never needs a
+// general GR32 value for EAX.
+let isPseudo = 1, mayLoad = 1, mayStore = 1,
+    SchedRW = [WriteRMW] in {
+  let Defs = [ESP, EFLAGS], Uses = [ESP] in
+  def IA16_READ_FLAGS16 : PseudoI<(outs GR16:$dst), (ins),
+      [(set GR16:$dst, (int_x86_ia16_read_flags))]>,
+      Requires<[IsIA16Target]>;
+
+  let Defs = [ESP, EFLAGS, DF], Uses = [ESP] in
+  def IA16_WRITE_FLAGS16 : PseudoI<(outs), (ins GR16:$src),
+      [(int_x86_ia16_write_flags GR16:$src)]>,
+      Requires<[IsIA16Target]>;
+}
+
+// Keep wide system instructions opaque until MC emission. IA16's allocator
+// sees only the SS frame offset in SI and explicitly modeled clobbers.
+let isPseudo = 1, isCodeGenOnly = 1, hasSideEffects = 1, mayLoad = 1,
+    mayStore = 1, hasNoSchedulingInfo = 1 in {
+let Uses = [SI, SS, SP] in {
+let Defs = [EAX, EFLAGS] in
+def IA16_READ_EFLAGS32 : PseudoI<(outs), (ins), []>;
+let Defs = [EAX, EFLAGS, DF] in
+def IA16_WRITE_EFLAGS32 : PseudoI<(outs), (ins), []>;
+}
+let Uses = [SI, SS] in {
+let Defs = [EAX] in {
+def IA16_READ_CR4 : PseudoI<(outs), (ins), []>;
+def IA16_WRITE_CR4 : PseudoI<(outs), (ins), []>;
+}
+let Defs = [EAX, EBX, ECX, EDX, EFLAGS] in
+def IA16_CPUID : PseudoI<(outs), (ins), []>;
+let Defs = [EAX, EDX] in
+def IA16_RDTSC : PseudoI<(outs), (ins), []>;
+let Defs = [EAX, ECX, EDX] in {
+def IA16_RDMSR : PseudoI<(outs), (ins), []>;
+def IA16_WRMSR : PseudoI<(outs), (ins), []>;
+}
+}
+let Uses = [AX, DI, SI, SS, SP], Defs = [EAX, EBX, ECX, EDX, EFLAGS] in
+def IA16_CMPXCHG8B : PseudoI<(outs), (ins i16imm:$segmentkind), []>;
+}
 
 // Bit scan instruction patterns to match explicit zero-poison behavior.
 def : Pat<(cttz_zero_poison GR16:$src), (BSF16rr (i16 (IMPLICIT_DEF)), GR16:$src)>;

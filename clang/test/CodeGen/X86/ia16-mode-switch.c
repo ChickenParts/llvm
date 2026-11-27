@@ -14,16 +14,16 @@ unsigned long mode(void) { return __ia16_read_cr0(); }
 void enter(ia16_mode_segments_t s) { __ia16_enter_protected_mode(s); }
 void leave(ia16_mode_segments_t s) { __ia16_leave_protected_mode(s); }
 // IR-LABEL: define{{.*}} @tables(
-// IR: call void @llvm.x86.ia16.sgdt
-// IR: call void @llvm.x86.ia16.sidt
-// IR: call void @llvm.x86.ia16.lgdt
-// IR: call void @llvm.x86.ia16.lidt
+// IR: call{{.*}} void @llvm.x86.ia16.sgdt
+// IR: call{{.*}} void @llvm.x86.ia16.sidt
+// IR: call{{.*}} void @llvm.x86.ia16.lgdt
+// IR: call{{.*}} void @llvm.x86.ia16.lidt
 // IR-LABEL: define{{.*}} @mode(
-// IR: call void @llvm.x86.ia16.read.cr0
+// IR: call{{.*}} void @llvm.x86.ia16.read.cr0
 // IR-LABEL: define{{.*}} @enter(
-// IR: call void @llvm.x86.ia16.mode.switch
+// IR: call{{.*}} void @llvm.x86.ia16.mode.switch
 // IR-LABEL: define{{.*}} @leave(
-// IR: call void @llvm.x86.ia16.mode.switch
+// IR: call{{.*}} void @llvm.x86.ia16.mode.switch
 // CHECK-LABEL: tables:
 // CHECK: sgdtl
 // CHECK: sidtl

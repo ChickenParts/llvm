@@ -30,10 +30,12 @@
 #include "llvm/CodeGen/RegisterScavenging.h"
 #include "llvm/CodeGen/WinEHFuncInfo.h"
 #include "llvm/IR/DataLayout.h"
+#include "llvm/IR/Constants.h"
 #include "llvm/IR/EHPersonalities.h"
 #include "llvm/IR/Function.h"
 #include "llvm/IR/InlineAsm.h"
 #include "llvm/IR/Instructions.h"
+#include "llvm/IR/IntrinsicsX86.h"
 #include "llvm/IR/Module.h"
 #include "llvm/MC/MCAsmInfo.h"
 #include "llvm/MC/MCObjectFileInfo.h"
@@ -255,18 +257,21 @@ static void validateIA16InterruptService32(const MachineFunction &MF) {
   for (const BasicBlock &BB : Fn)
     for (const Instruction &I : BB)
       if (const auto *CB = dyn_cast<CallBase>(&I)) {
-        const bool IsServiceChain =
-            CB->hasFnAttr("ia16-interrupt-service32-chain");
-        const bool IsInlineAsm = isa<InlineAsm>(
-            CB->getCalledOperand()->stripPointerCasts());
-        if (IsInlineAsm != IsServiceChain)
+        if (isa<InlineAsm>(CB->getCalledOperand()->stripPointerCasts()))
           report_fatal_error(
-              "IA16 interrupt service helper permits only compiler-managed "
-              "saved-vector inline assembly");
+              "IA16 interrupt service helper does not permit inline assembly");
         if (CB->hasFnAttr(Attribute::ReturnsTwice))
           report_fatal_error(
               "IA16 interrupt service helper does not support returns-twice calls");
         const Function *Callee = CB->getCalledFunction();
+        if (Callee && Callee->getIntrinsicID() ==
+                          Intrinsic::x86_ia16_firmware_frame32) {
+          const auto *Chain = dyn_cast<ConstantInt>(CB->getArgOperand(2));
+          if (!Chain || !Chain->isOne())
+            report_fatal_error(
+                "IA16 interrupt service helper requires the saved-vector "
+                "firmware chain");
+        }
         if (Callee && (Callee->getName().starts_with("llvm.coro.") ||
                        Callee->getName() == "llvm.eh.sjlj.setjmp" ||
                        Callee->getName() == "llvm.eh.sjlj.longjmp" ||

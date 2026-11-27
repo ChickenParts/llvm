@@ -1,0 +1,553 @@
+//===- X86IA16FirmwareEmitter.h - IA16 firmware call emission ---*- C++ -*-===//
+//
+// Part of the LLVM Project, under the Apache License v2.0 with LLVM Exceptions.
+// See https://llvm.org/LICENSE.txt for license information.
+// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+//
+//===----------------------------------------------------------------------===//
+
+#ifndef LLVM_LIB_TARGET_X86_X86IA16FIRMWAREEMITTER_H
+#define LLVM_LIB_TARGET_X86_X86IA16FIRMWAREEMITTER_H
+
+#include "MCTargetDesc/X86BaseInfo.h"
+#include "MCTargetDesc/X86MCTargetDesc.h"
+#include "llvm/ADT/ArrayRef.h"
+#include "llvm/ADT/STLExtras.h"
+#include "llvm/ADT/STLFunctionalExtras.h"
+#include "llvm/ADT/SmallVector.h"
+#include "llvm/MC/MCContext.h"
+#include "llvm/MC/MCExpr.h"
+#include "llvm/MC/MCInstBuilder.h"
+#include "llvm/MC/MCStreamer.h"
+
+namespace llvm {
+
+// Emit firmware instructions after scheduling and register allocation. The
+// machine pseudo owns all transient register, segment, and stack state.
+class X86IA16FirmwareEmitter {
+  MCContext &Context;
+  MCStreamer &Streamer;
+  function_ref<void(const MCInst &)> Emit;
+
+  void op(unsigned Opcode) { Emit(MCInstBuilder(Opcode)); }
+
+  void reg(unsigned Opcode, MCRegister Reg) {
+    Emit(MCInstBuilder(Opcode).addReg(Reg));
+  }
+
+  void regs(unsigned Opcode, MCRegister Dst, MCRegister Src) {
+    Emit(MCInstBuilder(Opcode).addReg(Dst).addReg(Src));
+  }
+
+  void branch(unsigned Opcode, const MCSymbol *Target) {
+    Emit(MCInstBuilder(Opcode).addExpr(
+        MCSymbolRefExpr::create(Target, Context)));
+  }
+
+  void setWord(MCRegister Reg, unsigned Value) {
+    Emit(MCInstBuilder(X86::MOV16ri).addReg(Reg).addImm(Value));
+  }
+
+  void wordImm(unsigned Opcode, MCRegister Reg, int Value) {
+    Emit(MCInstBuilder(Opcode).addReg(Reg).addReg(Reg).addImm(Value));
+  }
+
+  static MCInstBuilder mem(MCInstBuilder Insn, MCRegister Base, int Offset,
+                           MCRegister Segment = X86::SS) {
+    return Insn.addReg(Base).addImm(1).addReg(0).addImm(Offset).addReg(Segment);
+  }
+
+  void load(unsigned Opcode, MCRegister Dst, MCRegister Base, int Offset,
+            MCRegister Segment = X86::SS) {
+    Emit(mem(MCInstBuilder(Opcode).addReg(Dst), Base, Offset, Segment));
+  }
+
+  void store(unsigned Opcode, MCRegister Base, int Offset, MCRegister Src,
+             MCRegister Segment = X86::SS) {
+    Emit(mem(MCInstBuilder(Opcode), Base, Offset, Segment).addReg(Src));
+  }
+
+  void pushMem(MCRegister Base, int Offset, MCRegister Segment = X86::SS) {
+    Emit(mem(MCInstBuilder(X86::PUSH16rmm), Base, Offset, Segment));
+  }
+
+  void popMem(MCRegister Base, int Offset) {
+    Emit(mem(MCInstBuilder(X86::POP16rmm), Base, Offset));
+  }
+
+  void copyFrameField(MCRegister Base, int SrcOffset, MCRegister Dst,
+                      int DstOffset, bool DWord) {
+    MCRegister Scratch = DWord ? X86::EAX : X86::AX;
+    load(DWord ? X86::MOV32rm : X86::MOV16rm, Scratch, Base, SrcOffset);
+    store(DWord ? X86::MOV32mr : X86::MOV16mr, Dst, DstOffset, Scratch);
+  }
+
+public:
+  X86IA16FirmwareEmitter(MCContext &Context, MCStreamer &Streamer,
+                         function_ref<void(const MCInst &)> Emit)
+      : Context(Context), Streamer(Streamer), Emit(Emit) {}
+
+  void emitSystemOperation(unsigned Opcode, unsigned SegmentKind) {
+    switch (Opcode) {
+    case X86::IA16_READ_EFLAGS32:
+      op(X86::PUSHF32);
+      reg(X86::POP32r, X86::EAX);
+      store(X86::MOV32mr, X86::SI, 0, X86::EAX);
+      return;
+    case X86::IA16_WRITE_EFLAGS32:
+      load(X86::MOV32rm, X86::EAX, X86::SI, 0);
+      reg(X86::PUSH32r, X86::EAX);
+      op(X86::POPF32);
+      return;
+    case X86::IA16_READ_CR4:
+      regs(X86::MOV32rc, X86::EAX, X86::CR4);
+      store(X86::MOV32mr, X86::SI, 0, X86::EAX);
+      return;
+    case X86::IA16_WRITE_CR4:
+      load(X86::MOV32rm, X86::EAX, X86::SI, 0);
+      regs(X86::MOV32cr, X86::CR4, X86::EAX);
+      return;
+    case X86::IA16_CPUID:
+      load(X86::MOV32rm, X86::EAX, X86::SI, 0);
+      load(X86::MOV32rm, X86::ECX, X86::SI, 4);
+      op(X86::CPUID);
+      store(X86::MOV32mr, X86::SI, 8, X86::EAX);
+      store(X86::MOV32mr, X86::SI, 12, X86::EBX);
+      store(X86::MOV32mr, X86::SI, 16, X86::ECX);
+      store(X86::MOV32mr, X86::SI, 20, X86::EDX);
+      return;
+    case X86::IA16_RDTSC:
+      op(X86::RDTSC);
+      store(X86::MOV32mr, X86::SI, 0, X86::EAX);
+      store(X86::MOV32mr, X86::SI, 4, X86::EDX);
+      return;
+    case X86::IA16_RDMSR:
+      load(X86::MOV32rm, X86::ECX, X86::SI, 0);
+      op(X86::RDMSR);
+      store(X86::MOV32mr, X86::SI, 4, X86::EAX);
+      store(X86::MOV32mr, X86::SI, 8, X86::EDX);
+      return;
+    case X86::IA16_WRMSR:
+      load(X86::MOV32rm, X86::ECX, X86::SI, 0);
+      load(X86::MOV32rm, X86::EAX, X86::SI, 4);
+      load(X86::MOV32rm, X86::EDX, X86::SI, 8);
+      op(X86::WRMSR);
+      return;
+    case X86::IA16_CMPXCHG8B: {
+      // AX holds the raw far segment, and DI holds the target offset.
+      // The compiler's expected/desired/result record remains in SS:SI.
+      static constexpr MCRegister Segments[] = {0, X86::ES, X86::SS, X86::CS};
+      MCRegister Segment = Segments[SegmentKind];
+      if (Segment == X86::ES) {
+        op(X86::PUSHES16);
+        regs(X86::MOV16sr, X86::ES, X86::AX);
+      }
+      load(X86::MOV32rm, X86::EAX, X86::SI, 0);
+      load(X86::MOV32rm, X86::EDX, X86::SI, 4);
+      load(X86::MOV32rm, X86::EBX, X86::SI, 8);
+      load(X86::MOV32rm, X86::ECX, X86::SI, 12);
+      Emit(mem(MCInstBuilder(X86::LCMPXCHG8B), X86::DI, 0, Segment));
+      store(X86::MOV32mr, X86::SI, 0, X86::EAX);
+      store(X86::MOV32mr, X86::SI, 4, X86::EDX);
+      Emit(mem(MCInstBuilder(X86::SETCCm), X86::SI, 16).addImm(X86::COND_E));
+      if (Segment == X86::ES)
+        op(X86::POPES16);
+      return;
+    }
+    default:
+      llvm_unreachable("unexpected IA16 system instruction");
+    }
+  }
+
+  void emitCompactInterrupt(unsigned Vector, bool Has386, bool ReturnsAX,
+                            bool ReturnsFlags) {
+    SmallVector<MCRegister, 7> Saved;
+    if (Has386) {
+      if (!ReturnsAX)
+        Saved.push_back(X86::EAX);
+      Saved.append({X86::EBX, X86::ECX});
+      if (!ReturnsFlags)
+        Saved.push_back(X86::EDX);
+      Saved.append({X86::EDI, X86::EBP, X86::ESI});
+      for (MCRegister Reg : Saved)
+        reg(X86::PUSH32r, Reg);
+    } else {
+      reg(X86::PUSH16r, X86::BP);
+    }
+    op(X86::PUSHDS16);
+    op(X86::PUSHES16);
+    if (Has386 && ReturnsAX)
+      reg(X86::PUSH32r, X86::EAX);
+    if (Has386 && ReturnsFlags)
+      reg(X86::PUSH32r, X86::EDX);
+    Emit(MCInstBuilder(X86::INT).addImm(Vector));
+
+    if (ReturnsFlags)
+      op(X86::PUSHF16);
+    if (Has386 && ReturnsAX) {
+      regs(X86::MOV16rr, X86::BP, X86::SP);
+      // Return the new low words while preserving the saved high halves.
+      if (ReturnsFlags) {
+        load(X86::MOV16rm, X86::DX, X86::BP, 0, 0);
+        store(X86::MOV16mr, X86::BP, 2, X86::DX, 0);
+        store(X86::MOV16mr, X86::BP, 6, X86::AX, 0);
+        load(X86::LEA16r, X86::SP, X86::BP, 2, 0);
+        reg(X86::POP32r, X86::EDX);
+      } else {
+        store(X86::MOV16mr, X86::BP, 0, X86::AX, 0);
+      }
+      reg(X86::POP32r, X86::EAX);
+    } else if (ReturnsFlags) {
+      reg(X86::POP16r, X86::DX);
+    }
+    op(X86::CLD);
+    op(X86::POPES16);
+    op(X86::POPDS16);
+    if (Has386)
+      for (MCRegister Reg : llvm::reverse(Saved))
+        reg(X86::POP32r, Reg);
+    else
+      reg(X86::POP16r, X86::BP);
+  }
+
+  void emitFrame32(unsigned Vector, bool IsChain) {
+    if (IsChain)
+      op(X86::PUSHF16);
+    for (MCRegister Reg : {X86::EAX, X86::EBX, X86::ECX, X86::EDX})
+      reg(X86::PUSH32r, Reg);
+    if (IsChain)
+      reg(X86::PUSH32r, X86::ESI);
+    reg(X86::PUSH32r, X86::EDI);
+    reg(X86::PUSH32r, X86::EBP);
+    if (!IsChain)
+      reg(X86::PUSH32r, X86::ESI);
+    op(X86::PUSHDS16);
+    op(X86::PUSHES16);
+
+    MCSymbol *Returned = nullptr;
+    if (IsChain) {
+      Returned = Context.createTempSymbol();
+      MCSymbol *Target = Context.createTempSymbol();
+      load(X86::MOV16rm, X86::AX, X86::SI, 26);
+      Emit(MCInstBuilder(X86::AND16ri)
+               .addReg(X86::AX)
+               .addReg(X86::AX)
+               .addImm(0xfcff));
+      reg(X86::PUSH16r, X86::AX);
+      op(X86::POPF16);
+      pushMem(X86::SI, 26);
+      op(X86::PUSHCS16);
+      branch(X86::CALLpcrel16, Target);
+      branch(X86::JMP_1, Returned);
+      Streamer.emitLabel(Target);
+      pushMem(X86::SI, 30);
+      pushMem(X86::SI, 28);
+      regs(X86::MOV16rr, X86::BP, X86::SI);
+    }
+
+    const unsigned Normal[] = {0, 4, 8, 12, 16, 18, 20, 22, 24, 26};
+    const unsigned Chain[] = {4, 16, 8, 12, 20, 22, 24, 2, 0, 26};
+    const unsigned *Offsets = IsChain ? Chain : Normal;
+    MCRegister Base = IsChain ? X86::BP : X86::SI;
+    load(X86::MOV32rm, X86::EAX, Base, Offsets[0]);
+    load(X86::MOV32rm, X86::EBX, Base, Offsets[1]);
+    load(X86::MOV32rm, X86::ECX, Base, Offsets[2]);
+    load(X86::MOV32rm, X86::EDX, Base, Offsets[3]);
+    load(X86::MOV16rm, X86::DI, Base, Offsets[5]);
+    if (!IsChain)
+      load(X86::MOV16rm, X86::BP, Base, Offsets[6]);
+    load(X86::MOV16sm, X86::DS, Base, Offsets[7]);
+    load(X86::MOV16sm, X86::ES, Base, Offsets[8]);
+    load(X86::MOV16rm, X86::SI, Base, Offsets[4]);
+    if (IsChain) {
+      load(X86::MOV16rm, X86::BP, Base, Offsets[6]);
+      op(X86::LRET16);
+      Streamer.emitLabel(Returned);
+    } else {
+      Emit(MCInstBuilder(X86::INT).addImm(Vector));
+    }
+
+    op(X86::PUSHF16);
+    op(X86::PUSHES16);
+    op(X86::PUSHDS16);
+    for (MCRegister Reg : {X86::BP, X86::DI, X86::SI})
+      reg(X86::PUSH16r, Reg);
+    for (MCRegister Reg : {X86::EDX, X86::ECX, X86::EBX, X86::EAX})
+      reg(X86::PUSH32r, Reg);
+    regs(X86::MOV16rr, X86::BP, X86::SP);
+    load(X86::MOV16rm, X86::SI, X86::BP, IsChain ? 40 : 32);
+    for (unsigned I = 0; I != 4; ++I)
+      copyFrameField(X86::BP, I * 4, X86::SI, Offsets[I], true);
+    for (unsigned I = 4; I != 10; ++I)
+      copyFrameField(X86::BP, 16 + (I - 4) * 2, X86::SI, Offsets[I], false);
+
+    load(X86::LEA16r, X86::SP, X86::BP, 28, 0);
+    op(X86::POPES16);
+    op(X86::POPDS16);
+    if (!IsChain)
+      reg(X86::POP32r, X86::ESI);
+    reg(X86::POP32r, X86::EBP);
+    reg(X86::POP32r, X86::EDI);
+    if (IsChain)
+      reg(X86::POP32r, X86::ESI);
+    for (MCRegister Reg : {X86::EDX, X86::ECX, X86::EBX, X86::EAX})
+      reg(X86::POP32r, Reg);
+    if (IsChain)
+      op(X86::POPF16);
+    op(X86::CLD);
+  }
+
+  void emitForeignStack(bool Has386, bool AXOnly) {
+    static constexpr MCPhysReg Saved16[] = {X86::AX, X86::BX, X86::CX, X86::DX,
+                                            X86::SI, X86::DI, X86::BP};
+    static constexpr MCPhysReg Saved32[] = {
+        X86::EAX, X86::EBX, X86::ECX, X86::EDX, X86::ESI, X86::EDI, X86::EBP};
+    ArrayRef<MCPhysReg> Saved = Has386 ? ArrayRef(Saved32) : ArrayRef(Saved16);
+    unsigned Push = Has386 ? X86::PUSH32r : X86::PUSH16r;
+    unsigned Pop = Has386 ? X86::POP32r : X86::POP16r;
+    MCSymbol *Returned = Context.createTempSymbol();
+    MCSymbol *FloorDone = Context.createTempSymbol();
+    MCSymbol *Copy = Context.createTempSymbol();
+    MCSymbol *CopyDone = Context.createTempSymbol();
+
+    op(X86::PUSHF16);
+    op(X86::CLI);
+    for (MCRegister Reg : Saved)
+      reg(Push, Reg);
+    op(X86::PUSHDS16);
+    op(X86::PUSHES16);
+    regs(X86::MOV16rr, X86::BX, X86::SP);
+    store(X86::MOV16mr, X86::SI, AXOnly ? 43 : 52, X86::BX);
+    Emit(mem(MCInstBuilder(X86::MOV16mi), X86::SI, AXOnly ? 46 : 55)
+             .addExpr(MCSymbolRefExpr::create(Returned, Context)));
+    regs(X86::MOV16rs, X86::AX, X86::CS);
+    store(X86::MOV16mr, X86::SI, AXOnly ? 48 : 57, X86::AX);
+
+    // Publish the safe stack floor before any nested entry can observe it.
+    load(X86::MOV16rm, X86::DI, X86::SI, 30);
+    load(X86::MOV16rm, X86::AX, X86::SI, 32);
+    regs(X86::MOV16rr, X86::CX, X86::DI);
+    Emit(MCInstBuilder(X86::OR16rr)
+             .addReg(X86::CX)
+             .addReg(X86::CX)
+             .addReg(X86::AX));
+    Emit(MCInstBuilder(X86::JCC_1)
+             .addExpr(MCSymbolRefExpr::create(FloorDone, Context))
+             .addImm(X86::COND_E));
+    regs(X86::MOV16sr, X86::ES, X86::AX);
+    regs(X86::MOV16rs, X86::AX, X86::SS);
+    store(X86::MOV16mr, X86::DI, 0, X86::AX, X86::ES);
+    store(X86::MOV16mr, X86::DI, 2, X86::BX, X86::ES);
+    Streamer.emitLabel(FloorDone);
+
+    load(X86::MOV16rm, X86::AX, X86::SI, 0);
+    regs(X86::MOV16sr, X86::ES, X86::AX);
+    load(X86::MOV16rm, X86::DI, X86::SI, 2);
+    load(X86::MOV16rm, X86::BX, X86::SI, 6);
+    load(X86::MOV16rm, X86::AX, X86::SI, 8);
+    regs(X86::MOV16sr, X86::DS, X86::AX);
+    load(X86::MOV16rm, X86::CX, X86::SI, 4);
+    branch(X86::JCXZ, CopyDone);
+    Streamer.emitLabel(Copy);
+    load(X86::MOV16rm, X86::AX, X86::BX, 0, 0);
+    store(X86::MOV16mr, X86::DI, 0, X86::AX, X86::ES);
+    wordImm(X86::ADD16ri8, X86::BX, 2);
+    wordImm(X86::ADD16ri8, X86::DI, 2);
+    branch(X86::LOOP, Copy);
+    Streamer.emitLabel(CopyDone);
+
+    load(X86::MOV16rm, X86::DI, X86::SI, 2);
+    wordImm(X86::SUB16ri8, X86::DI, 24);
+    for (int I = 0; I != 9; ++I) {
+      load(X86::MOV16rm, X86::AX, X86::SI, 10 + I * 2);
+      store(X86::MOV16mr, X86::DI, I * 2, X86::AX, X86::ES);
+    }
+    load(X86::LEA16r, X86::AX, X86::SI, 34, 0);
+    store(X86::MOV16mr, X86::DI, 18, X86::AX, X86::ES);
+    regs(X86::MOV16rs, X86::AX, X86::SS);
+    store(X86::MOV16mr, X86::DI, 20, X86::AX, X86::ES);
+    load(X86::MOV16rm, X86::AX, X86::SI, 28);
+    wordImm(X86::AND16ri, X86::AX, 0x0fd5);
+    wordImm(X86::OR16ri8, X86::AX, 2);
+    store(X86::MOV16mr, X86::DI, 22, X86::AX, X86::ES);
+    load(X86::MOV16rm, X86::DX, X86::SI, 0);
+    regs(X86::MOV16sr, X86::SS, X86::DX);
+    regs(X86::MOV16rr, X86::SP, X86::DI);
+    for (MCRegister Reg : Saved16)
+      reg(X86::POP16r, Reg);
+    op(X86::POPDS16);
+    op(X86::POPES16);
+    op(X86::IRET16);
+
+    Streamer.emitLabel(Returned);
+    regs(X86::MOV16rr, X86::BP, X86::SP);
+    load(X86::MOV16rm, X86::DI, X86::BP, Has386 ? 12 : 8);
+    load(X86::MOV16rm, X86::AX, X86::DI, 0);
+    regs(X86::MOV16sr, X86::DS, X86::AX);
+    load(X86::MOV16rm, X86::SI, X86::DI, 2);
+    wordImm(X86::SUB16ri8, X86::SI, AXOnly ? 2 : 20);
+    wordImm(X86::ADD16ri8, X86::DI, 10);
+    op(X86::PUSHSS16);
+    op(X86::POPES16);
+    if (!AXOnly)
+      setWord(X86::CX, 10);
+    op(X86::CLD);
+    if (AXOnly)
+      Emit(MCInstBuilder(X86::MOVSW).addReg(X86::DI).addReg(X86::SI).addReg(0));
+    else
+      op(X86::REP_MOVSW_16);
+    op(X86::POPES16);
+    op(X86::POPDS16);
+    for (MCRegister Reg : llvm::reverse(Saved))
+      reg(Pop, Reg);
+    op(X86::POPF16);
+    op(X86::CLD);
+  }
+
+  void emitRegisterFrame(unsigned Vector, unsigned Variant, unsigned ImageAS) {
+    bool FarCall = Variant & 1, ChainCall = Variant & 2;
+    bool PushWord = Variant & 4, DirectState = Variant & 8;
+    bool LocalTarget = Variant & 16;
+    bool DSImage = ImageAS == 0, FarImage = ImageAS == 3;
+    MCRegister ImageSegment = FarImage ? X86::ES : DSImage ? 0 : X86::SS;
+    if (ChainCall)
+      op(X86::PUSHF16);
+    for (MCRegister Reg :
+         {X86::AX, X86::BX, X86::CX, X86::DX, X86::DI, X86::BP})
+      reg(X86::PUSH16r, Reg);
+    op(X86::PUSHDS16);
+    op(X86::PUSHES16);
+    reg(X86::PUSH16r, X86::SI);
+    if (PushWord) {
+      if (DirectState)
+        reg(X86::PUSH16r, X86::AX);
+      else
+        pushMem(X86::SI, 20);
+    }
+    if (ChainCall) {
+      pushMem(X86::SI, 18);
+      reg(X86::POP16r, X86::AX);
+      wordImm(X86::AND16ri, X86::AX, 0xfcff);
+      reg(X86::PUSH16r, X86::AX);
+      op(X86::POPF16);
+      pushMem(X86::SI, 18);
+    }
+
+    MCSymbol *Returned = nullptr;
+    if (FarCall) {
+      Returned = Context.createTempSymbol();
+      MCSymbol *Target = Context.createTempSymbol();
+      op(X86::PUSHCS16);
+      branch(X86::CALLpcrel16, Target);
+      branch(X86::JMP_1, Returned);
+      Streamer.emitLabel(Target);
+      pushMem(LocalTarget ? X86::BX : X86::SI, LocalTarget ? 2 : 22);
+      pushMem(LocalTarget ? X86::BX : X86::SI, LocalTarget ? 0 : 20);
+    }
+    if (FarImage)
+      regs(X86::MOV16sr, X86::ES, X86::BX);
+    load(X86::MOV16rm, X86::AX, X86::SI, 0, ImageSegment);
+    load(X86::MOV16rm, X86::BX, X86::SI, 2, ImageSegment);
+    load(X86::MOV16rm, X86::CX, X86::SI, 4, ImageSegment);
+    load(X86::MOV16rm, X86::DX, X86::SI, 6, ImageSegment);
+    load(X86::MOV16rm, X86::DI, X86::SI, 10, ImageSegment);
+    load(X86::MOV16rm, X86::BP, X86::SI, 12, ImageSegment);
+    if (DSImage || FarImage) {
+      // Leave the segment addressing the image usable through the last load.
+      load(X86::MOV16sm, DSImage ? X86::ES : X86::DS, X86::SI,
+           DSImage ? 16 : 14, ImageSegment);
+      pushMem(X86::SI, 8, ImageSegment);
+      load(X86::MOV16sm, DSImage ? X86::DS : X86::ES, X86::SI,
+           DSImage ? 14 : 16, ImageSegment);
+      reg(X86::POP16r, X86::SI);
+    } else {
+      load(X86::MOV16sm, X86::DS, X86::SI, 14);
+      load(X86::MOV16sm, X86::ES, X86::SI, 16);
+      load(X86::MOV16rm, X86::SI, X86::SI, 8);
+    }
+    if (FarCall) {
+      op(X86::LRET16);
+      Streamer.emitLabel(Returned);
+    } else {
+      Emit(MCInstBuilder(X86::INT).addImm(Vector));
+    }
+
+    op(X86::PUSHF16);
+    op(X86::PUSHES16);
+    op(X86::PUSHDS16);
+    for (MCRegister Reg :
+         {X86::BP, X86::DI, X86::SI, X86::DX, X86::CX, X86::BX, X86::AX})
+      reg(X86::PUSH16r, Reg);
+    unsigned SavedSIOffset = PushWord ? 22 : 20;
+    regs(X86::MOV16rr, X86::BP, X86::SP);
+    load(X86::MOV16rm, X86::SI, X86::BP, SavedSIOffset);
+    op(X86::CLD);
+    regs(X86::MOV16rr, X86::DI, X86::SI);
+    regs(X86::MOV16rr, X86::SI, X86::BP);
+    op(X86::PUSHSS16);
+    op(X86::POPDS16);
+    if (DSImage || FarImage)
+      pushMem(X86::BP, SavedSIOffset + (DSImage ? 4 : 14));
+    else
+      op(X86::PUSHSS16);
+    op(X86::POPES16);
+    setWord(X86::CX, 10);
+    op(X86::REP_MOVSW_16);
+    if (DirectState)
+      load(X86::LEA16r, X86::SP, X86::BP, SavedSIOffset, 0);
+    else
+      wordImm(X86::ADD16ri8, X86::SP, SavedSIOffset);
+    reg(X86::POP16r, X86::SI);
+    op(X86::POPES16);
+    op(X86::POPDS16);
+    for (MCRegister Reg :
+         {X86::BP, X86::DI, X86::DX, X86::CX, X86::BX, X86::AX})
+      reg(X86::POP16r, Reg);
+    if (ChainCall) {
+      op(X86::POPF16);
+      op(X86::CLD);
+    }
+  }
+
+  void emitScalarInterrupt(unsigned Vector, bool PushWord) {
+    reg(X86::PUSH16r, X86::BP);
+    reg(X86::PUSH16r, X86::SI);
+    op(X86::PUSHDS16);
+    op(X86::PUSHES16);
+    if (PushWord)
+      pushMem(X86::SI, 10);
+    load(X86::MOV16rm, X86::BP, X86::SI, 0);
+    load(X86::MOV16sm, X86::DS, X86::SI, 4);
+    load(X86::MOV16sm, X86::ES, X86::SI, 6);
+    load(X86::MOV16rm, X86::BX, X86::SI, 8);
+    load(X86::MOV16rm, X86::SI, X86::SI, 2);
+    Emit(MCInstBuilder(X86::INT).addImm(Vector));
+
+    // Record segment and frame-pointer outputs without exposing their
+    // temporary values to register allocation. Other outputs remain in GPRs.
+    reg(X86::PUSH16r, X86::AX);
+    op(X86::PUSHF16);
+    op(X86::PUSHES16);
+    op(X86::PUSHDS16);
+    reg(X86::PUSH16r, X86::BP);
+    reg(X86::PUSH16r, X86::SI);
+    regs(X86::MOV16rr, X86::BP, X86::SP);
+    load(X86::MOV16rm, X86::SI, X86::BP, PushWord ? 18 : 16);
+    reg(X86::POP16r, X86::AX);
+    for (int Offset : {0, 4, 6, 8})
+      popMem(X86::SI, Offset);
+    regs(X86::MOV16rr, X86::SI, X86::AX);
+    reg(X86::POP16r, X86::AX);
+    if (PushWord)
+      reg(X86::POP16r, X86::BP);
+    op(X86::POPES16);
+    op(X86::POPDS16);
+    reg(X86::POP16r, X86::BP);
+    reg(X86::POP16r, X86::BP);
+    op(X86::CLD);
+  }
+};
+
+} // namespace llvm
+
+#endif

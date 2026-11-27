@@ -1,7 +1,7 @@
 // REQUIRES: x86-registered-target
 // RUN: %clang -target ia16-none-elf -march=8086 -std=gnu23 -Werror -O0 -S %s -o - | FileCheck %s --check-prefixes=CHECK,STACKO0
 // RUN: %clang -target ia16-none-elf -march=8086 -std=gnu23 -Werror -O2 -S %s -o - | FileCheck %s --check-prefixes=CHECK,STACKO2
-// RUN: %clang -target ia16-none-elf -march=8086 -std=gnu23 -Werror -O2 -S -emit-llvm %s -o - | FileCheck %s --check-prefix=IR
+// RUN: %clang -target ia16-none-elf -march=8086 -std=gnu23 -Werror -O2 -S -emit-llvm %s -o - | FileCheck %s --check-prefix=IR --implicit-check-not=' asm ' --implicit-check-not='"ia16-interrupt-service32-chain"'
 // RUN: %clang -target ia16-none-elf -march=8086 -std=gnu23 -Werror -O2 -mllvm -verify-machineinstrs -S %s -o /dev/null
 #include <ia16intrin.h>
 
@@ -73,27 +73,28 @@ static void e820_service(ia16_saved_registers_ptr_t saved,
 // Entry lowering captures the full four register values before helper body
 // code. Only AX/BX need private snapshots while the bridge is built; CX/DX
 // remain untouched until their original values are stored into the state.
-// State and frame accesses explicitly use SS even though DS can differ.
+// State and frame accesses use SS even though DS can differ. BP-based
+// operands may omit the redundant SS override because SS is their default.
 // CHECK-LABEL: e820_service:
 // CHECK-NOT: movl
 // The two removed four-byte snapshots reduce the service frame by 8 at both
 // optimization levels.
 // STACKO0: subw $84, %sp
 // STACKO2: subw $80, %sp
-// CHECK: movl %eax, %ss:
-// CHECK-NEXT: movl %ebx, %ss:
-// CHECK-NEXT: movl %esi, %ss:
-// CHECK-NEXT: movl %edi, %ss:
-// CHECK-NEXT: movl %ebp, %ss:
-// CHECK: movw %ss:4(%bp), %di
-// CHECK: movw %ss:6(%bp), %si
-// CHECK: movw %ss:8(%bp), %bx
+// CHECK: movl %eax, {{(%ss:)?}}{{.*}}(%bp)
+// CHECK-NEXT: movl %ebx, {{(%ss:)?}}{{.*}}(%bp)
+// CHECK-NEXT: movl %esi, {{(%ss:)?}}{{.*}}(%bp)
+// CHECK-NEXT: movl %edi, {{(%ss:)?}}{{.*}}(%bp)
+// CHECK-NEXT: movl %ebp, {{(%ss:)?}}{{.*}}(%bp)
+// CHECK: movw {{(%ss:)?}}4(%bp), %di
+// CHECK: movw {{(%ss:)?}}6(%bp), %si
+// CHECK: movw {{(%ss:)?}}8(%bp), %bx
 // The dword store order still matches the original state construction order.
-// CHECK: movl %ss:{{.*}}(%bp), %eax
+// CHECK: movl {{(%ss:)?}}{{.*}}(%bp), %eax
 // CHECK-NEXT: movl %eax, %ss:4(%bx)
 // CHECK-NEXT: movw %ss:4(%di), %ax
 // CHECK-NEXT: movw %ax, %ss:4(%bx)
-// CHECK-NEXT: movl %ss:{{.*}}(%bp), %eax
+// CHECK-NEXT: movl {{(%ss:)?}}{{.*}}(%bp), %eax
 // CHECK-NEXT: movl %eax, %ss:16(%bx)
 // CHECK-NEXT: movw %ss:10(%di), %ax
 // CHECK-NEXT: movw %ax, %ss:16(%bx)
@@ -113,9 +114,9 @@ static void e820_service(ia16_saved_registers_ptr_t saved,
 // CHECK-NEXT: movl %ss:{{.*}}(%bx), %ecx
 // CHECK-NEXT: movl %ss:{{.*}}(%bx), %edx
 // CHECK-NEXT: movl %ss:{{.*}}(%bx), %ebx
-// CHECK-NEXT: movl %ss:{{.*}}(%bp), %esi
-// CHECK-NEXT: movl %ss:{{.*}}(%bp), %edi
-// CHECK-NEXT: movl %ss:{{.*}}(%bp), %ebp
+// CHECK-NEXT: movl {{(%ss:)?}}{{.*}}(%bp), %esi
+// CHECK-NEXT: movl {{(%ss:)?}}{{.*}}(%bp), %edi
+// CHECK-NEXT: movl {{(%ss:)?}}{{.*}}(%bp), %ebp
 // CHECK-NEXT: popw %bp
 // CHECK-NEXT: retw
 
@@ -123,4 +124,5 @@ static void e820_service(ia16_saved_registers_ptr_t saved,
 // the entry pseudo reads them even if the C body does not use them all.
 // IR-LABEL: define internal x86_ia16_intr_service32cc void @e820_service
 // IR-SAME: ptr addrspace(2)
+// IR: call{{.*}} void @llvm.x86.ia16.firmware.frame32{{.*}}i8 1)
 // IR: attributes #[[SERVICE_ATTR:[0-9]+]] = { noipa noinline

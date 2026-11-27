@@ -1,6 +1,6 @@
 // REQUIRES: x86-registered-target
-// RUN: %clang -target ia16-none-elf -march=8086 -mmemory-model=small -std=gnu23 -O0 -mllvm -verify-machineinstrs -S -emit-llvm %s -o - | FileCheck %s --check-prefix=IR
-// RUN: %clang -target ia16-none-elf -march=8086 -mmemory-model=small -std=gnu23 -O2 -mllvm -verify-machineinstrs -S %s -o - | FileCheck %s --check-prefix=ASM
+// RUN: %clang -target ia16-none-elf -march=8086 -mmemory-model=small -std=gnu23 -O0 -mllvm -verify-machineinstrs -S -emit-llvm %s -o - | FileCheck %s --check-prefix=IR --implicit-check-not=' asm '
+// RUN: %clang -target ia16-none-elf -march=8086 -mmemory-model=small -std=gnu23 -O2 -mllvm -verify-machineinstrs -S %s -o - | FileCheck %s --check-prefix=ASM --implicit-check-not=#APP
 // RUN: %clang -target ia16-none-elf -march=8086 -mmemory-model=tiny -std=gnu23 -O2 -c %s -o /dev/null
 // RUN: %clang -target ia16-none-elf -march=8086 -mmemory-model=small -std=gnu23 -O2 -c %s -o /dev/null
 // RUN: %clang -target ia16-none-elf -march=8086 -mmemory-model=medium -std=gnu23 -O2 -c %s -o /dev/null
@@ -28,11 +28,7 @@ void legacy_16bit_call(ia16_regs_t *regs) { __ia16_intcall(0x15, regs); }
 
 // IR-LABEL: define{{.*}} void @e820_call(
 // IR: alloca [14 x i16], align 2, addrspace(2)
-// IR: call{{.*}}void asm sideeffect
-// IR-SAME: pushl %eax
-// IR-SAME: int $$21
-// IR-SAME: movl %ss:0(%bp), %eax
-// IR-SAME: movl %eax, %ss:0(%si)
+// IR: call{{.*}} void @llvm.x86.ia16.firmware.frame32(i16 {{.*}}, i8 21, i8 0)
 
 // ASM-LABEL: e820_call:
 // ASM: pushl %eax

@@ -1,9 +1,9 @@
 // REQUIRES: x86-registered-target
-// RUN: %clang -target ia16-none-elf -march=8086 -std=gnu23 -O2 -S -emit-llvm %s -o - | FileCheck %s --check-prefix=IR
+// RUN: %clang -target ia16-none-elf -march=8086 -std=gnu23 -O2 -S -emit-llvm %s -o - | FileCheck %s --check-prefix=IR --implicit-check-not=' asm '
 // RUN: %clang -target ia16-none-elf -march=8086 -std=gnu23 -O0 -c %s -o %t.o
 // RUN: %clang -target ia16-none-elf -march=8086 -std=gnu23 -O2 -c %s -o %t.opt.o
-// RUN: %clang -target ia16-none-elf -march=8086 -std=gnu23 -O2 -S %s -o - | FileCheck %s --check-prefix=ASM
-// RUN: %clang -target ia16-none-elf -march=8086 -std=gnu23 -O2 -S %s -o - | FileCheck %s --check-prefix=ASM386
+// RUN: %clang -target ia16-none-elf -march=8086 -std=gnu23 -O2 -S %s -o - | FileCheck %s --check-prefix=ASM --implicit-check-not=#APP
+// RUN: %clang -target ia16-none-elf -march=8086 -std=gnu23 -O2 -S %s -o - | FileCheck %s --check-prefix=ASM386 --implicit-check-not=#APP
 // RUN: %clang -target ia16-none-omf -march=8086 -std=gnu23 -Oz -c %s -o %t.omf
 // RUN: %clang -target ia16-none-elf -march=8086 -mmemory-model=large -std=gnu23 -O2 -c %s -o %t.large.o
 // RUN: %clang -target ia16-none-elf -march=8086 -mmemory-model=large -std=gnu23 -O0 -c %s -o %t.large.o0.o
@@ -27,24 +27,16 @@ void bios_axbx_i386(unsigned short ax, unsigned short bx) {
 
 // IR-LABEL: define{{.*}} void @bios_copy(
 // IR: alloca [5 x i16], align 2, addrspace(2)
-// IR: call{{.*}}{ i16, i16, i16, i16, i16, i16 } asm sideeffect
-// IR-SAME: int $$21
-// IR-SAME: "={ax},={bx},={cx},={dx},={di},={si},5,0,2,3,4,~{memory},~{dirflag},~{fpsr},~{flags}"
+// IR: call{{.*}} { i16, i16, i16, i16, i16, i16 } @llvm.x86.ia16.firmware.scalar.int(i16{{.*}}, i8 21, i8 0)
 // IR-LABEL: define{{.*}} void @driver_call(i32
 // IR: alloca [12 x i16], align 2, addrspace(2)
-// IR: call{{.*}} void asm sideeffect
-// IR-SAME: callw 1f
-// IR-SAME: lretw
+// IR: call{{.*}} void @llvm.x86.ia16.firmware.register.frame(i16{{.*}}, i8 0, i8 1, i8 2)
 // IR-LABEL: define{{.*}} void @bios_axbx(i16
 // IR-NOT: alloca
-// IR: call{{.*}}{ i16, i16 } asm sideeffect
-// IR-SAME: "={ax},={bx},0,1,~{cx},~{dx},~{si},~{di},~{memory},~{dirflag},~{fpsr},~{flags}"
+// IR: call{{.*}} void @llvm.x86.ia16.firmware.int.axbx(i8 16, i16{{.*}}, i16{{.*}})
 
 // ASM-LABEL: bios_copy:
-// ASM: #APP
-// ASM-NEXT: pushw %bp
-// ASM-NEXT: pushw %si
-// ASM-NEXT: pushw %ds
+// ASM: pushw %ds
 // ASM-NEXT: pushw %es
 // ASM-NEXT: movw %ss:(%si), %bp
 // ASM-NEXT: movw %ss:4(%si), %ds
@@ -63,7 +55,7 @@ void bios_axbx_i386(unsigned short ax, unsigned short bx) {
 // ASM-NEXT: popw %es
 // ASM-NEXT: popw %ds
 // ASM: cld
-// ASM-NOT: rep movsw
+// ASM-NOT: rep{{[; ]}}movsw
 // ASM-LABEL: driver_call:
 // ASM: pushw %cs
 // ASM-NEXT: callw
@@ -77,9 +69,7 @@ void bios_axbx_i386(unsigned short ax, unsigned short bx) {
 // ASM-NOT: pushw %cx
 // ASM-NOT: pushw %dx
 // ASM-NOT: pushl
-// ASM: #APP
-// ASM-NEXT: pushw %bp
-// ASM-NEXT: pushw %ds
+// ASM: pushw %ds
 // ASM-NEXT: pushw %es
 // ASM-NEXT: int $16
 // ASM-NEXT: cld
@@ -88,7 +78,7 @@ void bios_axbx_i386(unsigned short ax, unsigned short bx) {
 // ASM-NEXT: popw %bp
 // ASM-NOT: pushl
 // ASM-NOT: popl
-// ASM-NOT: rep movsw
+// ASM-NOT: rep{{[; ]}}movsw
 // ASM-LABEL: bios_axbx_i386:
 // ASM386-LABEL: bios_axbx_i386:
 // ASM386: pushl %eax

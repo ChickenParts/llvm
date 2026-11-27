@@ -15,6 +15,7 @@
 #include "clang/AST/Decl.h"
 #include "clang/AST/Expr.h"
 #include "clang/AST/Type.h"
+#include "clang/Basic/DiagnosticFrontend.h"
 #include "clang/Basic/DiagnosticSema.h"
 #include "clang/Basic/TargetBuiltins.h"
 #include "clang/Basic/TargetInfo.h"
@@ -767,6 +768,9 @@ bool SemaX86::CheckBuiltinFunctionCall(const TargetInfo &TI, unsigned BuiltinID,
       BuiltinID == X86::BI__builtin_ia16_mode_switch;
   if (IA16ModeBuiltin && TI.getTriple().getArch() != llvm::Triple::ia16)
     return Diag(TheCall->getBeginLoc(), diag::err_builtin_target_unsupported);
+  if (IA16ModeBuiltin && TI.getTargetOpts().IA16MemoryModel != "tiny" &&
+      TI.getTargetOpts().IA16MemoryModel != "small")
+    return Diag(TheCall->getBeginLoc(), diag::err_ia16_mode_model);
   if (BuiltinID == X86::BI__builtin_ia16_mode_switch &&
       SemaRef.BuiltinConstantArgRange(TheCall, 4, 0, 1))
     return true;
@@ -774,6 +778,7 @@ bool SemaX86::CheckBuiltinFunctionCall(const TargetInfo &TI, unsigned BuiltinID,
        BuiltinID == X86::BI__builtin_ia16_intcall_push ||
        BuiltinID == X86::BI__builtin_ia16_intcall_on_stack ||
        BuiltinID == X86::BI__builtin_ia16_intcall_on_stack_ax ||
+       BuiltinID == X86::BI__builtin_ia16_call_on_stack ||
        BuiltinID == X86::BI__builtin_ia16_intcall_axbx ||
        BuiltinID == X86::BI__builtin_ia16_intcall_ax ||
        BuiltinID == X86::BI__builtin_ia16_intcall_ax_flags ||
@@ -784,7 +789,18 @@ bool SemaX86::CheckBuiltinFunctionCall(const TargetInfo &TI, unsigned BuiltinID,
        BuiltinID == X86::BI__builtin_ia16_iret_tailchain ||
        BuiltinID == X86::BI__builtin_ia16_interrupted_stack ||
        BuiltinID == X86::BI__builtin_ia16_interrupt_registers ||
-       BuiltinID == X86::BI__builtin_ia16_context_transfer) &&
+       BuiltinID == X86::BI__builtin_ia16_context_transfer ||
+       BuiltinID == X86::BI__builtin_ia16_read_flags ||
+       BuiltinID == X86::BI__builtin_ia16_write_flags ||
+       BuiltinID == X86::BI__builtin_ia16_read_eflags ||
+       BuiltinID == X86::BI__builtin_ia16_write_eflags ||
+       BuiltinID == X86::BI__builtin_ia16_cpuid ||
+       BuiltinID == X86::BI__builtin_ia16_rdtsc ||
+       BuiltinID == X86::BI__builtin_ia16_rdmsr ||
+       BuiltinID == X86::BI__builtin_ia16_wrmsr ||
+       BuiltinID == X86::BI__builtin_ia16_read_cr4 ||
+       BuiltinID == X86::BI__builtin_ia16_write_cr4 ||
+       BuiltinID == X86::BI__builtin_ia16_cmpxchg8b) &&
       TI.getTriple().getArch() != llvm::Triple::ia16)
     return Diag(TheCall->getBeginLoc(), diag::err_builtin_target_unsupported);
 
@@ -842,6 +858,61 @@ bool SemaX86::CheckBuiltinFunctionCall(const TargetInfo &TI, unsigned BuiltinID,
       return Diag(TheCall->getBeginLoc(), IA16ModeBuiltin
                                               ? diag::err_ia16_mode_cpu
                                               : diag::err_ia16_intcall32_cpu);
+  }
+
+  const bool Scalar386 = BuiltinID == X86::BI__builtin_ia16_read_eflags ||
+                         BuiltinID == X86::BI__builtin_ia16_write_eflags;
+  const bool Scalar486 = BuiltinID == X86::BI__builtin_ia16_cpuid;
+  const bool ScalarPentium = BuiltinID == X86::BI__builtin_ia16_rdtsc ||
+                             BuiltinID == X86::BI__builtin_ia16_rdmsr ||
+                             BuiltinID == X86::BI__builtin_ia16_wrmsr ||
+                             BuiltinID == X86::BI__builtin_ia16_read_cr4 ||
+                             BuiltinID == X86::BI__builtin_ia16_write_cr4 ||
+                             BuiltinID == X86::BI__builtin_ia16_cmpxchg8b;
+  if (Scalar386 || Scalar486 || ScalarPentium) {
+    std::string CPU = TI.getTargetOpts().CPU;
+    auto CPUKind = [&] {
+      return llvm::X86::parseArchX86(
+          llvm::X86::canonicalizeIA16CPUName(CPU));
+    };
+    bool GPR32 = CPUKind() >= llvm::X86::CK_i386;
+    bool CX8 = CPUKind() >= llvm::X86::CK_i586;
+    auto ApplyFeature = [&](StringRef Feature) {
+      if (Feature == "+isa-386")
+        GPR32 = true;
+      else if (Feature == "-isa-386")
+        GPR32 = false;
+      else if (Feature == "+cx8")
+        CX8 = true;
+      else if (Feature == "-cx8")
+        CX8 = false;
+    };
+    for (const std::string &Feature : TI.getTargetOpts().Features)
+      ApplyFeature(Feature);
+    if (const FunctionDecl *FD = SemaRef.getCurFunctionDecl()) {
+      if (const auto *TA = FD->getAttr<TargetAttr>()) {
+        ParsedTargetAttr Parsed = TI.parseTargetAttr(TA->getFeaturesStr());
+        if (!Parsed.CPU.empty() && TI.isValidCPUName(Parsed.CPU)) {
+          CPU = Parsed.CPU;
+          GPR32 = CPUKind() >= llvm::X86::CK_i386;
+          CX8 = CPUKind() >= llvm::X86::CK_i586;
+        }
+        for (StringRef Feature : Parsed.Features)
+          ApplyFeature(Feature);
+      }
+    }
+    StringRef Required;
+    if (!GPR32)
+      Required = "80386 or later";
+    else if (Scalar486 && CPUKind() < llvm::X86::CK_i486)
+      Required = "80486 or later";
+    else if (ScalarPentium && CPUKind() < llvm::X86::CK_i586)
+      Required = "Pentium or later";
+    else if (BuiltinID == X86::BI__builtin_ia16_cmpxchg8b && !CX8)
+      Required = "cx8";
+    if (!Required.empty())
+      return Diag(TheCall->getBeginLoc(), diag::err_builtin_needs_feature)
+             << "IA16 builtin" << Required;
   }
 
   if (BuiltinID == X86::BI__builtin_ia16_iret_tailchain) {

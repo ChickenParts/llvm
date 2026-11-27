@@ -6968,6 +6968,31 @@ bool X86InstrInfo::expandPostRAPseudo(MachineInstr &MI) const {
     return true;
   }
 
+  case X86::IA16_READ_FLAGS16: {
+    MachineBasicBlock &MBB = *MIB->getParent();
+    MachineInstr *NewMI = BuildMI(MBB, MI, MIB->getDebugLoc(),
+                                  get(X86::PUSHF16))
+                              .addReg(X86::EFLAGS, RegState::ImplicitDefine)
+                              .getInstr();
+    assert(NewMI->getOperand(2).getReg() == X86::EFLAGS &&
+           "Unexpected register in operand! Should be EFLAGS.");
+    NewMI->getOperand(2).setIsUndef();
+    assert(NewMI->getOperand(3).getReg() == X86::DF &&
+           "Unexpected register in operand! Should be DF.");
+    NewMI->getOperand(3).setIsUndef();
+    MIB->setDesc(get(X86::POP16r));
+    return true;
+  }
+
+  case X86::IA16_WRITE_FLAGS16: {
+    MachineBasicBlock &MBB = *MIB->getParent();
+    BuildMI(MBB, MI, MIB->getDebugLoc(), get(X86::PUSH16r))
+        .addReg(MI.getOperand(0).getReg());
+    BuildMI(MBB, MI, MIB->getDebugLoc(), get(X86::POPF16));
+    MI.eraseFromParent();
+    return true;
+  }
+
   case X86::WRFLAGS32:
   case X86::WRFLAGS64: {
     unsigned Is64Bit = MI.getOpcode() == X86::WRFLAGS64;

@@ -2,14 +2,14 @@
 // RUN: split-file %s %t
 // RUN: %clang -target ia16-none-elf -march=pentium \
 // RUN:   -Werror=incompatible-pointer-types -O0 -S -emit-llvm \
-// RUN:   %t/compat.c -o - | FileCheck %s --check-prefix=IR
+// RUN:   %t/compat.c -o - | FileCheck %s --check-prefix=IR --implicit-check-not="asm sideeffect"
 // RUN: %clang -target ia16-none-elf -march=pentium \
 // RUN:   -Werror=incompatible-pointer-types -O2 -S \
-// RUN:   %t/compat.c -o - | FileCheck %s --check-prefix=ASM
+// RUN:   -mllvm -verify-machineinstrs %t/compat.c -o - | FileCheck %s --check-prefix=ASM --implicit-check-not="#APP"
 // RUN: %clang -target ia16-none-elf -march=pentium \
 // RUN:   -Werror=incompatible-pointer-types -O2 -c \
-// RUN:   %t/compat.c -o %t.o
-// RUN: llvm-objdump -d %t.o | FileCheck %s --check-prefix=OBJECT
+// RUN:   -mllvm -verify-machineinstrs %t/compat.c -o %t.o
+// RUN: llvm-objdump --triple=ia16-none-elf -d %t.o | FileCheck %s --check-prefix=OBJECT
 // RUN: %clang -target ia16-none-elf -march=pentium -x c++ -std=c++17 \
 // RUN:   -Werror -fsyntax-only %t/compat.c
 // RUN: not %clang -target ia16-none-elf -march=pentium \
@@ -17,15 +17,26 @@
 // RUN:   %t/int-array.c 2>&1 | FileCheck %s --check-prefix=BAD-ARRAY
 
 // IR-LABEL: define{{.*}} void @compat_cpuid(ptr{{.*}}, i32
+// IR: store i32 0, ptr{{.*}}, align 2
+// IR: call{{.*}} @llvm.x86.ia16.cpuid(
 // IR-LABEL: define{{.*}} void @compat_cpuidex(ptr{{.*}}, i32{{.*}}, i32
+// IR: call{{.*}} @llvm.x86.ia16.cpuid(
 // IR-LABEL: define{{.*}} i64 @compat_read_msr(i32
+// IR: call{{.*}} @llvm.x86.ia16.rdmsr(
 // IR-LABEL: define{{.*}} void @compat_write_msr(i32
+// IR: call{{.*}} @llvm.x86.ia16.wrmsr(
 // IR-LABEL: define{{.*}} i32 @compat_read_cr4(
+// IR: call{{.*}} @llvm.x86.ia16.read.cr4(ptr addrspace(2)
 // IR-LABEL: define{{.*}} void @compat_write_cr4(i32
+// IR: call{{.*}} @llvm.x86.ia16.write.cr4(ptr addrspace(2)
 // IR-LABEL: define{{.*}} i64 @legacy_read_msr(i32
+// IR: call{{.*}} @llvm.x86.ia16.rdmsr(
 // IR-LABEL: define{{.*}} void @legacy_write_msr(i32
+// IR: call{{.*}} @llvm.x86.ia16.wrmsr(
 // IR-LABEL: define{{.*}} i32 @legacy_read_cr4(
+// IR: call{{.*}} @llvm.x86.ia16.read.cr4(ptr addrspace(2)
 // IR-LABEL: define{{.*}} void @legacy_write_cr4(i32
+// IR: call{{.*}} @llvm.x86.ia16.write.cr4(ptr addrspace(2)
 
 // ASM-LABEL: compat_cpuid:
 // ASM: cpuid

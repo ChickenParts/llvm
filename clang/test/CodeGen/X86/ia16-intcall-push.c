@@ -1,10 +1,10 @@
 // REQUIRES: x86-registered-target
-// RUN: %clang -I %S/../../../lib/Headers -target ia16-pc-msdos -march=8086 -mmemory-model=small -std=gnu23 -Oz -fomit-frame-pointer -ffreestanding -fno-builtin -fno-stack-protector -fno-split-stack -fwatcom-compat -S -emit-llvm %s -o - | FileCheck %s --check-prefix=IR
-// RUN: %clang -I %S/../../../lib/Headers -target ia16-pc-msdos -march=8086 -mmemory-model=small -std=gnu23 -Oz -fomit-frame-pointer -ffreestanding -fno-builtin -fno-stack-protector -fno-split-stack -fwatcom-compat -S %s -o - | FileCheck %s --check-prefix=ASM
-// RUN: %clang -I %S/../../../lib/Headers -target ia16-pc-msdos -march=8086 -mmemory-model=small -std=gnu23 -Oz -fomit-frame-pointer -ffreestanding -fno-builtin -fno-stack-protector -fno-split-stack -fwatcom-compat -S -emit-llvm %s -o - | FileCheck %s --check-prefix=DIRECT-IR
-// RUN: %clang -I %S/../../../lib/Headers -target ia16-pc-msdos -march=8086 -mmemory-model=small -std=gnu23 -Oz -fomit-frame-pointer -ffreestanding -fno-builtin -fno-stack-protector -fno-split-stack -fwatcom-compat -S %s -o - | FileCheck %s --check-prefix=DIRECT-ASM
-// RUN: %clang -I %S/../../../lib/Headers -target ia16-pc-msdos -march=8086 -mmemory-model=small -std=gnu23 -O2 -fomit-frame-pointer -ffreestanding -fno-builtin -fno-stack-protector -fno-split-stack -fwatcom-compat -S -emit-llvm %s -o - | FileCheck %s --check-prefix=O2-IR
-// RUN: %clang -I %S/../../../lib/Headers -target ia16-pc-msdos -march=i386 -mmemory-model=small -std=gnu23 -Oz -fomit-frame-pointer -ffreestanding -fno-builtin -fno-stack-protector -fno-split-stack -fwatcom-compat -S %s -o - | FileCheck %s --check-prefix=I386
+// RUN: %clang -I %S/../../../lib/Headers -target ia16-pc-msdos -march=8086 -mmemory-model=small -std=gnu23 -Oz -fomit-frame-pointer -ffreestanding -fno-builtin -fno-stack-protector -fno-split-stack -fwatcom-compat -S -emit-llvm %s -o - | FileCheck %s --check-prefix=IR --implicit-check-not=' asm '
+// RUN: %clang -I %S/../../../lib/Headers -target ia16-pc-msdos -march=8086 -mmemory-model=small -std=gnu23 -Oz -fomit-frame-pointer -ffreestanding -fno-builtin -fno-stack-protector -fno-split-stack -fwatcom-compat -S %s -o - | FileCheck %s --check-prefix=ASM --implicit-check-not=#APP
+// RUN: %clang -I %S/../../../lib/Headers -target ia16-pc-msdos -march=8086 -mmemory-model=small -std=gnu23 -Oz -fomit-frame-pointer -ffreestanding -fno-builtin -fno-stack-protector -fno-split-stack -fwatcom-compat -S -emit-llvm %s -o - | FileCheck %s --check-prefix=DIRECT-IR --implicit-check-not=' asm '
+// RUN: %clang -I %S/../../../lib/Headers -target ia16-pc-msdos -march=8086 -mmemory-model=small -std=gnu23 -Oz -fomit-frame-pointer -ffreestanding -fno-builtin -fno-stack-protector -fno-split-stack -fwatcom-compat -S %s -o - | FileCheck %s --check-prefix=DIRECT-ASM --implicit-check-not=#APP
+// RUN: %clang -I %S/../../../lib/Headers -target ia16-pc-msdos -march=8086 -mmemory-model=small -std=gnu23 -O2 -fomit-frame-pointer -ffreestanding -fno-builtin -fno-stack-protector -fno-split-stack -fwatcom-compat -S -emit-llvm %s -o - | FileCheck %s --check-prefix=O2-IR --implicit-check-not=' asm '
+// RUN: %clang -I %S/../../../lib/Headers -target ia16-pc-msdos -march=i386 -mmemory-model=small -std=gnu23 -Oz -fomit-frame-pointer -ffreestanding -fno-builtin -fno-stack-protector -fno-split-stack -fwatcom-compat -S %s -o - | FileCheck %s --check-prefix=I386 --implicit-check-not=#APP
 // RUN: %clang -I %S/../../../lib/Headers -target ia16-pc-msdos -march=8086 -mmemory-model=tiny -std=gnu23 -Oz -fomit-frame-pointer -ffreestanding -fno-builtin -fno-stack-protector -fno-split-stack -fwatcom-compat -c %s -o %t.tiny.o
 // RUN: %clang -I %S/../../../lib/Headers -target ia16-pc-msdos -march=8086 -mmemory-model=medium -std=gnu23 -Oz -fomit-frame-pointer -ffreestanding -fno-builtin -fno-stack-protector -fno-split-stack -fwatcom-compat -c %s -o %t.medium.o
 // RUN: %clang -I %S/../../../lib/Headers -target ia16-pc-msdos -march=8086 -mmemory-model=compact -std=gnu23 -Oz -fomit-frame-pointer -ffreestanding -fno-builtin -fno-stack-protector -fno-split-stack -fwatcom-compat -c %s -o %t.compact.o
@@ -52,40 +52,36 @@ unsigned short direct_ss_plain(ia16_regs_t *regs, unsigned long sft) {
 // pushed after caller state is saved, before the image's AX input is loaded.
 // IR-LABEL: define{{.*}} void @pushed_ss(
 // IR-NOT: alloca
-// IR: tail call addrspace(0) void asm sideeffect
-// IR-SAME: "{si},{ax},~{memory},~{dirflag},~{fpsr},~{flags}"
-// IR-SAME: (i16 {{.*}}, i16 %word)
+// IR: call{{.*}} void @llvm.x86.ia16.firmware.register.frame(i16{{.*}}, i8 47, i8 12, i8 2)
 
 // Ordinary nonlocal SS calls also use the caller's image in place.
 // IR-LABEL: define{{.*}} void @plain_ss(
 // IR-NOT: alloca
-// IR: tail call addrspace(0) void asm sideeffect
-// IR-SAME: "{si},~{memory},~{dirflag},~{fpsr},~{flags}"
+// IR: call{{.*}} void @llvm.x86.ia16.firmware.register.frame(i16{{.*}}, i8 47, i8 8, i8 2)
 
 // The ordinary small-model data pointer supplies a DS-relative image offset.
 // IR-LABEL: define{{.*}} void @pushed_data(
 // IR-NOT: alloca
-// IR: tail call addrspace(0) void asm sideeffect
-// IR-SAME: "{si},{ax},~{memory},~{dirflag},~{fpsr},~{flags}"
+// IR: call{{.*}} void @llvm.x86.ia16.firmware.register.frame(i16{{.*}}, i8 47, i8 12, i8 0)
 
 // ASM-LABEL: pushed_ss:
-// ASM: #APP
-// ASM: pushw %si
+// ASM: pushw %es
+// ASM-NEXT: pushw %si
 // ASM-NEXT: pushw %ax
 // ASM-NEXT: movw %ss:(%si), %ax
 // ASM: movw %ss:8(%si), %si
 // ASM-NEXT: int $47
 // ASM-NEXT: pushfw
 // ASM: movw %ss:22(%bp), %si
-// ASM: rep movsw
+// ASM: rep{{[; ]}}movsw
 // ASM-NEXT: leaw 22(%bp), %sp
 
 // A constant is also moved through AX because 8086 has no PUSH immediate.
 // ASM-LABEL: pushed_constant:
 // ASM-NOT: pushw $
 // ASM: movw $13398, %ax
-// ASM: #APP
-// ASM: pushw %si
+// ASM: pushw %es
+// ASM-NEXT: pushw %si
 // ASM-NEXT: pushw %ax
 
 // A 386-targeted function retains the existing full-width caller-preservation
@@ -101,13 +97,11 @@ unsigned short direct_ss_plain(ia16_regs_t *regs, unsigned long sft) {
 // fixed AX operand and is pushed before the image's AX value is loaded.
 // DIRECT-IR-LABEL: define{{.*}} i16 @direct_ss_push(
 // DIRECT-IR-NOT: alloca
-// DIRECT-IR: call{{.*}}void asm sideeffect
-// DIRECT-IR-SAME: "{si},{ax},~{memory},~{dirflag},~{fpsr},~{flags}"
+// DIRECT-IR: call{{.*}} void @llvm.x86.ia16.firmware.register.frame(i16{{.*}}, i8 47, i8 12, i8 2)
 // DIRECT-IR: ret
 // DIRECT-IR-LABEL: define{{.*}} i16 @direct_ss_plain(
 // DIRECT-IR-NOT: alloca
-// DIRECT-IR: call{{.*}}void asm sideeffect
-// DIRECT-IR-SAME: "{si},~{memory},~{dirflag},~{fpsr},~{flags}"
+// DIRECT-IR: call{{.*}} void @llvm.x86.ia16.firmware.register.frame(i16{{.*}}, i8 47, i8 8, i8 2)
 // DIRECT-IR: ret
 
 // The image offset stays in SI until the last register input is read. The
@@ -119,18 +113,18 @@ unsigned short direct_ss_plain(ia16_regs_t *regs, unsigned long sft) {
 // DIRECT-ASM: movw %ss:(%si), %ax
 // DIRECT-ASM: int $47
 // DIRECT-ASM: pushfw
-// DIRECT-ASM: rep movsw
+// DIRECT-ASM: rep{{[; ]}}movsw
 
 // This direct image lowering is selected for -Oz. The ordinary -O2 path keeps
 // scalar staging so existing optimization behavior is unchanged there.
 // O2-IR-LABEL: define{{.*}} void @pushed_ss(
-// O2-IR: alloca [5 x i16], align 2, addrspace(2)
+// O2-IR: alloca [6 x i16], align 2, addrspace(2)
 // O2-IR-LABEL: define{{.*}} void @pushed_data(
 // O2-IR: alloca [6 x i16], align 2, addrspace(2)
 // O2-IR-LABEL: define{{.*}} i16 @direct_ss_push(
-// O2-IR: alloca [5 x i16], align 2, addrspace(2)
+// O2-IR: alloca [6 x i16], align 2, addrspace(2)
 // DIRECT-ASM-LABEL: direct_ss_plain:
 // DIRECT-ASM: movw %ss:(%si), %ax
 // DIRECT-ASM: int $47
 // DIRECT-ASM: pushfw
-// DIRECT-ASM: rep movsw
+// DIRECT-ASM: rep{{[; ]}}movsw

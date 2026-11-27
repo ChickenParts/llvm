@@ -383,73 +383,10 @@ __ia16_call_on_stack(unsigned short __segment, unsigned short __bottom,
     unsigned short word[2];
   } __packed;
   __packed.function = __target;
-  unsigned short __result;
-  typedef volatile unsigned short __attribute__((address_space(2)))
-      *__stack_word_ptr;
-  volatile unsigned short __record[5] = {
-      __segment, __top, __bottom, __packed.word[1], __packed.word[0]};
-  unsigned short __record_offset = (unsigned short)(__stack_word_ptr)__record;
-  __asm__ volatile(
-      "pushfw\n\t"
-      "cli\n\t"
-      "pushw %%si\n\t"
-      "pushw %%di\n\t"
-      "pushw %%es\n\t"
-      "pushw %%ss:(%%si)\n\t"
-      "pushw %%ss:2(%%si)\n\t"
-      "pushw %%ss:4(%%si)\n\t"
-      "pushw %%ss:6(%%si)\n\t"
-      "pushw %%ss:8(%%si)\n\t"
-      "movw %%ss, %%si\n\t"
-      "movw %%sp, %%di\n\t"
-      "movw %%si, %%es\n\t"
-      "movw %%es:8(%%di), %%dx\n\t"
-      "movw %%es:6(%%di), %%cx\n\t"
-      "cmpw %%si, %%dx\n\t"
-      "jne .Lia16_stack_switch%=\n\t"
-      "movw %%di, %%bx\n\t"
-      "addw $18, %%bx\n\t"
-      "cmpw %%es:4(%%di), %%bx\n\t"
-      "jb .Lia16_stack_switch%=\n\t"
-      "cmpw %%cx, %%bx\n\t"
-      "jae .Lia16_stack_switch%=\n\t"
-      "movw %%di, %%cx\n"
-      ".Lia16_stack_switch%=:\n\t"
-      "movw %%dx, %%ss\n\t"
-      "movw %%cx, %%sp\n\t"
-      "pushw %%si\n\t"
-      "pushw %%di\n\t"
-      "pushw %%es:2(%%di)\n\t"
-      "pushw %%es:(%%di)\n\t"
-      "movw %%sp, %%si\n\t"
-      "pushw %%es:16(%%di)\n\t"
-      "popfw\n\t"
-      "cld\n\t"
-      "lcallw *%%ss:(%%si)\n\t"
-      "cli\n\t"
-      "addw $4, %%sp\n\t"
-      "popw %%di\n\t"
-      "popw %%si\n\t"
-      "movw %%si, %%ss\n\t"
-      "movw %%di, %%sp\n\t"
-      "addw $10, %%sp\n\t"
-      "popw %%es\n\t"
-      "popw %%di\n\t"
-      "popw %%si\n\t"
-      "popfw"
-      : "=a"(__result), "+S"(__record_offset)
-      : "0"(__context)
-      : "bx", "cx", "dx", "di", "cc", "memory");
-  return __result;
+  return __builtin_ia16_call_on_stack(__segment, __bottom, __top,
+                                      __packed.word[0], __packed.word[1],
+                                      __context);
 }
-
-typedef union {
-  unsigned long long value;
-  struct {
-    __ia16_u32 low;
-    __ia16_u32 high;
-  } halves;
-} __ia16_u64_parts;
 
 #define __IA16_I486_FN_ATTRS \
   __attribute__((__always_inline__, __nodebug__, __target__("arch=i486")))
@@ -467,6 +404,7 @@ typedef struct __attribute__((__packed__)) {
 } ia16_descriptor_table_t;
 typedef struct { unsigned short cs, ds, es, ss; } ia16_mode_segments_t;
 
+#if defined(__TINY__) || defined(__SMALL__)
 static __inline__ void __IA16_EFLAGS_FN_ATTRS
 __ia16_sgdt(ia16_descriptor_table_t *__p) { __builtin_ia16_sgdt(__p); }
 static __inline__ void __IA16_EFLAGS_FN_ATTRS
@@ -494,147 +432,82 @@ static __inline__ void __IA16_EFLAGS_FN_ATTRS
 __ia16_leave_protected_mode(ia16_mode_segments_t __s) {
   __builtin_ia16_mode_switch(__s.cs, __s.ds, __s.es, __s.ss, 0);
 }
+#else
+/* Keep the header usable for other IA-16 APIs in far-code/data models. */
+#define __IA16_MODE_UNAVAILABLE                                               \
+  __attribute__((__unavailable__("requires the tiny or small memory model")))
+void __ia16_sgdt(ia16_descriptor_table_t *) __IA16_MODE_UNAVAILABLE;
+void __ia16_sidt(ia16_descriptor_table_t *) __IA16_MODE_UNAVAILABLE;
+void __ia16_lgdt(const ia16_descriptor_table_t *) __IA16_MODE_UNAVAILABLE;
+void __ia16_lidt(const ia16_descriptor_table_t *) __IA16_MODE_UNAVAILABLE;
+__ia16_u32 __ia16_read_cr0(void) __IA16_MODE_UNAVAILABLE;
+unsigned short __ia16_read_stack_pointer(void) __IA16_MODE_UNAVAILABLE;
+ia16_mode_segments_t __ia16_read_mode_segments(void) __IA16_MODE_UNAVAILABLE;
+void __ia16_enter_protected_mode(ia16_mode_segments_t) __IA16_MODE_UNAVAILABLE;
+void __ia16_leave_protected_mode(ia16_mode_segments_t) __IA16_MODE_UNAVAILABLE;
+#undef __IA16_MODE_UNAVAILABLE
+#endif
 
 /* Return and replace the raw 16-bit FLAGS image. These operations do not
  * normalize reserved bits or check whether a requested bit is writable. */
 static __inline__ unsigned short __IA16_FLAGS_FN_ATTRS
 __ia16_read_flags(void) {
-  unsigned short __flags;
-  __asm__ volatile("pushfw\n\tpopw %0"
-                   : "=r"(__flags)
-                   :
-                   : "cc", "memory");
-  return __flags;
+  return __builtin_ia16_read_flags();
 }
 
 static __inline__ void __IA16_FLAGS_FN_ATTRS
 __ia16_write_flags(unsigned short __flags) {
-  __asm__ volatile("pushw %0\n\tpopfw"
-                   :
-                   : "r"(__flags)
-                   : "cc", "dirflag", "memory");
+  __builtin_ia16_write_flags(__flags);
 }
 
-/* The 32-bit forms require an i386-or-later function target. Values cross the
- * inline-assembly boundary through memory so the 16-bit register allocator
- * never has to allocate a 32-bit general-purpose register. The memory
- * operands are accessed before (write) or after (read) the balanced stack
- * adjustment; none is SP-relative while SP is displaced. */
+/* The 32-bit forms require an i386-or-later function target. Compiler
+ * intrinsics bridge their register images through SS-relative memory so the
+ * 16-bit register allocator never has to allocate an arbitrary 32-bit
+ * general-purpose register. */
 static __inline__ __ia16_u32 __IA16_EFLAGS_FN_ATTRS
 __ia16_read_eflags(void) {
-  __ia16_u32 __flags;
-  __asm__ volatile("pushfl\n\tpopl %%eax\n\tmovl %%eax, %0"
-                   : "=m"(__flags)
-                   :
-                   : "eax", "cc", "memory");
-  return __flags;
+  return __builtin_ia16_read_eflags();
 }
 
 static __inline__ void __IA16_EFLAGS_FN_ATTRS
 __ia16_write_eflags(__ia16_u32 __flags) {
-  __ia16_u32 __copy = __flags;
-  __asm__ volatile("movl %0, %%eax\n\tpushl %%eax\n\tpopfl"
-                   :
-                   : "m"(__copy)
-                   : "eax", "cc", "dirflag", "memory");
+  __builtin_ia16_write_eflags(__flags);
 }
 
 static __inline__ void __IA16_I486_FN_ATTRS
 __ia16_cpuid(__ia16_u32 __leaf, __ia16_u32 *__eax, __ia16_u32 *__ebx,
              __ia16_u32 *__ecx, __ia16_u32 *__edx) {
-  __ia16_u32 __a, __b, __c, __d;
-  __asm__ volatile("movl %4, %%eax\n\t"
-                   "xorl %%ecx, %%ecx\n\t"
-                   "cpuid\n\t"
-                   "movl %%eax, %0\n\t"
-                   "movl %%ebx, %1\n\t"
-                   "movl %%ecx, %2\n\t"
-                   "movl %%edx, %3"
-                   : "=m"(__a), "=m"(__b), "=m"(__c), "=m"(__d)
-                   : "m"(__leaf)
-                   : "eax", "ebx", "ecx", "edx", "cc");
-  *__eax = __a;
-  *__ebx = __b;
-  *__ecx = __c;
-  *__edx = __d;
+  __builtin_ia16_cpuid(__leaf, 0, __eax, __ebx, __ecx, __edx);
 }
 
 static __inline__ void __IA16_I486_FN_ATTRS
 __ia16_cpuid_count(__ia16_u32 __leaf, __ia16_u32 __subleaf,
                    __ia16_u32 *__eax, __ia16_u32 *__ebx,
                    __ia16_u32 *__ecx, __ia16_u32 *__edx) {
-  __ia16_u32 __a, __b, __c, __d;
-  __asm__ volatile("movl %4, %%eax\n\t"
-                   "movl %5, %%ecx\n\t"
-                   "cpuid\n\t"
-                   "movl %%eax, %0\n\t"
-                   "movl %%ebx, %1\n\t"
-                   "movl %%ecx, %2\n\t"
-                   "movl %%edx, %3"
-                   : "=m"(__a), "=m"(__b), "=m"(__c), "=m"(__d)
-                   : "m"(__leaf), "m"(__subleaf)
-                   : "eax", "ebx", "ecx", "edx", "cc");
-  *__eax = __a;
-  *__ebx = __b;
-  *__ecx = __c;
-  *__edx = __d;
+  __builtin_ia16_cpuid(__leaf, __subleaf, __eax, __ebx, __ecx, __edx);
 }
 
 static __inline__ unsigned long long __IA16_PENTIUM_FN_ATTRS __ia16_rdtsc(void) {
-  __ia16_u64_parts __result;
-  __asm__ volatile("rdtsc\n\t"
-                   "movl %%eax, %0\n\t"
-                   "movl %%edx, %1"
-                   : "=m"(__result.halves.low), "=m"(__result.halves.high)
-                   :
-                   : "eax", "edx");
-  return __result.value;
+  return __builtin_ia16_rdtsc();
 }
 
 static __inline__ unsigned long long __IA16_PENTIUM_FN_ATTRS
 __ia16_rdmsr(__ia16_u32 __index) {
-  __ia16_u64_parts __result;
-  __asm__ volatile("movl %2, %%ecx\n\t"
-                   "rdmsr\n\t"
-                   "movl %%eax, %0\n\t"
-                   "movl %%edx, %1"
-                   : "=m"(__result.halves.low), "=m"(__result.halves.high)
-                   : "m"(__index)
-                   : "eax", "ecx", "edx");
-  return __result.value;
+  return __builtin_ia16_rdmsr(__index);
 }
 
 static __inline__ void __IA16_PENTIUM_FN_ATTRS
 __ia16_wrmsr(__ia16_u32 __index, unsigned long long __value) {
-  __ia16_u64_parts __input;
-  __input.value = __value;
-  __asm__ volatile("movl %0, %%ecx\n\t"
-                   "movl %1, %%eax\n\t"
-                   "movl %2, %%edx\n\t"
-                   "wrmsr"
-                   :
-                   : "m"(__index), "m"(__input.halves.low),
-                     "m"(__input.halves.high)
-                   : "eax", "ecx", "edx", "memory");
+  __builtin_ia16_wrmsr(__index, __value);
 }
 
 static __inline__ __ia16_u32 __IA16_PENTIUM_FN_ATTRS __ia16_read_cr4(void) {
-  __ia16_u32 __value;
-  __asm__ volatile("movl %%cr4, %%eax\n\t"
-                   "movl %%eax, %0"
-                   : "=m"(__value)
-                   :
-                   : "eax");
-  return __value;
+  return __builtin_ia16_read_cr4();
 }
 
 static __inline__ void __IA16_PENTIUM_FN_ATTRS
 __ia16_write_cr4(__ia16_u32 __value) {
-  __asm__ volatile("movl %0, %%eax\n\t"
-                   "movl %%eax, %%cr4"
-                   :
-                   : "m"(__value)
-                   : "eax", "memory");
+  __builtin_ia16_write_cr4(__value);
 }
 
 /* Preserve the scalar wrapper spellings shipped by the original IA-16
@@ -721,30 +594,7 @@ static __inline__ unsigned char __IA16_PENTIUM_FN_ATTRS
 __ia16_cmpxchg8b(volatile unsigned long long *__address,
                  unsigned long long *__expected,
                  unsigned long long __desired) {
-  __ia16_u64_parts __expected_parts;
-  __ia16_u64_parts __desired_parts;
-  unsigned char __success;
-
-  __expected_parts.value = *__expected;
-  __desired_parts.value = __desired;
-
-  __asm__ volatile("movl %2, %%eax\n\t"
-                   "movl %3, %%edx\n\t"
-                   "movl %4, %%ebx\n\t"
-                   "movl %5, %%ecx\n\t"
-                   "lock cmpxchg8b %1\n\t"
-                   "sete %0\n\t"
-                   "movl %%eax, %2\n\t"
-                   "movl %%edx, %3"
-                   : "=m"(__success), "+m"(*__address),
-                     "+m"(__expected_parts.halves.low),
-                     "+m"(__expected_parts.halves.high)
-                   : "m"(__desired_parts.halves.low),
-                     "m"(__desired_parts.halves.high)
-                   : "eax", "ebx", "ecx", "edx", "cc", "memory");
-
-  *__expected = __expected_parts.value;
-  return __success;
+  return __builtin_ia16_cmpxchg8b(__address, __expected, __desired);
 }
 
 #undef __IA16_PENTIUM_FN_ATTRS

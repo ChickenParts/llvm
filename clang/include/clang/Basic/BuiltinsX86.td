@@ -5132,6 +5132,11 @@ let Attributes = [NoThrow] in {
       "unsigned short(_Constant int, unsigned short, unsigned short, unsigned long int, unsigned short, unsigned long int, unsigned long int)">;
 }
 
+let Attributes = [NoThrow] in {
+  def __builtin_ia16_call_on_stack : X86NoPrefixBuiltin<
+      "unsigned short(unsigned short, unsigned short, unsigned short, unsigned short, unsigned short, unsigned short)">;
+}
+
 // IA-16 386 mode-control operations. Their memory and ordering effects are
 // modeled by the corresponding LLVM intrinsics.
 let Attributes = [NoThrow] in {
@@ -5147,4 +5152,27 @@ let Attributes = [NoThrow] in {
   def __builtin_ia16_read_sp : X86NoPrefixBuiltin<"unsigned short()">;
   def __builtin_ia16_mode_switch : X86NoPrefixBuiltin<
       "void(unsigned short, unsigned short, unsigned short, unsigned short, _Constant int)">;
+}
+
+// IA-16 scalar/system intrinsics. Keep the architectural 32-bit values as
+// unsigned long in the IA-16 data model; unsigned int is only 16 bits here.
+let Attributes = [NoThrow] in {
+  def __builtin_ia16_read_flags : X86NoPrefixBuiltin<"unsigned short()">;
+  def __builtin_ia16_write_flags : X86NoPrefixBuiltin<"void(unsigned short)">;
+  def __builtin_ia16_read_eflags : X86NoPrefixBuiltin<"unsigned long int()">;
+  def __builtin_ia16_write_eflags :
+      X86NoPrefixBuiltin<"void(unsigned long int)">;
+  def __builtin_ia16_cpuid : X86NoPrefixBuiltin<
+      "void(unsigned long int, unsigned long int, unsigned long int *, unsigned long int *, unsigned long int *, unsigned long int *)">;
+  def __builtin_ia16_rdtsc : X86NoPrefixBuiltin<"unsigned long long int()">;
+  def __builtin_ia16_rdmsr :
+      X86NoPrefixBuiltin<"unsigned long long int(unsigned long int)">;
+  def __builtin_ia16_wrmsr :
+      X86NoPrefixBuiltin<"void(unsigned long int, unsigned long long int)">;
+  def __builtin_ia16_read_cr4 :
+      X86NoPrefixBuiltin<"unsigned long int()">;
+  def __builtin_ia16_write_cr4 :
+      X86NoPrefixBuiltin<"void(unsigned long int)">;
+  def __builtin_ia16_cmpxchg8b : X86NoPrefixBuiltin<
+      "unsigned char(unsigned long long int volatile *, unsigned long long int *, unsigned long long int)">;
 }

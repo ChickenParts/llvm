@@ -815,58 +815,13 @@ static Value *EmitIA16ConstantContextTransfer(CodeGenFunction &CGF,
   if (Flags & 0x0100)
     return nullptr;
 
-  std::string Asm =
-      "cli\n\t"
-      // ES addresses the destination stack while SS still names the current
-      // stack. A 20-byte record below the requested SP is consumed by POPs.
-      "movw $$" + llvm::utostr(Words[9]) + ", %dx\n\t"
-      "movw %dx, %es\n\t"
-      "movw $$" + llvm::utostr(Words[10]) + ", %di\n\t"
-      "subw $$20, %di\n\t"
-      "xorw %ax, %ax\n\t"
-      "movw $$10, %cx\n\t"
-      "cld\n\t"
-      "rep stosw\n\t";
-
-  // The zero fill handles the common boot-sector context compactly. Only
-  // nonzero state words need immediate stores. DI is advanced to final SP by
-  // REP STOSW, so negative offsets address the 20-byte record, including
-  // records whose 16-bit offset wraps or whose SP is odd.
-  for (unsigned I = 0; I != 10; ++I) {
-    uint16_t Value = I == 9 ? Flags & ~0x0200 : Words[I];
-    if (!Value)
-      continue;
-    Asm += "movw $$" + llvm::utostr(Value) + ", %es:" +
-           std::to_string(static_cast<int>(I * 2) - 20) +
-           "(%di)\n\t";
-  }
-
-  Asm += "subw $$20, %di\n\t"
-         // Keep MOV SS and MOV SP adjacent for the 8086 interrupt shadow.
-         "movw %dx, %ss\n\t"
-         "movw %di, %sp\n\t"
-         "popw %ax\n\t"
-         "popw %bx\n\t"
-         "popw %cx\n\t"
-         "popw %dx\n\t"
-         "popw %si\n\t"
-         "popw %di\n\t"
-         "popw %bp\n\t"
-         "popw %ds\n\t"
-         "popw %es\n\t"
-         "popfw\n\t";
-  if (Flags & 0x0200)
-    Asm += "sti\n\t";
-  Asm += "ljmpw $$" + llvm::utostr(Words[11]) + ", $$" +
-         llvm::utostr(Words[12]);
-
-  auto *FTy = llvm::FunctionType::get(CGF.VoidTy, {}, false);
-  auto *IA = llvm::InlineAsm::get(
-      FTy, Asm,
-      "~{ax},~{bx},~{cx},~{dx},~{si},~{di},~{bp},~{ds},~{es},~{ss},"
-      "~{dirflag},~{flags},~{memory}",
-      /*hasSideEffects=*/true);
-  CallInst *Call = CGF.Builder.CreateCall(IA, {});
+  Words[13] = Flags;
+  SmallVector<Value *, 14> Arguments;
+  for (uint16_t Word : Words)
+    Arguments.push_back(CGF.Builder.getInt16(Word));
+  CallInst *Call = CGF.Builder.CreateCall(
+      CGF.CGM.getIntrinsic(Intrinsic::x86_ia16_context_transfer_immediate),
+      Arguments);
   Call->setDoesNotReturn();
   Call->setDoesNotThrow();
   CGF.Builder.CreateUnreachable();
@@ -1037,6 +992,21 @@ static bool isIA16GPR32Enabled(CodeGenFunction &CGF) {
   return HasGPR32;
 }
 
+static CallInst *EmitIA16FirmwareCall(CodeGenFunction &CGF, Intrinsic::ID ID,
+                                    ArrayRef<Value *> Args,
+                                    unsigned ExpandedInstructions) {
+  CallInst *Call = CGF.Builder.CreateCall(CGF.CGM.getIntrinsic(ID), Args);
+  if (CGF.CGM.getCodeGenOpts().OptimizeSize) {
+    // The intrinsic expands to a sequence of hardware instructions. Price
+    // those instructions so the size inliner can share firmware wrappers.
+    constexpr unsigned CostPerInstruction = 3 * 5;
+    Call->addFnAttr(llvm::Attribute::get(
+        CGF.getLLVMContext(), "call-inline-cost",
+        std::to_string(ExpandedInstructions * CostPerInstruction)));
+  }
+  return Call;
+}
+
 // Unlike an ordinary INT, this operation has no private words on the foreign
 // stack. A per-invocation executable SS record provides a return path even if
 // the handler replaces every GPR and both data segments. Abandoned calls need
@@ -1095,77 +1065,9 @@ static Value *EmitIA16IntCallOnStack(CodeGenFunction &CGF,
   for (unsigned I = 0; I != Code.size(); ++I)
     store(17 + I, B.getInt16(Code[I]));
 
-  const unsigned StackOffsetPatch = AXOnly ? 43 : 52;
-  const unsigned ReturnOffsetPatch = AXOnly ? 46 : 55;
-  const unsigned ReturnSegmentPatch = AXOnly ? 48 : 57;
-
-  bool GPR32 = isIA16GPR32Enabled(CGF);
-  std::string Asm = "pushfw\n\tcli\n\t";
-  Asm += GPR32 ? "pushl %eax\n\tpushl %ebx\n\tpushl %ecx\n\tpushl %edx\n\t"
-                 "pushl %esi\n\tpushl %edi\n\tpushl %ebp\n\t"
-               : "pushw %ax\n\tpushw %bx\n\tpushw %cx\n\tpushw %dx\n\t"
-                 "pushw %si\n\tpushw %di\n\tpushw %bp\n\t";
-  Asm += "pushw %ds\n\tpushw %es\n\t"
-         "movw %sp, %bx\n\t"
-         "movw %bx, %ss:" + std::to_string(StackOffsetPatch) +
-         "(%si)\n\t"
-         "movw $$1f, %ss:" + std::to_string(ReturnOffsetPatch) +
-         "(%si)\n\t"
-         "movw %cs, %ax\n\t"
-         "movw %ax, %ss:" + std::to_string(ReturnSegmentPatch) +
-         "(%si)\n\t"
-         // Publish the safe floor before a nested kernel entry can run. This
-         // output is optional and never participates in restoring the caller.
-         "movw %ss:30(%si), %di\n\t"
-         "movw %ss:32(%si), %ax\n\t"
-         "movw %di, %cx\n\torw %ax, %cx\n\tjz 2f\n\t"
-         "movw %ax, %es\n\tmovw %ss, %ax\n\t"
-         "movw %ax, %es:(%di)\n\tmovw %bx, %es:2(%di)\n"
-         "2:\n\t"
-         // Copy the caller's ascending handler-visible words. No source DS or
-         // destination ES value is exposed to register allocation.
-         "movw %ss:(%si), %ax\n\tmovw %ax, %es\n\t"
-         "movw %ss:2(%si), %di\n\t"
-         "movw %ss:6(%si), %bx\n\t"
-         "movw %ss:8(%si), %ax\n\tmovw %ax, %ds\n\t"
-         "movw %ss:4(%si), %cx\n\tjcxz 4f\n"
-         "3:\n\tmovw %ds:(%bx), %ax\n\tmovw %ax, %es:(%di)\n\t"
-         "addw $$2, %bx\n\taddw $$2, %di\n\tloop 3b\n"
-         "4:\n\tmovw %ss:2(%si), %di\n\tsubw $$24, %di\n\t";
-  for (unsigned I = 0; I != 9; ++I)
-    Asm += "movw %ss:" + std::to_string(10 + 2 * I) +
-           "(%si), %ax\n\tmovw %ax, %es:" + std::to_string(2 * I) + "(%di)\n\t";
-  Asm += "leaw 34(%si), %ax\n\tmovw %ax, %es:18(%di)\n\t"
-         "movw %ss, %ax\n\tmovw %ax, %es:20(%di)\n\t"
-         "movw %ss:28(%si), %ax\n\tandw $$4053, %ax\n\torw $$2, %ax\n\t"
-         "movw %ax, %es:22(%di)\n\t"
-         "movw %ss:(%si), %dx\n\t"
-         // Consume the complete bootstrap before native INT executes. Only
-         // its real three-word interrupt frame remains below the supplied SP.
-         "movw %dx, %ss\n\tmovw %di, %sp\n\t"
-         "popw %ax\n\tpopw %bx\n\tpopw %cx\n\tpopw %dx\n\t"
-         "popw %si\n\tpopw %di\n\tpopw %bp\n\tpopw %ds\n\tpopw %es\n\t"
-         "iret\n"
-         "1:\n\tmovw %sp, %bp\n\t"
-         "movw %ss:" +
-         std::to_string(GPR32 ? 12 : 8) +
-         "(%bp), %di\n\t"
-         "movw %ss:(%di), %ax\n\tmovw %ax, %ds\n\t"
-         "movw %ss:2(%di), %si\n\tsubw $$" +
-         std::to_string(AXOnly ? 2 : 20) +
-         ", %si\n\taddw $$10, %di\n\tpushw %ss\n\tpopw %es\n\t";
-  Asm += AXOnly ? "cld\n\tmovsw\n\t"
-                : "movw $$10, %cx\n\tcld\n\trep movsw\n\t";
-  Asm += "popw %es\n\tpopw %ds\n\t";
-  Asm += GPR32 ? "popl %ebp\n\tpopl %edi\n\tpopl %esi\n\tpopl %edx\n\t"
-                 "popl %ecx\n\tpopl %ebx\n\tpopl %eax\n\t"
-               : "popw %bp\n\tpopw %di\n\tpopw %si\n\tpopw %dx\n\t"
-                 "popw %cx\n\tpopw %bx\n\tpopw %ax\n\t";
-  Asm += "popfw\n\tcld";
-  auto *FTy = llvm::FunctionType::get(CGF.VoidTy, {I16}, false);
-  auto *IA = llvm::InlineAsm::get(
-      FTy, Asm, "{si},~{memory},~{dirflag},~{fpsr},~{flags}", true);
-  CallInst *Call = B.CreateCall(IA, {B.CreatePtrToInt(Stack, I16)});
+  CallInst *Call = EmitIA16FirmwareCall(
+      CGF, Intrinsic::x86_ia16_firmware_foreign_stack,
+      {B.CreatePtrToInt(Stack, I16), B.getInt8(AXOnly)}, 72);
   Call->setDoesNotThrow();
   if (AXOnly)
     return B.CreateAlignedLoad(I16, slot(5), llvm::Align(2));
@@ -1175,135 +1077,31 @@ static Value *EmitIA16IntCallOnStack(CodeGenFunction &CGF,
   return Call;
 }
 
-// The AX-only path exposes just AX as an input/output. Preserve the compiler's
-// other state and describe the BIOS's opaque memory and flags effects.
 static Value *EmitIA16IntCallAX(CodeGenFunction &CGF,
                                 ArrayRef<Value *> Ops) {
-  auto &Builder = CGF.Builder;
-  auto *Int16Ty = CGF.Int16Ty;
-  const unsigned Vector = cast<llvm::ConstantInt>(Ops[0])->getZExtValue();
-  std::string Asm;
-  std::string Constraints;
-
-  if (isIA16GPR32Enabled(CGF)) {
-    // Preserve the full-width compiler state. Capture the BIOS's AX result on
-    // the stack, then write it into the saved EAX low word before restoring
-    // the original upper half. BP is only a temporary SS base after its full
-    // value has been saved.
-    Asm = "pushl %ebx\n\tpushl %ecx\n\tpushl %edx\n\t"
-          "pushl %edi\n\tpushl %ebp\n\tpushl %esi\n\t"
-          "pushw %ds\n\tpushw %es\n\tpushl %eax\n\tint $$" +
-          std::to_string(Vector) +
-          "\n\tmovw %sp, %bp\n\tmovw %ax, %ss:0(%bp)\n\t"
-          "popl %eax\n\tcld\n\tpopw %es\n\tpopw %ds\n\t"
-          "popl %esi\n\tpopl %ebp\n\tpopl %edi\n\t"
-          "popl %edx\n\tpopl %ecx\n\tpopl %ebx";
-    Constraints = "={ax},0,~{memory},~{dirflag},~{fpsr},~{flags}";
-  } else {
-    // On 8086, describe the handler's volatile GPR effects directly. Preserve
-    // BP and both data segments in the assembly because generated code may
-    // depend on them after the opaque interrupt.
-    Asm = "pushw %bp\n\tpushw %ds\n\tpushw %es\n\tint $$" +
-          std::to_string(Vector) +
-          "\n\tcld\n\tpopw %es\n\tpopw %ds\n\tpopw %bp";
-    Constraints =
-        "={ax},0,~{bx},~{cx},~{dx},~{si},~{di},~{memory},~{dirflag},"
-        "~{fpsr},~{flags}";
-  }
-
-  auto *ResultTy = llvm::FunctionType::get(Int16Ty, {Int16Ty}, false);
-  auto *IA = llvm::InlineAsm::get(ResultTy, Asm, Constraints,
-                                  /*hasSideEffects=*/true);
-  return Builder.CreateCall(IA, {Ops[1]});
+  auto &B = CGF.Builder;
+  return EmitIA16FirmwareCall(
+      CGF, Intrinsic::x86_ia16_firmware_int_ax,
+      {B.CreateTrunc(Ops[0], CGF.Int8Ty), Ops[1]}, isIA16GPR32Enabled(CGF) ? 20 : 8);
 }
 
-// The AX+FLAGS path exposes only AX as an input and returns the BIOS's AX and
-// FLAGS in one 32-bit value (FLAGS in the high word). Capture FLAGS before
-// CLD, while preserving BP, DS, ES, and the caller's stack.
 static Value *EmitIA16IntCallAXFlags(CodeGenFunction &CGF,
                                      ArrayRef<Value *> Ops) {
-  auto &Builder = CGF.Builder;
-  auto *Int16Ty = CGF.Int16Ty;
-  auto *Int32Ty = Builder.getInt32Ty();
-  const unsigned Vector = cast<llvm::ConstantInt>(Ops[0])->getZExtValue();
-  std::string Asm;
-  std::string Constraints;
-
-  if (isIA16GPR32Enabled(CGF)) {
-    // Save full EDX as well as EAX. Patch their low saved words with the two
-    // outputs, then pop the full registers so their upper halves are restored.
-    Asm = "pushl %ebx\n\tpushl %ecx\n\tpushl %edi\n\t"
-          "pushl %ebp\n\tpushl %esi\n\tpushw %ds\n\tpushw %es\n\t"
-          "pushl %eax\n\tpushl %edx\n\tint $$" +
-          std::to_string(Vector) +
-          "\n\tpushfw\n\tmovw %sp, %bp\n\t"
-          "movw %ss:(%bp), %dx\n\tmovw %dx, %ss:2(%bp)\n\t"
-          "movw %ax, %ss:6(%bp)\n\tleaw 2(%bp), %sp\n\t"
-          "popl %edx\n\tpopl %eax\n\tcld\n\t"
-          "popw %es\n\tpopw %ds\n\tpopl %esi\n\t"
-          "popl %ebp\n\tpopl %edi\n\tpopl %ecx\n\tpopl %ebx";
-    Constraints = "={ax},={dx},0,~{memory},~{dirflag},~{fpsr},~{flags}";
-  } else {
-    // On 8086, preserve the ABI's frame and data segments explicitly. The
-    // returned FLAGS word is moved to DX before CLD changes the live flags.
-    Asm = "pushw %bp\n\tpushw %ds\n\tpushw %es\n\tint $$" +
-          std::to_string(Vector) +
-          "\n\tpushfw\n\tpopw %dx\n\tcld\n\t"
-          "popw %es\n\tpopw %ds\n\tpopw %bp";
-    Constraints = "={ax},={dx},0,~{bx},~{cx},~{si},~{di},~{memory},"
-                  "~{dirflag},~{fpsr},~{flags}";
-  }
-
-  auto *ResultTy = llvm::StructType::get(CGF.getLLVMContext(),
-                                         {Int16Ty, Int16Ty});
-  auto *FTy = llvm::FunctionType::get(ResultTy, {Int16Ty}, false);
-  auto *IA = llvm::InlineAsm::get(FTy, Asm, Constraints,
-                                  /*hasSideEffects=*/true);
-  Value *Call = Builder.CreateCall(IA, {Ops[1]});
-  Value *AX = Builder.CreateZExt(Builder.CreateExtractValue(Call, 0), Int32Ty);
-  Value *Flags =
-      Builder.CreateZExt(Builder.CreateExtractValue(Call, 1), Int32Ty);
-  return Builder.CreateOr(AX, Builder.CreateShl(Flags, Builder.getInt32(16)));
+  auto &B = CGF.Builder;
+  Value *Result = EmitIA16FirmwareCall(
+      CGF, Intrinsic::x86_ia16_firmware_int_ax_flags,
+      {B.CreateTrunc(Ops[0], CGF.Int8Ty), Ops[1]}, isIA16GPR32Enabled(CGF) ? 25 : 10);
+  Value *AX = B.CreateZExt(B.CreateExtractValue(Result, 0), CGF.Int32Ty);
+  Value *Flags = B.CreateZExt(B.CreateExtractValue(Result, 1), CGF.Int32Ty);
+  return B.CreateOr(AX, B.CreateShl(Flags, B.getInt32(16)));
 }
 
-// A no-output INT call has only AX and BX inputs. Make the BIOS's GPR effects
-// visible to register allocation, while preserving BP and the data segments
-// required by the C ABI. All saves are implicit stack operations, so the call
-// also works when SS differs from DS.
 static Value *EmitIA16IntCallAXBX(CodeGenFunction &CGF,
                                   ArrayRef<Value *> Ops) {
-  auto &Builder = CGF.Builder;
-  auto *Int16Ty = CGF.Int16Ty;
-  unsigned Vector = cast<llvm::ConstantInt>(Ops[0])->getZExtValue();
-  std::string Asm;
-  if (isIA16GPR32Enabled(CGF)) {
-    Asm = "pushl %eax\n\tpushl %ebx\n\tpushl %ecx\n\tpushl %edx\n\t"
-          "pushl %edi\n\tpushl %ebp\n\tpushl %esi\n\t"
-          "pushw %ds\n\tpushw %es\n\tint $$" +
-          std::to_string(Vector) +
-          "\n\tcld\n\tpopw %es\n\tpopw %ds\n\t"
-          "popl %esi\n\tpopl %ebp\n\tpopl %edi\n\tpopl %edx\n\t"
-          "popl %ecx\n\tpopl %ebx\n\tpopl %eax";
-    auto *FTy = llvm::FunctionType::get(CGF.VoidTy, {Int16Ty, Int16Ty}, false);
-    auto *IA = llvm::InlineAsm::get(
-        FTy, Asm, "{ax},{bx},~{memory},~{dirflag},~{fpsr},~{flags}",
-        /*hasSideEffects=*/true);
-    return Builder.CreateCall(IA, {Ops[1], Ops[2]});
-  } else {
-    Asm = "pushw %bp\n\tpushw %ds\n\tpushw %es\n\tint $$" +
-          std::to_string(Vector) +
-          "\n\tcld\n\tpopw %es\n\tpopw %ds\n\tpopw %bp";
-  }
-
-  auto *ResultTy = llvm::StructType::get(CGF.getLLVMContext(),
-                                         {Int16Ty, Int16Ty});
-  auto *FTy = llvm::FunctionType::get(ResultTy, {Int16Ty, Int16Ty}, false);
-  auto *IA = llvm::InlineAsm::get(
-      FTy, Asm,
-      "={ax},={bx},0,1,~{cx},~{dx},~{si},~{di},~{memory},~{dirflag},"
-      "~{fpsr},~{flags}",
-      /*hasSideEffects=*/true);
-  return Builder.CreateCall(IA, {Ops[1], Ops[2]});
+  auto &B = CGF.Builder;
+  return EmitIA16FirmwareCall(
+      CGF, Intrinsic::x86_ia16_firmware_int_axbx,
+      {B.CreateTrunc(Ops[0], CGF.Int8Ty), Ops[1], Ops[2]}, isIA16GPR32Enabled(CGF) ? 20 : 8);
 }
 
 // Call a BIOS interrupt with a full-width EAX/EBX/ECX/EDX register frame.
@@ -1330,51 +1128,10 @@ static Value *EmitIA16IntCall32(CodeGenFunction &CGF,
         llvm::Align(2));
   }
 
-  const unsigned Vector = cast<llvm::ConstantInt>(Ops[0])->getZExtValue();
-  std::string Asm =
-      "pushl %eax\n\tpushl %ebx\n\tpushl %ecx\n\tpushl %edx\n\t"
-      "pushl %edi\n\tpushl %ebp\n\tpushl %esi\n\t"
-      "pushw %ds\n\tpushw %es\n\t"
-      "movl %ss:0(%si), %eax\n\t"
-      "movl %ss:4(%si), %ebx\n\t"
-      "movl %ss:8(%si), %ecx\n\t"
-      "movl %ss:12(%si), %edx\n\t"
-      "movw %ss:18(%si), %di\n\t"
-      "movw %ss:20(%si), %bp\n\t"
-      "movw %ss:22(%si), %ds\n\t"
-      "movw %ss:24(%si), %es\n\t"
-      "movw %ss:16(%si), %si\n\t"
-      "int $$" + std::to_string(Vector) + "\n\t"
-      // Capture returned FLAGS before any flag-changing instruction, then
-      // snapshot every exposed register through the stack segment.
-      "pushfw\n\tpushw %es\n\tpushw %ds\n\tpushw %bp\n\t"
-      "pushw %di\n\tpushw %si\n\t"
-      "pushl %edx\n\tpushl %ecx\n\tpushl %ebx\n\tpushl %eax\n\t"
-      "movw %sp, %bp\n\t"
-      // The initial saved ESI contains the private frame's SS offset.
-      "movw %ss:32(%bp), %si\n\t"
-      "movl %ss:0(%bp), %eax\n\tmovl %eax, %ss:0(%si)\n\t"
-      "movl %ss:4(%bp), %eax\n\tmovl %eax, %ss:4(%si)\n\t"
-      "movl %ss:8(%bp), %eax\n\tmovl %eax, %ss:8(%si)\n\t"
-      "movl %ss:12(%bp), %eax\n\tmovl %eax, %ss:12(%si)\n\t"
-      "movw %ss:16(%bp), %ax\n\tmovw %ax, %ss:16(%si)\n\t"
-      "movw %ss:18(%bp), %ax\n\tmovw %ax, %ss:18(%si)\n\t"
-      "movw %ss:20(%bp), %ax\n\tmovw %ax, %ss:20(%si)\n\t"
-      "movw %ss:22(%bp), %ax\n\tmovw %ax, %ss:22(%si)\n\t"
-      "movw %ss:24(%bp), %ax\n\tmovw %ax, %ss:24(%si)\n\t"
-      "movw %ss:26(%bp), %ax\n\tmovw %ax, %ss:26(%si)\n\t"
-      "leaw 28(%bp), %sp\n\t"
-      "popw %es\n\tpopw %ds\n\t"
-      "popl %esi\n\tpopl %ebp\n\tpopl %edi\n\t"
-      "popl %edx\n\tpopl %ecx\n\tpopl %ebx\n\tpopl %eax\n\t"
-      "cld";
-
-  auto *AsmTy = llvm::FunctionType::get(CGF.VoidTy, {Int16Ty}, false);
-  auto *IA = llvm::InlineAsm::get(
-      AsmTy, Asm, "{si},~{memory},~{dirflag},~{fpsr},~{flags}",
-      /*hasSideEffects=*/true);
-  Value *Call = Builder.CreateCall(
-      IA, {Builder.CreatePtrToInt(Stack, Int16Ty)});
+  Value *Call = EmitIA16FirmwareCall(
+      CGF, Intrinsic::x86_ia16_firmware_frame32,
+      {Builder.CreatePtrToInt(Stack, Int16Ty),
+       Builder.CreateTrunc(Ops[0], Builder.getInt8Ty()), Builder.getInt8(0)}, 59);
 
   for (unsigned I = 0; I != 14; ++I) {
     Value *Src = Builder.CreateConstGEP1_32(Int16Ty, Stack, I);
@@ -1398,7 +1155,6 @@ static Value *EmitIA16RegisterCall(CodeGenFunction &CGF, bool FarCall,
   const unsigned RegisterArg = PushWord ? 2 : 1;
   const unsigned ImageAS =
       DirectState ? Ops[RegisterArg]->getType()->getPointerAddressSpace() : 2;
-  const bool DSImage = ImageAS == 0;
   const bool FarImage = ImageAS == 3;
   // DirectState lets a size-optimized INT call use a nonlocal register image in
   // place. Other calls retain their existing local-state or staging rules.
@@ -1427,8 +1183,7 @@ static Value *EmitIA16RegisterCall(CodeGenFunction &CGF, bool FarCall,
         Builder.CreateConstGEP1_32(Int16Ty, TargetStack, 1), llvm::Align(2));
   } else {
     // Stage through SS, independently of the program's default data segment
-    // and pointer width. The inline assembly changes DS, ES and BP and cannot
-    // safely reference C operands while those input registers are installed.
+    // and pointer width. The firmware uses transient DS, ES and BP values.
     auto *FrameTy = llvm::ArrayType::get(
         Int16Ty, FarCall ? 12 : (PushWord ? 11 : 10));
     RawAddress Frame = CGF.CreateTempAllocaWithoutCast(
@@ -1455,121 +1210,25 @@ static Value *EmitIA16RegisterCall(CodeGenFunction &CGF, bool FarCall,
     }
   }
 
-  // Preserve every compiler-visible register. In particular, BP may be the
-  // frame pointer, and SI holds the image offset. The interrupt/driver may
-  // replace all nine exposed input registers.
-  std::string Asm =
-      "pushw %ax\n\tpushw %bx\n\tpushw %cx\n\tpushw %dx\n\t"
-      "pushw %di\n\tpushw %bp\n\tpushw %ds\n\tpushw %es\n\tpushw %si\n\t";
-  if (PushWord)
-    Asm += DirectState ? "pushw %ax\n\t" : "pushw %ss:20(%si)\n\t";
-  if (ChainCall) {
-    // Keep the C caller's FLAGS separately from the emulated interrupt frame.
-    // The BIOS receives the supplied FLAGS with IF/TF clear, as at INT entry.
-    Asm = "pushfw\n\t" + Asm;
-    Asm += "pushw %ss:18(%si)\n\tpopw %ax\n\t"
-           "andw $$64767, %ax\n\tpushw %ax\n\tpopfw\n\t"
-           "pushw %ss:18(%si)\n\t";
-  }
-  if (FarCall) {
-    // 8086 has neither PUSH immediate nor SP-based memory operands. Build
-    // the far return address with a local near CALL, then enter the target
-    // with RETF after loading the entire input frame, including BP and SI.
-    Asm += "pushw %cs\n\tcallw 1f\n\tjmp 2f\n1:\n\t";
-    if (UseLocalState)
-      Asm += "pushw %ss:2(%bx)\n\tpushw %ss:0(%bx)\n\t";
-    else
-      Asm += "pushw %ss:22(%si)\n\tpushw %ss:20(%si)\n\t";
-  }
-  if (FarImage)
-    Asm += "movw %bx, %es\n\t";
-  StringRef ImageSegment = FarImage ? "%es:" : DSImage ? "" : "%ss:";
-  auto imageWord = [ImageSegment](unsigned Offset) {
-    return (Twine(ImageSegment) + Twine(Offset) + "(%si)").str();
-  };
-  auto loadRegister = [&](unsigned Offset, StringRef Register) {
-    Asm += (Twine("movw ") + imageWord(Offset) + ", " + Register + "\n\t").str();
-  };
-  loadRegister(0, "%ax");
-  loadRegister(2, "%bx");
-  loadRegister(4, "%cx");
-  loadRegister(6, "%dx");
-  loadRegister(10, "%di");
-  loadRegister(12, "%bp");
-  if (DSImage || FarImage) {
-    // Keep the image segment and SI usable through the last memory operand.
-    // The temporary SI word is popped before INT so the payload stays at SP.
-    loadRegister(DSImage ? 16 : 14, DSImage ? "%es" : "%ds");
-    Asm += "pushw " + imageWord(8) + "\n\t";
-    loadRegister(DSImage ? 14 : 16, DSImage ? "%ds" : "%es");
-    Asm += "popw %si\n\t";
-  } else {
-    loadRegister(14, "%ds");
-    loadRegister(16, "%es");
-    loadRegister(8, "%si");
-  }
-  if (FarCall)
-    Asm += "lretw\n2:\n\t";
-  else
-    Asm += "int $$" +
-           std::to_string(cast<llvm::ConstantInt>(Ops[0])->getZExtValue()) +
-           "\n\t";
-  // Capture FLAGS before any flag-changing instruction, then use BP as an
-  // SS-based view of the complete returned register snapshot on the stack.
-  const unsigned SavedSIOffset = PushWord ? 22 : 20;
-  Asm += "pushfw\n\tpushw %es\n\tpushw %ds\n\tpushw %bp\n\t"
-         "pushw %di\n\tpushw %si\n\tpushw %dx\n\tpushw %cx\n\t"
-         "pushw %bx\n\tpushw %ax\n\tmovw %sp, %bp\n\t"
-         "movw %ss:" + std::to_string(SavedSIOffset) +
-         "(%bp), %si\n\tcld\n\t";
-  // Copy the returned snapshot from SS to the original image. The caller's
-  // DS is four bytes above its saved SI. The far image segment is in its
-  // saved BX, fourteen bytes above SI.
-  Asm += "movw %si, %di\n\tmovw %bp, %si\n\t"
-         "pushw %ss\n\tpopw %ds\n\t";
-  if (DSImage || FarImage)
-    Asm += "pushw %ss:" +
-           std::to_string(SavedSIOffset + (DSImage ? 4 : 14)) +
-           "(%bp)\n\t";
-  else
-    Asm += "pushw %ss\n\t";
-  Asm += "popw %es\n\tmovw $$10, %cx\n\trep movsw\n\t";
-  if (DirectState)
-    Asm += "leaw " + std::to_string(SavedSIOffset) + "(%bp), %sp\n\t";
-  else
-    Asm += "addw $$" + std::to_string(SavedSIOffset) + ", %sp\n\t";
-  Asm += "popw %si\n\tpopw %es\n\tpopw %ds\n\t"
-         "popw %bp\n\tpopw %di\n\tpopw %dx\n\tpopw %cx\n\t"
-         "popw %bx\n\tpopw %ax";
-  if (ChainCall)
-    Asm += "\n\tpopfw\n\tcld";
   Value *PackedImage = Builder.CreatePtrToInt(
       Image, FarImage ? Builder.getInt32Ty() : Int16Ty);
   Value *ImageOffset =
       FarImage ? Builder.CreateTrunc(PackedImage, Int16Ty) : PackedImage;
-  SmallVector<llvm::Type *, 3> ParamTypes{Int16Ty};
-  SmallVector<Value *, 3> CallArgs{ImageOffset};
-  std::string Constraints = "{si},";
-  if (DirectState && PushWord) {
-    ParamTypes.push_back(Int16Ty);
-    CallArgs.push_back(Ops[1]);
-    Constraints += "{ax},";
-  }
-  if (FarImage) {
-    ParamTypes.push_back(Int16Ty);
-    CallArgs.push_back(
-        Builder.CreateTrunc(Builder.CreateLShr(PackedImage, 16), Int16Ty));
-    Constraints += "{bx},";
-  } else if (UseLocalState) {
-    ParamTypes.push_back(Int16Ty);
-    CallArgs.push_back(Builder.CreatePtrToInt(TargetStack, Int16Ty));
-    Constraints += "{bx},";
-  }
-  Constraints += "~{memory},~{dirflag},~{fpsr},~{flags}";
-  auto *FTy = llvm::FunctionType::get(CGF.VoidTy, ParamTypes, false);
-  auto *IA = llvm::InlineAsm::get(FTy, Asm, Constraints,
-                                  /*hasSideEffects=*/true);
-  Value *Call = Builder.CreateCall(IA, CallArgs);
+  Value *BX = Builder.getInt16(0);
+  if (FarImage)
+    BX = Builder.CreateTrunc(Builder.CreateLShr(PackedImage, 16), Int16Ty);
+  else if (UseLocalState)
+    BX = Builder.CreatePtrToInt(TargetStack, Int16Ty);
+  Value *PushedWord = DirectState && PushWord ? Ops[1] : Builder.getInt16(0);
+  Value *Vector = FarCall ? Builder.getInt8(0)
+                          : Builder.CreateTrunc(Ops[0], Builder.getInt8Ty());
+  unsigned Variant = (FarCall ? 1 : 0) | (ChainCall ? 2 : 0) |
+                     (PushWord ? 4 : 0) | (DirectState ? 8 : 0) |
+                     (UseLocalState ? 16 : 0);
+  Value *Call = EmitIA16FirmwareCall(
+      CGF, Intrinsic::x86_ia16_firmware_register_frame,
+      {ImageOffset, BX, PushedWord, Vector, Builder.getInt8(Variant),
+       Builder.getInt8(ImageAS)}, 49);
   if (!UseLocalState && !DirectState) {
     for (unsigned I = 0; I != 10; ++I) {
       Value *Src = Builder.CreateConstGEP1_32(Int16Ty, Image, I);
@@ -1616,8 +1275,7 @@ static Value *EmitIA16IntCall(CodeGenFunction &CGF, ArrayRef<Value *> Ops,
 
   auto &Builder = CGF.Builder;
   auto *Int16Ty = CGF.Int16Ty;
-  const bool SSFrame = ImageAS == 2;
-  const unsigned FrameWords = SSFrame ? 4 : 5;
+  const unsigned FrameWords = 5;
   auto *FrameTy =
       llvm::ArrayType::get(Int16Ty, FrameWords + (PushWord ? 1 : 0));
   RawAddress Frame = CGF.CreateTempAllocaWithoutCast(
@@ -1635,103 +1293,23 @@ static Value *EmitIA16IntCall(CodeGenFunction &CGF, ArrayRef<Value *> Ops,
         slot(Slot), llvm::Align(2));
   };
 
-  // Keep same-stack-segment inputs as scalar LLVM values. Generic constraints
-  // preserve constant folding and render spilled inputs SS-relative, so only
-  // the four non-GPR outputs need a private image; caller DS/ES are preserved
-  // on the stack. Other address spaces retain the complete private input image.
-  if (!SSFrame) {
-    copyInputToSlot(/*BP=*/6, /*Slot=*/0);
-    copyInputToSlot(/*SI=*/4, /*Slot=*/1);
-    copyInputToSlot(/*DS=*/7, /*Slot=*/2);
-    copyInputToSlot(/*ES=*/8, /*Slot=*/3);
-    copyInputToSlot(/*BX=*/1, /*Slot=*/4);
-  }
+  copyInputToSlot(/*BP=*/6, /*Slot=*/0);
+  copyInputToSlot(/*SI=*/4, /*Slot=*/1);
+  copyInputToSlot(/*DS=*/7, /*Slot=*/2);
+  copyInputToSlot(/*ES=*/8, /*Slot=*/3);
+  copyInputToSlot(/*BX=*/1, /*Slot=*/4);
   if (PushWord)
-    Builder.CreateAlignedStore(Ops[1], slot(FrameWords), llvm::Align(2));
+    Builder.CreateAlignedStore(Ops[1], slot(5), llvm::Align(2));
 
-  const unsigned Vector = cast<ConstantInt>(Ops[0])->getZExtValue();
-  std::string Asm = "pushw %bp\n\tpushw %si\n\tpushw %ds\n\tpushw %es\n\t";
-  if (SSFrame) {
-    Asm +=
-        // Preserve the tied AX input while loading segment inputs. Generic
-        // spilled operands are SS-relative, and BP remains their base until
-        // every generic input has been consumed.
-        "pushw %ax\n\t"
-        "movw $14, %ax\n\tmovw %ax, %ds\n\t"
-        "movw $15, %ax\n\tmovw %ax, %es\n\t"
-        "popw %ax\n\t";
-    if (PushWord)
-      Asm += "pushw %ss:8(%si)\n\t";
-    Asm +=
-        "movw $11, %bx\n\t"
-        "movw $12, %si\n\t"
-        // BP can be the stack base for a spilled input, so its BIOS value is
-        // loaded last. No generic operand is referenced after this point.
-        "movw $13, %bp\n\tint $$" +
-        std::to_string(Vector) + "\n\t";
-  } else {
-    if (PushWord)
-      Asm += "pushw %ss:10(%si)\n\t";
-    Asm +=
-        "movw %ss:0(%si), %bp\n\t"
-        "movw %ss:4(%si), %ds\n\tmovw %ss:6(%si), %es\n\t"
-        // Leave BX out of the tied input set so it can hold a spilled
-        // address-class input while the other fixed registers are prepared.
-        "movw %ss:8(%si), %bx\n\t"
-        "movw %ss:2(%si), %si\n\tint $$" +
-        std::to_string(Vector) + "\n\t";
-  }
-
-  // Snapshot BP, SI, DS, ES, FLAGS, and AX. SI remains a live output
-  // register; BP is staged and the caller's frame pointer is restored.
-  Asm += "pushw %ax\n\tpushfw\n\tpushw %es\n\tpushw %ds\n\t"
-         "pushw %bp\n\tpushw %si\n\tmovw %sp, %bp\n\t";
-  // The returned snapshot holds SI, BP, DS, ES, FLAGS, and AX. When requested,
-  // the pushed word follows it before the saved caller state and image address.
-  Asm += PushWord ? "movw %ss:18(%bp), %si\n\t"
-                  : "movw %ss:16(%bp), %si\n\t";
-  // AX can hold returned SI while SI addresses the private result slots.
-  // Returned AX remains on the stack until all four stores are complete.
-  Asm += "popw %ax\n\tpopw %ss:0(%si)\n\t";
-  if (SSFrame) {
-    Asm += "popw %ss:2(%si)\n\tpopw %ss:4(%si)\n\tpopw %ss:6(%si)\n\t";
-  } else {
-    Asm += "popw %ss:4(%si)\n\tpopw %ss:6(%si)\n\tpopw %ss:8(%si)\n\t";
-  }
-  Asm += "movw %ax, %si\n\tpopw %ax\n\t";
-  if (PushWord)
-    Asm += "popw %bp\n\t";
-  // Discard the saved staging pointer before restoring the caller's BP.
-  Asm += "popw %es\n\tpopw %ds\n\tpopw %bp\n\tpopw %bp\n\tcld";
-
-  SmallVector<llvm::Type *, 10> ParamTypes{Int16Ty, Int16Ty, Int16Ty,
-                                           Int16Ty, Int16Ty};
-  SmallVector<Value *, 10> CallArgs{
-      Builder.CreatePtrToInt(Stack, Int16Ty),
-      Builder.CreateAlignedLoad(Int16Ty, regField(/*AX=*/0), llvm::Align(2)),
-      Builder.CreateAlignedLoad(Int16Ty, regField(/*CX=*/2), llvm::Align(2)),
-      Builder.CreateAlignedLoad(Int16Ty, regField(/*DX=*/3), llvm::Align(2)),
-      Builder.CreateAlignedLoad(Int16Ty, regField(/*DI=*/5), llvm::Align(2))};
-  if (SSFrame) {
-    for (unsigned I : {1U, 4U, 6U, 7U, 8U})
-      CallArgs.push_back(Builder.CreateAlignedLoad(Int16Ty, regField(I),
-                                                   llvm::Align(2)));
-    ParamTypes.append(5, Int16Ty);
-  }
-  SmallVector<llvm::Type *, 6> ResultTypes{Int16Ty, Int16Ty, Int16Ty,
-                                           Int16Ty, Int16Ty, Int16Ty};
-  auto *ResultTy = llvm::StructType::get(CGF.getLLVMContext(), ResultTypes);
-  auto *FTy = llvm::FunctionType::get(ResultTy, ParamTypes, false);
-  // SI carries the private image address on entry, then the BIOS SI output on
-  // exit. Tie its output to that input so LLVM sees the register definition.
-  const std::string Constraints =
-      std::string(SSFrame ? "=&{ax},=&{bx},=&{cx},=&{dx},=&{di},=&{si},"
-                          : "={ax},={bx},={cx},={dx},={di},={si},") +
-      "5,0,2,3,4," + (SSFrame ? "imr,imr,imr,imr,imr," : "") +
-      "~{memory},~{dirflag},~{fpsr},~{flags}";
-  auto *IA = llvm::InlineAsm::get(FTy, Asm, Constraints,
-                                  /*hasSideEffects=*/true);
-  Value *Call = Builder.CreateCall(IA, CallArgs);
+  auto loadReg = [&](unsigned Index) {
+    return Builder.CreateAlignedLoad(Int16Ty, regField(Index), llvm::Align(2));
+  };
+  Value *Call = EmitIA16FirmwareCall(
+      CGF, Intrinsic::x86_ia16_firmware_scalar_int,
+      {Builder.CreatePtrToInt(Stack, Int16Ty), loadReg(/*AX=*/0),
+       loadReg(/*CX=*/2), loadReg(/*DX=*/3), loadReg(/*DI=*/5),
+       Builder.CreateTrunc(Ops[0], Builder.getInt8Ty()),
+       Builder.getInt8(PushWord)}, 31);
 
   // Register outputs remain SSA values. Ordinary optimization can remove
   // stores for any fields the caller does not observe.
@@ -1742,8 +1320,7 @@ static Value *EmitIA16IntCall(CodeGenFunction &CGF, ArrayRef<Value *> Ops,
                                llvm::Align(2));
   }
 
-  const unsigned StagedSlots[] = {0, SSFrame ? 1U : 2U,
-                                  SSFrame ? 2U : 3U, SSFrame ? 3U : 4U};
+  const unsigned StagedSlots[] = {0, 2, 3, 4};
   const unsigned StagedFields[] = {6, 7, 8, 9};
   for (unsigned I = 0; I != 4; ++I) {
     Value *Result =
@@ -1788,52 +1365,10 @@ static Value *EmitIA16RegisterCall32(CodeGenFunction &CGF,
       Builder.CreateTrunc(Builder.CreateLShr(Ops[0], 16), Int16Ty),
       Builder.CreateConstGEP1_32(Int16Ty, Stack, 15), llvm::Align(2));
 
-  std::string Asm =
-      "pushfw\n\t"
-      "pushl %eax\n\tpushl %ebx\n\tpushl %ecx\n\tpushl %edx\n\t"
-      "pushl %esi\n\tpushl %edi\n\tpushl %ebp\n\t"
-      "pushw %ds\n\tpushw %es\n\t"
-      "movw %ss:26(%si), %ax\n\t"
-      "andw $$64767, %ax\n\tpushw %ax\n\tpopfw\n\t"
-      "pushw %ss:26(%si)\n\t"
-      "pushw %cs\n\tcallw 1f\n\tjmp 2f\n1:\n\t"
-      "pushw %ss:30(%si)\n\tpushw %ss:28(%si)\n\t"
-      "movw %si, %bp\n\t"
-      "movl %ss:4(%bp), %eax\n\tmovl %ss:16(%bp), %ebx\n\t"
-      "movl %ss:8(%bp), %ecx\n\tmovl %ss:12(%bp), %edx\n\t"
-      "movw %ss:0(%bp), %es\n\tmovw %ss:2(%bp), %ds\n\t"
-      "movw %ss:22(%bp), %di\n\tmovw %ss:20(%bp), %si\n\t"
-      "movw %ss:24(%bp), %bp\n\t"
-      "lretw\n2:\n\t"
-      "pushfw\n\tpushw %es\n\tpushw %ds\n\t"
-      "pushw %bp\n\tpushw %di\n\tpushw %si\n\t"
-      "pushl %edx\n\tpushl %ecx\n\tpushl %ebx\n\tpushl %eax\n\t"
-      "movw %sp, %bp\n\t"
-      "movw %ss:40(%bp), %si\n\t"
-      "movl %ss:0(%bp), %eax\n\tmovl %eax, %ss:4(%si)\n\t"
-      "movl %ss:4(%bp), %eax\n\tmovl %eax, %ss:16(%si)\n\t"
-      "movl %ss:8(%bp), %eax\n\tmovl %eax, %ss:8(%si)\n\t"
-      "movl %ss:12(%bp), %eax\n\tmovl %eax, %ss:12(%si)\n\t"
-      "movw %ss:16(%bp), %ax\n\tmovw %ax, %ss:20(%si)\n\t"
-      "movw %ss:18(%bp), %ax\n\tmovw %ax, %ss:22(%si)\n\t"
-      "movw %ss:20(%bp), %ax\n\tmovw %ax, %ss:24(%si)\n\t"
-      "movw %ss:22(%bp), %ax\n\tmovw %ax, %ss:2(%si)\n\t"
-      "movw %ss:24(%bp), %ax\n\tmovw %ax, %ss:0(%si)\n\t"
-      "movw %ss:26(%bp), %ax\n\tmovw %ax, %ss:26(%si)\n\t"
-      "leaw 28(%bp), %sp\n\t"
-      "popw %es\n\tpopw %ds\n\t"
-      "popl %ebp\n\tpopl %edi\n\tpopl %esi\n\t"
-      "popl %edx\n\tpopl %ecx\n\tpopl %ebx\n\tpopl %eax\n\t"
-      "popfw\n\tcld";
-  auto *AsmTy = llvm::FunctionType::get(CGF.VoidTy, {Int16Ty}, false);
-  auto *IA = llvm::InlineAsm::get(
-      AsmTy, Asm,
-      "{si},~{memory},~{dirflag},~{fpsr},~{flags}",
-      /*hasSideEffects=*/true);
-  CallInst *Call = Builder.CreateCall(
-      IA, {Builder.CreatePtrToInt(Stack, Int16Ty)});
-  Call->addFnAttr(llvm::Attribute::get(
-      CGF.getLLVMContext(), "ia16-interrupt-service32-chain"));
+  Value *Call = EmitIA16FirmwareCall(
+      CGF, Intrinsic::x86_ia16_firmware_frame32,
+      {Builder.CreatePtrToInt(Stack, Int16Ty), Builder.getInt8(0),
+       Builder.getInt8(1)}, 59);
 
   for (unsigned I = 0; I != 14; ++I) {
     Value *Src = Builder.CreateConstGEP1_32(Int16Ty, Stack, I);
@@ -1842,6 +1377,36 @@ static Value *EmitIA16RegisterCall32(CodeGenFunction &CGF,
         Builder.CreateAlignedLoad(Int16Ty, Src, llvm::Align(2)), Dst,
         llvm::Align(2));
   }
+  return Call;
+}
+
+// Build the SS-qualified transition record for the compiler-owned far call
+// pseudo. The target pointer remains typed as a far Watcall function in the
+// header and is split into its architectural offset/segment words there.
+static Value *EmitIA16CallOnStack(CodeGenFunction &CGF,
+                                  ArrayRef<Value *> Ops) {
+  auto &Builder = CGF.Builder;
+  auto *Int16Ty = CGF.Int16Ty;
+  auto Frame = CGF.CreateTempAlloca(
+      llvm::ArrayType::get(Int16Ty, 5), getLangASFromTargetAS(2),
+      CharUnits::fromQuantity(2), "ia16.call.stack");
+  Value *Stack = Frame.getPointer();
+
+  // Keep the record layout consumed by the late IA16 pseudo: segment, top,
+  // bottom, target segment, target offset. These stores are deliberately
+  // volatile because the backend reads the record through SS:SI.
+  const unsigned SourceIndices[] = {0, 2, 1, 4, 3};
+  for (unsigned I = 0; I != 5; ++I) {
+    Value *Address = Builder.CreateConstGEP1_32(Int16Ty, Stack, I);
+    auto *Store = Builder.CreateAlignedStore(Ops[SourceIndices[I]], Address,
+                                             llvm::Align(2));
+    Store->setVolatile(true);
+  }
+
+  CallInst *Call = Builder.CreateCall(
+      CGF.CGM.getIntrinsic(Intrinsic::x86_ia16_call_on_stack),
+      {Stack, Ops[5]});
+  Call->setDoesNotThrow();
   return Call;
 }
 
@@ -4380,6 +3945,8 @@ Value *CodeGenFunction::EmitX86BuiltinExpr(unsigned BuiltinID,
     return EmitIA16IntCallOnStack(*this, Ops, false);
   case X86::BI__builtin_ia16_intcall_on_stack_ax:
     return EmitIA16IntCallOnStack(*this, Ops, true);
+  case X86::BI__builtin_ia16_call_on_stack:
+    return EmitIA16CallOnStack(*this, Ops);
   case X86::BI__builtin_ia16_intcall_axbx:
     return EmitIA16IntCallAXBX(*this, Ops);
   case X86::BI__builtin_ia16_intcall_ax:
@@ -4448,14 +4015,14 @@ Value *CodeGenFunction::EmitX86BuiltinExpr(unsigned BuiltinID,
     return Builder.CreateCall(CGM.getIntrinsic(ID));
   }
   case X86::BI__builtin_ia16_read_cr0: {
-    Address Slot = CreateTempAlloca(Int32Ty, getLangASFromTargetAS(2),
+    RawAddress Slot = CreateTempAlloca(Int32Ty, getLangASFromTargetAS(2),
                                     CharUnits::fromQuantity(2), "ia16.cr0");
     Builder.CreateCall(CGM.getIntrinsic(Intrinsic::x86_ia16_read_cr0),
                        {Slot.getPointer()});
     return Builder.CreateAlignedLoad(Int32Ty, Slot.getPointer(), llvm::Align(2));
   }
   case X86::BI__builtin_ia16_mode_switch: {
-    Address Frame = CreateTempAlloca(llvm::ArrayType::get(Int16Ty, 5),
+    RawAddress Frame = CreateTempAlloca(llvm::ArrayType::get(Int16Ty, 5),
                                      getLangASFromTargetAS(2),
                                      CharUnits::fromQuantity(2), "ia16.mode");
     Value *Ptr = Frame.getPointer();
@@ -4465,6 +4032,140 @@ Value *CodeGenFunction::EmitX86BuiltinExpr(unsigned BuiltinID,
                                  llvm::Align(2));
     return Builder.CreateCall(CGM.getIntrinsic(Intrinsic::x86_ia16_mode_switch),
                               {Ptr, Builder.CreateTrunc(Ops[4], Int16Ty)});
+  }
+
+  // IA-16 scalar/system intrinsics. Keep the public builtin signatures in
+  // the C data model while using memory bridges for the 32-bit register
+  // images, so lowering never needs an unconstrained GR32 value.
+  case X86::BI__builtin_ia16_read_flags:
+    return Builder.CreateCall(CGM.getIntrinsic(Intrinsic::x86_ia16_read_flags));
+  case X86::BI__builtin_ia16_write_flags:
+    return Builder.CreateCall(CGM.getIntrinsic(Intrinsic::x86_ia16_write_flags),
+                              {Ops[0]});
+  case X86::BI__builtin_ia16_rdtsc: {
+    RawAddress Result = CreateTempAlloca(
+        Int64Ty, getLangASFromTargetAS(2), CharUnits::fromQuantity(2),
+        "ia16.rdtsc.result");
+    Builder.CreateCall(CGM.getIntrinsic(Intrinsic::x86_ia16_rdtsc),
+                       {Result.getPointer()});
+    return Builder.CreateAlignedLoad(Int64Ty, Result.getPointer(), Align(2));
+  }
+  case X86::BI__builtin_ia16_rdmsr: {
+    auto *FrameTy = llvm::ArrayType::get(Int8Ty, 12);
+    RawAddress Frame = CreateTempAlloca(
+        FrameTy, getLangASFromTargetAS(2), CharUnits::fromQuantity(2),
+        "ia16.rdmsr.frame");
+    auto FrameAt = [&](unsigned Offset) {
+      return Builder.CreateInBoundsGEP(Int8Ty, Frame.getPointer(),
+                                       Builder.getInt32(Offset));
+    };
+    Builder.CreateAlignedStore(Ops[0], FrameAt(0), Align(2));
+    Builder.CreateCall(CGM.getIntrinsic(Intrinsic::x86_ia16_rdmsr),
+                       {Frame.getPointer()});
+    return Builder.CreateAlignedLoad(Int64Ty, FrameAt(4), Align(2));
+  }
+  case X86::BI__builtin_ia16_wrmsr: {
+    auto *FrameTy = llvm::ArrayType::get(Int8Ty, 12);
+    RawAddress Frame = CreateTempAlloca(
+        FrameTy, getLangASFromTargetAS(2), CharUnits::fromQuantity(2),
+        "ia16.wrmsr.frame");
+    auto FrameAt = [&](unsigned Offset) {
+      return Builder.CreateInBoundsGEP(Int8Ty, Frame.getPointer(),
+                                       Builder.getInt32(Offset));
+    };
+    Builder.CreateAlignedStore(Ops[0], FrameAt(0), Align(2));
+    Builder.CreateAlignedStore(Ops[1], FrameAt(4), Align(2));
+    return Builder.CreateCall(CGM.getIntrinsic(Intrinsic::x86_ia16_wrmsr),
+                              {Frame.getPointer()});
+  }
+  case X86::BI__builtin_ia16_read_eflags:
+  case X86::BI__builtin_ia16_read_cr4: {
+    RawAddress Slot = CreateTempAlloca(
+        Int32Ty, getLangASFromTargetAS(2), CharUnits::fromQuantity(2),
+        "ia16.scalar.read");
+    Intrinsic::ID ID = BuiltinID == X86::BI__builtin_ia16_read_eflags
+                           ? Intrinsic::x86_ia16_read_eflags
+                           : Intrinsic::x86_ia16_read_cr4;
+    Builder.CreateCall(CGM.getIntrinsic(ID), {Slot.getPointer()});
+    return Builder.CreateAlignedLoad(Int32Ty, Slot.getPointer(), Align(2));
+  }
+  case X86::BI__builtin_ia16_write_eflags:
+  case X86::BI__builtin_ia16_write_cr4: {
+    RawAddress Slot = CreateTempAlloca(
+        Int32Ty, getLangASFromTargetAS(2), CharUnits::fromQuantity(2),
+        "ia16.scalar.write");
+    Builder.CreateAlignedStore(Ops[0], Slot.getPointer(), Align(2));
+    Intrinsic::ID ID = BuiltinID == X86::BI__builtin_ia16_write_eflags
+                           ? Intrinsic::x86_ia16_write_eflags
+                           : Intrinsic::x86_ia16_write_cr4;
+    return Builder.CreateCall(CGM.getIntrinsic(ID), {Slot.getPointer()});
+  }
+  case X86::BI__builtin_ia16_cpuid: {
+    auto *FrameTy = llvm::ArrayType::get(Int8Ty, 24);
+    RawAddress Frame = CreateTempAlloca(
+        FrameTy, getLangASFromTargetAS(2), CharUnits::fromQuantity(2),
+        "ia16.cpuid.frame");
+    auto FrameAt = [&](unsigned Offset) {
+      return Builder.CreateInBoundsGEP(Int8Ty, Frame.getPointer(),
+                                       Builder.getInt32(Offset));
+    };
+    Builder.CreateAlignedStore(Ops[0], FrameAt(0), Align(2));
+    Builder.CreateAlignedStore(Ops[1], FrameAt(4), Align(2));
+    CallInst *Call = Builder.CreateCall(
+        CGM.getIntrinsic(Intrinsic::x86_ia16_cpuid), {Frame.getPointer()});
+    for (unsigned I = 0; I != 4; ++I) {
+      Value *Result =
+          Builder.CreateAlignedLoad(Int32Ty, FrameAt(8 + 4 * I), Align(2));
+      Builder.CreateAlignedStore(Result, Ops[I + 2], Align(2));
+    }
+    return Call;
+  }
+  case X86::BI__builtin_ia16_cmpxchg8b: {
+    auto *FrameTy = llvm::ArrayType::get(Int8Ty, 17);
+    RawAddress Frame = CreateTempAlloca(
+        FrameTy, getLangASFromTargetAS(2), CharUnits::fromQuantity(2),
+        "ia16.cmpxchg.frame");
+    auto FrameAt = [&](unsigned Offset) {
+      return Builder.CreateInBoundsGEP(Int8Ty, Frame.getPointer(),
+                                       Builder.getInt32(Offset));
+    };
+    Value *ExpectedValue =
+        Builder.CreateAlignedLoad(Int64Ty, Ops[1], Align(2));
+    Builder.CreateAlignedStore(ExpectedValue, FrameAt(0), Align(2));
+    Builder.CreateAlignedStore(Ops[2], FrameAt(8), Align(2));
+
+    auto *AddressTy = cast<llvm::PointerType>(Ops[0]->getType());
+    unsigned AddressSpace = AddressTy->getAddressSpace();
+    unsigned PointerWidth =
+        CGM.getDataLayout().getPointerSizeInBits(AddressSpace);
+    assert((PointerWidth == 16 || PointerWidth == 32) &&
+           "Unexpected IA-16 data pointer width");
+    Value *Address = Builder.CreatePtrToInt(
+        Ops[0], IntegerType::get(getLLVMContext(), PointerWidth));
+    Value *Offset = Builder.CreateTrunc(Address, Int16Ty);
+    Value *Segment = llvm::ConstantInt::get(Int16Ty, 0);
+    unsigned SegmentKind = PointerWidth == 32 ? 1 : 0;
+    if (AddressSpace == 2)
+      SegmentKind = 2; // SS-relative near pointer.
+    else if (AddressSpace == 7)
+      SegmentKind = 3; // CS-relative near pointer.
+    if (SegmentKind == 1) {
+      Value *SegmentValue = Builder.CreateLShr(
+          Address, llvm::ConstantInt::get(Address->getType(), 16));
+      Segment = Builder.CreateTrunc(SegmentValue, Int16Ty);
+    }
+
+    Builder.CreateCall(
+        CGM.getIntrinsic(Intrinsic::x86_ia16_cmpxchg8b),
+        {Frame.getPointer(), Segment, Offset,
+         llvm::ConstantInt::get(Int16Ty, SegmentKind)});
+    Value *SuccessValue =
+        Builder.CreateAlignedLoad(Int8Ty, FrameAt(16), Align(2));
+    Value *Success = Builder.CreateICmpNE(
+        SuccessValue, llvm::ConstantInt::get(Int8Ty, 0));
+    Value *Observed = Builder.CreateAlignedLoad(Int64Ty, FrameAt(0), Align(2));
+    Builder.CreateAlignedStore(Observed, Ops[1], Align(2));
+    return SuccessValue;
   }
   }
 }

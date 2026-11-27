@@ -1,14 +1,14 @@
 // REQUIRES: x86-registered-target
-// RUN: %clang -target ia16-pc-msdos -march=8086 -mmemory-model=small -std=gnu23 -Oz -fomit-frame-pointer -ffreestanding -fno-builtin -fno-stack-protector -fno-split-stack -fwatcom-compat -S -emit-llvm %s -o - | FileCheck %s --check-prefix=IR
-// RUN: %clang -target ia16-pc-msdos -march=8086 -mmemory-model=small -std=gnu23 -Oz -fomit-frame-pointer -ffreestanding -fno-builtin -fno-stack-protector -fno-split-stack -fwatcom-compat -S %s -o - | FileCheck %s --check-prefix=ASM
-// RUN: %clang -target ia16-pc-msdos -march=8086 -mmemory-model=small -std=gnu23 -Oz -fomit-frame-pointer -ffreestanding -fno-builtin -fno-stack-protector -fno-split-stack -fwatcom-compat -S -emit-llvm %s -o - | FileCheck %s --check-prefix=AXBX-IR
-// RUN: %clang -target ia16-pc-msdos -march=8086 -mmemory-model=small -std=gnu23 -Oz -fomit-frame-pointer -ffreestanding -fno-builtin -fno-stack-protector -fno-split-stack -fwatcom-compat -S %s -o - | FileCheck %s --check-prefix=AXBX-ASM
+// RUN: %clang -target ia16-pc-msdos -march=8086 -mmemory-model=small -std=gnu23 -Oz -fomit-frame-pointer -ffreestanding -fno-builtin -fno-stack-protector -fno-split-stack -fwatcom-compat -S -emit-llvm %s -o - | FileCheck %s --check-prefix=IR --implicit-check-not=' asm '
+// RUN: %clang -target ia16-pc-msdos -march=8086 -mmemory-model=small -std=gnu23 -Oz -fomit-frame-pointer -ffreestanding -fno-builtin -fno-stack-protector -fno-split-stack -fwatcom-compat -S %s -o - | FileCheck %s --check-prefix=ASM --implicit-check-not=#APP
+// RUN: %clang -target ia16-pc-msdos -march=8086 -mmemory-model=small -std=gnu23 -Oz -fomit-frame-pointer -ffreestanding -fno-builtin -fno-stack-protector -fno-split-stack -fwatcom-compat -S -emit-llvm %s -o - | FileCheck %s --check-prefix=AXBX-IR --implicit-check-not=' asm '
+// RUN: %clang -target ia16-pc-msdos -march=8086 -mmemory-model=small -std=gnu23 -Oz -fomit-frame-pointer -ffreestanding -fno-builtin -fno-stack-protector -fno-split-stack -fwatcom-compat -S %s -o - | FileCheck %s --check-prefix=AXBX-ASM --implicit-check-not=#APP
 // RUN: %clang -target ia16-pc-msdos -march=8086 -mmemory-model=tiny -std=gnu23 -Oz -fomit-frame-pointer -ffreestanding -fno-builtin -fno-stack-protector -fno-split-stack -fwatcom-compat -c %s -o %t.tiny.o
 // RUN: %clang -target ia16-pc-msdos -march=8086 -mmemory-model=small -std=gnu23 -Oz -fomit-frame-pointer -ffreestanding -fno-builtin -fno-stack-protector -fno-split-stack -fwatcom-compat -c %s -o %t.small.o
 // RUN: %clang -target ia16-pc-msdos -march=8086 -mmemory-model=medium -std=gnu23 -Oz -fomit-frame-pointer -ffreestanding -fno-builtin -fno-stack-protector -fno-split-stack -fwatcom-compat -c %s -o %t.medium.o
 // RUN: %clang -target ia16-pc-msdos -march=8086 -mmemory-model=compact -std=gnu23 -Oz -fomit-frame-pointer -ffreestanding -fno-builtin -fno-stack-protector -fno-split-stack -fwatcom-compat -c %s -o %t.compact.o
 // RUN: %clang -target ia16-pc-msdos -march=8086 -mmemory-model=large -std=gnu23 -Oz -fomit-frame-pointer -ffreestanding -fno-builtin -fno-stack-protector -fno-split-stack -fwatcom-compat -c %s -o %t.large.o
-// RUN: %clang -target ia16-pc-msdos -march=i386 -mmemory-model=small -std=gnu23 -Oz -fomit-frame-pointer -ffreestanding -fno-builtin -fno-stack-protector -fno-split-stack -fwatcom-compat -S -emit-llvm %s -o - | FileCheck %s --check-prefix=WIDE
+// RUN: %clang -target ia16-pc-msdos -march=i386 -mmemory-model=small -std=gnu23 -Oz -fomit-frame-pointer -ffreestanding -fno-builtin -fno-stack-protector -fno-split-stack -fwatcom-compat -S -emit-llvm %s -o - | FileCheck %s --check-prefix=WIDE --implicit-check-not=' asm '
 // RUN: %clang -target ia16-pc-msdos -march=8086 -mmemory-model=small -std=gnu23 -Oz -fno-omit-frame-pointer -ffreestanding -fno-builtin -fno-stack-protector -fno-split-stack -fwatcom-compat -c %s -o %t.bp.o
 
 #include <ia16intrin.h>
@@ -48,33 +48,26 @@ void axbx_only(void) {
 // BP/DS/ES/FLAGS remain SS-staged; BP is restored before generated C code uses
 // its frame pointer. Memory clobbers describe unrestricted BIOS memory effects.
 // IR-LABEL: define dso_local i16 @key()
-// IR: alloca [4 x i16], align 2, addrspace(2)
-// IR: call addrspace(0) { i16, i16, i16, i16, i16, i16 } asm sideeffect
-// IR-SAME: "=&{ax},=&{bx},=&{cx},=&{dx},=&{di},=&{si},5,0,2,3,4,imr,imr,imr,imr,imr,~{memory},~{dirflag},~{fpsr},~{flags}"
+// IR: alloca [5 x i16], align 2, addrspace(2)
+// IR: call{{.*}} { i16, i16, i16, i16, i16, i16 } @llvm.x86.ia16.firmware.scalar.int(
 // IR-LABEL: define dso_local i16 @key_far_stack_cast()
-// IR: call addrspace(0) { i16, i16, i16, i16, i16, i16 } asm sideeffect
-// IR-SAME: "=&{ax},=&{bx},=&{cx},=&{dx},=&{di},=&{si},5,0,2,3,4,imr,imr,imr,imr,imr,~{memory},~{dirflag},~{fpsr},~{flags}"
+// IR: call{{.*}} { i16, i16, i16, i16, i16, i16 } @llvm.x86.ia16.firmware.scalar.int(
 // IR-LABEL: define dso_local void @ss_frame(
 // IR-NOT: alloca
-// IR: call addrspace(0) void asm sideeffect
-// IR-SAME: "{si},~{memory},~{dirflag},~{fpsr},~{flags}"
+// IR: call{{.*}} void @llvm.x86.ia16.firmware.register.frame(i16{{.*}}, i8 21, i8 8, i8 2)
 // IR-LABEL: define dso_local i16 @bp_si_result()
-// IR: call addrspace(0) { i16, i16, i16, i16, i16, i16 } asm sideeffect
-// IR-SAME: "=&{ax},=&{bx},=&{cx},=&{dx},=&{di},=&{si},5,0,2,3,4,imr,imr,imr,imr,imr,~{memory},~{dirflag},~{fpsr},~{flags}"
+// IR: call{{.*}} { i16, i16, i16, i16, i16, i16 } @llvm.x86.ia16.firmware.scalar.int(
 // IR: [[SI:%.*]] = extractvalue { i16, i16, i16, i16, i16, i16 } {{.*}}, 5
-// IR: [[BP:%.*]] = load i16, ptr addrspace(2) %ia16.intcall, align 2
+// IR: [[BP:%.*]] = load i16, ptr addrspace(2) {{%[^,]+}}, align 2
 // IR: xor i16 [[BP]], [[SI]]
 // The opaque far-frame operation takes the input offset and segment.
 // IR-LABEL: define dso_local void @full_frame(
 // IR-NOT: alloca
-// IR: call addrspace(0) void asm sideeffect
-// IR-SAME: "{si},{bx},~{memory},~{dirflag},~{fpsr},~{flags}"
+// IR: call{{.*}} void @llvm.x86.ia16.firmware.register.frame(i16{{.*}}, i8 21, i8 8, i8 3)
 // A no-output AX/BX-only call exposes the BIOS register effects to register
 // allocation while retaining AX and BX as tied inputs.
 // AXBX-IR-LABEL: define dso_local void @axbx_only()
-// AXBX-IR: tail call addrspace(0) { i16, i16 } asm sideeffect
-// AXBX-IR-SAME: "={ax},={bx},0,1,~{cx},~{dx},~{si},~{di},~{memory},~{dirflag},~{fpsr},~{flags}"
-// AXBX-IR-SAME: (i16 4369, i16 8738)
+// AXBX-IR: call{{.*}} void @llvm.x86.ia16.firmware.int.axbx(i8 22, i16 4369, i16 8738)
 // AXBX-ASM-LABEL: axbx_only:
 // AXBX-ASM-NOT: pushw %ax
 // AXBX-ASM-NOT: pushw %cx
@@ -98,32 +91,26 @@ void axbx_only(void) {
 // The legacy 16-bit frame path remains in use when GPR32 are enabled.
 // WIDE-LABEL: define dso_local i16 @key()
 // WIDE: alloca [10 x i16]
-// WIDE: call addrspace(0) void asm sideeffect
-// WIDE-NOT: call { i16, i16, i16, i16, i16, i16 } asm sideeffect
+// WIDE: call{{.*}} void @llvm.x86.ia16.firmware.register.frame(i16{{.*}}, i8 22, i8 0, i8 2)
+// WIDE-NOT: @llvm.x86.ia16.firmware.scalar.int(
 // WIDE-LABEL: define dso_local void @axbx_only()
-// WIDE: call addrspace(0) void asm sideeffect
-// WIDE-SAME: "{ax},{bx},~{memory},~{dirflag},~{fpsr},~{flags}"
-// WIDE-SAME: (i16 4369, i16 8738)
+// WIDE: call{{.*}} void @llvm.x86.ia16.firmware.int.axbx(i8 22, i16 4369, i16 8738)
 
 // Keep the BIOS-returned AX in the constrained output. The obsolete image
 // initialization and whole-frame string copy must not return.
 // ASM-LABEL: key:
 // ASM-NOT: memset.loop
-// ASM-NOT: rep movsw
-// The constant BX/SI/BP inputs remain immediate operands.
-// ASM: movw $0, %bx
-// ASM-NEXT: movw $0, %si
-// ASM-NEXT: movw $0, %bp
+// ASM-NOT: rep{{[; ]}}movsw
 // ASM: int $22
-// ASM-NOT: rep movsw
+// ASM-NOT: rep{{[; ]}}movsw
 // Pop BP, DS, ES and FLAGS straight into their private SS slots. The returned
 // SI and AX survive the pops and the compiler's frame pointer is restored.
 // ASM: movw %ss:16(%bp), %si
 // ASM-NEXT: popw %ax
 // ASM-NEXT: popw %ss:(%si)
-// ASM-NEXT: popw %ss:2(%si)
 // ASM-NEXT: popw %ss:4(%si)
 // ASM-NEXT: popw %ss:6(%si)
+// ASM-NEXT: popw %ss:8(%si)
 // ASM-NEXT: movw %ax, %si
 // ASM-NEXT: popw %ax
 // ASM-NEXT: popw %es
@@ -135,14 +122,13 @@ void axbx_only(void) {
 // The opaque SS frame is read directly. One writeback uses the saved original
 // offset and leaves the caller's frame usable.
 // ASM-LABEL: ss_frame:
-// ASM: #APP
 // ASM: movw %ss:(%si), %ax
 // ASM-NEXT: movw %ss:2(%si), %bx
 // ASM: movw %ss:8(%si), %si
 // ASM-NEXT: int $21
 // ASM-NEXT: pushfw
 // ASM: movw %ss:20(%bp), %si
-// ASM: rep movsw
+// ASM: rep{{[; ]}}movsw
 // ASM-NEXT: leaw 20(%bp), %sp
 // ASM-NEXT: popw %si
 // ASM-NEXT: popw %es

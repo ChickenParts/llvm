@@ -1,6 +1,7 @@
 // REQUIRES: x86-registered-target
-// RUN: %clang --target=ia16-pc-msdos -march=8086 -mmemory-model=small -std=gnu23 -Oz -fomit-frame-pointer -ffreestanding -fno-builtin -fno-stack-protector -fno-split-stack -ffunction-sections -fdata-sections -fwatcom-compat -S -emit-llvm %s -o - | FileCheck %s
-// RUN: %clang --target=ia16-pc-msdos -march=8086 -mmemory-model=small -std=gnu23 -Os -fomit-frame-pointer -ffreestanding -fno-builtin -fno-stack-protector -fno-split-stack -ffunction-sections -fdata-sections -fwatcom-compat -S -emit-llvm %s -o - | FileCheck %s
+// RUN: %clang --target=ia16-pc-msdos -march=8086 -mmemory-model=small -std=gnu23 -Oz -fomit-frame-pointer -ffreestanding -fno-builtin -fno-stack-protector -fno-split-stack -ffunction-sections -fdata-sections -fwatcom-compat -S -emit-llvm %s -o - | FileCheck %s --implicit-check-not=' asm '
+// RUN: %clang --target=ia16-pc-msdos -march=8086 -mmemory-model=small -std=gnu23 -Os -fomit-frame-pointer -ffreestanding -fno-builtin -fno-stack-protector -fno-split-stack -ffunction-sections -fdata-sections -fwatcom-compat -S -emit-llvm %s -o - | FileCheck %s --implicit-check-not=' asm '
+// RUN: %clang --target=ia16-pc-msdos -march=8086 -mmemory-model=small -std=gnu23 -Os -fomit-frame-pointer -ffreestanding -fno-builtin -fno-stack-protector -fno-split-stack -ffunction-sections -fdata-sections -fwatcom-compat -S %s -o - | FileCheck %s --check-prefix=ASM --implicit-check-not=#APP
 
 #include <ia16intrin.h>
 
@@ -65,8 +66,25 @@ void force_b(ia16_regs_t *regs) { forced(regs); }
 // A single call can still eliminate the out-of-line copy. Explicit inlining
 // also remains available when it serves a caller's requirements.
 // CHECK-LABEL: define {{.*}} @only_caller(
-// CHECK: asm sideeffect {{.*}}int $$22
+// CHECK: call{{.*}} void @llvm.x86.ia16.firmware.register.frame(i16{{.*}}, i8 22, i8 8, i8 2)
 // CHECK-LABEL: define {{.*}} @force_a(
-// CHECK: asm sideeffect {{.*}}int $$16
+// CHECK: call{{.*}} void @llvm.x86.ia16.firmware.register.frame(i16{{.*}}, i8 16, i8 8, i8 2)
 // CHECK-LABEL: define {{.*}} @force_b(
-// CHECK: asm sideeffect {{.*}}int $$16
+// CHECK: call{{.*}} void @llvm.x86.ia16.firmware.register.frame(i16{{.*}}, i8 16, i8 8, i8 2)
+
+// ASM-LABEL: put:
+// ASM: callw dos
+// ASM-LABEL: open_ro:
+// ASM: callw dos
+// ASM-LABEL: close_h:
+// ASM: callw dos
+// ASM-LABEL: drive:
+// ASM: callw dos
+// ASM-LABEL: setdta:
+// ASM: callw dos
+// ASM-LABEL: only_caller:
+// ASM: int $22
+// ASM-LABEL: force_a:
+// ASM: int $16
+// ASM-LABEL: force_b:
+// ASM: int $16
