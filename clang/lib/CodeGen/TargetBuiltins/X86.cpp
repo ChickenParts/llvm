@@ -4418,5 +4418,53 @@ Value *CodeGenFunction::EmitX86BuiltinExpr(unsigned BuiltinID,
   case X86::BI__builtin_ia16_outw:
     return Builder.CreateCall(
         CGM.getIntrinsic(Intrinsic::x86_outw), {Ops[0], Ops[1]});
+  case X86::BI__builtin_ia16_sgdt:
+  case X86::BI__builtin_ia16_sidt:
+  case X86::BI__builtin_ia16_lgdt:
+  case X86::BI__builtin_ia16_lidt: {
+    Intrinsic::ID ID = BuiltinID == X86::BI__builtin_ia16_sgdt
+                           ? Intrinsic::x86_ia16_sgdt
+                       : BuiltinID == X86::BI__builtin_ia16_sidt
+                           ? Intrinsic::x86_ia16_sidt
+                       : BuiltinID == X86::BI__builtin_ia16_lgdt
+                           ? Intrinsic::x86_ia16_lgdt
+                           : Intrinsic::x86_ia16_lidt;
+    return Builder.CreateCall(CGM.getIntrinsic(ID), {Ops[0]});
+  }
+  case X86::BI__builtin_ia16_read_cs:
+  case X86::BI__builtin_ia16_read_ds:
+  case X86::BI__builtin_ia16_read_es:
+  case X86::BI__builtin_ia16_read_ss:
+  case X86::BI__builtin_ia16_read_sp: {
+    Intrinsic::ID ID = BuiltinID == X86::BI__builtin_ia16_read_cs
+                           ? Intrinsic::x86_ia16_read_cs
+                       : BuiltinID == X86::BI__builtin_ia16_read_ds
+                           ? Intrinsic::x86_ia16_read_ds
+                       : BuiltinID == X86::BI__builtin_ia16_read_es
+                           ? Intrinsic::x86_ia16_read_es
+                       : BuiltinID == X86::BI__builtin_ia16_read_ss
+                           ? Intrinsic::x86_ia16_read_ss
+                           : Intrinsic::x86_ia16_read_sp;
+    return Builder.CreateCall(CGM.getIntrinsic(ID));
+  }
+  case X86::BI__builtin_ia16_read_cr0: {
+    Address Slot = CreateTempAlloca(Int32Ty, getLangASFromTargetAS(2),
+                                    CharUnits::fromQuantity(2), "ia16.cr0");
+    Builder.CreateCall(CGM.getIntrinsic(Intrinsic::x86_ia16_read_cr0),
+                       {Slot.getPointer()});
+    return Builder.CreateAlignedLoad(Int32Ty, Slot.getPointer(), llvm::Align(2));
+  }
+  case X86::BI__builtin_ia16_mode_switch: {
+    Address Frame = CreateTempAlloca(llvm::ArrayType::get(Int16Ty, 5),
+                                     getLangASFromTargetAS(2),
+                                     CharUnits::fromQuantity(2), "ia16.mode");
+    Value *Ptr = Frame.getPointer();
+    // Word zero is patched with the machine continuation address.
+    for (unsigned I = 0; I != 4; ++I)
+      Builder.CreateAlignedStore(Ops[I], Builder.CreateConstGEP1_32(Int16Ty, Ptr, I + 1),
+                                 llvm::Align(2));
+    return Builder.CreateCall(CGM.getIntrinsic(Intrinsic::x86_ia16_mode_switch),
+                              {Ptr, Builder.CreateTrunc(Ops[4], Int16Ty)});
+  }
   }
 }

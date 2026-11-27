@@ -460,6 +460,41 @@ typedef union {
 #define __IA16_EFLAGS_FN_ATTRS \
   __attribute__((__always_inline__, __nodebug__, __target__("arch=i386")))
 
+/* Six-byte 386 GDTR/IDTR image; base is a linear address. */
+typedef struct __attribute__((__packed__)) {
+  unsigned short limit;
+  __ia16_u32 base;
+} ia16_descriptor_table_t;
+typedef struct { unsigned short cs, ds, es, ss; } ia16_mode_segments_t;
+
+static __inline__ void __IA16_EFLAGS_FN_ATTRS
+__ia16_sgdt(ia16_descriptor_table_t *__p) { __builtin_ia16_sgdt(__p); }
+static __inline__ void __IA16_EFLAGS_FN_ATTRS
+__ia16_sidt(ia16_descriptor_table_t *__p) { __builtin_ia16_sidt(__p); }
+static __inline__ void __IA16_EFLAGS_FN_ATTRS
+__ia16_lgdt(const ia16_descriptor_table_t *__p) { __builtin_ia16_lgdt((void *)__p); }
+static __inline__ void __IA16_EFLAGS_FN_ATTRS
+__ia16_lidt(const ia16_descriptor_table_t *__p) { __builtin_ia16_lidt((void *)__p); }
+static __inline__ __ia16_u32 __IA16_EFLAGS_FN_ATTRS
+__ia16_read_cr0(void) { return __builtin_ia16_read_cr0(); }
+static __inline__ unsigned short __IA16_EFLAGS_FN_ATTRS
+__ia16_read_stack_pointer(void) { return __builtin_ia16_read_sp(); }
+static __inline__ ia16_mode_segments_t __IA16_EFLAGS_FN_ATTRS
+__ia16_read_mode_segments(void) {
+  ia16_mode_segments_t __s = {__builtin_ia16_read_cs(), __builtin_ia16_read_ds(),
+                              __builtin_ia16_read_es(), __builtin_ia16_read_ss()};
+  return __s;
+}
+/* Preconditions for both operations are specified in IA16ModeSwitch.rst. */
+static __inline__ void __IA16_EFLAGS_FN_ATTRS
+__ia16_enter_protected_mode(ia16_mode_segments_t __s) {
+  __builtin_ia16_mode_switch(__s.cs, __s.ds, __s.es, __s.ss, 1);
+}
+static __inline__ void __IA16_EFLAGS_FN_ATTRS
+__ia16_leave_protected_mode(ia16_mode_segments_t __s) {
+  __builtin_ia16_mode_switch(__s.cs, __s.ds, __s.es, __s.ss, 0);
+}
+
 /* Return and replace the raw 16-bit FLAGS image. These operations do not
  * normalize reserved bits or check whether a requested bit is writable. */
 static __inline__ unsigned short __IA16_FLAGS_FN_ATTRS

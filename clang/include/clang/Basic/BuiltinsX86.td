@@ -5131,3 +5131,20 @@ let Attributes = [NoThrow] in {
   def __builtin_ia16_intcall_on_stack_ax : X86NoPrefixBuiltin<
       "unsigned short(_Constant int, unsigned short, unsigned short, unsigned long int, unsigned short, unsigned long int, unsigned long int)">;
 }
+
+// IA-16 386 mode-control operations. Their memory and ordering effects are
+// modeled by the corresponding LLVM intrinsics.
+let Attributes = [NoThrow] in {
+  def __builtin_ia16_sgdt : X86NoPrefixBuiltin<"void(void *)">;
+  def __builtin_ia16_sidt : X86NoPrefixBuiltin<"void(void *)">;
+  def __builtin_ia16_lgdt : X86NoPrefixBuiltin<"void(void *)">;
+  def __builtin_ia16_lidt : X86NoPrefixBuiltin<"void(void *)">;
+  def __builtin_ia16_read_cr0 : X86NoPrefixBuiltin<"unsigned long int()">;
+  def __builtin_ia16_read_cs : X86NoPrefixBuiltin<"unsigned short()">;
+  def __builtin_ia16_read_ds : X86NoPrefixBuiltin<"unsigned short()">;
+  def __builtin_ia16_read_es : X86NoPrefixBuiltin<"unsigned short()">;
+  def __builtin_ia16_read_ss : X86NoPrefixBuiltin<"unsigned short()">;
+  def __builtin_ia16_read_sp : X86NoPrefixBuiltin<"unsigned short()">;
+  def __builtin_ia16_mode_switch : X86NoPrefixBuiltin<
+      "void(unsigned short, unsigned short, unsigned short, unsigned short, _Constant int)">;
+}

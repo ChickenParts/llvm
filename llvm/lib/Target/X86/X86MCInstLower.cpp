@@ -2392,6 +2392,34 @@ void X86AsmPrinter::emitInstruction(const MachineInstr *MI) {
   bool IsTailJump = false;
 
   switch (MI->getOpcode()) {
+  case X86::IA16_MODE_SWITCH: {
+    // Keep the transition as one machine instruction until emission so no
+    // scheduling, spill or relaxation can separate CR0 from the far jump.
+    Register Ptr = MI->getOperand(0).getReg();
+    bool Enter = MI->getOperand(1).getImm();
+    MCSymbol *Target = OutContext.createTempSymbol();
+    EmitAndCountInstruction(MCInstBuilder(X86::MOV16mi)
+        .addReg(Ptr).addImm(1).addReg(0).addImm(0).addReg(X86::SS)
+        .addExpr(MCSymbolRefExpr::create(Target, OutContext)));
+    EmitAndCountInstruction(MCInstBuilder(X86::MOV32rc)
+        .addReg(X86::EAX).addReg(X86::CR0));
+    EmitAndCountInstruction(MCInstBuilder(Enter ? X86::OR32ri8 : X86::AND32ri8)
+        .addReg(X86::EAX).addReg(X86::EAX).addImm(Enter ? 1 : -2));
+    EmitAndCountInstruction(MCInstBuilder(X86::MOV32cr)
+        .addReg(X86::CR0).addReg(X86::EAX));
+    EmitAndCountInstruction(MCInstBuilder(X86::FARJMP16m)
+        .addReg(Ptr).addImm(1).addReg(0).addImm(0).addReg(X86::SS));
+    OutStreamer->emitLabel(Target);
+    for (auto [Offset, Seg] : {std::pair{4, X86::DS}, std::pair{6, X86::ES},
+                               std::pair{8, X86::SS}}) {
+      EmitAndCountInstruction(MCInstBuilder(X86::MOV16rm)
+          .addReg(X86::AX).addReg(Ptr).addImm(1).addReg(0).addImm(Offset)
+          .addReg(X86::SS));
+      EmitAndCountInstruction(MCInstBuilder(X86::MOV16sr)
+          .addReg(Seg).addReg(X86::AX));
+    }
+    return;
+  }
   case TargetOpcode::DBG_VALUE:
     llvm_unreachable("Should be handled target independently");
 

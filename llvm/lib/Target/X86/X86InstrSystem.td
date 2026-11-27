@@ -402,12 +402,14 @@ def VERWm : I<0x00, MRM5m, (outs), (ins i16mem:$seg), "verw\t$seg", []>, TB;
 let SchedRW = [WriteSystem] in {
 def SGDT16m : I<0x01, MRM0m, (outs), (ins opaquemem:$dst),
                 "sgdtw\t$dst", []>, TB, OpSize16, Requires<[Not64BitMode]>;
+let hasSideEffects = 1, mayLoad = 1, mayStore = 1 in
 def SGDT32m : I<0x01, MRM0m, (outs), (ins opaquemem:$dst),
                 "sgdt{l|d}\t$dst", []>, OpSize32, TB, Requires <[Not64BitMode]>;
 def SGDT64m : I<0x01, MRM0m, (outs), (ins opaquemem:$dst),
                 "sgdt{q}\t$dst", []>, TB, Requires <[In64BitMode]>;
 def SIDT16m : I<0x01, MRM1m, (outs), (ins opaquemem:$dst),
                 "sidtw\t$dst", []>, TB, OpSize16, Requires<[Not64BitMode]>;
+let hasSideEffects = 1, mayLoad = 1, mayStore = 1 in
 def SIDT32m : I<0x01, MRM1m, (outs), (ins opaquemem:$dst),
                 "sidt{l|d}\t$dst", []>, OpSize32, TB, Requires <[Not64BitMode]>;
 def SIDT64m : I<0x01, MRM1m, (outs), (ins opaquemem:$dst),
@@ -427,12 +429,14 @@ def SLDT64r : RI<0x00, MRM0r, (outs GR64:$dst), (ins),
 
 def LGDT16m : I<0x01, MRM2m, (outs), (ins opaquemem:$src),
                 "lgdtw\t$src", []>, TB, OpSize16, Requires<[Not64BitMode]>;
+let hasSideEffects = 1, mayLoad = 1, mayStore = 1 in
 def LGDT32m : I<0x01, MRM2m, (outs), (ins opaquemem:$src),
                 "lgdt{l|d}\t$src", []>, OpSize32, TB, Requires<[Not64BitMode]>;
 def LGDT64m : I<0x01, MRM2m, (outs), (ins opaquemem:$src),
                 "lgdt{q}\t$src", []>, TB, Requires<[In64BitMode]>;
 def LIDT16m : I<0x01, MRM3m, (outs), (ins opaquemem:$src),
                 "lidtw\t$src", []>, TB, OpSize16, Requires<[Not64BitMode]>;
+let hasSideEffects = 1, mayLoad = 1, mayStore = 1 in
 def LIDT32m : I<0x01, MRM3m, (outs), (ins opaquemem:$src),
                 "lidt{l|d}\t$src", []>, OpSize32, TB, Requires<[Not64BitMode]>;
 def LIDT64m : I<0x01, MRM3m, (outs), (ins opaquemem:$src),

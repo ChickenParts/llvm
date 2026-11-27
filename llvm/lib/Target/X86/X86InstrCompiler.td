@@ -1437,6 +1437,44 @@ def IA16_CONTEXT_TRANSFER_DIRECT : PseudoI<(outs),
     Requires<[IsIA16Target]>;
 }
 
+// Ordered IA16 mode-control operations. The mode switch pseudo remains opaque
+// until the assembler printer emits one uninterrupted instruction sequence.
+let isPseudo = 1, isCodeGenOnly = 1, hasSideEffects = 1, mayLoad = 1,
+    mayStore = 1, hasNoSchedulingInfo = 1 in {
+let Uses = [DS] in {
+def IA16_SGDT : PseudoI<(outs), (ins GR16_ADDR:$ptr),
+    [(int_x86_ia16_sgdt GR16_ADDR:$ptr)]>, Requires<[IsIA16Target]>;
+def IA16_SIDT : PseudoI<(outs), (ins GR16_ADDR:$ptr),
+    [(int_x86_ia16_sidt GR16_ADDR:$ptr)]>, Requires<[IsIA16Target]>;
+def IA16_LGDT : PseudoI<(outs), (ins GR16_ADDR:$ptr),
+    [(int_x86_ia16_lgdt GR16_ADDR:$ptr)]>, Requires<[IsIA16Target]>;
+def IA16_LIDT : PseudoI<(outs), (ins GR16_ADDR:$ptr),
+    [(int_x86_ia16_lidt GR16_ADDR:$ptr)]>, Requires<[IsIA16Target]>;
+}
+let Defs = [EAX], Uses = [SS] in
+def IA16_READ_CR0 : PseudoI<(outs), (ins GR16_ADDR:$ptr),
+    [(int_x86_ia16_read_cr0 GR16_ADDR:$ptr)]>, Requires<[IsIA16Target]>;
+let Defs = [EAX, EFLAGS, CS, DS, ES, SS], Uses = [SS, ESP] in
+def IA16_MODE_SWITCH : PseudoI<(outs), (ins GR16_ADDR:$ptr, i16imm:$enter),
+    [(int_x86_ia16_mode_switch GR16_ADDR:$ptr, (i16 timm:$enter))]>,
+    Requires<[IsIA16Target]>;
+let Uses = [CS] in
+def IA16_READ_CS : PseudoI<(outs GR16:$dst), (ins),
+    [(set GR16:$dst, (int_x86_ia16_read_cs))]>, Requires<[IsIA16Target]>;
+let Uses = [DS] in
+def IA16_READ_DS : PseudoI<(outs GR16:$dst), (ins),
+    [(set GR16:$dst, (int_x86_ia16_read_ds))]>, Requires<[IsIA16Target]>;
+let Uses = [ES] in
+def IA16_READ_ES : PseudoI<(outs GR16:$dst), (ins),
+    [(set GR16:$dst, (int_x86_ia16_read_es))]>, Requires<[IsIA16Target]>;
+let Uses = [SS] in
+def IA16_READ_SS : PseudoI<(outs GR16:$dst), (ins),
+    [(set GR16:$dst, (int_x86_ia16_read_ss))]>, Requires<[IsIA16Target]>;
+let Uses = [ESP] in
+def IA16_READ_SP : PseudoI<(outs GR16:$dst), (ins),
+    [(set GR16:$dst, (int_x86_ia16_read_sp))]>, Requires<[IsIA16Target]>;
+}
+
 // A private-stack IA-16 interrupt keeps the ordinary X86_INTR calling
 // convention and saved-register layout, but changes the stack pair around the
 // compiler-owned prologue/epilogue.  The three linker symbols are carried as

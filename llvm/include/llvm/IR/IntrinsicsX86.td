@@ -43,6 +43,21 @@ let TargetPrefix = "x86" in {
   def int_x86_outb : Intrinsic<[], [llvm_i16_ty, llvm_i8_ty], []>;
   def int_x86_outw : Intrinsic<[], [llvm_i16_ty, llvm_i16_ty], []>;
 
+  // All mode operations are ordered against arbitrary memory and each other.
+  def int_x86_ia16_sgdt : Intrinsic<[], [llvm_ptr_ty], [IntrHasSideEffects]>;
+  def int_x86_ia16_sidt : Intrinsic<[], [llvm_ptr_ty], [IntrHasSideEffects]>;
+  def int_x86_ia16_lgdt : Intrinsic<[], [llvm_ptr_ty], [IntrHasSideEffects]>;
+  def int_x86_ia16_lidt : Intrinsic<[], [llvm_ptr_ty], [IntrHasSideEffects]>;
+  def int_x86_ia16_read_cr0 : Intrinsic<[], [LLVMQualPointerType<2>], [IntrHasSideEffects]>;
+  def int_x86_ia16_read_cs : Intrinsic<[llvm_i16_ty], [], [IntrHasSideEffects]>;
+  def int_x86_ia16_read_ds : Intrinsic<[llvm_i16_ty], [], [IntrHasSideEffects]>;
+  def int_x86_ia16_read_es : Intrinsic<[llvm_i16_ty], [], [IntrHasSideEffects]>;
+  def int_x86_ia16_read_ss : Intrinsic<[llvm_i16_ty], [], [IntrHasSideEffects]>;
+  def int_x86_ia16_read_sp : Intrinsic<[llvm_i16_ty], [], [IntrHasSideEffects]>;
+  def int_x86_ia16_mode_switch : Intrinsic<[],
+      [LLVMQualPointerType<2>, llvm_i16_ty],
+      [IntrHasSideEffects, ImmArg<ArgIndex<1>>]>;
+
   // Non-returning context transfer. The record is normalized by Clang into
   // the IA-16 SS address space before this intrinsic is formed. The second
   // form carries a constant IP/CS/FLAGS triple and expands to the direct

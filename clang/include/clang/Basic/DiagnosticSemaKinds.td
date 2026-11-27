@@ -14524,4 +14524,6 @@ def err_ia16_loadds_redecl : Error<
   "ia16_loadds redeclaration uses a different segment">;
 def err_ia16_private_stack_data_segment : Error<
   "IA16 near-data private stack and data segment must match">;
+def err_ia16_mode_cpu : Error<
+  "IA16 mode-control builtin requires a function target of 80386 or later">;
 }

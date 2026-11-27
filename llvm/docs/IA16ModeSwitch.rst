@@ -1,0 +1,48 @@
+IA16 386 mode transition
+========================
+
+``<ia16intrin.h>`` defines ``ia16_descriptor_table_t``, the packed six-byte
+386 operand containing a 16-bit limit and a 32-bit linear base. ``__ia16_sgdt``,
+``__ia16_sidt``, ``__ia16_lgdt`` and ``__ia16_lidt`` transfer the entire 32-bit
+base; ``__ia16_read_cr0`` reads CR0. All are compiler memory barriers. These
+operations require an i386 or later and privilege to execute the instructions.
+
+``__ia16_read_mode_segments`` captures CS, DS, ES and SS. The paired
+``__ia16_enter_protected_mode`` and ``__ia16_leave_protected_mode`` operations
+accept ``ia16_mode_segments_t``. Each changes only CR0.PE, immediately far
+jumps to the same offset in the supplied CS, then loads DS, ES and SS. The
+operation keeps SP unchanged; arithmetic flags and EAX are clobbered. It is a
+compiler memory barrier. Interrupts are not enabled or restored by it.
+``__ia16_read_stack_pointer`` reports the current SP, for checking stack
+continuity at comparable points in a function.
+
+The caller must arrange every condition below before entering the sequence:
+
+* Run natively at real mode or protected ring 0, on a 386 or later with paging
+  off; enter only when PE is clear and leave only when PE is set.
+* Clear IF and TF, and quiesce NMI and other asynchronous events until the
+  original real-mode IDTR and segments have been restored. The caller owns
+  interrupt controller and NMI policy. A fault at any point is not recoverable
+  unless the caller has arranged suitable exception machinery.
+* Use tiny or small model with 16-bit stack and code. Protected-mode CS, DS,
+  ES and SS descriptors must be present ring-0 descriptors with 16-bit defaults,
+  byte granularity, 64KB limits, and bases equal to the physical bases of the
+  corresponding real-mode segment registers. CS must be readable executable,
+  DS/ES/SS writable data; CS must contain the code continuation and SS must
+  contain the current frame, stack and all interrupt/fault scratch needed by
+  the caller. All descriptor accessed bits must already be set or the GDT must
+  be writable. FS and GS must not be used until independently made valid.
+* Install the GDT before entering, keep it valid throughout protected mode, and
+  provide matching real-mode CS, DS, ES and SS values when leaving. Preserve
+  the old GDTR/IDTR and restore them before re-enabling events. Segment
+  mappings must stay equivalent across the entire switch, including the
+  compiler's SS-local temporary frame and all code/data accessed by C.
+* Provide an appropriate protected IDT if any exception or NMI can occur.
+  The caller owns A20, address reachability, stack capacity, and any device or
+  platform state. This interface does not implement DPMI or paging.
+
+The C23-only disposable guest regression checks two round trips, CR0, segment
+registers, SP, GDTR, IDTR, restored IF and a DOS INT 21h call. It includes an
+incorrect-visit-count negative control. Qualification of this native intrinsic
+implementation remains pending. See ``llvm/utils/ia16/mode-switch-runtime/README.md``
+for the runner.

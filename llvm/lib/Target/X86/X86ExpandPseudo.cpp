@@ -1156,6 +1156,46 @@ bool X86ExpandPseudoImpl::expandMI(MachineBasicBlock &MBB,
     MBB.erase(MBBI);
     return true;
   }
+  case X86::IA16_SGDT:
+  case X86::IA16_SIDT:
+  case X86::IA16_LGDT:
+  case X86::IA16_LIDT: {
+    unsigned RealOpcode = Opcode == X86::IA16_SGDT ? X86::SGDT32m
+                          : Opcode == X86::IA16_SIDT ? X86::SIDT32m
+                          : Opcode == X86::IA16_LGDT ? X86::LGDT32m
+                                                    : X86::LIDT32m;
+    BuildMI(MBB, MBBI, DL, TII->get(RealOpcode))
+        .addReg(MBBI->getOperand(0).getReg()).addImm(1).addReg(0)
+        .addImm(0).addReg(X86::DS);
+    MBB.erase(MBBI);
+    return true;
+  }
+  case X86::IA16_READ_CS:
+  case X86::IA16_READ_DS:
+  case X86::IA16_READ_ES:
+  case X86::IA16_READ_SS:
+  case X86::IA16_READ_SP: {
+    Register Dst = MBBI->getOperand(0).getReg();
+    if (Opcode == X86::IA16_READ_SP)
+      BuildMI(MBB, MBBI, DL, TII->get(X86::MOV16rr), Dst).addReg(X86::SP);
+    else {
+      unsigned Seg = Opcode == X86::IA16_READ_CS ? X86::CS
+                   : Opcode == X86::IA16_READ_DS ? X86::DS
+                   : Opcode == X86::IA16_READ_ES ? X86::ES : X86::SS;
+      BuildMI(MBB, MBBI, DL, TII->get(X86::MOV16rs), Dst).addReg(Seg);
+    }
+    MBB.erase(MBBI);
+    return true;
+  }
+  case X86::IA16_READ_CR0: {
+    Register Ptr = MBBI->getOperand(0).getReg();
+    BuildMI(MBB, MBBI, DL, TII->get(X86::MOV32rc), X86::EAX).addReg(X86::CR0);
+    BuildMI(MBB, MBBI, DL, TII->get(X86::MOV32mr))
+        .addReg(Ptr).addImm(1).addReg(0).addImm(0).addReg(X86::SS)
+        .addReg(X86::EAX);
+    MBB.erase(MBBI);
+    return true;
+  }
   case X86::IA16_CONTEXT_TRANSFER:
   case X86::IA16_CONTEXT_TRANSFER_DIRECT: {
     // This pseudo is expanded only after register allocation. Copy its

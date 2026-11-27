@@ -753,6 +753,23 @@ static bool isX86_32Builtin(unsigned BuiltinID) {
 
 bool SemaX86::CheckBuiltinFunctionCall(const TargetInfo &TI, unsigned BuiltinID,
                                        CallExpr *TheCall) {
+  const bool IA16ModeBuiltin =
+      BuiltinID == X86::BI__builtin_ia16_sgdt ||
+      BuiltinID == X86::BI__builtin_ia16_sidt ||
+      BuiltinID == X86::BI__builtin_ia16_lgdt ||
+      BuiltinID == X86::BI__builtin_ia16_lidt ||
+      BuiltinID == X86::BI__builtin_ia16_read_cr0 ||
+      BuiltinID == X86::BI__builtin_ia16_read_cs ||
+      BuiltinID == X86::BI__builtin_ia16_read_ds ||
+      BuiltinID == X86::BI__builtin_ia16_read_es ||
+      BuiltinID == X86::BI__builtin_ia16_read_ss ||
+      BuiltinID == X86::BI__builtin_ia16_read_sp ||
+      BuiltinID == X86::BI__builtin_ia16_mode_switch;
+  if (IA16ModeBuiltin && TI.getTriple().getArch() != llvm::Triple::ia16)
+    return Diag(TheCall->getBeginLoc(), diag::err_builtin_target_unsupported);
+  if (BuiltinID == X86::BI__builtin_ia16_mode_switch &&
+      SemaRef.BuiltinConstantArgRange(TheCall, 4, 0, 1))
+    return true;
   if ((BuiltinID == X86::BI__builtin_ia16_intcall ||
        BuiltinID == X86::BI__builtin_ia16_intcall_push ||
        BuiltinID == X86::BI__builtin_ia16_intcall_on_stack ||
@@ -788,7 +805,7 @@ bool SemaX86::CheckBuiltinFunctionCall(const TargetInfo &TI, unsigned BuiltinID,
       return true;
   }
 
-  if (BuiltinID == X86::BI__builtin_ia16_intcall32) {
+  if (BuiltinID == X86::BI__builtin_ia16_intcall32 || IA16ModeBuiltin) {
     // The inline sequence contains 32-bit pushes and moves even when the
     // translation unit keeps its 8086 baseline. Require the enclosing
     // function's effective feature set to include ISA-386 so a dispatcher
@@ -822,7 +839,9 @@ bool SemaX86::CheckBuiltinFunctionCall(const TargetInfo &TI, unsigned BuiltinID,
       }
     }
     if (!GPR32)
-      return Diag(TheCall->getBeginLoc(), diag::err_ia16_intcall32_cpu);
+      return Diag(TheCall->getBeginLoc(), IA16ModeBuiltin
+                                              ? diag::err_ia16_mode_cpu
+                                              : diag::err_ia16_intcall32_cpu);
   }
 
   if (BuiltinID == X86::BI__builtin_ia16_iret_tailchain) {
