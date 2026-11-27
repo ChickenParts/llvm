@@ -32,7 +32,12 @@ implicitly yields.
 ## Internal ABI and limits
 
 - The main task is created implicitly with a nonzero id. The runtime supports
-  up to seven additional tasks, with a 16 KB default stack per task.
+  up to seven additional tasks, with a 16 KB default stack per task. Hosted
+  DOS tools can set the weak absolute symbol `__dos32_thread_stack_size` to
+  reserve a larger default without changing ordinary DOS32 applications.
+- Worker stacks are allocated from the DOS32 heap. Applications that request
+  larger stacks must reserve enough heap for them and the runtime's other
+  allocations.
 - Each task has its own stack and saved i386 callee-saved registers. The
   context switch does not save x87 or SIMD state.
 - `dos32_thread_get_specific` and `dos32_thread_set_specific` access one
@@ -134,7 +139,8 @@ The exception-isolation lane requires a libc++abi built with
 threaded libc++ and libunwind archives. The runner checks the ABI's TLS-global
 symbols and the actual guest behavior instead of requiring fixed hashes for
 those rebuildable archives. It pins the DOS32 runtime archive member layout,
-thread API header, boot image, CWSDPMI, and ChickenDOS guest runner.
+boot image, CWSDPMI, and ChickenDOS guest runner. The private resource overlay
+stages the current public thread API header and verifies it against the source.
 
 ```sh
 ruby llvm/utils/dos32/native/threads/emutls/run.rb \

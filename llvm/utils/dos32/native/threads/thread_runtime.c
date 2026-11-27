@@ -21,6 +21,8 @@ enum {
   THREAD_DEFAULT_STACK_SIZE = 16 * 1024
 };
 
+extern const unsigned char __dos32_thread_stack_size[] __attribute__((weak));
+
 typedef struct {
   uint32_t stack_pointer;
 } ThreadContext;
@@ -301,8 +303,11 @@ int dos32_thread_create(dos32_thread_t *id, dos32_thread_fn function,
   if (!thread)
     return DOS32_THREAD_NO_SLOT;
 
-  if (!stack_size)
-    stack_size = THREAD_DEFAULT_STACK_SIZE;
+  if (!stack_size) {
+    size_t default_stack_size = (uintptr_t)__dos32_thread_stack_size;
+    stack_size = default_stack_size ? default_stack_size
+                                    : THREAD_DEFAULT_STACK_SIZE;
+  }
   if (stack_size < THREAD_MIN_STACK_SIZE)
     return DOS32_THREAD_INVALID;
 
