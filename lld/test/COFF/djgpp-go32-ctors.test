@@ -4,16 +4,10 @@
 # RUN: llvm-objdump -s --section=.data %t.exe | FileCheck %s
 
 # DJGPP.DJL puts sorted priority sections before .ctor and .ctors,
-# and applies the same order to destructors.
+# and applies the same order to destructors. Both ranges are packed arrays.
 # CHECK: Contents of section .data:
-# CHECK: {{[0-9a-f]+}} 11000000
-# CHECK: {{[0-9a-f]+}} 22000000
-# CHECK: {{[0-9a-f]+}} 33000000
-# CHECK: {{[0-9a-f]+}} 44000000
-# CHECK: {{[0-9a-f]+}} 55000000
-# CHECK: {{[0-9a-f]+}} 66000000
-# CHECK: {{[0-9a-f]+}} 77000000
-# CHECK: {{[0-9a-f]+}} 88000000
+# CHECK-NEXT: {{[0-9a-f]+}} 11000000 22000000 33000000 44000000
+# CHECK-NEXT: {{[0-9a-f]+}} 55000000 66000000 77000000 88000000
 
 --- !COFF
 header:
