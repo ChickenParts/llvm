@@ -537,6 +537,27 @@ ordinary runs, but cannot promise accurate elapsed time across those resets or
 long sampling gaps. `CLOCK_REALTIME` remains the separate DOS wall clock and
 continues to be interpreted as UTC by this runtime.
 
+### Native console control and signals
+
+The `i386-pc-msdos` SDK leaves Ctrl-Break and processor-fault delivery to
+the DOS/DPMI host. It provides no application-level `<signal.h>`, signal
+registration, or `raise` API. The DJGPP-compatible profile uses the
+user-supplied SDK's signal implementation.
+
+On MS-DOS 6.22 with CWSDPMI r5 and `BREAK ON`, a native child reading the
+console through `read` stayed alive after QEMU delivered either Ctrl-C or
+Ctrl-Break. The following input line reached the child unchanged. The parent
+observed DOS termination type 0 and exit status 71, then successfully
+launched a second child and collected status 37. A plain input run checks
+the same byte sequence without a control key. The runner also verifies that
+compiling against the native SDK rejects `<signal.h>`.
+
+```sh
+ruby llvm/utils/dos32/native/run-console-break.rb \
+  "$CLANG" "$MSDOS_BOOT_IMAGE" "$CWSDPMI_EXE" "$MSDOS_GUEST_RUNNER" \
+  "$DOS32_BUILD/console-break"
+```
+
 ## Reference checkpoint
 
 The DJGPP 2.05 SDK, GCC 12.2.0 and Binutils 2.30 produced an i386 GO32 executable.
