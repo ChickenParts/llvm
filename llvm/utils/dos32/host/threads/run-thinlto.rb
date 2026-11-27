@@ -39,6 +39,9 @@ package_files = %w[CLANGXX.EXE LLD.EXE HDRS.OVL].map { |name| File.join(package,
 package_sdk = File.join(package, 'SDK')
 abort 'Package must contain CLANGXX.EXE, LLD.EXE, HDRS.OVL, and SDK/' unless
   package_files.all? { |path| File.file?(path) } && File.directory?(package_sdk)
+thread_archive = File.join(package_sdk, 'LIB', 'DOS32', 'THREADED', 'THREADS.A')
+threaded_package = File.file?(thread_archive)
+abort "Invalid threaded SDK archive path: #{thread_archive}" if File.exist?(thread_archive) && !threaded_package
 
 cross_clang_version, version_error, version_status = Open3.capture3(cross_clang, '--version')
 abort "Cross Clang --version failed: #{version_error}" unless version_status.success?
@@ -85,7 +88,7 @@ end
 run!('ninja', '-C', output, 'dos32-thinlto-inputs', 'DOSMARK.COM')
 
 response_path = File.join(output, 'LTO.RSP')
-File.write(response_path, <<~RSP)
+response_lines = <<~RSP.lines(chomp: true)
   -flto=thin
   -resource-dir
   C:\\SDK
@@ -96,9 +99,11 @@ File.write(response_path, <<~RSP)
   LTOA.O
   LTOB.O
   LTOMAIN.O
-  -o
-  THIN.EXE
 RSP
+response_lines << 'C:/SDK/LIB/DOS32/THREADED/THREADS.A' if threaded_package
+response_lines << '-o'
+response_lines << 'THIN.EXE'
+File.write(response_path, response_lines.join("\n") + "\n")
 
 cylinders = 760
 disk = File.join(output, 'thinlto.img')
@@ -169,6 +174,7 @@ manifest = {
   guest_link_command: 'CLANGXX.EXE @LTO.RSP',
   guest_default_linker: %q{C:\LLD.EXE},
   linker_args: File.readlines(response_path, chomp: true),
+  threaded_sdk_archive_sha256: threaded_package ? sha256.call(thread_archive) : nil,
   clangxx_sha256: sha256.call(File.join(package, 'CLANGXX.EXE')),
   lld_sha256: sha256.call(File.join(package, 'LLD.EXE')),
   hdrs_overlay_sha256: sha256.call(File.join(package, 'HDRS.OVL')),

@@ -17,6 +17,11 @@ files = %w[CLANG.EXE CLANGXX.EXE LLD.EXE LLVM-AR.EXE HDRS.OVL].map { |name| File
 directories = %w[HDRS SDK].map { |name| File.join(package, name) }
 abort 'Expected a complete DOS32 SDK package' unless files.all? { |path| File.file?(path) } &&
                                                         directories.all? { |path| File.directory?(path) }
+thread_archive = File.join(package, 'SDK', 'LIB', 'DOS32', 'THREADED', 'THREADS.A')
+threaded_package = File.file?(thread_archive)
+abort "Invalid threaded SDK archive path: #{thread_archive}" if File.exist?(thread_archive) && !threaded_package
+thread_archive_dos_path = 'C:\SDK\LIB\DOS32\THREADED\THREADS.A'
+thread_archive_argument = threaded_package ? " #{thread_archive_dos_path}" : ''
 
 def run!(*args)
   abort "Command failed: #{args.join(' ')}" unless system(*args)
@@ -52,6 +57,13 @@ source_paths = sources.map do |name, contents|
   File.write(path, contents)
   path
 end
+if threaded_package
+  thread_fixture = File.expand_path('threads/sdk-threaded.cpp', __dir__)
+  abort "Missing threaded SDK fixture: #{thread_fixture}" unless File.file?(thread_fixture)
+  thread_fixture = File.join(output, 'THREAD.CPP')
+  FileUtils.cp(File.expand_path('threads/sdk-threaded.cpp', __dir__), thread_fixture)
+  source_paths << thread_fixture
+end
 run!('mcopy', '-i', media, *source_paths, '::')
 
 reporter_source = File.join(__dir__, 'DOSMARK.asm')
@@ -75,7 +87,7 @@ batch = [
   'LLVM-AR.EXE rcs PARTS.A SECOND.O', 'IF ERRORLEVEL 1 GOTO AFAIL',
   'LLVM-AR.EXE t PARTS.A > MEMBERS.TXT', 'IF ERRORLEVEL 1 GOTO AFAIL',
   'A:\DOSMARK DOSSDK_LINK',
-  "CLANGXX.EXE #{flags} CHECK.CPP PARTS.A -o CHECK.EXE",
+  "CLANGXX.EXE #{flags} CHECK.CPP PARTS.A#{thread_archive_argument} -o CHECK.EXE",
   'IF ERRORLEVEL 1 GOTO LFAIL', 'IF NOT EXIST CHECK.EXE GOTO LFAIL',
   'A:\DOSMARK DOSSDK_RUN', 'CHECK.EXE > OUTPUT.TXT',
   'IF ERRORLEVEL 38 GOTO RFAIL', 'IF NOT ERRORLEVEL 37 GOTO RFAIL',
@@ -85,6 +97,17 @@ batch = [
   ':LFAIL', 'A:\DOSMARK DOSSDK_FAIL: link', 'GOTO END',
   ':RFAIL', 'A:\DOSMARK DOSSDK_FAIL: run', ':END'
 ]
+if threaded_package
+  batch.insert(batch.index('A:\DOSMARK DOSSDK_DONE'), *[
+    'A:\DOSMARK DOSSDK_THREADS_COMPILE',
+    "CLANGXX.EXE #{flags} -femulated-tls THREAD.CPP #{thread_archive_dos_path} -o THREAD.EXE",
+    'IF ERRORLEVEL 1 GOTO TFAIL', 'IF NOT EXIST THREAD.EXE GOTO TFAIL',
+    'A:\DOSMARK DOSSDK_THREADS_RUN', 'THREAD.EXE > THREADS.OUT',
+    'IF ERRORLEVEL 38 GOTO TFAIL', 'IF NOT ERRORLEVEL 37 GOTO TFAIL',
+    'A:\DOSMARK DOSSDK_THREADS_DONE', 'GOTO END',
+    ':TFAIL', 'A:\DOSMARK DOSSDK_FAIL: threaded SDK', 'GOTO END'
+  ])
+end
 guest = File.join(output, 'guest')
 run!('ruby', runner, '--name', 'DOSSDK', '--memory', memory.to_s, '--config', 'FILES=64',
      '--boot-image', boot, '--program', File.join(output, 'DOSMARK.COM'),
@@ -98,10 +121,16 @@ abort 'Guest did not finish cleanly' unless result.fetch('finished') &&
                                             result.fetch('failure_lines').empty? &&
                                             result.fetch('qemu_exit_status').zero? &&
                                             result.fetch('boot_image_unchanged')
-%w[PARTS.A MEMBERS.TXT CHECK.EXE OUTPUT.TXT].each do |name|
+guest_outputs = %w[PARTS.A MEMBERS.TXT CHECK.EXE OUTPUT.TXT]
+guest_outputs << 'THREADS.OUT' if threaded_package
+guest_outputs.each do |name|
   run!('mcopy', '-i', media, "::#{name}", File.join(output, name))
 end
 members = File.binread(File.join(output, 'MEMBERS.TXT')).lines.map { |line| line.strip.upcase }
 abort "Unexpected archive members: #{members.inspect}" unless members == %w[FIRST.O SECOND.O]
 abort 'Unexpected program output' unless File.binread(File.join(output, 'OUTPUT.TXT')) == "archive-linked\r\n"
+if threaded_package
+  abort 'Unexpected threaded SDK output' unless File.binread(File.join(output, 'THREADS.OUT')) == "DOS32 THREAD SDK PASS\r\n"
+  puts 'PASS DOS-hosted std::thread and compiler TLS using the explicit DOS32THREADS.A opt-in archive'
+end
 puts 'PASS DOS-hosted C and C++ compilation, LLVM archive creation and indexing, LLD linking, and execution'
