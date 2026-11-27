@@ -231,6 +231,22 @@ executables, passes arguments to synchronous EXEC, and reports the child
 exit status. The 126-byte DOS command-tail limit triggers Clang's existing
 response-file path for longer external jobs.
 
+To build the cooperative profile, use the localized threaded libc++ and
+the native DOS32 resource tree described above. Add these CMake options
+to the hosted build and keep `-resource-dir` pointed at that tree:
+
+```sh
+-DLLVM_ENABLE_THREADS=ON -DLLVM_ENABLE_DOS_THREADS=ON \
+-DLLVM_DOS32_THREADS_LIBRARY="$DOS32_THREADED_RESOURCE/lib/dos32/threaded/DOS32THREADS.A"
+```
+
+The configuration compiles C and C++ with `-femulated-tls` and checks that
+the SDK can link real `std::thread`, condition-variable, and TLS code.
+`LLVM_DOS32_THREADS_INCLUDE_DIR` can override the SDK include directory.
+The hosted Clang and LLD configuration exercised in the guest uses
+`LLVM_ENABLE_EH=OFF`. The standard LLVM thread pool is also tested separately
+with two workers and distinct DOS task IDs.
+
 The `host_program.cpp` guest fixture builds against the cross-build's
 `Program.cpp.obj` and `StringRef.cpp.obj`. It verifies executable lookup,
 quoted arguments, exit status, the command-tail boundary, and response-file
@@ -297,6 +313,25 @@ a C++ executable that calls both archived functions.
 ```sh
 ruby llvm/utils/dos32/host/run-sdk.rb "$DOS32_BUILD/package" \
   "$DOS_BOOT_IMAGE" "$CWSDPMI_EXE" "$MSDOS_GUEST_RB" "$DOS32_BUILD/sdk-guest"
+```
+
+Set `DOS32_SDK_MEMORY_MB=512` when running this acceptance test with the
+larger threaded Clang and LLD binaries. On the pinned 486/MS-DOS 6.22 guest
+with CWSDPMI r5, they compiled the C and C++ translation units, linked the
+archive, and ran the resulting executable. It printed `archive-linked` and
+returned status 37.
+
+The hosted ThinLTO guest links three i386 bitcode translation units with
+`--threads=2` and `--thinlto-jobs=2`, then checks `DOS32 THINLTO PASS` and
+exit status 37. The same link with 16 KB worker stacks faulted in the libc
+allocator. The DOS-hosted LLVM tool layout sets the default worker stack
+size to 256 KB. Applications using the standard native layout retain a 16 KB
+default and can request a specific size through `dos32_thread_create`.
+
+```sh
+ruby llvm/utils/dos32/host/threads/run-thinlto.rb "$DOS32_BUILD/package" \
+  "$LLVM_TOOLS_DIR/clang" "$DOS_BOOT_IMAGE" "$CWSDPMI_EXE" \
+  "$MSDOS_GUEST_RB" "$DOS32_BUILD/thinlto-guest"
 ```
 
 The package was tested on a headless 486 guest with MS-DOS 6.22, CWSDPMI
