@@ -7,9 +7,17 @@
 // RUN: touch %t/i586-pc-msdosdjgpp/lib/libm.a
 // RUN: mkdir -p %t/lib/gcc/i586-pc-msdosdjgpp/12.2.0
 // RUN: touch %t/lib/gcc/i586-pc-msdosdjgpp/12.2.0/libgcc.a %t/lib/gcc/i586-pc-msdosdjgpp/12.2.0/libstdc++.a
+// RUN: mkdir -p %t/lib/gcc/i586-pc-msdosdjgpp/12.2.0/include/c++/i586-pc-msdosdjgpp %t/lib/gcc/i586-pc-msdosdjgpp/12.2.0/include/c++/backward
+// RUN: touch %t/lib/gcc/i586-pc-msdosdjgpp/12.2.0/include/c++/typeinfo
 // RUN: touch %t/GO32V205.EXE
 // RUN: %clang --target=i386-pc-msdosdjgpp --gcc-toolchain=%t -### %s -Ltest -lm -Wl,-Map,program.map -o program.exe 2>&1 | FileCheck %s --check-prefix=C
 // RUN: %clangxx --target=i386-pc-msdosdjgpp --gcc-toolchain=%t -### -x c++ %s -o program.exe 2>&1 | FileCheck %s --check-prefix=CXX
+// RUN: %clangxx --target=i386-pc-msdosdjgpp --gcc-toolchain=%t -### -x c++ %s -o program.exe 2>&1 | FileCheck %s --check-prefix=CXX-ARGS
+// RUN: %clangxx --target=i386-pc-msdosdjgpp --gcc-toolchain=%t -fsyntax-only -v -x c++ -include typeinfo %s 2>&1 | FileCheck %s --check-prefix=TYPEINFO
+// RUN: %clangxx --target=i386-pc-msdosdjgpp --gcc-toolchain=%t -### -fuse-cxa-atexit -x c++ %s 2>&1 | FileCheck %s --check-prefix=CXX-CXA-OVERRIDE
+// RUN: %clangxx --target=i386-pc-msdosdjgpp --gcc-toolchain=%t -### -nostdinc -x c++ %s 2>&1 | FileCheck %s --check-prefix=CXX-NOSTDINC
+// RUN: %clangxx --target=i386-pc-msdosdjgpp --gcc-toolchain=%t -### -nostdlibinc -x c++ %s 2>&1 | FileCheck %s --check-prefix=CXX-NOSTDLIBINC
+// RUN: %clangxx --target=i386-pc-msdosdjgpp --gcc-toolchain=%t -### -nostdinc++ -x c++ %s 2>&1 | FileCheck %s --check-prefix=CXX-NOSTDINCXX
 // RUN: %clang --target=i386-pc-msdosdjgpp --gcc-toolchain=%t -### -nostdinc -c %s 2>&1 | FileCheck %s --check-prefix=NOSTDINC
 // RUN: %clang --target=i386-pc-msdosdjgpp --gcc-toolchain=%t -### -static -no-pie -nostdlib %s 2>&1 | FileCheck %s --check-prefix=STATIC
 // RUN: %clang --target=i386-pc-msdosdjgpp --gcc-toolchain=%t -### -fuse-ld=lld -Wl,--go32-stub=%t/GO32V205.EXE -Wl,-Map,program.map %s -o program.exe 2>&1 | FileCheck %s --check-prefix=LLD
@@ -31,6 +39,23 @@
 // C-NOT: "elf_ia16"
 // CXX: "{{[^"]*}}i586-pc-msdosdjgpp-g++"
 // CXX-SAME: "-o" "program.exe"
+// CXX-ARGS-DAG: "-internal-isystem" "{{[^"]*}}/12.2.0/include/c++"
+// CXX-ARGS-DAG: "-internal-isystem" "{{[^"]*}}/12.2.0/include/c++/i586-pc-msdosdjgpp"
+// CXX-ARGS-DAG: "-internal-isystem" "{{[^"]*}}/12.2.0/include/c++/backward"
+// CXX-ARGS-DAG: "-fno-use-cxa-atexit"
+// CXX-ARGS-DAG: "-nostdsysteminc"
+// TYPEINFO: #include <...> search starts here:
+// TYPEINFO: {{.*}}/12.2.0/include/c++
+// TYPEINFO-NOT: fatal error:
+// CXX-CXA-OVERRIDE: "-cc1"
+// CXX-CXA-OVERRIDE-NOT: "-fno-use-cxa-atexit"
+// CXX-NOSTDINC: "-cc1"
+// CXX-NOSTDINC-NOT: "/include/c++"
+// CXX-NOSTDLIBINC: "-cc1"
+// CXX-NOSTDLIBINC-NOT: "/include/c++"
+// CXX-NOSTDLIBINC-NOT: "sys-include"
+// CXX-NOSTDINCXX: "-cc1"
+// CXX-NOSTDINCXX-NOT: "/include/c++"
 // NOSTDINC-NOT: sys-include
 // NOSTDINC: "-cc1"
 // NOSTDINC-NOT: sys-include

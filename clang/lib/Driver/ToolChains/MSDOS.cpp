@@ -37,6 +37,32 @@ StringRef getDJGPPSDK(const ArgList &Args) {
   return Args.getLastArgValue(options::OPT_gcc_toolchain);
 }
 
+std::string getDJGPPGCCRuntimeDir(const ToolChain &TC, StringRef SDK) {
+  llvm::SmallString<128> GCCRuntimeRoot(SDK);
+  llvm::sys::path::append(GCCRuntimeRoot, "lib", "gcc", DJGPPGCCTriple);
+  llvm::SmallString<128> GCCRuntimeDir;
+  Generic_GCC::GCCVersion LatestVersion =
+      Generic_GCC::GCCVersion::Parse("0.0.0");
+  std::error_code EC;
+  for (llvm::vfs::directory_iterator
+           LI = TC.getVFS().dir_begin(GCCRuntimeRoot, EC),
+           LE;
+       !EC && LI != LE; LI = LI.increment(EC)) {
+    StringRef VersionText = llvm::sys::path::filename(LI->path());
+    Generic_GCC::GCCVersion Version =
+        Generic_GCC::GCCVersion::Parse(VersionText);
+    if (Version.Major < 0 || Version <= LatestVersion)
+      continue;
+    llvm::SmallString<128> Candidate(LI->path());
+    llvm::sys::path::append(Candidate, "libgcc.a");
+    if (!TC.getVFS().exists(Candidate))
+      continue;
+    LatestVersion = Version;
+    GCCRuntimeDir = LI->path();
+  }
+  return GCCRuntimeDir.str().str();
+}
+
 void constructDJGPPLinkJob(const Tool &Linker, Compilation &C,
                            const JobAction &JA, const InputInfo &Output,
                            const InputInfoList &Inputs, const ArgList &Args) {
@@ -134,29 +160,9 @@ void constructDJGPPLinkJob(const Tool &Linker, Compilation &C,
       return;
     }
 
-    llvm::SmallString<128> GCCRuntimeRoot(SDK);
-    llvm::sys::path::append(GCCRuntimeRoot, "lib", "gcc", DJGPPGCCTriple);
-    llvm::SmallString<128> GCCRuntimeDir;
+    std::string GCCRuntimeDir;
     if (UseLibs) {
-      Generic_GCC::GCCVersion LatestVersion =
-          Generic_GCC::GCCVersion::Parse("0.0.0");
-      std::error_code EC;
-      for (llvm::vfs::directory_iterator
-               LI = TC.getVFS().dir_begin(GCCRuntimeRoot, EC),
-               LE;
-           !EC && LI != LE; LI = LI.increment(EC)) {
-        StringRef VersionText = llvm::sys::path::filename(LI->path());
-        Generic_GCC::GCCVersion Version =
-            Generic_GCC::GCCVersion::Parse(VersionText);
-        if (Version.Major < 0 || Version <= LatestVersion)
-          continue;
-        llvm::SmallString<128> Candidate(LI->path());
-        llvm::sys::path::append(Candidate, "libgcc.a");
-        if (!TC.getVFS().exists(Candidate))
-          continue;
-        LatestVersion = Version;
-        GCCRuntimeDir = LI->path();
-      }
+      GCCRuntimeDir = getDJGPPGCCRuntimeDir(TC, SDK);
       if (GCCRuntimeDir.empty()) {
         D.Diag(diag::err_drv_invalid_gcc_install_dir) << SDK;
         return;
@@ -392,12 +398,38 @@ void MSDOSToolChain::AddClangSystemIncludeArgs(const ArgList &Args,
 
 void MSDOSToolChain::AddClangCXXStdlibIncludeArgs(
     const ArgList &Args, ArgStringList &CC1Args) const {
-  if (!isNativeDOS32(getTriple()))
+  if (!llvm::isDJGPP(getTriple()) && !isNativeDOS32(getTriple()))
     return Generic_ELF::AddClangCXXStdlibIncludeArgs(Args, CC1Args);
 
   if (Args.hasArg(options::OPT_nostdinc, options::OPT_nostdlibinc,
                   options::OPT_nostdincxx))
     return;
+  if (llvm::isDJGPP(getTriple())) {
+    StringRef SDK = getDJGPPSDK(Args);
+    if (SDK.empty())
+      return;
+    std::string GCCRuntimeDir = getDJGPPGCCRuntimeDir(*this, SDK);
+    if (GCCRuntimeDir.empty())
+      return;
+
+    llvm::SmallString<128> Include(GCCRuntimeDir);
+    llvm::sys::path::append(Include, "include", "c++");
+    if (!getVFS().exists(Include))
+      return;
+    addSystemInclude(Args, CC1Args, Include);
+
+    llvm::SmallString<128> TargetInclude(Include);
+    llvm::sys::path::append(TargetInclude, DJGPPGCCTriple);
+    if (getVFS().exists(TargetInclude))
+      addSystemInclude(Args, CC1Args, TargetInclude);
+
+    llvm::SmallString<128> BackwardInclude(Include);
+    llvm::sys::path::append(BackwardInclude, "backward");
+    if (getVFS().exists(BackwardInclude))
+      addSystemInclude(Args, CC1Args, BackwardInclude);
+    return;
+  }
+
   llvm::SmallString<128> Include(getDriver().ResourceDir);
   llvm::sys::path::append(Include, "lib", "dos32", "include", "c++");
   llvm::sys::path::append(Include, "v1");
@@ -439,8 +471,17 @@ std::string MSDOSToolChain::getCompilerRT(const ArgList &Args,
 void MSDOSToolChain::addClangTargetOptions(
     const llvm::opt::ArgList &DriverArgs, llvm::opt::ArgStringList &CC1Args, BoundArch BA,
     Action::OffloadKind DeviceOffloadKind) const {
-  if (llvm::isDJGPP(getTriple()))
+  if (llvm::isDJGPP(getTriple())) {
+    // DJGPP system headers come from its selected SDK. Do not add the host's
+    // generic /usr/local/include and /usr/include fallback paths.
+    if (!DriverArgs.hasArg(options::OPT_nostdinc,
+                           options::OPT_nostdlibinc))
+      CC1Args.push_back("-nostdsysteminc");
+    if (!DriverArgs.hasFlag(options::OPT_fuse_cxa_atexit,
+                            options::OPT_fno_use_cxa_atexit, false))
+      CC1Args.push_back("-fno-use-cxa-atexit");
     return;
+  }
   if (isNativeDOS32(getTriple())) {
     // The native DOS SDK supplies its include paths above. Disable cc1's
     // generic /usr/local/include and /usr/include fallbacks.
