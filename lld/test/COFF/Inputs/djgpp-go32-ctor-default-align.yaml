@@ -1,0 +1,35 @@
+--- !COFF
+header:
+  Machine: IMAGE_FILE_MACHINE_I386
+sections:
+  - Name: .text
+    Characteristics: [ IMAGE_SCN_CNT_CODE ]
+    SectionData: c3c3
+  - Name: .ctors
+    Characteristics: [ IMAGE_SCN_CNT_INITIALIZED_DATA ]
+    SectionData: '00000000'
+    Relocations:
+      - VirtualAddress: 0
+        SymbolName: ctor_legacy
+        Type: IMAGE_REL_I386_DIR32
+  - Name: .dtors
+    Characteristics: [ IMAGE_SCN_CNT_INITIALIZED_DATA ]
+    SectionData: '01000000'
+    Relocations:
+      - VirtualAddress: 0
+        SymbolName: dtor_legacy
+        Type: IMAGE_REL_I386_DIR32
+symbols:
+  - Name: ctor_legacy
+    Value: 0
+    SectionNumber: 1
+    SimpleType: IMAGE_SYM_TYPE_NULL
+    ComplexType: IMAGE_SYM_DTYPE_FUNCTION
+    StorageClass: IMAGE_SYM_CLASS_EXTERNAL
+  - Name: dtor_legacy
+    Value: 1
+    SectionNumber: 1
+    SimpleType: IMAGE_SYM_TYPE_NULL
+    ComplexType: IMAGE_SYM_DTYPE_FUNCTION
+    StorageClass: IMAGE_SYM_CLASS_EXTERNAL
+...
