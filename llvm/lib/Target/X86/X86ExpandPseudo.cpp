@@ -603,7 +603,11 @@ bool X86ExpandPseudoImpl::expandMI(MachineBasicBlock &MBB,
     PushFlags->getOperand(3).setIsUndef();
     ClearInterrupts();
     BuildMI(MBB, MBBI, DL, TII->get(X86::PUSH16r)).addReg(X86::SI);
-    BuildMI(MBB, MBBI, DL, TII->get(X86::PUSH16r)).addReg(X86::DI);
+    // Preserve DI's physical value without requiring it to be a compiler
+    // live-in; the public call-on-stack operation does not expose DI as an
+    // input.
+    BuildMI(MBB, MBBI, DL, TII->get(X86::PUSH16r))
+        .addReg(X86::DI, RegState::Undef);
     BuildMI(MBB, MBBI, DL, TII->get(X86::PUSHES16));
     for (unsigned Offset = 0; Offset != 10; Offset += 2)
       PushWord(X86::SI, Offset, X86::SS);

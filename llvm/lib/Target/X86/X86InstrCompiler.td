@@ -1442,8 +1442,8 @@ def IA16_CONTEXT_TRANSFER_DIRECT : PseudoI<(outs),
 // FLAGS; the far Watcall target owns its ordinary callee-saved registers.
 let isPseudo = 1, isCodeGenOnly = 1, hasSideEffects = 1,
     mayLoad = 1, mayStore = 1, hasNoSchedulingInfo = 1,
-    Defs = [AX, BX, CX, DX, DI, EFLAGS, DF, FPSW],
-    Uses = [AX, SI, DI, ES, ESP, SS, CS] in {
+    Defs = [AX, BX, CX, DX, EFLAGS, DF, FPSW],
+    Uses = [AX, SI, ES, ESP, SS, CS] in {
 def IA16_CALL_ON_STACK : PseudoI<(outs), (ins), []>,
     Requires<[IsIA16Target]>;
 }
