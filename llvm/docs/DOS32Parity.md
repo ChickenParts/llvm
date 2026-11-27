@@ -558,6 +558,30 @@ ruby llvm/utils/dos32/native/run-console-break.rb \
   "$DOS32_BUILD/console-break"
 ```
 
+### Native long filenames
+
+MS-DOS 6.22 with DOSLFN 0.41f and CWSDPMI r5 provides a positive LFN
+control. A Clang/LLD-built DJGPP client detected the LFN API and read the
+sentinel byte from a staged VFAT filename containing a space. In the same
+guest the native `i386-pc-msdos` client failed to open that name. Host-side
+FAT inspection confirmed the full name and its distinct 8.3 alias.
+The native client read the exact bytes through the 8.3 alias in both the
+plain MS-DOS and DOSLFN lanes. Use the driver from the
+[DOSLFN 0.41f archive](https://www.ibiblio.org/pub/micro/pc-stuff/freedos/files/util/system/doslfn/0.41f/).
+Its executable SHA-256 is
+`bbc8347e95bdf5df6a9d226bd66a009fbc9003cce86b786b7c738e406f223251`.
+
+```sh
+ruby llvm/utils/dos32/native/run-lfn.rb \
+  "$CLANG" "$LLD" "$DJGPP_ROOT" "$GO32_STUB" "$MSDOS_BOOT_IMAGE" \
+  "$CWSDPMI_EXE" "$DOSLFN_COM" "$MSDOS_GUEST_RUNNER" "$DOS32_BUILD/lfn"
+```
+
+The native file services use the DOS 8.3 APIs. Native VFAT dispatch and
+directory enumeration are tracked in [#357](https://github.com/ChickenParts/llvm/issues/357).
+Native C signals and console-break handling are tracked in
+[#356](https://github.com/ChickenParts/llvm/issues/356).
+
 ## Reference checkpoint
 
 The DJGPP 2.05 SDK, GCC 12.2.0 and Binutils 2.30 produced an i386 GO32 executable.

@@ -45,6 +45,14 @@ The current configuration enables Clang and LLD, assertions, and the X86
 backends. This is not an all-target LLVM build; coordinate any target or project
 additions rather than silently changing the shared configuration.
 
+## Native DOS32 SDK
+
+The `i386-pc-msdos` runtime archive and public headers are installed as a
+matched set in Clang's resource directory by the standalone DOS32 Ninja
+project. Follow the [native C SDK install instructions](DOS32Parity.md#link-a-c-program-with-clang)
+when refreshing those resources. Use a normal Clang driver link and test
+formatted and binary stdio in the pinned DOS guest before publishing.
+
 ## Rooster compiler-rt builtins
 
 The shared build also carries compiler-rt builtins for every Rooster bare-metal
