@@ -1,0 +1,40 @@
+# REQUIRES: x86
+# RUN: yaml2obj %s -o %t.o
+# RUN: ld.lld -m i386go32 --entry=linkonce_debug_entry -o %t.exe %t.o
+# RUN: llvm-readobj --file-headers --sections %t.exe | FileCheck %s --check-prefix=SECTIONS
+# RUN: llvm-objdump -s --section=.debug_info %t.exe | FileCheck %s --check-prefix=DATA
+
+# DJGPP.DJL collects GNU linkonce type-unit sections with .debug_info. LLD
+# must emit one compatible output section instead of rejecting or orphaning
+# each input section under its unique name.
+# SECTIONS: SectionCount: 4
+# SECTIONS: StringTableSize: {{[1-9][0-9]*}}
+# SECTIONS: Name: .debug_info
+# SECTIONS: RawDataSize: 0x8
+# SECTIONS-NOT: Name: .gnu.linkonce.wi
+# DATA: Contents of section .debug_info:
+# DATA-NEXT: 0000 01020304 05060708
+
+--- !COFF
+header:
+  Machine: IMAGE_FILE_MACHINE_I386
+sections:
+  - Name: .text
+    Characteristics: [ IMAGE_SCN_CNT_CODE ]
+    SectionData: c3
+  - Name: .debug_info
+    Alignment: 1
+    Characteristics: [ IMAGE_SCN_CNT_INITIALIZED_DATA ]
+    SectionData: 01020304
+  - Name: .gnu.linkonce.wi.demo
+    Alignment: 1
+    Characteristics: [ IMAGE_SCN_CNT_INITIALIZED_DATA ]
+    SectionData: 05060708
+symbols:
+  - Name: linkonce_debug_entry
+    Value: 0
+    SectionNumber: 1
+    SimpleType: IMAGE_SYM_TYPE_NULL
+    ComplexType: IMAGE_SYM_DTYPE_FUNCTION
+    StorageClass: IMAGE_SYM_CLASS_EXTERNAL
+...

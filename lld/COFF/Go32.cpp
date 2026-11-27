@@ -15,6 +15,7 @@
 #include "lld/Common/ErrorHandler.h"
 #include "llvm/ADT/STLExtras.h"
 #include "llvm/BinaryFormat/COFF.h"
+#include "llvm/MC/StringTableBuilder.h"
 #include "llvm/Object/COFF.h"
 #include "llvm/Support/Alignment.h"
 #include "llvm/Support/Endian.h"
@@ -56,7 +57,8 @@ Go32SectionKind classifySection(StringRef name) {
       name.starts_with(".gnu.linkonce.d"))
     return Go32SectionKind::Data;
   if (name.starts_with(".debug") || name.starts_with(".stab") ||
-      name == ".line" || name == ".comment")
+      name.starts_with(".gnu.linkonce.wi.") || name == ".line" ||
+      name == ".comment")
     return Go32SectionKind::Debug;
   if (name == ".llvm_addrsig" || name.starts_with(".llvm.") ||
       name.starts_with(".note.") || name == ".drectve" ||
@@ -102,6 +104,7 @@ private:
   std::vector<Chunk *> bssChunks;
   std::vector<std::pair<StringRef, std::vector<Chunk *>>> debugChunks;
   std::vector<std::unique_ptr<OutputSection>> ownedSections;
+  StringTableBuilder strtab{StringTableBuilder::WinCOFF};
   OutputSection *textSection = nullptr;
   OutputSection *dataSection = nullptr;
   OutputSection *bssSection = nullptr;
@@ -152,10 +155,15 @@ bool Go32Writer::collectChunks() {
         dataChunks.push_back(chunk);
       break;
     case Go32SectionKind::Debug: {
+      // DJGPP.DJL merges GNU linkonce type units into .debug_info.
+      StringRef outputName = name.starts_with(".gnu.linkonce.wi.")
+                                 ? ".debug_info"
+                                 : name;
       auto it = llvm::find_if(
-          debugChunks, [&](const auto &entry) { return entry.first == name; });
+          debugChunks,
+          [&](const auto &entry) { return entry.first == outputName; });
       if (it == debugChunks.end())
-        debugChunks.emplace_back(name, std::vector<Chunk *>{chunk});
+        debugChunks.emplace_back(outputName, std::vector<Chunk *>{chunk});
       else
         it->second.push_back(chunk);
       break;
@@ -236,6 +244,21 @@ bool Go32Writer::createOutputSections() {
       debug->addChunk(chunk);
       chunk->setOutputSectionIdx(debug->sectionIndex);
     }
+  }
+
+  // GO32's COFF section headers use the string table for names longer than
+  // eight bytes. The table follows the file-resident debug sections.
+  std::vector<OutputSection *> longNameSections;
+  for (OutputSection *section : ctx.outputSections) {
+    if (section->name.size() <= COFF::NameSize)
+      continue;
+    strtab.add(section->name, /*Priority=*/UINT8_MAX);
+    longNameSections.push_back(section);
+  }
+  if (!longNameSections.empty()) {
+    strtab.finalize();
+    for (OutputSection *section : longNameSections)
+      section->setStringTableOff(strtab.getOffset(section->name));
   }
   return true;
 }
@@ -404,6 +427,16 @@ void Go32Writer::writeFile() {
     Err(ctx) << "GO32 output is too large";
     return;
   }
+  uint64_t stringTableOffset = 0;
+  if (!strtab.empty()) {
+    stringTableOffset = fileSize - coffOffset;
+    if (strtab.getSize() > UINT32_MAX - fileSize ||
+        strtab.getSize() > std::numeric_limits<size_t>::max() - fileSize) {
+      Err(ctx) << "GO32 output is too large";
+      return;
+    }
+    fileSize += strtab.getSize();
+  }
   auto bufferOrErr = FileOutputBuffer::create(ctx.config.outputFile, fileSize,
                                               FileOutputBuffer::F_executable);
   if (!bufferOrErr) {
@@ -424,6 +457,7 @@ void Go32Writer::writeFile() {
   coff->NumberOfSections = ctx.outputSections.size();
   coff->TimeDateStamp = ctx.config.timestamp;
   coff->SizeOfOptionalHeader = 28;
+  coff->PointerToSymbolTable = stringTableOffset;
   coff->Characteristics =
       IMAGE_FILE_EXECUTABLE_IMAGE | IMAGE_FILE_32BIT_MACHINE |
       IMAGE_FILE_LINE_NUMS_STRIPPED | IMAGE_FILE_RELOCS_STRIPPED;
@@ -461,6 +495,9 @@ void Go32Writer::writeFile() {
     for (Chunk *chunk : section->chunks)
       chunk->writeTo(buf + coffOffset + section->getFileOff() +
                      chunk->getRVA() - section->getRVA());
+
+  if (!strtab.empty())
+    strtab.write(buf + coffOffset + stringTableOffset);
 
   if (Error error = buffer->commit())
     Err(ctx) << "failed to write " << ctx.config.outputFile << ": "
