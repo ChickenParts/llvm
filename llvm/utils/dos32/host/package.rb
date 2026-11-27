@@ -182,6 +182,13 @@ begin
     copy_file(source, File.join(staging, 'SDK', 'LIB', 'DOS32', dos_name))
   end
 
+  threaded_dir = File.join(sdk_lib_dir, 'threaded')
+  if File.directory?(threaded_dir)
+    source = find_case_insensitive(threaded_dir, 'DOS32THREADS.A')
+    die("SDK resource is not a regular file: #{source}") unless File.file?(source)
+    copy_file(source, File.join(staging, 'SDK', 'LIB', 'DOS32', 'THREADED', 'THREADS.A'))
+  end
+
   # Headers are staged under flat 8.3 names, with logical include paths in the
   # overlay, so the source include trees do not enter SDK/.
   stage_headers = File.join(__dir__, 'stage-resource-headers.rb')
