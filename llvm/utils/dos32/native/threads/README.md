@@ -63,11 +63,12 @@ implicitly yields.
   assignment or allocation. Do not use it with preemptive scheduling.
 - Cancellation and POSIX `pthread` symbols are unsupported.
 
-The runtime archive is installed only when the standalone native runtime is
-configured with `DOS32_ENABLE_COOPERATIVE_THREADS=ON`. libc++ selects the DOS32
-thread API only with `LIBCXX_HAS_DOS32_THREAD_API=ON` and
-`LIBCXX_ENABLE_THREADS=ON`. The public native driver does not select this
-profile automatically; consumers must link `DOS32THREADS.A` explicitly.
+The standalone native SDK configuration `DOS32_ENABLE_COOPERATIVE_THREADS=ON`
+builds threaded libc++ and libc++abi and installs the runtime archive. In a
+standalone libc++ build, `LIBCXX_HAS_DOS32_THREAD_API=ON` and
+`LIBCXX_ENABLE_THREADS=ON` select the same libc++ API. Consumers link
+`DOS32THREADS.A` explicitly. In the 8.3 DOS SDK package, the archive is
+`C:\SDK\LIB\DOS32\THREADED\THREADS.A`.
 
 ## Guest acceptance fixture
 

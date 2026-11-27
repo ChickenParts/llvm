@@ -179,11 +179,18 @@ The opt-in runtime in `llvm/utils/dos32/native/threads` schedules up to seven
 additional i386 tasks on separate 16 KB default stacks. Scheduling is
 cooperative: tasks switch only at explicit yield and blocking synchronization
 operations. DOS and DPMI calls remain synchronous and stall every task until
-the call returns. The runtime archive is installed only with
-`DOS32_ENABLE_COOPERATIVE_THREADS=ON`; the libc++ platform API is selected
-separately with `LIBCXX_HAS_DOS32_THREAD_API=ON` and
-`LIBCXX_ENABLE_THREADS=ON`. Default DOS32 applications retain the existing
-single-thread profile.
+the call returns. Configure the native SDK with
+`DOS32_ENABLE_COOPERATIVE_THREADS=ON` to install the scheduler and build the
+DOS32 thread API in libc++ and the matching libc++abi with emulated TLS.
+With the option off, the SDK builds the single-threaded libraries.
+
+```sh
+cmake -G Ninja -S llvm/utils/dos32/native -B "$DOS32_BUILD/native-sdk" \
+  -DCMAKE_TOOLCHAIN_FILE="$PWD/llvm/utils/dos32/native/ClangDOS32.cmake" \
+  -DLLVM_TOOLS_DIR="$LLVM_TOOLS_DIR" -DCMAKE_INSTALL_PREFIX="$DOS32_THREADED_RESOURCE" \
+  -DDOS32_ENABLE_COOPERATIVE_THREADS=ON
+ninja -C "$DOS32_BUILD/native-sdk" install
+```
 
 The libc++ guest checkpoint tests real `std::thread` create/join/detach,
 `std::mutex`, condition-variable wait/notify, `std::call_once`, and
@@ -301,6 +308,11 @@ creating and indexing archives. The VFS overlay retains logical header names,
 including nested libc++ paths, while the physical files use 8.3 names. Load
 CWSDPMI with `CWSDPMI -p` before running the tools.
 
+The threaded package exposes its scheduler archive as
+`C:\SDK\LIB\DOS32\THREADED\THREADS.A`. Pass that archive explicitly on C++
+links using the threaded SDK. Compile sources with `-femulated-tls` to use
+`thread_local` storage in the threaded profile.
+
 ```bat
 CLANG.EXE -x c -resource-dir C:\SDK -ivfsoverlay C:\HDRS.OVL HELLO.C -o HELLO.EXE
 CLANGXX.EXE -resource-dir C:\SDK -ivfsoverlay C:\HDRS.OVL HELLO.CPP -o HELLOXX.EXE
@@ -319,7 +331,10 @@ Set `DOS32_SDK_MEMORY_MB=512` when running this acceptance test with the
 larger threaded Clang and LLD binaries. On the pinned 486/MS-DOS 6.22 guest
 with CWSDPMI r5, they compiled the C and C++ translation units, linked the
 archive, and ran the resulting executable. It printed `archive-linked` and
-returned status 37.
+returned status 37. The stock package passed the same check. The threaded
+package also compiled and ran a C++ program that checks isolated `thread_local`
+values on two `std::thread` workers and the main thread. Its compile command
+uses a response file to fit the DOS command-line limit.
 
 The hosted ThinLTO guest links three i386 bitcode translation units with
 `--threads=2` and `--thinlto-jobs=2`, then checks `DOS32 THINLTO PASS` and
@@ -707,8 +722,34 @@ serial markers, in order, are `DOS32REF_BEGIN`, `DOS32REF_THROW_OK`,
 CWSDPMI r5 hash
 `d382764a98cd86e604a817564283df62ac852b17f39eac76e2e34cd98352e5c8`.
 
-This slice exercises the external DPMI provider through GO32 startup; it does
-not qualify direct DPMI allocation, callback, or DOS buffer APIs.
+### Direct DPMI services
+
+The separate GO32 DPMI guest runs Clang- and LLD-built code on pinned MS-DOS
+6.22 and CWSDPMI r5. It checks the provider's reported DPMI 0.90 version,
+allocates and frees an LDT descriptor, and checks that freeing selector zero
+is rejected. The diagnostic error value is recorded separately from the
+required rejection.
+
+The guest allocates a protected-mode memory block with DPMI function 0501h,
+sets a separate selector's base and limit to access the returned linear
+address, and checks reads and writes before freeing the selector and block.
+It also uses an allocated conventional DOS buffer for real-mode DOS file I/O
+and checks its exact bytes. A real-mode callback is invoked via a temporary
+software interrupt vector. The fixture restores the previous vector and frees
+the callback before completing.
+
+```sh
+ruby llvm/utils/dos32/reference/run-dpmi.rb \
+  --clang "$CLANG" --lld "$LLD" --sdk-root "$DJGPP_ROOT" \
+  --go32-stub "$GO32_STUB" --boot-image "$MSDOS_BOOT_IMAGE" \
+  --cwsdpmi "$CWSDPMI_EXE" --guest-runner "$MSDOS_GUEST_RUNNER" \
+  --out "$DOS32_BUILD/dpmi-332"
+```
+
+The runner records pinned inputs, executable hashes, guest status, and the
+semantic results in `dpmi-provenance.json`. This guest passed on a 486 with
+128 MB and left the boot image unchanged. Additional DPMI providers are
+tracked in [ChickenDOS #42](https://github.com/ChickenParts/ChickenDOS/issues/42).
 
 ## First DOS-hosted Clang acceptance
 
