@@ -582,7 +582,17 @@ bool X86ExpandPseudoImpl::expandMI(MachineBasicBlock &MBB,
     };
 
     // Save the caller's flags and transition registers on its current stack.
-    BuildMI(MBB, MBBI, DL, TII->get(X86::PUSHF16));
+    MachineInstr *PushFlags =
+        BuildMI(MBB, MBBI, DL, TII->get(X86::PUSHF16)).getInstr();
+    // The bridge snapshots physical FLAGS state that LLVM does not model as
+    // an ordinary C input. Permit the implicit uses without requiring
+    // EFLAGS and DF to be live-in values in this block.
+    assert(PushFlags->getOperand(2).getReg() == X86::EFLAGS &&
+           "Unexpected PUSHF16 register operand; expected EFLAGS");
+    PushFlags->getOperand(2).setIsUndef();
+    assert(PushFlags->getOperand(3).getReg() == X86::DF &&
+           "Unexpected PUSHF16 register operand; expected DF");
+    PushFlags->getOperand(3).setIsUndef();
     BuildMI(MBB, MBBI, DL, TII->get(X86::CLI));
     BuildMI(MBB, MBBI, DL, TII->get(X86::PUSH16r)).addReg(X86::SI);
     BuildMI(MBB, MBBI, DL, TII->get(X86::PUSH16r)).addReg(X86::DI);

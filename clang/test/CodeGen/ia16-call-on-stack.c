@@ -28,7 +28,7 @@ unsigned short invoke(unsigned short segment, unsigned short bottom,
 // CHECK: popfw
 // IR-LABEL: define{{.*}} @invoke
 // IR-NOT: asm sideeffect
-// IR: call i16 @llvm.x86.ia16.call.on.stack(ptr addrspace(2) {{.*}}, i16 {{.*}})
+// IR: call{{.*}} i16 @llvm.x86.ia16.call.on.stack(ptr addrspace(2) {{.*}}, i16 {{.*}})
 // IR-NOT: asm sideeffect
 // CHECK-NEXT: cld
 // CHECK-NEXT: lcallw *%ss:(%si)
