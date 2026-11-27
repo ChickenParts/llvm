@@ -631,7 +631,8 @@ two-global-object Clang fixture using this GO32 link route faulted in CWSDPMI
 at EIP 0 before its first serial marker. This is recorded as a qualification
 gap for follow-up with the [GO32 LLD work in #331](https://github.com/ChickenParts/llvm/issues/331);
 the passing service fixture does not claim global constructor/destructor
-support.
+support. This slice exercises the external DPMI provider through GO32 startup;
+it does not qualify direct DPMI allocation, callback, or DOS buffer APIs.
 
 ## First DOS-hosted Clang acceptance
 
