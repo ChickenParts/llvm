@@ -343,11 +343,14 @@ bool Go32Writer::layout() {
     return true;
   };
   setScriptSymbol("djgpp_first_ctor", dataEnd);
-  if (!place(ctorChunks))
+  // The CRT walks these ranges as arrays of 32-bit function pointers. Legacy
+  // COFF sections default to 16-byte alignment, so preserve pointer alignment
+  // without emitting padding that would be mistaken for a null callback.
+  if (!place(ctorChunks, sizeof(uint32_t)))
     return false;
   setScriptSymbol("djgpp_last_ctor", dataEnd);
   setScriptSymbol("djgpp_first_dtor", dataEnd);
-  if (!place(dtorChunks))
+  if (!place(dtorChunks, sizeof(uint32_t)))
     return false;
   setScriptSymbol("djgpp_last_dtor", dataEnd);
   setScriptSymbol("__environ", dataEnd);

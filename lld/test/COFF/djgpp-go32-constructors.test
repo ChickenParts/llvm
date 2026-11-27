@@ -1,0 +1,11 @@
+# REQUIRES: x86
+# RUN: yaml2obj %p/Inputs/djgpp-go32-ctor-align4.yaml -o %t.align4.o
+# RUN: yaml2obj %p/Inputs/djgpp-go32-ctor-default-align.yaml -o %t.default-align.o
+# RUN: ld.lld -m i386go32 --entry=start -o %t.exe %t.align4.o %t.default-align.o
+# RUN: llvm-objdump -s --section=.data %t.exe | FileCheck %s
+
+# The GO32 CRT walks the constructor and destructor ranges as arrays of
+# pointers. Legacy COFF sections with no alignment bits have a default
+# alignment of 16 bytes, but that padding must not become null list entries.
+# CHECK: Contents of section .data:
+# CHECK-NEXT: 1200 a8100000 b8100000 a9100000 b9100000
