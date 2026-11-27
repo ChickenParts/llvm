@@ -1794,7 +1794,8 @@ MCSection *TargetLoweringObjectFileCOFF::getExplicitSectionGlobal(
                                      Selection);
 }
 
-static StringRef getCOFFSectionNameForUniqueGlobal(SectionKind Kind) {
+static StringRef getCOFFSectionNameForUniqueGlobal(SectionKind Kind,
+                                                  StringRef ReadOnlyName) {
   if (Kind.isText())
     return ".text";
   if (Kind.isBSS())
@@ -1802,7 +1803,7 @@ static StringRef getCOFFSectionNameForUniqueGlobal(SectionKind Kind) {
   if (Kind.isThreadLocal())
     return ".tls$";
   if (Kind.isReadOnly() || Kind.isReadOnlyWithRel())
-    return ".rdata";
+    return ReadOnlyName;
   return ".data";
 }
 
@@ -1817,11 +1818,9 @@ MCSection *TargetLoweringObjectFileCOFF::SelectSectionForGlobal(
     EmitUniquedSection = TM.getDataSections();
 
   if ((EmitUniquedSection && !Kind.isCommon()) || GO->hasComdat()) {
-    SmallString<256> Name = getCOFFSectionNameForUniqueGlobal(Kind);
+    SmallString<256> Name =
+        getCOFFSectionNameForUniqueGlobal(Kind, ReadOnlySection->getName());
     const bool IsDJGPP = isDJGPP(TM.getTargetTriple());
-    // GO32 consumes the GNU read-only section family from its COFF inputs.
-    if (IsDJGPP && (Kind.isReadOnly() || Kind.isReadOnlyWithRel()))
-      Name = ".rodata";
 
     unsigned Characteristics = getCOFFSectionFlags(Kind, TM);
 
@@ -1911,7 +1910,7 @@ MCSection *TargetLoweringObjectFileCOFF::getSectionForJumpTable(
   StringRef COMDATSymName = Sym->getName();
 
   SectionKind Kind = SectionKind::getReadOnly();
-  StringRef SecName = getCOFFSectionNameForUniqueGlobal(Kind);
+  StringRef SecName = ReadOnlySection->getName();
   unsigned Characteristics = getCOFFSectionFlags(Kind, TM);
   Characteristics |= COFF::IMAGE_SCN_LNK_COMDAT;
   unsigned UniqueID = NextUniqueID++;

@@ -3,6 +3,7 @@
 # frozen_string_literal: true
 
 require 'digest'
+require 'fileutils'
 require 'json'
 require 'open3'
 require 'optparse'
@@ -36,6 +37,17 @@ def run(*args)
   abort "Failed: #{args.shelljoin}" unless system(*args)
 end
 
+def header_tree_sha256(root)
+  digest = Digest::SHA256.new
+  Dir.glob('**/*', base: root).sort.each do |entry|
+    path = File.join(root, entry)
+    next unless File.file?(path)
+
+    digest << entry << "\0" << Digest::SHA256.file(path).hexdigest << "\n"
+  end
+  digest.hexdigest
+end
+
 repo = File.expand_path('../../../..', __dir__)
 out = options.fetch(:out)
 out_parent = File.realpath(File.dirname(out))
@@ -43,6 +55,25 @@ out = File.join(out_parent, File.basename(out))
 abort 'Use a fresh output directory outside the source tree' if
   out == repo || out.start_with?(repo + File::SEPARATOR) || File.exist?(out) || File.symlink?(out)
 Dir.mkdir(out)
+
+sdk = File.join(out, 'sdk')
+sdk_target = 'i586-pc-msdosdjgpp'
+sdk_include = "#{sdk_target}/sys-include"
+sdk_inputs = {
+  "#{sdk_target}/lib/crt0.o" => 'ee1b0b2cf7b2645708ce35bff4c4c18322aa7e29f89eed5769c4a138cf4acfae',
+  "#{sdk_target}/lib/libc.a" => 'f59d5106cc668a67c3334c33be2c273df7c69dce93e4e53ef8a52c07a9fbda78',
+  "lib/gcc/#{sdk_target}/12.2.0/libgcc.a" => '5f1dda1ff9d5864d3c1586ce887d03ac45ef3e7f65e239b906814eb215dc0478'
+}
+sdk_inputs.each do |relative, expected|
+  staged = File.join(sdk, relative)
+  FileUtils.mkdir_p(File.dirname(staged))
+  FileUtils.cp(File.join(options.fetch(:sdk_root), relative), staged)
+  abort "Unexpected SDK SHA-256 for #{relative}" unless hash.call(staged) == expected
+end
+include_dir = File.join(sdk, sdk_include)
+FileUtils.cp_r(File.join(options.fetch(:sdk_root), sdk_include), include_dir)
+sdk_inputs[sdk_include] = 'c7dfdc91a50ba9d61d7ab33179f940a438451e8fdb5e29e11ec477d515eebd03'
+abort 'Unexpected SDK header-tree SHA-256' unless header_tree_sha256(include_dir) == sdk_inputs.fetch(sdk_include)
 
 tool = ->(name) { File.join(options.fetch(:tools), name) }
 clang = tool.call('clang')
@@ -59,7 +90,7 @@ original_sources = source_hashes.call
 
 shell = ->(path) { Shellwords.escape(path).gsub('$', '$$') }
 ninja_path = ->(path) { path.gsub('$', '$$').gsub(' ', '$ ').gsub(':', '$:') }
-target = "--target=i386-pc-msdosdjgpp --gcc-toolchain=#{shell.call(options.fetch(:sdk_root))}"
+target = "--target=i386-pc-msdosdjgpp --gcc-toolchain=#{shell.call(sdk)}"
 stub = options.fetch(:go32_stub)
 graph = <<~NINJA
   rule cc
@@ -125,9 +156,12 @@ run('ruby', options.fetch(:guest_runner), '--name', 'GO32ZLIB', '--boot-image',
     '--stage', "#{options.fetch(:cwsdpmi)}=CWSDPMI.EXE", *staged,
     '--extra-qemu=-name', '--extra-qemu=llvm-go32-zlib', '--autoexec', batch.join('\n'))
 result = JSON.parse(File.read(File.join(guest, 'result.json')))
+expected_autoexec = (['@ECHO OFF'] + batch).join("\r\n") + "\r\n"
 abort 'Guest did not complete cleanly' unless result.fetch('finished') &&
   result.fetch('failure_lines').empty? && result.fetch('qemu_exit_status').zero? &&
-  result.fetch('boot_image_unchanged')
+  result.fetch('boot_image_unchanged') && result.fetch('memory_mb') == 128 &&
+  result.fetch('cpu') == '486' && result.fetch('config_sys') == "FILES=64\r\n" &&
+  result.fetch('autoexec_bat') == expected_autoexec
 
 image = File.join(guest, 'go32zlib.img')
 artifacts = %w[OUTPUT.BIN NAMED DATA.GZ SAVE.GZ EXAMPLE.LOG].to_h do |name|
@@ -146,7 +180,7 @@ abort 'Missing upstream dictionary test output' unless
 version, status = Open3.capture2e(clang, '--version')
 abort version unless status.success?
 report = {
-  clang_version: version, pinned_inputs: pins, sources: original_sources,
+  clang_version: version, pinned_inputs: pins, sdk_sha256: sdk_inputs, sources: original_sources,
   executables: %w[MINIGZIP.EXE EXAMPLE.EXE].to_h { |name| [name, hash.call(File.join(out, name))] },
   tool_sha256: [clang, lld, ar].to_h { |path| [File.basename(path), hash.call(path)] },
   input_size: input.bytesize, input_sha256: hash.call(File.join(out, 'INPUT.BIN')),

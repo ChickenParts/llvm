@@ -656,8 +656,9 @@ ruby llvm/utils/dos32/reference/run.rb \
 The zlib 1.3.1 guest check compiles the upstream `minigzip.c`, `example.c`, and
 the library sources with Clang at `-O2`, with function and data sections and
 DWARF 5 line tables. It creates a static GO32 archive with `llvm-ar` and links
-both applications through the Clang driver and LLD. The runner verifies each
-executable's MZ stub, linked DWARF, and archive extraction.
+both applications through the Clang driver and LLD. The runner stages pinned
+DJGPP headers, CRT, and runtime archives. It verifies each executable's MZ stub,
+linked DWARF, and archive extraction.
 
 ```sh
 ruby llvm/utils/dos32/reference/run-zlib.rb \
@@ -722,7 +723,8 @@ The runner checks this complete serial order and the two map entries.
 The guest passed with no failure lines, QEMU exit status 0, and the boot image
 unchanged.
 
-The November 26, 2026 guest evidence records `RUNTIME.EXE` SHA-256
+The earlier November 26, 2026 guest run, before the RTTI and builtin checks
+were added, records `RUNTIME.EXE` SHA-256
 `b17214405d37102e2dfe96f27b216c7f3afc20df24ce6f3431fcd2cbdcd62ee0`,
 `RUNTIME.MAP` SHA-256
 `d8e2d3c1aa79bb1120a35f3ee683049a21468bd6fe11b065d7601622bdc79d41`, and
