@@ -580,6 +580,14 @@ bool X86ExpandPseudoImpl::expandMI(MachineBasicBlock &MBB,
                       Register RHS) {
       BuildMI(MBB, MBBI, DL, TII->get(Opc), Dst).addReg(LHS).addReg(RHS);
     };
+    auto ClearInterrupts = [&]() {
+      MachineInstr *CLI = BuildMI(MBB, MBBI, DL, TII->get(X86::CLI)).getInstr();
+      int EFlagsUse = CLI->findRegisterUseOperandIdx(X86::EFLAGS, nullptr);
+      assert(EFlagsUse >= 0 && "CLI is expected to use EFLAGS");
+      // CLI preserves the other hardware FLAGS bits. Their value is external
+      // processor state and is not modeled as an input in ordinary C code.
+      CLI->getOperand(EFlagsUse).setIsUndef();
+    };
 
     // Save the caller's flags and transition registers on its current stack.
     MachineInstr *PushFlags =
@@ -593,7 +601,7 @@ bool X86ExpandPseudoImpl::expandMI(MachineBasicBlock &MBB,
     assert(PushFlags->getOperand(3).getReg() == X86::DF &&
            "Unexpected PUSHF16 register operand; expected DF");
     PushFlags->getOperand(3).setIsUndef();
-    BuildMI(MBB, MBBI, DL, TII->get(X86::CLI));
+    ClearInterrupts();
     BuildMI(MBB, MBBI, DL, TII->get(X86::PUSH16r)).addReg(X86::SI);
     BuildMI(MBB, MBBI, DL, TII->get(X86::PUSH16r)).addReg(X86::DI);
     BuildMI(MBB, MBBI, DL, TII->get(X86::PUSHES16));
@@ -663,7 +671,7 @@ bool X86ExpandPseudoImpl::expandMI(MachineBasicBlock &MBB,
     AddAddress(FarCall, X86::SI, 0, X86::SS);
     AddVolatileMemory(FarCall, MachineMemOperand::MOLoad, 4);
 
-    BuildMI(MBB, MBBI, DL, TII->get(X86::CLI));
+    ClearInterrupts();
     BuildMI(MBB, MBBI, DL, TII->get(X86::ADD16ri8), X86::SP)
         .addReg(X86::SP)
         .addImm(4);
