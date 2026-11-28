@@ -97,7 +97,7 @@ add_dos32_header(sys/stat stat fstat lstat)
 add_dos32_header(sys/types)
 add_dos32_header(time gmtime gmtime_r localtime localtime_r strftime time
                        timespec_get)
-add_dos32_header(unistd close getcwd getopt isatty lseek read unlink write)
+add_dos32_header(unistd close dup getcwd getopt isatty lseek read unlink write)
 add_custom_target(dos32_headers ALL DEPENDS ${public_headers})
 include(DOS32Runtimes.cmake)
 
