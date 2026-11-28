@@ -108,7 +108,10 @@ bool VxDWriter::layout() {
       flags |= leWritable;
     if (characteristics & IMAGE_SCN_MEM_EXECUTE)
       flags |= leExecutable;
-    if (characteristics & IMAGE_SCN_MEM_SHARED)
+    // VXDLDR requires writable objects in dynamically loaded VxDs to be
+    // shared. COFF producers do not normally mark ordinary data or BSS shared.
+    if ((characteristics & IMAGE_SCN_MEM_SHARED) ||
+        (ctx.config.vxdDynamic && (flags & leWritable)))
       flags |= leShared;
     if (discardable)
       flags |= leDiscardable;

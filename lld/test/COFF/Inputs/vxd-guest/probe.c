@@ -31,7 +31,8 @@ static handle open_device(void) {
 #ifdef STATIC_VXD
   return CreateFileA("\\\\.\\LLDVXD", 0, 0, 0, 3, 0, 0);
 #else
-  return CreateFileA("\\\\.\\" VXD_DRIVE "\\LLDVXD.VXD", 0, 0, 0, 3, 0x04000000, 0);
+  return CreateFileA("\\\\.\\" VXD_DRIVE "\\LLDVXD.VXD", 0, 0, 0, 3, 0x04000000,
+                     0);
 #endif
 }
 
@@ -55,8 +56,8 @@ void mainCRTStartup(void) {
     goto report;
   }
 #endif
-  handle filler =
-      CreateFileA("\\\\.\\" VXD_DRIVE "\\FILLVXD.VXD", 0, 0, 0, 3, 0x04000000, 0);
+  handle filler = CreateFileA("\\\\.\\" VXD_DRIVE "\\FILLVXD.VXD", 0, 0, 0, 3,
+                              0x04000000, 0);
   if (filler == INVALID_HANDLE) {
     result.code = 6;
     goto report;
@@ -85,11 +86,16 @@ void mainCRTStartup(void) {
       result.second.value != result.first.value ||
       result.reopened.value != result.first.value ||
       result.first.data == result.first.bss || !result.first.control ||
-      result.first.invocation != 1 || result.second.invocation != 2 ||
+      result.first.invocation != 1 ||
+#ifdef BASIC_VXD
+      result.second.invocation != 1 || result.reopened.invocation != 1
+#else
+      result.second.invocation != 2 ||
 #ifdef STATIC_VXD
       result.reopened.invocation != 3
 #else
       result.reopened.invocation != 1
+#endif
 #endif
   )
     result.code = 5;

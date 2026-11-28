@@ -7,6 +7,9 @@
 # RUN: llvm-ar rcs %t-vxd.lib %t-ddb.obj
 # RUN: lld-link /machine:x86 /vxd /nodefaultlib /def:%S/Inputs/vxd-static.def /out:%t.vxd %t-main.obj %t-vxd.lib
 # RUN: llvm-readobj --file-headers %t.vxd | FileCheck --check-prefix=LE %s
+# RUN: rm -rf %t-default && mkdir -p %t-default && cd %t-default
+# RUN: lld-link /machine:x86 /vxd /nodefaultlib /def:%S/Inputs/vxd-static.def %t-main.obj %t-vxd.lib
+# RUN: llvm-readobj --file-headers SAMPLE.vxd | FileCheck --check-prefix=DEFAULT-OUTPUT %s
 
 # COFF: Machine: IMAGE_FILE_MACHINE_I386 (0x14C)
 # COFF: IMAGE_REL_I386_DIR32 SampleControl
@@ -16,3 +19,5 @@
 
 # LE: Format: MZ-DOS
 # LE: Arch: i386
+# DEFAULT-OUTPUT: Format: MZ-DOS
+# DEFAULT-OUTPUT: Arch: i386

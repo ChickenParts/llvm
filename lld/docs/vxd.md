@@ -26,7 +26,9 @@ Use `VXD SAMPLE DYNAMIC` in place of `LIBRARY SAMPLE` for a dynamic driver.
 COFF section characteristics determine read, write, and execute permissions.
 `CLASS` joins segments with compatible permissions, initialization, and
 lifetime. `PRELOAD` places an object's pages ahead of the demand-loaded pages.
-The linker also recognizes `DISCARDABLE`, `NONDISCARDABLE`, and `LOCKED`.
+The linker also recognizes `DISCARDABLE`, `NONDISCARDABLE`, `LOCKED`,
+`RESIDENT`, `SHARED`, and `CONFORMING`. Writable objects in dynamic
+drivers are shared for compatibility with the Windows 95 dynamic loader.
 
 ## Relocations and resources
 
@@ -40,7 +42,9 @@ requires support from the loader. VxD `INT 20h` service calls use their
 separate service-number ABI.
 
 A standalone `.res` input can contain a numeric version resource with ID 1.
-Its file version is separate from the versions in the DDB.
+The linker converts Unicode version strings to the legacy Windows-1252
+format and diagnoses text that cannot be represented. The resource's file
+version is separate from the versions in the DDB.
 
 ## Example
 
@@ -65,3 +69,34 @@ data, BSS, and control addresses, and the invocation count. A passing run
 reports value `0x37c048bf` and counts of 1, 2, and 3 for a static driver,
 or 1, 2, and 1 after a dynamic driver is closed and reopened with
 delete-on-close.
+
+Build `basic.s` with `dynamic.def` and compile the client with
+`-DBASIC_VXD` for a one-object loader control. It returns its relocated
+descriptor and control addresses on each call. Use `-DCOPY_FROM_FLOPPY`
+to have the client copy the image from `A:` to `C:` before opening it.
+
+For the Chicago boot-time gate, assemble `control.s` with
+`llvm-mc --defsym=LE_GUEST_TRACE=1`, compile `service.c` with
+`-DLE_GUEST_TRACE`, and build the static image. Add `device=C:\LLDVXD.386`
+in `[386Enh]` on a disposable Chicago test disk. Capture QEMU debugcon
+port `0xe9`. The `LLD-VXD` line gives the service value, data address,
+BSS address, control address, and invocation count in that order.
+
+## Qualification
+
+The Chicago boot-time gate returned `0x37c048bf` with data at
+`0xd0017060` and `0xd0017040` on two boots. Retail Windows 95 OSR2
+returned the same value through `DeviceIoControl` with the full dynamic
+fixture's data at `0xc114d208` and `0xc114b19c`. Both retail runs
+reported invocation counts of 1, 2, and 1 after close and reopen.
+The dynamic fixture SHA-256 was
+`75d158dbc862675cd56e6ecd8d89d0183e4bbcfff0885e02e3f5ce03cc77815f`.
+
+A two-object control isolated the writable-object restriction. The loader
+rejected the image when the data object lacked the LE shared flag and
+accepted it with that flag set. The result was the same with and without
+4 KB alignment of the file's data pages.
+
+Retail static startup, conventional LE import resolution, and the standalone
+Chicago `VIP.386` acceptance are tracked under
+[#359](https://github.com/ChickenParts/llvm/issues/359).
