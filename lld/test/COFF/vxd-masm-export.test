@@ -1,0 +1,14 @@
+# RUN: llvm-mc -triple=i386-pc-windows-msvc -filetype=obj %S/Inputs/vxd-ddb.s -o %t-ddb.obj
+# RUN: llvm-mc -triple=i386-pc-windows-msvc -filetype=obj %S/Inputs/vxd-main.s -o %t-main.obj
+# RUN: llvm-objcopy --redefine-sym=_SAMPLE_DDB=SAMPLE_DDB %t-ddb.obj %t-masm-ddb.obj
+# RUN: llvm-nm %t-masm-ddb.obj | FileCheck --check-prefix=MASM %s
+# RUN: llvm-ar rcs %t-masm-ddb.lib %t-masm-ddb.obj
+# RUN: lld-link /machine:x86 /vxd /nodefaultlib /def:%S/Inputs/vxd-static.def /out:%t.vxd %t-main.obj %t-masm-ddb.lib
+# RUN: llvm-readobj --file-headers %t.vxd | FileCheck --check-prefix=LE %s
+
+# MASM: 00000000 D SAMPLE_DDB
+# LE: Format: MZ-DOS
+# LE: Arch: i386
+
+# MASM-style COFF exports are undecorated. The DDB lives in an archive member
+# so the module-definition export must root the plain external symbol.

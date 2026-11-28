@@ -1,0 +1,17 @@
+# Name and ordinal imports are explicitly declared by local alias in the VxD
+# module definition. The fixture also has REL32 imports and signed DIR32
+# addends so the LE decoder can check their bytes independently of a loader.
+# RUN: llvm-mc -triple=i386-pc-windows-msvc -filetype=obj %S/Inputs/vxd-ddb.s -o %t-ddb.obj
+# RUN: llvm-mc -triple=i386-pc-windows-msvc -filetype=obj %S/Inputs/vxd-imports-main.s -o %t-main.obj
+# RUN: llvm-readobj --file-headers --relocations %t-main.obj | FileCheck --check-prefix=COFF %s
+# RUN: llvm-ar rcs %t-vxd.lib %t-ddb.obj
+# RUN: lld-link /machine:x86 /vxd /nodefaultlib /def:%S/Inputs/vxd-dynamic.def /out:%t.vxd %t-main.obj %t-vxd.lib
+# RUN: llvm-readobj --file-headers %t.vxd | FileCheck --check-prefix=LE %s
+
+# COFF: IMAGE_REL_I386_REL32 _ImportByName
+# COFF: IMAGE_REL_I386_REL32 _ImportByOrdinal
+# COFF: IMAGE_REL_I386_DIR32 _ImportByName
+# COFF: IMAGE_REL_I386_DIR32 _ImportByOrdinal
+
+# LE: Format: MZ-DOS
+# LE: Arch: i386

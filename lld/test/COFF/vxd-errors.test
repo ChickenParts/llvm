@@ -1,0 +1,26 @@
+# RUN: llvm-mc -triple=i386-pc-windows-msvc -filetype=obj %S/Inputs/vxd-ddb.s -o %t-ddb.obj
+# RUN: llvm-mc -triple=i386-pc-windows-msvc -filetype=obj %S/Inputs/vxd-main.s -o %t-main.obj
+# RUN: llvm-mc -triple=i386-pc-windows-msvc -filetype=obj %S/Inputs/vxd-undefined.s -o %t-undefined.obj
+# RUN: llvm-mc -triple=i386-pc-windows-msvc -filetype=obj %S/Inputs/vxd-truncated-ddb.s -o %t-truncated.obj
+# RUN: llvm-mc -triple=i386-pc-windows-msvc -filetype=obj %S/Inputs/vxd-duplicate-ddb.s -o %t-duplicate.obj
+# RUN: llvm-mc -triple=x86_64-pc-windows-msvc -filetype=obj %S/Inputs/vxd-unsupported-machine.s -o %t-x64.obj
+# RUN: llvm-mc -triple=i386-pc-windows-msvc -filetype=obj %S/Inputs/vxd-unsupported-reloc.s -o %t-bad-reloc.obj
+# RUN: llvm-readobj --relocations %t-bad-reloc.obj | FileCheck --check-prefix=BAD-RELOC-COFF %s
+# RUN: llvm-ar rcs %t-ddb.lib %t-ddb.obj
+# RUN: not lld-link /machine:x86 /vxd /nodefaultlib /out:%t-empty.vxd
+# RUN: not lld-link /machine:x64 /vxd /nodefaultlib /out:%t-x64.vxd %t-x64.obj
+# RUN: not lld-link /machine:x86 /vxd /nodefaultlib /subsystem:console /out:%t-pe.vxd %t-main.obj %t-ddb.lib /def:%S/Inputs/vxd-static.def 2>&1 | FileCheck --check-prefix=PE-OPTION %s
+# RUN: not lld-link /machine:x86 /vxd /nodefaultlib /def:%S/Inputs/vxd-static.def /out:%t-undefined.vxd %t-main.obj %t-undefined.obj %t-ddb.lib 2>&1 | FileCheck --check-prefix=UNDEFINED %s
+# RUN: not lld-link /machine:x86 /vxd /nodefaultlib /def:%S/Inputs/vxd-duplicate-ddb.def /out:%t-duplicate.vxd %t-main.obj %t-ddb.obj %t-duplicate.obj
+# RUN: not lld-link /machine:x86 /vxd /nodefaultlib /def:%S/Inputs/vxd-missing-ddb.def /out:%t-missing.vxd %t-main.obj 2>&1 | FileCheck --check-prefix=MISSING %s
+# RUN: not lld-link /machine:x86 /vxd /nodefaultlib /def:%S/Inputs/vxd-static.def /out:%t-truncated.vxd %t-truncated.obj %t-main.obj 2>&1 | FileCheck --check-prefix=TRUNCATED %s
+# RUN: not lld-link /machine:x86 /vxd /nodefaultlib /def:%S/Inputs/vxd-mismatch.def /out:%t-mismatch.vxd %t-ddb.obj %t-main.obj 2>&1 | FileCheck --check-prefix=MISMATCH %s
+# RUN: not lld-link /machine:x86 /vxd /nodefaultlib /def:%S/Inputs/vxd-static.def /out:%t-bad-reloc.vxd %t-main.obj %t-bad-reloc.obj %t-ddb.obj 2>&1 | FileCheck --check-prefix=BAD-RELOC %s
+
+# PE-OPTION: error: PE image options are not supported with /VXD
+# UNDEFINED: error: undefined symbol: VxdDefinitelyUndefined
+# MISSING: error: /VXD requires an explicit EXPORTS entry at ordinal 1 for the Device Descriptor Block
+# TRUNCATED: error: VxD export at ordinal 1 requires a complete initialized Device Descriptor Block (DDB)
+# MISMATCH: error: VxD module name OTHER disagrees with Device Descriptor Block name SAMPLE
+# BAD-RELOC-COFF: IMAGE_REL_I386_SECREL
+# BAD-RELOC: unsupported relocation type

@@ -122,6 +122,7 @@ document soon.
 NewLLD
 WebAssembly
 windows_support
+vxd
 missingkeyfunction
 error_handling_script
 ReleaseNotes

@@ -47,6 +47,10 @@ using namespace llvm::support::endian;
 using namespace lld;
 using namespace lld::coff;
 
+namespace lld::coff {
+void writeVxDResult(COFFLinkerContext &ctx);
+}
+
 /* To re-generate DOSProgram:
 $ cat > /tmp/DOSProgram.asm
 org 0
@@ -362,6 +366,10 @@ private:
 
 void lld::coff::writeResult(COFFLinkerContext &ctx) {
   llvm::TimeTraceScope timeScope("Write output(s)");
+  if (ctx.config.vxd) {
+    writeVxDResult(ctx);
+    return;
+  }
   if (ctx.config.go32) {
     writeGo32Result(ctx);
     return;

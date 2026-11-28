@@ -13,9 +13,11 @@
 #include "LTO.h"
 #include "PDB.h"
 #include "Symbols.h"
+#include "VxDModuleDefinition.h"
 #include "lld/Common/ErrorHandler.h"
 #include "lld/Common/Memory.h"
 #include "lld/Common/Timer.h"
+#include "llvm/ADT/STLExtras.h"
 #include "llvm/DebugInfo/DIContext.h"
 #include "llvm/IR/LLVMContext.h"
 #include "llvm/IR/Mangler.h"
@@ -24,6 +26,7 @@
 #include "llvm/Support/Debug.h"
 #include "llvm/Support/GlobPattern.h"
 #include "llvm/Support/Parallel.h"
+#include "llvm/Support/Path.h"
 #include "llvm/Support/TimeProfiler.h"
 #include "llvm/Support/raw_ostream.h"
 #include <utility>
@@ -34,7 +37,6 @@ using namespace llvm::object;
 using namespace llvm::support;
 
 namespace lld::coff {
-
 StringRef ltrim1(StringRef s, const char *chars) {
   if (!s.empty() && strchr(chars, s[0]))
     return s.substr(1);
@@ -1362,8 +1364,27 @@ void SymbolTable::parseModuleDefs(StringRef path) {
                                   /*RequiresNullTerminator=*/false,
                                   /*IsVolatile=*/true),
             "could not open " + path);
-  COFFModuleDefinition m = check(parseCOFFModuleDefinition(
-      mb->getMemBufferRef(), machine, ctx.config.mingw));
+  COFFModuleDefinition m;
+  if (ctx.config.vxd) {
+    VxDModuleDefinition vxd = check(parseVxDModuleDefinition(
+        mb->getMemBufferRef(), machine, ctx.config.mingw));
+    m.Exports = std::move(vxd.exports);
+    m.ImportName = vxd.name;
+    if (!vxd.name.empty()) {
+      m.OutputFile = vxd.name;
+      if (!sys::path::has_extension(m.OutputFile))
+        m.OutputFile += ".vxd";
+    }
+
+    ctx.config.vxdName = std::move(vxd.name);
+    ctx.config.vxdDescription = std::move(vxd.description);
+    ctx.config.vxdDynamic = vxd.dynamic;
+    ctx.config.vxdSections = std::move(vxd.sections);
+    ctx.config.vxdImports = std::move(vxd.imports);
+  } else {
+    m = check(parseCOFFModuleDefinition(mb->getMemBufferRef(), machine,
+                                        ctx.config.mingw));
+  }
 
   // Include in /reproduce: output if applicable.
   ctx.driver.takeBuffer(std::move(mb));
@@ -1413,6 +1434,25 @@ void SymbolTable::parseModuleDefs(StringRef path) {
     e2.constant = e1.Constant;
     e2.source = ExportSource::ModuleDefinition;
     exports.push_back(e2);
+  }
+
+  if (ctx.config.vxd) {
+    for (const auto &imported : ctx.config.vxdImports) {
+      if (llvm::any_of(exports, [&](const Export &e) {
+            return e.name == imported.getKey();
+          })) {
+        Err(ctx) << "VxD import binding '" << imported.getKey()
+                 << "' conflicts with an exported symbol";
+        continue;
+      }
+      Symbol *existing = find(imported.getKey());
+      if (existing && !isa<Undefined>(existing)) {
+        Err(ctx) << "VxD import binding '" << imported.getKey()
+                 << "' conflicts with an existing symbol definition";
+        continue;
+      }
+      addAbsolute(imported.getKey(), 0);
+    }
   }
 }
 
@@ -1537,5 +1577,4 @@ void SymbolTable::waitForLTOCleanup() {
   if (lto)
     lto->waitForLTOCleanup();
 }
-
 } // namespace lld::coff

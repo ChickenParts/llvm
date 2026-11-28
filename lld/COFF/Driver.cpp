@@ -16,6 +16,8 @@
 #include "MinGW.h"
 #include "SymbolTable.h"
 #include "Symbols.h"
+#include "VxDModuleDefinition.h"
+#include "VxDResources.h"
 #include "Writer.h"
 #include "lld/Common/Args.h"
 #include "lld/Common/CommonLinkerContext.h"
@@ -37,6 +39,7 @@
 #include "llvm/Support/BinaryStreamReader.h"
 #include "llvm/Support/CommandLine.h"
 #include "llvm/Support/Debug.h"
+#include "llvm/Support/Format.h"
 #include "llvm/Support/LEB128.h"
 #include "llvm/Support/MathExtras.h"
 #include "llvm/Support/Parallel.h"
@@ -125,12 +128,15 @@ getOldNewOptionsExtra(COFFLinkerContext &ctx, opt::InputArgList &args,
 
 // Drop directory components and replace extension with
 // ".exe", ".dll" or ".sys".
-static std::string getOutputPath(StringRef path, bool isDll, bool isDriver) {
+static std::string getOutputPath(StringRef path, bool isDll, bool isDriver,
+                                 bool isVxD = false) {
   StringRef ext = ".exe";
   if (isDll)
     ext = ".dll";
   else if (isDriver)
     ext = ".sys";
+  else if (isVxD)
+    ext = ".vxd";
 
   return (sys::path::stem(path) + ext).str();
 }
@@ -346,7 +352,12 @@ void LinkerDriver::addBuffer(std::unique_ptr<MemoryBuffer> mb,
     break;
   }
   case file_magic::coff_import_library:
-    addFile(ObjFile::create(ctx, mbref, lazy));
+    if (ctx.config.vxd)
+      Err(ctx) << filename
+               << ": PE short import libraries are not supported with /VXD; "
+                  "declare the import in the module-definition file";
+    else
+      addFile(ObjFile::create(ctx, mbref, lazy));
     break;
   case file_magic::pdb:
     addFile(make<PDBInputFile>(ctx, mbref));
@@ -462,6 +473,12 @@ void LinkerDriver::addArchiveBuffer(MemoryBufferRef mb, StringRef symName,
                                     uint64_t offsetInArchive, bool lazy) {
   file_magic magic = identify_magic(mb.getBuffer());
   if (magic == file_magic::coff_import_library) {
+    if (ctx.config.vxd) {
+      Err(ctx) << mb.getBufferIdentifier()
+               << ": PE short import libraries are not supported with /VXD; "
+                  "declare the import in the module-definition file";
+      return;
+    }
     InputFile *imp = make<ImportFile>(ctx, mb);
     imp->parentName = parentName;
     addFile(imp);
@@ -614,6 +631,10 @@ void LinkerDriver::parseDirectives(InputFile *file) {
     case OPT_entry:
       if (!arg->getValue()[0])
         Fatal(ctx) << "missing entry point symbol name";
+      if (ctx.config.vxd) {
+        Err(ctx) << "/entry is not supported with /VXD";
+        break;
+      }
       ctx.forEachActiveSymtab([&](SymbolTable &symtab) {
         symtab.entry = symtab.addGCRoot(symtab.mangle(arg->getValue()), true);
       });
@@ -625,25 +646,55 @@ void LinkerDriver::parseDirectives(InputFile *file) {
       file->symtab.addGCRoot(arg->getValue());
       break;
     case OPT_manifestdependency:
+      if (ctx.config.vxd) {
+        Err(ctx) << arg->getSpelling() << " is not supported with /VXD ("
+                 << toString(file) << ")";
+        break;
+      }
       ctx.config.manifestDependencies.insert(arg->getValue());
       break;
     case OPT_merge:
+      if (ctx.config.vxd) {
+        Err(ctx) << arg->getSpelling() << " is not supported with /VXD ("
+                 << toString(file) << ")";
+        break;
+      }
       parseMerge(arg->getValue());
       break;
     case OPT_nodefaultlib:
       ctx.config.noDefaultLibs.insert(findLib(arg->getValue()).lower());
       break;
     case OPT_release:
+      if (ctx.config.vxd) {
+        Err(ctx) << arg->getSpelling() << " is not supported with /VXD ("
+                 << toString(file) << ")";
+        break;
+      }
       ctx.config.writeCheckSum = true;
       break;
     case OPT_section:
+      if (ctx.config.vxd) {
+        Err(ctx) << arg->getSpelling() << " is not supported with /VXD ("
+                 << toString(file) << ")";
+        break;
+      }
       parseSection(arg->getValue());
       break;
     case OPT_stack:
+      if (ctx.config.vxd) {
+        Err(ctx) << arg->getSpelling() << " is not supported with /VXD ("
+                 << toString(file) << ")";
+        break;
+      }
       parseNumbers(arg->getValue(), &ctx.config.stackReserve,
                    &ctx.config.stackCommit);
       break;
     case OPT_subsystem: {
+      if (ctx.config.vxd) {
+        Err(ctx) << arg->getSpelling() << " is not supported with /VXD ("
+                 << toString(file) << ")";
+        break;
+      }
       bool gotVersion = false;
       parseSubsystem(arg->getValue(), &ctx.config.subsystem,
                      &ctx.config.majorSubsystemVersion,
@@ -1695,9 +1746,46 @@ void LinkerDriver::linkerMain(ArrayRef<const char *> argsArr) {
   // options are handled.
   config->mingw = args.hasArg(OPT_lldmingw);
   config->go32 = args.hasArg(OPT_lldgo32);
+  config->vxd = args.hasArg(OPT_vxd);
   if (config->mingw)
     ctx.e.errorLimitExceededMsg = "too many errors emitted, stopping now"
                                   " (use --error-limit=0 to see all errors)";
+
+  if (config->vxd) {
+    if (config->go32)
+      Err(ctx) << "/VXD is not compatible with /lldgo32";
+    if (args.hasArg(
+            OPT_dll, OPT_driver, OPT_driver_wdm, OPT_driver_uponly,
+            OPT_driver_wdm_uponly, OPT_driver_uponly_wdm, OPT_entry,
+            OPT_noentry, OPT_subsystem, OPT_base, OPT_filealign, OPT_stack,
+            OPT_heap, OPT_version, OPT_osversion, OPT_section, OPT_merge,
+            OPT_fixed, OPT_fixed_no, OPT_dynamicbase, OPT_dynamicbase_no,
+            OPT_highentropyva, OPT_highentropyva_no, OPT_largeaddressaware,
+            OPT_largeaddressaware_no, OPT_appcontainer, OPT_appcontainer_no,
+            OPT_guard, OPT_stub, OPT_release, OPT_repro, OPT_functionpadmin,
+            OPT_functionpadmin_opt, OPT_dependentloadflag,
+            OPT_dependentloadflag_opt, OPT_delayload, OPT_implib, OPT_noimplib,
+            OPT_auto_import, OPT_auto_import_no, OPT_runtime_pseudo_reloc,
+            OPT_runtime_pseudo_reloc_no, OPT_stdcall_fixup,
+            OPT_stdcall_fixup_no,
+            OPT_allowbind, OPT_allowbind_no, OPT_allowisolation,
+            OPT_allowisolation_no,
+            OPT_manifest, OPT_manifest_colon, OPT_manifestuac, OPT_manifestfile,
+            OPT_manifestdependency, OPT_manifestinput, OPT_debug, OPT_debug_opt,
+            OPT_debugtype, OPT_pdb, OPT_pdbstripped, OPT_pdbaltpath,
+            OPT_pdb_source_path, OPT_pdbpagesize, OPT_pdbstream,
+            OPT_pdbcompress, OPT_timestamp, OPT_safeseh, OPT_noseh,
+            OPT_cetcompat, OPT_cetcompat_no, OPT_cetcompatstrict,
+            OPT_cetcompatstrict_no, OPT_cetdynamicapisinproc,
+            OPT_cetdynamicapisinproc_no, OPT_cetipvalidationrelaxed,
+            OPT_cetipvalidationrelaxed_no, OPT_integritycheck,
+            OPT_integritycheck_no, OPT_nxcompat, OPT_nxcompat_no, OPT_tsaware,
+            OPT_tsaware_no, OPT_hotpatchcompatible,
+            OPT_hotpatchcompatible_no, OPT_swaprun,
+            OPT_output_def, OPT_map, OPT_map_file, OPT_map_info, OPT_lldmap,
+            OPT_lldmap_file))
+      Err(ctx) << "PE image options are not supported with /VXD";
+  }
 
   // Handle /linkrepro and /reproduce.
   {
@@ -1725,6 +1813,8 @@ void LinkerDriver::linkerMain(ArrayRef<const char *> argsArr) {
   }
 
   if (!args.hasArg(OPT_INPUT, OPT_wholearchive_file)) {
+    if (config->vxd)
+      Fatal(ctx) << "no input files";
     if (args.hasArg(OPT_deffile))
       config->noEntry = true;
     else
@@ -2319,13 +2409,16 @@ void LinkerDriver::linkerMain(ArrayRef<const char *> argsArr) {
     parseSwaprun(arg->getValue());
   config->terminalServerAware =
       !config->dll && args.hasFlag(OPT_tsaware, OPT_tsaware_no, !isWindowsCE);
-  config->autoImport =
-      args.hasFlag(OPT_auto_import, OPT_auto_import_no, config->mingw);
-  config->pseudoRelocs = args.hasFlag(
-      OPT_runtime_pseudo_reloc, OPT_runtime_pseudo_reloc_no, config->mingw);
+  config->autoImport = !config->vxd &&
+                       args.hasFlag(OPT_auto_import, OPT_auto_import_no,
+                                    config->mingw);
+  config->pseudoRelocs =
+      !config->vxd && args.hasFlag(OPT_runtime_pseudo_reloc,
+                                   OPT_runtime_pseudo_reloc_no, config->mingw);
   config->callGraphProfileSort = args.hasFlag(
       OPT_call_graph_profile_sort, OPT_call_graph_profile_sort_no, true);
   config->stdcallFixup =
+      !config->vxd &&
       args.hasFlag(OPT_stdcall_fixup, OPT_stdcall_fixup_no, config->mingw);
   config->warnStdcallFixup = !args.hasArg(OPT_stdcall_fixup);
   config->allowDuplicateWeak =
@@ -2437,11 +2530,18 @@ void LinkerDriver::linkerMain(ArrayRef<const char *> argsArr) {
     return;
 
   // We should have inferred a machine type by now from the input files, but if
-  // not we assume x64.
+  // not we assume x64. VxD mode keeps the normal input inference and defaults
+  // to i386 only when no input selected a machine.
   if (config->machine == IMAGE_FILE_MACHINE_UNKNOWN) {
-    Warn(ctx) << "/machine is not specified. x64 is assumed";
-    setMachine(AMD64);
+    if (config->vxd) {
+      setMachine(I386);
+    } else {
+      Warn(ctx) << "/machine is not specified. x64 is assumed";
+      setMachine(AMD64);
+    }
   }
+  if (config->vxd && config->machine != I386)
+    Fatal(ctx) << "/VXD requires /MACHINE:X86";
   config->wordsize = config->is64() ? 8 : 4;
 
   if (config->printSearchPaths) {
@@ -2557,7 +2657,7 @@ void LinkerDriver::linkerMain(ArrayRef<const char *> argsArr) {
   // Handle generation of import library from a def file.
   if (!args.hasArg(OPT_INPUT, OPT_wholearchive_file)) {
     ctx.forEachSymtab([](SymbolTable &symtab) { symtab.fixupExports(); });
-    if (!config->noimplib)
+    if (!config->vxd && !config->noimplib)
       createImportLibrary(/*asLib=*/true);
     return;
   }
@@ -2565,7 +2665,9 @@ void LinkerDriver::linkerMain(ArrayRef<const char *> argsArr) {
   // Windows specific -- if no /subsystem is given, we need to infer
   // that from entry point name.  Must happen before /entry handling,
   // and after the early return when just writing an import library.
-  if (config->go32) {
+  if (config->vxd) {
+    // VxD entry and subsystem metadata are carried by the LE header and DDB.
+  } else if (config->go32) {
     // The flat GO32 image has no Windows subsystem field.
     config->subsystem = IMAGE_SUBSYSTEM_WINDOWS_CUI;
   } else if (config->subsystem == IMAGE_SUBSYSTEM_UNKNOWN) {
@@ -2576,35 +2678,37 @@ void LinkerDriver::linkerMain(ArrayRef<const char *> argsArr) {
   }
 
   // Handle /entry and /dll
-  ctx.forEachActiveSymtab([&](SymbolTable &symtab) {
-    llvm::TimeTraceScope timeScope("Entry point");
-    if (auto *arg = args.getLastArg(OPT_entry)) {
-      if (!arg->getValue()[0])
-        Fatal(ctx) << "missing entry point symbol name";
-      StringRef entry = arg->getValue();
-      symtab.entry = symtab.addGCRoot(
-          config->go32 ? entry : symtab.mangle(entry), true);
-    } else if (!symtab.entry && !config->noEntry) {
-      if (config->go32) {
-        symtab.entry = symtab.addGCRoot("start", true);
-      } else if (args.hasArg(OPT_dll)) {
-        StringRef s = DllDefaultEntryPoint(config->machine, config->mingw);
-        symtab.entry = symtab.addGCRoot(s, true);
-      } else if (config->driverWdm) {
-        // /driver:wdm implies /entry:_NtProcessStartup
+  if (!config->vxd) {
+    ctx.forEachActiveSymtab([&](SymbolTable &symtab) {
+      llvm::TimeTraceScope timeScope("Entry point");
+      if (auto *arg = args.getLastArg(OPT_entry)) {
+        if (!arg->getValue()[0])
+          Fatal(ctx) << "missing entry point symbol name";
+        StringRef entry = arg->getValue();
         symtab.entry =
-            symtab.addGCRoot(symtab.mangle("_NtProcessStartup"), true);
-      } else {
-        // Windows specific -- If entry point name is not given, we need to
-        // infer that from user-defined entry name.
-        StringRef s = symtab.findDefaultEntry();
-        if (s.empty())
-          Fatal(ctx) << "entry point must be defined";
-        symtab.entry = symtab.addGCRoot(s, true);
-        Log(ctx) << "Entry name inferred: " << s;
+            symtab.addGCRoot(config->go32 ? entry : symtab.mangle(entry), true);
+      } else if (!symtab.entry && !config->noEntry) {
+        if (config->go32) {
+          symtab.entry = symtab.addGCRoot("start", true);
+        } else if (args.hasArg(OPT_dll)) {
+          StringRef s = DllDefaultEntryPoint(config->machine, config->mingw);
+          symtab.entry = symtab.addGCRoot(s, true);
+        } else if (config->driverWdm) {
+          // /driver:wdm implies /entry:_NtProcessStartup
+          symtab.entry =
+              symtab.addGCRoot(symtab.mangle("_NtProcessStartup"), true);
+        } else {
+          // Windows specific -- If entry point name is not given, we need to
+          // infer that from user-defined entry name.
+          StringRef s = symtab.findDefaultEntry();
+          if (s.empty())
+            Fatal(ctx) << "entry point must be defined";
+          symtab.entry = symtab.addGCRoot(s, true);
+          Log(ctx) << "Entry name inferred: " << s;
+        }
       }
-    }
-  });
+    });
+  }
 
   // Handle /delayload
   {
@@ -2625,7 +2729,7 @@ void LinkerDriver::linkerMain(ArrayRef<const char *> argsArr) {
   if (config->outputFile.empty()) {
     config->outputFile = getOutputPath(
         (*args.filtered(OPT_INPUT, OPT_wholearchive_file).begin())->getValue(),
-        config->dll, config->driver);
+        config->dll, config->driver, config->vxd);
   }
 
   // Fail early if an output file is not writable.
@@ -2760,7 +2864,21 @@ void LinkerDriver::linkerMain(ArrayRef<const char *> argsArr) {
         for (Export &e : symtab.exports) {
           if (!e.forwardTo.empty())
             continue;
-          e.sym = symtab.addGCRoot(e.name, !e.data);
+          StringRef rootName = e.name;
+          if (config->vxd && symtab.machine == I386 &&
+              rootName.starts_with("_")) {
+            StringRef undecoratedName = rootName.drop_front();
+            Symbol *decorated = symtab.find(rootName);
+            Symbol *undecorated = symtab.find(undecoratedName);
+            auto canResolve = [](Symbol *candidate) {
+              return candidate &&
+                     (candidate->isLazy() || isa<DefinedRegular>(candidate) ||
+                      isa<DefinedCommon>(candidate));
+            };
+            if (!canResolve(decorated) && canResolve(undecorated))
+              rootName = undecoratedName;
+          }
+          e.sym = symtab.addGCRoot(rootName, !e.data);
           if (e.source != ExportSource::Directives)
             e.symbolName = symtab.mangleMaybe(e.sym);
         }
@@ -2968,19 +3086,28 @@ void LinkerDriver::linkerMain(ArrayRef<const char *> argsArr) {
   // Windows specific -- when we are creating a .dll file, we also
   // need to create a .lib file. In MinGW mode, we only do that when the
   // -implib option is given explicitly, for compatibility with GNU ld.
+  if (config->vxd && llvm::none_of(ctx.symtab.exports, [](const Export &e) {
+        return e.ordinal == 1;
+      }))
+    Err(ctx) << "/VXD requires an explicit EXPORTS entry at ordinal 1 for the "
+                "Device Descriptor Block";
+
   if (config->dll || !ctx.symtab.exports.empty() ||
       (ctx.config.machine == ARM64X && !ctx.hybridSymtab->exports.empty())) {
     llvm::TimeTraceScope timeScope("Create .lib exports");
     ctx.forEachActiveSymtab([](SymbolTable &symtab) { symtab.fixupExports(); });
-    if (!config->noimplib && (!config->mingw || !config->implib.empty()))
+    if (!config->vxd && !config->noimplib &&
+        (!config->mingw || !config->implib.empty()))
       createImportLibrary(/*asLib=*/false);
     ctx.forEachActiveSymtab(
         [](SymbolTable &symtab) { symtab.assignExportOrdinals(); });
   }
 
   // Handle /output-def (MinGW specific).
-  if (auto *arg = args.getLastArg(OPT_output_def))
-    writeDefFile(ctx, arg->getValue(), ctx.symtab.exports);
+  if (!config->vxd) {
+    if (auto *arg = args.getLastArg(OPT_output_def))
+      writeDefFile(ctx, arg->getValue(), ctx.symtab.exports);
+  }
 
   // Set extra alignment for .comm symbols
   ctx.forEachSymtab([&](SymbolTable &symtab) {
@@ -3008,11 +3135,12 @@ void LinkerDriver::linkerMain(ArrayRef<const char *> argsArr) {
   // Windows specific -- Create an embedded or side-by-side manifest.
   // /manifestdependency: enables /manifest unless an explicit /manifest:no is
   // also passed.
-  if (config->manifest == Configuration::Embed)
+  if (!config->vxd && config->manifest == Configuration::Embed)
     addBuffer(createManifestRes(), false, false);
-  else if (config->manifest == Configuration::SideBySide ||
-           (config->manifest == Configuration::Default &&
-            !config->manifestDependencies.empty()))
+  else if (!config->vxd &&
+           (config->manifest == Configuration::SideBySide ||
+            (config->manifest == Configuration::Default &&
+             !config->manifestDependencies.empty())))
     createSideBySideManifest();
 
   // Handle /order. We want to do this at this moment because we
@@ -3039,7 +3167,12 @@ void LinkerDriver::linkerMain(ArrayRef<const char *> argsArr) {
     config->printSymbolOrder = arg->getValue();
 
   // Needs to happen after the last call to addFile().
-  convertResources();
+  if (config->vxd)
+    appendVxDVersionResource(ctx, resources);
+  else
+    convertResources();
+  if (errorCount())
+    return;
 
   // Identify identical COMDAT sections to merge them.
   if (config->doICF != ICFLevel::None) {

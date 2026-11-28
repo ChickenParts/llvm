@@ -22,6 +22,10 @@ add_lld_library(lldCOFF
   SymbolTable.cpp
   Symbols.cpp
   Writer.cpp
+  VxDModuleDefinition.cpp
+  VxDResources.cpp
+  VxD.cpp
+  LEWriter.cpp
 
   LINK_COMPONENTS
   ${LLVM_TARGETS_TO_BUILD}

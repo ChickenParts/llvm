@@ -1,0 +1,18 @@
+# This core test intentionally does not invoke Ruby. The standalone decoder in
+# Inputs/decode-vxd-le.rb checks LE tables and rebasing during manual validation.
+# RUN: llvm-mc -triple=i386-pc-windows-msvc -filetype=obj %S/Inputs/vxd-ddb.s -o %t-ddb.obj
+# RUN: llvm-mc -triple=i386-pc-windows-msvc -filetype=obj %S/Inputs/vxd-main.s -o %t-main.obj
+# RUN: llvm-readobj --file-headers --relocations %t-ddb.obj | FileCheck --check-prefix=COFF %s
+# RUN: llvm-nm %t-main.obj | FileCheck --check-prefix=COMMON %s
+# RUN: llvm-ar rcs %t-vxd.lib %t-ddb.obj
+# RUN: lld-link /machine:x86 /vxd /nodefaultlib /def:%S/Inputs/vxd-static.def /out:%t.vxd %t-main.obj %t-vxd.lib
+# RUN: llvm-readobj --file-headers %t.vxd | FileCheck --check-prefix=LE %s
+
+# COFF: Machine: IMAGE_FILE_MACHINE_I386 (0x14C)
+# COFF: IMAGE_REL_I386_DIR32 SampleControl
+# COFF: IMAGE_REL_I386_DIR32 VxdState
+
+# COMMON: 00000010 C VxdState
+
+# LE: Format: MZ-DOS
+# LE: Arch: i386

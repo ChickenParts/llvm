@@ -1,0 +1,13 @@
+# RUN: llvm-mc -triple=i386-pc-windows-msvc -filetype=obj %S/Inputs/vxd-ddb.s -o %t-ddb.obj
+# RUN: llvm-mc -triple=i386-pc-windows-msvc -filetype=obj %S/Inputs/vxd-main.s -o %t-main.obj
+# RUN: llvm-mc -triple=i386-pc-windows-msvc -filetype=obj %S/Inputs/vxd-cross-page.s -o %t-cross-page.obj
+# RUN: llvm-ar rcs %t-ddb.lib %t-ddb.obj
+# RUN: lld-link /machine:x86 /vxd /nodefaultlib /def:%S/Inputs/vxd-static.def /out:%t.vxd %t-main.obj %t-cross-page.obj %t-ddb.lib
+# RUN: llvm-readobj --file-headers %t.vxd | FileCheck --check-prefix=LE %s
+
+# LE: Format: MZ-DOS
+# LE: Arch: i386
+
+# The source is 4093 bytes into its object, so this four-byte DIR32 field
+# crosses the 4096-byte page boundary. Decode the resulting fixup records with
+# Inputs/decode-vxd-le.rb when manually validating the fixture.

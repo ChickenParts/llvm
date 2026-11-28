@@ -23,6 +23,7 @@
 #include <map>
 #include <optional>
 #include <string>
+#include <vector>
 
 namespace lld::coff {
 
@@ -113,6 +114,22 @@ enum class BuildIDHash {
   Binary,
 };
 
+struct VxDSectionFlags {
+  bool preload = false;
+  bool discardable = false;
+  bool locked = false;
+  bool shared = false;
+  bool conforming = false;
+  std::string className;
+};
+
+struct VxDImport {
+  std::string module;
+  std::string name;
+  uint32_t ordinal = 0;
+  bool byOrdinal = false;
+};
+
 // Global configuration.
 struct Configuration {
   enum ManifestKind { Default, SideBySide, Embed, No };
@@ -142,6 +159,13 @@ struct Configuration {
   bool driver = false;
   bool driverUponly = false;
   bool driverWdm = false;
+  bool vxd = false;
+  bool vxdDynamic = false;
+  std::string vxdName;
+  std::string vxdDescription;
+  llvm::StringMap<VxDSectionFlags> vxdSections;
+  llvm::StringMap<VxDImport> vxdImports;
+  std::vector<uint8_t> vxdVersionResource;
   bool showTiming = false;
   bool showSummary = false;
   bool printSearchPaths = false;
