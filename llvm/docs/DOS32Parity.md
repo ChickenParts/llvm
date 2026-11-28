@@ -230,10 +230,14 @@ Linux TableGen tools. The DOS CMake platform selects `clang.exe` and
 `lld.exe` as executable names. Configure with `ClangDOSHost.cmake`, set
 `LLVM_HOST_TRIPLE=i386-pc-msdos` and `LLVM_TARGETS_TO_BUILD=X86`, and use
 `LLVM_NATIVE_TOOL_DIR` for TableGen. Set `LLVM_ENABLE_THREADS=OFF` and
-`LLVM_INCLUDE_BENCHMARKS=OFF` for the threadless profile. Pass the staged
-SDK's Clang resource directory using `-resource-dir` in both C and C++
+`LLVM_INCLUDE_BENCHMARKS=OFF` for the threadless profile. Disable PIC,
+plugins and the shared C API for LTO with `LLVM_ENABLE_PIC=OFF`,
+`LLVM_ENABLE_PLUGINS=OFF` and `LLVM_TOOL_LTO_BUILD=OFF`. LLD still links
+LLVM's static LTO libraries. Pass the resource directory from the
+standalone DOS32 SDK's install step using `-resource-dir` in both C and C++
 compiler flags. The hosted CMake configuration links its capability probes
-against this SDK. The DOS `Program` backend looks up
+against this SDK, including the 64-bit atomic operations in compiler-rt.
+The DOS `Program` backend looks up
 executables, passes arguments to synchronous EXEC, and reports the child
 exit status. The 126-byte DOS command-tail limit triggers Clang's existing
 response-file path for longer external jobs.
@@ -262,8 +266,9 @@ repair, DPMI page size, and writable output buffers under MS-DOS. LLVM uses
 page-aligned heap buffers for DOS32 linker output. `host_filesystem.cpp`
 exercises 8.3 directory iteration, DOS TrueName, file identity across aliases
 and reused descriptors, temporary-file cleanup, explicit exit recovery, and
-libunwind backtraces. Ctrl-Break and processor exceptions remain under the
-DOS/DPMI host's control. The native SDK provides `qsort`, `localtime_r`,
+libunwind backtraces. LLVM Support's crash cleanup is synchronous. See
+[Native console control and signals](#native-console-control-and-signals)
+for C signal delivery. The native SDK provides `qsort`, `localtime_r`,
 `strftime`, and i386 `setjmp`/`longjmp`. The DOS32 wall clock, which has no
 time-zone information, is treated as UTC. The DOS32 build omits Unix-domain
 socket streams and builds the `std::wstring` conversion adapters only when the
@@ -326,6 +331,27 @@ a C++ executable that calls both archived functions.
 ruby llvm/utils/dos32/host/run-sdk.rb "$DOS32_BUILD/package" \
   "$DOS_BOOT_IMAGE" "$CWSDPMI_EXE" "$MSDOS_GUEST_RB" "$DOS32_BUILD/sdk-guest"
 ```
+
+The path runner builds and runs a C and a C++ program that use the packaged
+signal API. The DOSLFN lane stages sources and writes executables under
+long path components containing spaces. The plain lane uses 8.3 paths.
+Both lanes use the packaged Clang and LLD and check the generated MZ
+executables, stdout and DOS exit status. The path runner defaults to
+512 MB of guest memory and accepts `DOS32_SDK_MEMORY_MB`.
+
+```sh
+ruby llvm/utils/dos32/host/run-sdk-paths.rb "$DOS32_BUILD/package" \
+  "$DOS_BOOT_IMAGE" "$CWSDPMI_EXE" "$MSDOS_GUEST_RB" "$DOS32_BUILD/paths-plain"
+ruby llvm/utils/dos32/host/run-sdk-paths.rb --doslfn "$DOSLFN_COM" \
+  "$DOS32_BUILD/package" "$DOS_BOOT_IMAGE" "$CWSDPMI_EXE" "$MSDOS_GUEST_RB" \
+  "$DOS32_BUILD/paths-lfn"
+```
+
+The threadless SDK from `d51733b0f7ba` passed the archive, plain-path and
+DOSLFN path runs on MS-DOS 6.22 with CWSDPMI r5 at 486/512 MB. The DOSLFN
+lane linked and ran `Native C fixture.exe` and `Native CXX fixture.exe` from
+the long output directory. Both returned DOS status 37 and printed their
+expected lines. The previous hosted compiler rejected the long source path.
 
 Set `DOS32_SDK_MEMORY_MB=512` when running this acceptance test with the
 larger threaded Clang and LLD binaries. On the pinned 486/MS-DOS 6.22 guest
