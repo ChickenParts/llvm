@@ -18,6 +18,7 @@
 #include "src/time/time_utils.h"
 #include "src/unistd/close.h"
 #include "src/unistd/dup.h"
+#include "src/unistd/dup2.h"
 #include "src/unistd/getcwd.h"
 #include "src/unistd/isatty.h"
 #include "src/unistd/lseek.h"
@@ -365,6 +366,43 @@ void clearHandleMode(int fd) {
   DOSHandleMode[index] = O_BINARY;
   DOSHandleModeInitialized[index] = false;
   DOSHandleReads[index] = {};
+}
+
+void duplicateHandleMetadata(int source_fd, int duplicate_fd) {
+  const unsigned source_index = static_cast<unsigned>(source_fd);
+  const unsigned duplicate_index = static_cast<unsigned>(duplicate_fd);
+  if (duplicate_index >= DOS_MAX_TRACKED_HANDLES)
+    return;
+
+  if (source_index < DOS_MAX_TRACKED_HANDLES) {
+    DOSHandlePathIdentity[duplicate_index] =
+        DOSHandlePathIdentity[source_index];
+    DOSHandleAppend[duplicate_index] = DOSHandleAppend[source_index];
+    DOSHandleMode[duplicate_index] = handleMode(source_fd);
+    DOSHandleModeInitialized[duplicate_index] =
+        DOSHandleModeInitialized[source_index];
+    duplicateHandleReadBuffer(source_fd, duplicate_fd);
+  } else {
+    DOSHandlePathIdentity[duplicate_index] = 0;
+    DOSHandleAppend[duplicate_index] = false;
+    DOSHandleMode[duplicate_index] = O_BINARY;
+    DOSHandleModeInitialized[duplicate_index] = false;
+    startHandleReadBufferGroup(duplicate_fd);
+    DOSHandleReadBufferEnabled[duplicate_index] = false;
+  }
+}
+
+void forgetHandleMetadata(int fd) {
+  const unsigned index = static_cast<unsigned>(fd);
+  const unsigned owner = readBufferOwner(index);
+  auto &buffer = DOSHandleReadBuffers[owner];
+  if (buffer.pending_write_lf && buffer.pending_write_fd == index)
+    buffer.pending_write_fd = UINT16_MAX;
+  DOSHandlePathIdentity[index] = 0;
+  DOSHandleAppend[index] = false;
+  clearHandleMode(fd);
+  DOSHandlePendingLFRetryCredit[index] = false;
+  releaseHandleReadBuffer(fd);
 }
 
 struct FarPointer {
@@ -1453,17 +1491,8 @@ LLVM_LIBC_FUNCTION(int, close, (int fd)) {
   const int result = callDOS(registers);
   if (result < 0)
     return fail(-result);
-  if (static_cast<unsigned>(fd) < DOS_MAX_TRACKED_HANDLES) {
-    const unsigned owner = readBufferOwner(static_cast<unsigned>(fd));
-    auto &buffer = DOSHandleReadBuffers[owner];
-    if (buffer.pending_write_lf && buffer.pending_write_fd == fd)
-      buffer.pending_write_fd = UINT16_MAX;
-    DOSHandlePathIdentity[fd] = 0;
-    DOSHandleAppend[fd] = false;
-    clearHandleMode(fd);
-    DOSHandlePendingLFRetryCredit[fd] = false;
-    releaseHandleReadBuffer(fd);
-  }
+  if (static_cast<unsigned>(fd) < DOS_MAX_TRACKED_HANDLES)
+    forgetHandleMetadata(fd);
   return 0;
 }
 
@@ -1489,25 +1518,43 @@ LLVM_LIBC_FUNCTION(int, dup, (int fd)) {
     return fail(EMFILE);
   }
 
-  if (duplicate_index < DOS_MAX_TRACKED_HANDLES) {
-    if (source_index < DOS_MAX_TRACKED_HANDLES) {
-      DOSHandlePathIdentity[duplicate_index] =
-          DOSHandlePathIdentity[source_index];
-      DOSHandleAppend[duplicate_index] = DOSHandleAppend[source_index];
-      DOSHandleMode[duplicate_index] = handleMode(fd);
-      DOSHandleModeInitialized[duplicate_index] =
-          DOSHandleModeInitialized[source_index];
-      duplicateHandleReadBuffer(fd, result);
-    } else {
-      DOSHandlePathIdentity[duplicate_index] = 0;
-      DOSHandleAppend[duplicate_index] = false;
-      DOSHandleMode[duplicate_index] = O_BINARY;
-      DOSHandleModeInitialized[duplicate_index] = false;
-      startHandleReadBufferGroup(result);
-      DOSHandleReadBufferEnabled[duplicate_index] = false;
-    }
-  }
+  duplicateHandleMetadata(fd, result);
   return result;
+}
+
+LLVM_LIBC_FUNCTION(int, dup2, (int oldfd, int newfd)) {
+  if (!validHandle(oldfd))
+    return fail(EBADF);
+  if (!validHandle(newfd))
+    return fail(EBADF);
+
+  const int source_info = handleDeviceInfo(oldfd);
+  if (source_info < 0)
+    return fail(-source_info);
+  if (oldfd == newfd)
+    return newfd;
+
+  // DOS AH=46h closes newfd before it validates oldfd. Check oldfd first so
+  // an invalid source cannot close an otherwise open destination.
+  const unsigned source_index = static_cast<unsigned>(oldfd);
+  const unsigned destination_index = static_cast<unsigned>(newfd);
+  if (source_index < DOS_MAX_TRACKED_HANDLES &&
+      destination_index >= DOS_MAX_TRACKED_HANDLES)
+    return fail(EBADF);
+
+  RealModeRegisters registers{};
+  registers.eax = 0x4600;
+  registers.ebx = oldfd;
+  registers.ecx = newfd;
+  const int result = callDOS(registers);
+  if (result < 0)
+    return fail(-result);
+
+  if (destination_index < DOS_MAX_TRACKED_HANDLES) {
+    forgetHandleMetadata(newfd);
+    duplicateHandleMetadata(oldfd, newfd);
+  }
+  return newfd;
 }
 
 LLVM_LIBC_FUNCTION(int, setmode, (int fd, int mode)) {

@@ -405,6 +405,96 @@ static int check_dup(void) {
   return 0;
 }
 
+static int check_dup2(void) {
+  static const unsigned char source_raw[] = {'S', '\r', '\n', 'R'};
+  static const unsigned char destination_raw[] = {'D', '\r', '\n', 'X'};
+  int fd = open("DUP2SRC.BIN", O_CREAT | O_TRUNC | O_WRONLY | O_BINARY, 0666);
+  if (fd < 0 ||
+      write(fd, source_raw, sizeof(source_raw)) != sizeof(source_raw) ||
+      close(fd) != 0)
+    return 101;
+  fd = open("DUP2DST.BIN", O_CREAT | O_TRUNC | O_WRONLY | O_BINARY, 0666);
+  if (fd < 0 ||
+      write(fd, destination_raw, sizeof(destination_raw)) !=
+          sizeof(destination_raw) ||
+      close(fd) != 0)
+    return 102;
+
+  int source = open("DUP2SRC.BIN", O_RDONLY | O_TEXT);
+  int destination = open("DUP2DST.BIN", O_RDONLY | O_BINARY);
+  if (source < 0 || destination < 0)
+    return 103;
+  int destination_alias = dup(destination);
+  if (destination_alias < 0)
+    return 104;
+  const uint64_t source_identity = __llvm_libc_dos_get_path_identity(source);
+  const uint64_t destination_identity =
+      __llvm_libc_dos_get_path_identity(destination);
+  if (!source_identity || !destination_identity ||
+      source_identity == destination_identity)
+    return 105;
+
+  if (dup2(source, destination) != destination ||
+      __llvm_libc_dos_get_path_identity(destination) != source_identity ||
+      __llvm_libc_dos_get_path_identity(destination_alias) !=
+          destination_identity)
+    return 106;
+  if (dup2(source, source) != source)
+    return 107;
+  errno = 0;
+  if (dup2(0x7fff, 0x7fff) != -1 || errno != EBADF)
+    return 108;
+  errno = 0;
+  if (dup2(0x7fff, destination) != -1 || errno != EBADF ||
+      __llvm_libc_dos_get_path_identity(destination) != source_identity)
+    return 109;
+  // The shared read-ahead buffer can mask a closed DOS handle, so query the
+  // destination directly before reading from either duplicate.
+  errno = 0;
+  if (lseek(destination, 0, SEEK_CUR) != 0)
+    return 110;
+  errno = 0;
+  if (dup2(source, 0x100) != -1 || errno != EBADF)
+    return 111;
+
+  char byte;
+  if (read(source, &byte, 1) != 1 || byte != 'S' ||
+      read(destination, &byte, 1) != 1 || byte != '\n' ||
+      read(source, &byte, 1) != 1 || byte != 'R')
+    return 112;
+  if (read(destination_alias, &byte, 1) != 1 || byte != 'D')
+    return 113;
+  if (close(source) != 0)
+    return 114;
+  if (close(destination) != 0)
+    return 115;
+  if (close(destination_alias) != 0)
+    return 116;
+  if (unlink("DUP2SRC.BIN") != 0)
+    return 117;
+  if (unlink("DUP2DST.BIN") != 0)
+    return 118;
+
+  fd = open("DUP2APP.BIN", O_CREAT | O_TRUNC | O_WRONLY | O_BINARY, 0666);
+  if (fd < 0 || write(fd, "A", 1) != 1 || close(fd) != 0)
+    return 119;
+  int append_source = open("DUP2APP.BIN", O_WRONLY | O_APPEND | O_BINARY);
+  int append_destination =
+      open("DUP2DST.BIN", O_CREAT | O_TRUNC | O_WRONLY | O_BINARY, 0666);
+  if (append_source < 0 || append_destination < 0 ||
+      dup2(append_source, append_destination) != append_destination ||
+      write(append_destination, "B", 1) != 1 || close(append_source) != 0 ||
+      close(append_destination) != 0)
+    return 120;
+  fd = open("DUP2APP.BIN", O_RDONLY | O_BINARY);
+  char appended[2];
+  if (fd < 0 || read(fd, appended, sizeof(appended)) != sizeof(appended) ||
+      appended[0] != 'A' || appended[1] != 'B' || close(fd) != 0 ||
+      unlink("DUP2APP.BIN") != 0 || unlink("DUP2DST.BIN") != 0)
+    return 121;
+  return 0;
+}
+
 static int check_binary_standard_streams(void) {
   static const unsigned char raw[] = {'A', '\r', '\n', 0x1a, 0, 'B'};
   if (write(STDOUT_FILENO, raw, sizeof(raw)) != sizeof(raw))
@@ -536,6 +626,9 @@ int main(int argc, char **argv, char **envp) {
   int dup_status = check_dup();
   if (dup_status)
     return dup_status;
+  int dup2_status = check_dup2();
+  if (dup2_status)
+    return dup2_status;
   int stdlib_time = check_stdlib_time();
   if (stdlib_time)
     return stdlib_time;
