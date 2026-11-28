@@ -3,6 +3,16 @@
 // RUN: %clang --target=i386-pc-msdos -resource-dir %t/resource -### %t/hello.c -o HELLO.EXE 2>&1 | FileCheck %s --check-prefix=NATIVE --implicit-check-not=elf_ia16 --implicit-check-not=djgpp --implicit-check-not=libgcc --implicit-check-not=-ffreestanding --implicit-check-not=/usr/include --implicit-check-not=/usr/local/include
 // RUN: %clang --target=i386-pc-msdos -resource-dir %t/resource -### -r %t/hello.c -o combined.o 2>&1 | FileCheck %s --check-prefix=RELOC --implicit-check-not=loader.o --implicit-check-not=crt0.o --implicit-check-not=libdos32_runtime.a
 // RUN: %clang --target=i386-pc-msdos -resource-dir %t/resource -### -nostdlib %t/hello.c -o NOCRT.EXE 2>&1 | FileCheck %s --check-prefix=NOCRT --implicit-check-not=crt0.o --implicit-check-not=libdos32_runtime.a
+// RUN: %clang --target=i386-pc-msdos -resource-dir %t/resource -L %t/override %t/hello.c -lm %t/hello.c -### -o MATH.EXE 2>&1 | FileCheck %s --check-prefix=LIBM
+// RUN: %clang --target=i386-pc-msdos -resource-dir %t/resource -### -Wl,-lm %t/hello.c -o WLM.EXE 2>&1 | FileCheck %s --check-prefix=WLM
+// RUN: %clang --target=i386-pc-msdos -resource-dir %t/resource -### -nodefaultlibs %t/hello.c -lm -o NODEFAULTS.EXE 2>&1 | FileCheck %s --check-prefix=LIBM-NODEFAULTS --implicit-check-not=libdos32_runtime.a --implicit-check-not=libclang_rt.builtins-i386.a
+// RUN: %clang --target=i386-pc-msdos -resource-dir %t/resource -### -nostdlib %t/hello.c -lm -o NOSTDLIB.EXE 2>&1 | FileCheck %s --check-prefix=LIBM-NOSTDLIB --implicit-check-not=libdos32_runtime.a --implicit-check-not=libclang_rt.builtins-i386.a
+// RUN: %clang --target=i386-pc-msdos -resource-dir %t/resource -### -nolibc %t/hello.c -lm -o NOLIBC.EXE 2>&1 | FileCheck %s --check-prefix=LIBM-NOLIBC --implicit-check-not=libdos32_runtime.a
+// RUN: %clang --target=i386-pc-msdos -resource-dir %t/resource -c %t/math-user.c -o %t/math-user.o
+// RUN: %clang --target=i386-pc-msdos -resource-dir %t/resource -c %t/math-provider.c -o %t/math-provider.o
+// RUN: rm -f %t/resource/lib/dos32/DOS32.A && llvm-ar rcs %t/resource/lib/dos32/DOS32.A %t/math-provider.o
+// RUN: %clang --target=i386-pc-msdos -resource-dir %t/resource -r %t/math-user.o -lm -o %t/math-linked.o
+// RUN: llvm-nm %t/math-linked.o | FileCheck %s --check-prefix=LIBM-RESOLVED
 // RUN: %clangxx --target=i386-pc-msdos -resource-dir %t/resource -### %t/hello.cpp -o HELLO.EXE 2>&1 | FileCheck %s --check-prefix=CXX --implicit-check-not=libstdc++ --implicit-check-not=libgcc
 // RUN: not %clang --target=i386-pc-msdos -resource-dir %t/missing -### %t/hello.c 2>&1 | FileCheck %s --check-prefix=MISSING
 // RUN: not %clang --target=i386-pc-msdos -resource-dir %t/resource -### -shared %t/hello.c 2>&1 | FileCheck %s --check-prefix=SHARED
@@ -14,10 +24,22 @@
 // NATIVE-SAME: "-internal-isystem" "{{[^"]*}}resource{{[/\\]}}include"
 // NATIVE-SAME: "-internal-isystem" "{{[^"]*}}resource{{[/\\]}}lib{{[/\\]}}dos32{{[/\\]}}include"
 // NATIVE: "{{[^"]*}}ld.lld{{(\.exe)?}}" "-m" "elf_i386" "-o" "HELLO.EXE" "--oformat=binary" "--eh-frame-hdr" "--gc-sections"
-// NATIVE-SAME: "-T" "{{[^"]*}}dos32.ld" "{{[^"]*}}loader.o" "{{[^"]*}}crt0.o"
-// NATIVE-SAME: "{{[^"]*}}hello-{{[^"]*}}.o" "{{[^"]*}}libdos32_runtime.a" "{{[^"]*}}libclang_rt.builtins-i386.a"
+// NATIVE-SAME: "-T" "{{[^"]*}}dos32.ld" "{{[^"]*}}loader.o" "{{[^"]*}}crt0.o" "{{[^"]*}}hello-{{[^"]*}}.o" "-L" "{{[^"]*}}resource{{[/\\]}}lib{{[/\\]}}dos32"
+// NATIVE-SAME: "{{[^"]*}}libdos32_runtime.a" "{{[^"]*}}libclang_rt.builtins-i386.a"
 // RELOC: "{{[^"]*}}ld.lld{{(\.exe)?}}" "-m" "elf_i386" "-o" "combined.o" "-r"
 // NOCRT: "-o" "NOCRT.EXE" "--oformat=binary" "--eh-frame-hdr" "--gc-sections" "-T" "{{[^"]*}}dos32.ld" "{{[^"]*}}loader.o"
+// LIBM: "{{[^"]*}}ld.lld{{(\.exe)?}}"
+// LIBM-SAME: "-L{{[^"]*}}override" "{{[^"]*}}hello-{{[^"]*}}.o" "-lm" "{{[^"]*}}hello-{{[^"]*}}.o" "-L" "{{[^"]*}}resource{{[/\\]}}lib{{[/\\]}}dos32"
+// WLM: "{{[^"]*}}ld.lld{{(\.exe)?}}"
+// WLM-SAME: "-lm" "{{[^"]*}}hello-{{[^"]*}}.o" "-L" "{{[^"]*}}resource{{[/\\]}}lib{{[/\\]}}dos32"
+// LIBM-NODEFAULTS: "{{[^"]*}}ld.lld{{(\.exe)?}}"
+// LIBM-NODEFAULTS-SAME: "{{[^"]*}}hello-{{[^"]*}}.o" "-lm" "-L" "{{[^"]*}}resource{{[/\\]}}lib{{[/\\]}}dos32"
+// LIBM-NOSTDLIB: "{{[^"]*}}ld.lld{{(\.exe)?}}"
+// LIBM-NOSTDLIB-SAME: "{{[^"]*}}hello-{{[^"]*}}.o" "-lm" "-L" "{{[^"]*}}resource{{[/\\]}}lib{{[/\\]}}dos32"
+// LIBM-NOLIBC: "{{[^"]*}}ld.lld{{(\.exe)?}}"
+// LIBM-NOLIBC-SAME: "{{[^"]*}}hello-{{[^"]*}}.o" "-lm" "-L" "{{[^"]*}}resource{{[/\\]}}lib{{[/\\]}}dos32"
+// LIBM-RESOLVED-DAG: T math_user
+// LIBM-RESOLVED-DAG: T sqrt
 // CXX: "-internal-isystem" "{{[^"]*}}dos32{{[/\\]}}include{{[/\\]}}c++{{[/\\]}}v1"
 // CXX: "{{[^"]*}}ld.lld{{(\.exe)?}}"
 // CXX-SAME: "{{[^"]*}}libc++.a" "{{[^"]*}}libc++abi.a" "{{[^"]*}}libunwind.a" "{{[^"]*}}libdos32_runtime.a"
@@ -35,11 +57,21 @@ int main(void) { return 0; }
 //--- hello.cpp
 int main() { return 0; }
 
+//--- math-user.c
+extern double sqrt(double);
+double math_user(double value) { return sqrt(value); }
+
+//--- math-provider.c
+double sqrt(double value) { return value; }
+
 //--- resource/lib/dos32/dos32.ld
 //--- resource/lib/dos32/loader.o
 //--- resource/lib/dos32/crt0.o
 //--- resource/lib/dos32/libdos32_runtime.a
 //--- resource/lib/dos32/libclang_rt.builtins-i386.a
+//--- resource/lib/dos32/DOS32.A
+//--- resource/lib/dos32/libm.a
+INPUT ( DOS32.A )
 //--- resource/lib/dos32/libc++.a
 //--- resource/lib/dos32/libc++abi.a
 //--- resource/lib/dos32/libunwind.a

@@ -1,0 +1,1 @@
+INPUT ( DOS32.A )

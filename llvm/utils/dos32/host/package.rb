@@ -168,6 +168,7 @@ begin
   # tree may also contain longer host archive names; never copy those.
   sdk_files = [
     ['DOS32.A', 'DOS32.A'],
+    ['LIBM.A', 'libm.a'],
     ['I386.A', 'I386.A'],
     ['LIBCXX.A', 'LIBCXX.A'],
     ['LIBCXXAB.A', 'LIBCXXAB.A'],

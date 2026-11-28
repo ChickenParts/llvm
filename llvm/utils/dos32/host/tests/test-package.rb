@@ -23,6 +23,7 @@ class DOS32PackageTest < Minitest::Test
     %w[DOS32.A I386.A LIBCXX.A LIBCXXAB.A UNWIND.A crt0.o loader.o dos32.ld].each do |name|
       File.binwrite(File.join(lib, name), "#{name}\n")
     end
+    File.write(File.join(lib, 'libm.a'), "INPUT ( DOS32.A )\n")
 
     @tools = File.join(@temporary_directory, 'tools')
     FileUtils.mkdir_p(@tools)
@@ -49,6 +50,13 @@ class DOS32PackageTest < Minitest::Test
     package = build_package('threaded')
 
     assert_equal 'scheduler archive', File.binread(thread_archive(package))
+  end
+
+  def test_math_alias_is_packaged_under_its_short_name
+    package = build_package('math')
+
+    assert_equal "INPUT ( DOS32.A )\n",
+                 File.binread(File.join(package, 'SDK', 'LIB', 'DOS32', 'LIBM.A'))
   end
 
   private
