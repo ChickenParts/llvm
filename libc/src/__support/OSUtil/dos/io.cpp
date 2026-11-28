@@ -744,6 +744,13 @@ int setDOSReadOnly(const char *path, bool read_only, bool lfn) {
   return 0;
 }
 
+bool isRootPath(const char *path) {
+  auto is_separator = [](char c) { return c == '\\' || c == '/'; };
+  if (is_separator(path[0]))
+    return path[1] == '\0';
+  return path[0] && path[1] == ':' && is_separator(path[2]) && path[3] == '\0';
+}
+
 int statPathLegacy(const char *path, struct stat *statbuf) {
   if (copyPath(path, DOS_DTA_OFFSET) < 0)
     return -1;
@@ -755,6 +762,13 @@ int statPathLegacy(const char *path, struct stat *statbuf) {
   if (attribute_result < 0)
     return fail(-attribute_result);
   const auto path_attributes = static_cast<uint8_t>(attributes.ecx);
+
+  // A successful attribute query identifies the root itself. FindFirst can
+  // instead return the first entry in the root, which has unrelated metadata.
+  if (isRootPath(path)) {
+    initializeStat(statbuf, path_attributes | 0x10, false, 0, {});
+    return 0;
+  }
 
   RealModeRegisters current_dta{};
   current_dta.eax = 0x2f00;
@@ -808,12 +822,21 @@ int statPathViaAlias(const char *path, struct stat *statbuf) {
 }
 
 int statPath(const char *path, struct stat *statbuf) {
+  // The current-directory entry needs no LFN lookup. Some providers reject
+  // "." in the LFN attribute call even when DOS can resolve it directly.
+  if (path && path[0] == '.' && path[1] == '\0')
+    return statPathLegacy(path, statbuf);
+
   uint8_t path_attributes = 0;
   const int attribute_result = getLFNAttributes(path, path_attributes);
   if (attribute_result == DOS_LFN_UNSUPPORTED)
     return statPathViaAlias(path, statbuf);
   if (attribute_result < 0)
     return -1;
+  if (isRootPath(path)) {
+    initializeStat(statbuf, path_attributes | 0x10, false, 0, {});
+    return 0;
+  }
 
   if (copyPathAt(path, 0, DOS_LFN_FIND_DATA_OFFSET) < 0)
     return -1;

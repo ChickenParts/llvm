@@ -97,6 +97,9 @@ int main(int Argc, char **Argv) {
     return check_mutations();
   if (Argc > 1 && strcmp(Argv[1], "CHILD") == 0)
     return 37;
+  struct stat Directory;
+  if (stat(".", &Directory) != 0 || !S_ISDIR(Directory.st_mode))
+    return 31;
 #endif
 
   const char *Path = UseAlias ? "DEEPNA~1.TXT" : "DeepName Control.txt";
