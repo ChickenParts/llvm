@@ -783,6 +783,31 @@ division helpers, and child-process exit and teardown. The MS-DOS 5.00 boot
 image SHA-256 is
 `e88c18df7329195f8b9cc0d99bbd28321110196ee933789c31e88fbaabdba9bd`.
 
+### DOS32 application acceptance matrix
+
+The SDK handoff through `c08ee6d82f41` was checked on a QEMU 486 with both
+MS-DOS 5.00 and 6.22. Each DOS version ran the pinned DJGPP reference
+executable, the Clang/LLD-built GO32 C++ runtime probe, and both GO32 and
+native LLVM builds of unmodified zlib 1.3.1. All four workloads passed with
+each of CWSDPMI r5 and HDPMI32 from [HX 2.22](https://github.com/Baron-von-Riedesel/HX/releases/tag/v2.22).
+The application guests used 128 MB. Start the provider on the boot drive
+with `CWSDPMI -p` or `HDPMI32 -r -a` before moving to the application
+drive. The HDPMI32 executable SHA-256 is
+`f343535102f92493b8d56f1baa47a014d026923768dcedc92d5692fc5d3c8683`.
+
+Both zlib builds passed the upstream dictionary test. Each `minigzip`
+restored all 65,537 bytes through named files and redirected streams, and
+returned status 1 for the bad-checksum input. A host decoder independently
+verified both guest-produced streams. The native build used the documented
+1 MB heap override and zlib's `HAVE_UNISTD_H` configuration flag. The direct
+DPMI probe also passed on both DOS versions with HDPMI32, including the
+invalid-selector control, callback, interrupt and processor exception.
+
+The packaged DOS-hosted compiler and linker passed the maintained C/C++
+archive and link test on both DOS versions with CWSDPMI r5 at 512 MB.
+Each guest-built program returned status 37 with exactly
+`archive-linked\r\n` on standard output.
+
 ## GO32 runtime service slice
 
 The maintained runtime fixture adds Clang-built heap, binary-file, process,
