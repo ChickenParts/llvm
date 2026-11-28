@@ -767,11 +767,23 @@ int statPathLegacy(const char *path, struct stat *statbuf) {
   return 0;
 }
 
+int statPathViaAlias(const char *path, struct stat *statbuf) {
+  // Some hosts implement long-to-short name conversion without LFN
+  // attributes or FindFirst. Query DOS metadata using the resolved alias.
+  char alias[DOS_TRUENAME_SIZE];
+  const int result = shortName(path, alias, sizeof(alias));
+  if (result == DOS_LFN_UNSUPPORTED)
+    return statPathLegacy(path, statbuf);
+  if (result < 0)
+    return -1;
+  return statPathLegacy(alias, statbuf);
+}
+
 int statPath(const char *path, struct stat *statbuf) {
   uint8_t path_attributes = 0;
   const int attribute_result = getLFNAttributes(path, path_attributes);
   if (attribute_result == DOS_LFN_UNSUPPORTED)
-    return statPathLegacy(path, statbuf);
+    return statPathViaAlias(path, statbuf);
   if (attribute_result < 0)
     return -1;
 
@@ -791,7 +803,7 @@ int statPath(const char *path, struct stat *statbuf) {
   search.esi = 1; // Return DOS date/time values in the find-data record.
   const int search_result = callDOSLFN(search);
   if (search_result == DOS_LFN_UNSUPPORTED)
-    return statPathLegacy(path, statbuf);
+    return statPathViaAlias(path, statbuf);
   if (search_result < 0)
     return fail(-search_result);
 

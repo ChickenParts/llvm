@@ -603,9 +603,11 @@ private SDK resource prefix.
 
 The native file services use the DOS long-filename API when available.
 The runtime uses 8.3 calls when a long-filename function reports that it
-is unavailable. Ordinary file errors are returned directly. LLVM Support
-uses the same API for path operations and closes the host's directory-search
-handle when the iterator is exhausted or its last copy is destroyed.
+is unavailable. For metadata, it first resolves the long path to its short
+alias when the host supplies name conversion without LFN attributes.
+Ordinary file errors are returned directly. LLVM Support uses the same API
+for path operations and closes the host's directory-search handle when the
+iterator is exhausted or its last copy is destroyed.
 
 The paired guest checks use MS-DOS 6.22 and CWSDPMI r5 with and without
 DOSLFN 0.41f. A DJGPP-compatible client checks for the host API independently.
@@ -628,6 +630,11 @@ ruby llvm/utils/dos32/native/run-lfn.rb \
 Pass `--host-filesystem-exe DOSFS.EXE` to also exercise DOS-hosted LLVM
 Support path handling and directory iteration in both guests.
 See [#357](https://github.com/ChickenParts/llvm/issues/357).
+
+ChickenDOS `0a75b50a` implements `7160h` short-name conversion and `716Ch`
+long-name open. It returns function unavailable for `7143h`. In that guest,
+the probe reads and stats the same existing file by its long name and 8.3
+alias. This exercises the alias fallback independently of the DOSLFN lane.
 Native C signals and console-break handling are tracked in
 [#356](https://github.com/ChickenParts/llvm/issues/356).
 
