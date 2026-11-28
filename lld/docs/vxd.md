@@ -27,8 +27,9 @@ COFF section characteristics determine read, write, and execute permissions.
 `CLASS` joins segments with compatible permissions, initialization, and
 lifetime. `PRELOAD` places an object's pages ahead of the demand-loaded pages.
 The linker also recognizes `DISCARDABLE`, `NONDISCARDABLE`, `LOCKED`,
-`RESIDENT`, `SHARED`, and `CONFORMING`. Writable objects in dynamic
-drivers are shared for compatibility with the Windows 95 dynamic loader.
+`RESIDENT`, `SHARED`, and `CONFORMING`. Data objects, including read-only
+data, are marked shared for compatibility with the Windows 95 loaders.
+Writable code objects in dynamic drivers are also marked shared.
 
 ## Relocations and resources
 
@@ -75,6 +76,12 @@ Build `basic.s` with `dynamic.def` and compile the client with
 descriptor and control addresses on each call. Use `-DCOPY_FROM_FLOPPY`
 to have the client copy the image from `A:` to `C:` before opening it.
 
+For the retail Windows 95 boot-time gate, build the ordinary static fixture
+as `LLDVXD.VXD`, copy it into the Windows `SYSTEM` directory, and add
+`device=LLDVXD.VXD` under `[386Enh]` in `SYSTEM.INI`. Build the Win32 client
+with `-DSTATIC_VXD` and run it after Windows starts. The QEMU Pentium guest
+used `-icount shift=5,align=off,sleep=on` to boot the retail test disk reliably.
+
 For the Chicago boot-time gate, assemble `control.s` with
 `llvm-mc --defsym=LE_GUEST_TRACE=1`, compile `service.c` with
 `-DLE_GUEST_TRACE`, and build the static image. Add `device=C:\LLDVXD.386`
@@ -92,11 +99,16 @@ reported invocation counts of 1, 2, and 1 after close and reopen.
 The dynamic fixture SHA-256 was
 `75d158dbc862675cd56e6ecd8d89d0183e4bbcfff0885e02e3f5ce03cc77815f`.
 
-A two-object control isolated the writable-object restriction. The loader
-rejected the image when the data object lacked the LE shared flag and
-accepted it with that flag set. The result was the same with and without
-4 KB alignment of the file's data pages.
+On two retail Windows 95 OSR2 cold boots, the full static fixture passed
+all startup phases and returned the same value through `DeviceIoControl`.
+Its data moved from `0xc0325690` to `0xc0325810` when another static driver
+loaded first. The service reported counts of 1, 2, and 3, confirming that
+it stayed resident across close and reopen. The static fixture SHA-256 was
+`fdcfc5575cb7d668521947987247e55700379ecff37d6859997cd56cc1f51e88`.
 
-Retail static startup, conventional LE import resolution, and the standalone
-Chicago `VIP.386` acceptance are tracked under
+The retail loader controls accepted read-only and writable data objects
+with the LE shared flag set. Both kinds of object were rejected without it.
+
+Conventional LE import resolution and the standalone Chicago `VIP.386`
+acceptance are tracked under
 [#359](https://github.com/ChickenParts/llvm/issues/359).
