@@ -330,6 +330,11 @@ void constructNativeDOS32LinkJob(const Tool &Linker, Compilation &C,
   if (auto LTO = TC.getLTOMode(Args); LTO != LTOK_None)
     addLTOOptions(TC, Args, CmdArgs, Output, Inputs, LTO == LTOK_Thin);
   AddLinkerInputs(TC, Inputs, Args, CmdArgs, JA);
+  // Native DOS32 exposes its math functions through the runtime archive.
+  // The SDK ships a libm.a linker-script alias for that archive, so -lm can
+  // use the ordinary linker search path and retain its input position.
+  CmdArgs.push_back("-L");
+  CmdArgs.push_back(Args.MakeArgString(Resource));
   if (!Relocatable &&
       !Args.hasArg(options::OPT_nostdlib, options::OPT_nodefaultlibs)) {
     if (TC.ShouldLinkCXXStdlib(Args)) {
