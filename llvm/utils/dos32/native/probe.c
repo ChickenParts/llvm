@@ -279,10 +279,109 @@ static int check_dup(void) {
     return 77;
   copy = duplicate(fd);
   if (copy < 0 || setmode(copy, O_BINARY) != O_TEXT ||
-      read(copy, &byte, 1) != 1 || byte != 'Y' || read(fd, &byte, 1) != 1 ||
-      byte != 'X' || close(copy) != 0 || close(fd) != 0 ||
+      read(copy, &byte, 1) != 1 || byte != 'X' || read(fd, &byte, 1) != 1 ||
+      byte != 'Y' || close(copy) != 0 || close(fd) != 0 ||
       unlink("DUPMODE.BIN") != 0)
     return 78;
+
+  static const unsigned char eof_raw[] = {'A', 0x1a, 'B'};
+  fd = open("DUPEOF.BIN", O_CREAT | O_TRUNC | O_RDWR | O_BINARY, 0666);
+  if (fd < 0 || write(fd, eof_raw, sizeof(eof_raw)) != sizeof(eof_raw) ||
+      close(fd) != 0)
+    return 79;
+  fd = open("DUPEOF.BIN", O_RDONLY | O_TEXT);
+  if (fd < 0 || read(fd, &byte, 1) != 1 || byte != 'A' ||
+      read(fd, &byte, 1) != 0)
+    return 80;
+  copy = duplicate(fd);
+  if (copy < 0 || lseek(copy, 0, SEEK_SET) != 0 || read(fd, &byte, 1) != 1 ||
+      byte != 'A' || close(copy) != 0 || close(fd) != 0 ||
+      unlink("DUPEOF.BIN") != 0)
+    return 81;
+
+  fd = open("DUPMODE.BIN", O_CREAT | O_TRUNC | O_RDWR | O_BINARY, 0666);
+  if (fd < 0 || write(fd, mode_raw, sizeof(mode_raw)) != sizeof(mode_raw) ||
+      close(fd) != 0)
+    return 82;
+  fd = open("DUPMODE.BIN", O_RDONLY | O_TEXT);
+  if (fd < 0 || read(fd, &byte, 1) != 1 || byte != '\r')
+    return 84;
+  copy = duplicate(fd);
+  if (copy < 0 || lseek(copy, 0, SEEK_SET) != 0 || read(fd, &byte, 1) != 1 ||
+      byte != '\r' || close(copy) != 0 || close(fd) != 0 ||
+      unlink("DUPMODE.BIN") != 0)
+    return 85;
+
+  static const unsigned char write_raw[] = {'A', '\r', 'X', 'Y'};
+  fd = open("DUPWRITE.BIN", O_CREAT | O_TRUNC | O_RDWR | O_BINARY, 0666);
+  if (fd < 0 || write(fd, write_raw, sizeof(write_raw)) != sizeof(write_raw) ||
+      close(fd) != 0)
+    return 86;
+  fd = open("DUPWRITE.BIN", O_RDWR | O_TEXT);
+  char prefix[2];
+  if (fd < 0 || read(fd, prefix, sizeof(prefix)) != sizeof(prefix) ||
+      prefix[0] != 'A' || prefix[1] != '\r')
+    return 87;
+  copy = duplicate(fd);
+  if (copy < 0 || lseek(copy, 0, SEEK_CUR) != 2 || write(copy, "Z", 1) != 1 ||
+      close(copy) != 0 || close(fd) != 0)
+    return 88;
+  fd = open("DUPWRITE.BIN", O_RDONLY | O_BINARY);
+  unsigned char written[sizeof(write_raw)];
+  if (fd < 0 || read(fd, written, sizeof(written)) != sizeof(written) ||
+      written[0] != 'A' || written[1] != '\r' || written[2] != 'Z' ||
+      written[3] != 'Y' || close(fd) != 0 || unlink("DUPWRITE.BIN") != 0)
+    return 89;
+
+  fd = open("DUPWRIT2.BIN", O_CREAT | O_TRUNC | O_RDWR | O_BINARY, 0666);
+  if (fd < 0 || write(fd, write_raw, sizeof(write_raw)) != sizeof(write_raw) ||
+      close(fd) != 0)
+    return 96;
+  fd = open("DUPWRIT2.BIN", O_RDWR | O_TEXT);
+  if (fd < 0 || read(fd, prefix, sizeof(prefix)) != sizeof(prefix) ||
+      prefix[0] != 'A' || prefix[1] != '\r')
+    return 97;
+  copy = duplicate(fd);
+  if (copy < 0 || write(copy, "Z", 1) != 1 || close(copy) != 0 ||
+      close(fd) != 0)
+    return 98;
+  fd = open("DUPWRIT2.BIN", O_RDONLY | O_BINARY);
+  if (fd < 0 || read(fd, written, sizeof(written)) != sizeof(written) ||
+      written[0] != 'A' || written[1] != '\r' || written[2] != 'Z' ||
+      written[3] != 'Y' || close(fd) != 0 || unlink("DUPWRIT2.BIN") != 0)
+    return 99;
+
+  static const unsigned char deferred_cr_raw[] = {'A', '\r', '\r'};
+  fd = open("DUPCR.BIN", O_CREAT | O_TRUNC | O_RDWR | O_BINARY, 0666);
+  if (fd < 0 ||
+      write(fd, deferred_cr_raw, sizeof(deferred_cr_raw)) !=
+          sizeof(deferred_cr_raw) ||
+      close(fd) != 0)
+    return 90;
+  fd = open("DUPCR.BIN", O_RDONLY | O_TEXT);
+  if (fd < 0 || read(fd, prefix, sizeof(prefix)) != 2 || prefix[0] != 'A' ||
+      prefix[1] != '\r')
+    return 91;
+  copy = duplicate(fd);
+  if (copy < 0 || setmode(copy, O_BINARY) != O_TEXT ||
+      read(copy, &byte, 1) != 1 || byte != '\r' || close(copy) != 0 ||
+      close(fd) != 0 || unlink("DUPCR.BIN") != 0)
+    return 92;
+
+  static const unsigned char short_cr_raw[] = {'A', '\r'};
+  fd = open("DUPCR.BIN", O_CREAT | O_TRUNC | O_RDWR | O_BINARY, 0666);
+  if (fd < 0 || write(fd, short_cr_raw, sizeof(short_cr_raw)) !=
+                    sizeof(short_cr_raw) ||
+      close(fd) != 0)
+    return 93;
+  fd = open("DUPCR.BIN", O_RDONLY | O_TEXT);
+  if (fd < 0 || read(fd, prefix, sizeof(prefix)) != 1 || prefix[0] != 'A')
+    return 94;
+  copy = duplicate(fd);
+  if (copy < 0 || setmode(copy, O_BINARY) != O_TEXT ||
+      read(copy, &byte, 1) != 1 || byte != '\r' || close(copy) != 0 ||
+      close(fd) != 0 || unlink("DUPCR.BIN") != 0)
+    return 95;
 
   fd = open("DUP.BIN", O_WRONLY | O_APPEND | O_BINARY);
   if (fd < 0)

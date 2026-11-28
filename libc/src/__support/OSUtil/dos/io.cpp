@@ -191,13 +191,12 @@ struct DOSHandleReadBuffer {
   size_t position;
   size_t size;
   bool buffer_full;
+  bool pending_write_lf;
+  bool pending_write_append;
+  uint16_t pending_write_fd;
 };
 
 struct DOSHandleReadState {
-  char pending_byte;
-  bool has_pending_byte;
-  bool pending_cr;
-  bool pending_write_lf;
   bool text_eof;
 };
 
@@ -210,12 +209,14 @@ uint16_t DOSHandleReadBufferOwners[DOS_MAX_TRACKED_HANDLES] = {};
 uint16_t DOSHandleReadBufferReferences[DOS_MAX_TRACKED_HANDLES] = {};
 bool DOSHandleReadBufferInitialized[DOS_MAX_TRACKED_HANDLES] = {};
 bool DOSHandleReadBufferEnabled[DOS_MAX_TRACKED_HANDLES] = {};
+bool DOSHandlePendingLFRetryCredit[DOS_MAX_TRACKED_HANDLES] = {};
 
 unsigned readBufferOwner(unsigned index) {
   if (!DOSHandleReadBufferInitialized[index]) {
     DOSHandleReadBufferOwners[index] = index;
     DOSHandleReadBufferReferences[index] = 1;
     DOSHandleReadBufferInitialized[index] = true;
+    DOSHandleReadBufferEnabled[index] = true;
     DOSHandleReads[index] = {};
   }
   return DOSHandleReadBufferOwners[index];
@@ -229,10 +230,29 @@ DOSHandleReadBuffer &readBuffer(int fd) {
   return DOSHandleReadBuffers[readBufferOwner(static_cast<unsigned>(fd))];
 }
 
+bool readBufferEnabled(int fd) {
+  const unsigned index = static_cast<unsigned>(fd);
+  if (index >= DOS_MAX_TRACKED_HANDLES)
+    return false;
+  readBufferOwner(index);
+  return DOSHandleReadBufferEnabled[index];
+}
+
 void resetHandleReadStateGroup(int fd) {
   const unsigned index = static_cast<unsigned>(fd);
   const unsigned owner = readBufferOwner(index);
-  DOSHandleReadBuffers[owner] = {};
+  auto &buffer = DOSHandleReadBuffers[owner];
+  buffer.position = 0;
+  buffer.size = 0;
+  buffer.buffer_full = false;
+  for (unsigned candidate = 0; candidate < DOS_MAX_TRACKED_HANDLES;
+       ++candidate) {
+    if (!DOSHandleReadBufferInitialized[candidate] ||
+        DOSHandleReadBufferOwners[candidate] != owner)
+      continue;
+    auto &state = DOSHandleReads[candidate];
+    state.text_eof = false;
+  }
 }
 
 void releaseHandleReadBuffer(int fd) {
@@ -293,6 +313,7 @@ void startHandleReadBufferGroup(int fd) {
   DOSHandleReadBufferEnabled[index] = true;
   DOSHandleReadBuffers[index] = {};
   DOSHandleReads[index] = {};
+  DOSHandlePendingLFRetryCredit[index] = false;
 }
 
 void duplicateHandleReadBuffer(int source_fd, int duplicate_fd) {
@@ -307,6 +328,7 @@ void duplicateHandleReadBuffer(int source_fd, int duplicate_fd) {
   DOSHandleReadBufferEnabled[duplicate_index] =
       DOSHandleReadBufferEnabled[source_index];
   DOSHandleReads[duplicate_index] = {};
+  DOSHandlePendingLFRetryCredit[duplicate_index] = false;
 }
 
 int handleMode(int fd) {
@@ -1326,6 +1348,36 @@ ssize_t dos::writeHandle(unsigned handle, const char *buffer, size_t size) {
   return callDOS(registers);
 }
 
+int flushPendingWriteLF(int fd, bool cursor_at_eof = false) {
+  const unsigned index = static_cast<unsigned>(fd);
+  if (index >= DOS_MAX_TRACKED_HANDLES)
+    return 0;
+
+  auto &buffer = readBuffer(fd);
+  if (!buffer.pending_write_lf)
+    return 0;
+
+  const unsigned origin = buffer.pending_write_fd;
+  if (buffer.pending_write_append && !cursor_at_eof) {
+    uint32_t position;
+    const int result = seekDOSHandle(fd, SEEK_END, 0, position);
+    if (result < 0)
+      return fail(-result);
+    resetHandleReadStateGroup(fd);
+  }
+  const auto written = dos::writeHandle(fd, "\n", 1);
+  if (written < 0)
+    return fail(-written);
+  if (written != 1)
+    return fail(ENOSPC);
+
+  buffer.pending_write_lf = false;
+  buffer.pending_write_append = false;
+  if (origin < DOS_MAX_TRACKED_HANDLES && origin != index)
+    DOSHandlePendingLFRetryCredit[origin] = true;
+  return 0;
+}
+
 bool dos::descriptorModeIsSet(int fd) {
   const auto index = static_cast<unsigned>(fd);
   return index < DOS_MAX_TRACKED_HANDLES &&
@@ -1402,9 +1454,14 @@ LLVM_LIBC_FUNCTION(int, close, (int fd)) {
   if (result < 0)
     return fail(-result);
   if (static_cast<unsigned>(fd) < DOS_MAX_TRACKED_HANDLES) {
+    const unsigned owner = readBufferOwner(static_cast<unsigned>(fd));
+    auto &buffer = DOSHandleReadBuffers[owner];
+    if (buffer.pending_write_lf && buffer.pending_write_fd == fd)
+      buffer.pending_write_fd = UINT16_MAX;
     DOSHandlePathIdentity[fd] = 0;
     DOSHandleAppend[fd] = false;
     clearHandleMode(fd);
+    DOSHandlePendingLFRetryCredit[fd] = false;
     releaseHandleReadBuffer(fd);
   }
   return 0;
@@ -1465,25 +1522,12 @@ LLVM_LIBC_FUNCTION(int, setmode, (int fd, int mode)) {
     return fail(EBADF);
 
   const int previous = previousHandleMode(fd);
-  auto &state = readState(fd);
-  if (previous != mode && state.pending_write_lf) {
-    const auto result = dos::writeHandle(fd, "\n", 1);
-    if (result < 0)
-      return fail(-result);
-    if (result != 1)
-      return fail(ENOSPC);
-    state.pending_write_lf = false;
-  }
+  if (previous != mode && flushPendingWriteLF(fd) < 0)
+    return -1;
   DOSHandleMode[fd] = mode;
   DOSHandleModeInitialized[fd] = true;
-  if (previous != mode) {
-    if (previous == O_TEXT && mode == O_BINARY && state.pending_cr) {
-      state.pending_byte = '\r';
-      state.has_pending_byte = true;
-      state.pending_cr = false;
-    }
-    state.text_eof = false;
-  }
+  if (previous != mode)
+    readState(fd).text_eof = false;
   return previous;
 }
 
@@ -1711,20 +1755,11 @@ LLVM_LIBC_FUNCTION(off_t, lseek, (int fd, off_t offset, int whence)) {
   int64_t adjusted_offset = offset;
   const unsigned index = static_cast<unsigned>(fd);
   if (index < DOS_MAX_TRACKED_HANDLES) {
-    auto &state = readState(fd);
     auto &buffer = readBuffer(fd);
-    if (state.pending_write_lf) {
-      const auto written = dos::writeHandle(fd, "\n", 1);
-      if (written < 0)
-        return fail(-written);
-      if (written != 1)
-        return fail(ENOSPC);
-      state.pending_write_lf = false;
-    }
+    if (flushPendingWriteLF(fd) < 0)
+      return -1;
     if (whence == SEEK_CUR)
-      adjusted_offset -= static_cast<int64_t>(buffer.size - buffer.position) +
-                         static_cast<int64_t>(state.has_pending_byte) +
-                         static_cast<int64_t>(state.pending_cr);
+      adjusted_offset -= static_cast<int64_t>(buffer.size - buffer.position);
   }
   if (adjusted_offset < INT32_MIN || adjusted_offset > INT32_MAX)
     return fail(EINVAL);
@@ -1738,7 +1773,6 @@ LLVM_LIBC_FUNCTION(off_t, lseek, (int fd, off_t offset, int whence)) {
   if (result < 0)
     return fail(-result);
   if (index < DOS_MAX_TRACKED_HANDLES) {
-    readState(fd) = {};
     resetHandleReadStateGroup(fd);
   }
   return ((registers.edx & 0xffff) << 16) | static_cast<unsigned>(result);
@@ -1758,18 +1792,10 @@ LLVM_LIBC_FUNCTION(ssize_t, read, (int fd, void *buffer, size_t count)) {
 
   auto *bytes = static_cast<char *>(buffer);
   const unsigned index = static_cast<unsigned>(fd);
-  const bool tracked =
-      index < DOS_MAX_TRACKED_HANDLES && DOSHandleReadBufferEnabled[index];
+  const bool tracked = readBufferEnabled(fd);
   if (handleMode(fd) == O_BINARY) {
     size_t consumed = 0;
     bool drained_short_buffer = false;
-    if (index < DOS_MAX_TRACKED_HANDLES) {
-      auto &state = readState(fd);
-      if (state.has_pending_byte) {
-        bytes[consumed++] = state.pending_byte;
-        state.has_pending_byte = false;
-      }
-    }
     if (tracked) {
       auto &read_buffer = readBuffer(fd);
       const size_t buffered = read_buffer.size - read_buffer.position;
@@ -1807,8 +1833,9 @@ LLVM_LIBC_FUNCTION(ssize_t, read, (int fd, void *buffer, size_t count)) {
   auto &state = readState(fd);
   auto &read_buffer = readBuffer(fd);
   size_t produced = 0;
+  bool pending_cr = false;
   while (produced < count && !state.text_eof) {
-    if (!state.has_pending_byte && read_buffer.position == read_buffer.size) {
+    if (read_buffer.position == read_buffer.size) {
       RealModeRegisters registers{};
       registers.eax = 0x3f00;
       registers.ebx = fd;
@@ -1816,63 +1843,55 @@ LLVM_LIBC_FUNCTION(ssize_t, read, (int fd, void *buffer, size_t count)) {
       registers.ecx = read_size;
       registers.ds = __llvm_libc_dos_transfer_segment;
       const int result = callDOS(registers);
-      if (result < 0)
+      if (result < 0) {
+        if (pending_cr && read_buffer.position)
+          --read_buffer.position;
+        pending_cr = false;
         return finishRead(produced ? static_cast<ssize_t>(produced)
                                    : fail(-result));
+      }
       read_buffer.position = 0;
       read_buffer.size = result;
       read_buffer.buffer_full = static_cast<size_t>(result) == read_size;
       if (result == 0) {
         state.text_eof = true;
-        if (state.pending_cr) {
+        if (pending_cr) {
           bytes[produced++] = '\r';
-          state.pending_cr = false;
+          pending_cr = false;
         }
         break;
       }
       copyFromTransfer(read_buffer.buffer, result);
     }
 
-    while (
-        produced < count && !state.text_eof &&
-        (state.has_pending_byte || read_buffer.position < read_buffer.size)) {
-      const bool from_pending = state.has_pending_byte;
-      const char raw = from_pending ? state.pending_byte
-                                    : read_buffer.buffer[read_buffer.position];
+    while (produced < count && !state.text_eof &&
+           read_buffer.position < read_buffer.size) {
+      const char raw = read_buffer.buffer[read_buffer.position];
       if (static_cast<unsigned char>(raw) == 0x1a) {
         state.text_eof = true;
-        if (state.pending_cr) {
+        if (pending_cr) {
           bytes[produced++] = '\r';
-          state.pending_cr = false;
+          pending_cr = false;
         }
         break;
       }
-      if (from_pending)
-        state.has_pending_byte = false;
-      else
-        ++read_buffer.position;
+      ++read_buffer.position;
 
-      if (state.pending_cr) {
-        state.pending_cr = false;
+      if (pending_cr) {
+        pending_cr = false;
         bytes[produced++] = '\r';
         if (raw == '\n') {
           bytes[produced - 1] = '\n';
           continue;
         }
         if (produced == count) {
-          if (from_pending) {
-            state.pending_byte = raw;
-            state.has_pending_byte = true;
-          } else {
-            state.pending_byte = raw;
-            state.has_pending_byte = true;
-          }
+          --read_buffer.position;
           break;
         }
       }
 
       if (raw == '\r')
-        state.pending_cr = true;
+        pending_cr = true;
       else
         bytes[produced++] = raw;
     }
@@ -1881,6 +1900,11 @@ LLVM_LIBC_FUNCTION(ssize_t, read, (int fd, void *buffer, size_t count)) {
         (produced && read_buffer.position == read_buffer.size &&
          !read_buffer.buffer_full))
       break;
+  }
+  if (pending_cr) {
+    if (read_buffer.position)
+      --read_buffer.position;
+    pending_cr = false;
   }
   return finishRead(produced);
 }
@@ -1896,41 +1920,26 @@ LLVM_LIBC_FUNCTION(ssize_t, write, (int fd, const void *buffer, size_t count)) {
   if (count && index < DOS_MAX_TRACKED_HANDLES) {
     auto &state = readState(fd);
     auto &buffer = readBuffer(fd);
-    const size_t unread = buffer.size - buffer.position +
-                          static_cast<size_t>(state.has_pending_byte) +
-                          static_cast<size_t>(state.pending_cr);
-    if (DOSHandleAppend[index]) {
+    const bool resumes_newline = buffer.pending_write_lf &&
+                                 buffer.pending_write_fd == index &&
+                                 bytes[0] == '\n';
+    const size_t unread = buffer.size - buffer.position;
+    const bool append = DOSHandleAppend[index];
+    if (append) {
       uint32_t position;
       const int result = seekDOSHandle(fd, SEEK_END, 0, position);
       if (result < 0)
         return fail(-result);
-      if (state.pending_write_lf) {
-        const bool resumes_newline = bytes[0] == '\n';
-        const auto written = dos::writeHandle(fd, "\n", 1);
-        if (written < 0)
-          return fail(-written);
-        if (written != 1)
-          return fail(ENOSPC);
-        state.pending_write_lf = false;
-        if (resumes_newline)
-          consumed = 1;
-      }
+    }
+    if (flushPendingWriteLF(fd, append) < 0)
+      return -1;
+
+    if (append) {
       if (unread || state.text_eof) {
         state = {};
         resetHandleReadStateGroup(fd);
       }
     } else {
-      if (state.pending_write_lf) {
-        const bool resumes_newline = bytes[0] == '\n';
-        const auto written = dos::writeHandle(fd, "\n", 1);
-        if (written < 0)
-          return fail(-written);
-        if (written != 1)
-          return fail(ENOSPC);
-        state.pending_write_lf = false;
-        if (resumes_newline)
-          consumed = 1;
-      }
       if (unread) {
         const int info = handleDeviceInfo(fd);
         if (info < 0)
@@ -1957,10 +1966,17 @@ LLVM_LIBC_FUNCTION(ssize_t, write, (int fd, const void *buffer, size_t count)) {
         }
       }
     }
+
+    if (DOSHandlePendingLFRetryCredit[index]) {
+      DOSHandlePendingLFRetryCredit[index] = false;
+      if (bytes[0] == '\n')
+        consumed = 1;
+    }
+    if (resumes_newline)
+      consumed = 1;
   }
 
   if (handleMode(fd) == O_TEXT) {
-    auto &state = readState(fd);
     char translated[DOS32_TRANSFER_SIZE];
     while (consumed < count) {
       size_t source_count = 0;
@@ -1998,8 +2014,12 @@ LLVM_LIBC_FUNCTION(ssize_t, write, (int fd, const void *buffer, size_t count)) {
       }
       consumed += written_source;
       if (static_cast<size_t>(result) < translated_size) {
-        if (split_newline)
-          state.pending_write_lf = true;
+        if (split_newline) {
+          auto &write_buffer = readBuffer(fd);
+          write_buffer.pending_write_lf = true;
+          write_buffer.pending_write_append = DOSHandleAppend[index];
+          write_buffer.pending_write_fd = index;
+        }
         return consumed;
       }
     }
