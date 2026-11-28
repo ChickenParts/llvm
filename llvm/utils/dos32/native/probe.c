@@ -13,6 +13,8 @@
 #include <unistd.h>
 
 extern int __llvm_libc_dos_exec_wait(const char *, const char *);
+extern uint64_t __llvm_libc_dos_path_identity(const char *);
+extern uint64_t __llvm_libc_dos_get_path_identity(int);
 extern int dos32_check_malloc_header(void);
 
 enum {
@@ -241,6 +243,69 @@ static int check_write_after_read_ahead(void) {
   return 0;
 }
 
+static int check_dup(void) {
+  int (*const duplicate)(int) = dup;
+  static const unsigned char raw[] = {'A', '\r', '\n', 'B'};
+  char byte;
+  int fd = open("DUP.BIN", O_CREAT | O_TRUNC | O_RDWR | O_BINARY, 0666);
+  if (fd < 0 || write(fd, raw, sizeof(raw)) != sizeof(raw) || close(fd) != 0)
+    return 65;
+
+  fd = open("DUP.BIN", O_RDONLY | O_TEXT);
+  if (fd < 0 || read(fd, &byte, 1) != 1 || byte != 'A')
+    return 66;
+  int copy = duplicate(fd);
+  uint64_t identity = __llvm_libc_dos_path_identity("DUP.BIN");
+  if (copy < 0 || !identity ||
+      __llvm_libc_dos_get_path_identity(fd) != identity ||
+      __llvm_libc_dos_get_path_identity(copy) != identity)
+    return 67;
+  if (read(copy, &byte, 1) != 1 || byte != '\n')
+    return 68;
+  if (lseek(copy, 0, SEEK_SET) != 0 || read(fd, &byte, 1) != 1 || byte != 'A' ||
+      close(fd) != 0 || read(copy, &byte, 1) != 1 || byte != '\n')
+    return 69;
+  if (close(copy) != 0 || duplicate(copy) != -1 || errno != EBADF ||
+      duplicate(-1) != -1 || errno != EBADF)
+    return 70;
+
+  static const unsigned char mode_raw[] = {'\r', 'X', 'Y'};
+  fd = open("DUPMODE.BIN", O_CREAT | O_TRUNC | O_RDWR | O_BINARY, 0666);
+  if (fd < 0 || write(fd, mode_raw, sizeof(mode_raw)) != sizeof(mode_raw) ||
+      close(fd) != 0)
+    return 76;
+  fd = open("DUPMODE.BIN", O_RDONLY | O_TEXT);
+  if (fd < 0 || read(fd, &byte, 1) != 1 || byte != '\r')
+    return 77;
+  copy = duplicate(fd);
+  if (copy < 0 || setmode(copy, O_BINARY) != O_TEXT ||
+      read(copy, &byte, 1) != 1 || byte != 'Y' || read(fd, &byte, 1) != 1 ||
+      byte != 'X' || close(copy) != 0 || close(fd) != 0 ||
+      unlink("DUPMODE.BIN") != 0)
+    return 78;
+
+  fd = open("DUP.BIN", O_WRONLY | O_APPEND | O_BINARY);
+  if (fd < 0)
+    return 71;
+  copy = duplicate(fd);
+  if (copy < 0 || write(copy, "C", 1) != 1 || write(fd, "D", 1) != 1 ||
+      close(copy) != 0 || write(fd, "E", 1) != 1 || close(fd) != 0)
+    return 72;
+
+  fd = open("DUP.BIN", O_RDONLY | O_BINARY);
+  unsigned char contents[sizeof(raw) + 3];
+  if (fd < 0 || read(fd, contents, sizeof(contents)) != sizeof(contents))
+    return 73;
+  for (size_t i = 0; i < sizeof(raw); ++i)
+    if (contents[i] != raw[i])
+      return 74;
+  if (contents[sizeof(raw)] != 'C' || contents[sizeof(raw) + 1] != 'D' ||
+      contents[sizeof(raw) + 2] != 'E' || close(fd) != 0 ||
+      unlink("DUP.BIN") != 0)
+    return 75;
+  return 0;
+}
+
 static int check_binary_standard_streams(void) {
   static const unsigned char raw[] = {'A', '\r', '\n', 0x1a, 0, 'B'};
   if (write(STDOUT_FILENO, raw, sizeof(raw)) != sizeof(raw))
@@ -369,6 +434,9 @@ int main(int argc, char **argv, char **envp) {
   int write_after_read_status = check_write_after_read_ahead();
   if (write_after_read_status)
     return write_after_read_status;
+  int dup_status = check_dup();
+  if (dup_status)
+    return dup_status;
   int stdlib_time = check_stdlib_time();
   if (stdlib_time)
     return stdlib_time;
