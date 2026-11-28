@@ -8,6 +8,7 @@
 
 #include "llvm/Support/Process.h"
 #include <cstdlib>
+#include <cstring>
 #include <limits>
 
 using namespace llvm;
@@ -40,6 +41,9 @@ MemoryBlock Memory::allocateMappedMemory(size_t NumBytes, const MemoryBlock *,
     return {};
   }
 
+  // Match the zero-filled anonymous mappings provided by other platforms.
+  // FileOutputBuffer relies on this for gaps and NOBITS regions in its output.
+  std::memset(Ptr, 0, Size);
   MemoryBlock Block(Ptr, Size);
   Block.Flags = ReadWrite;
   return Block;
