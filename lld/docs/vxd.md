@@ -109,6 +109,18 @@ it stayed resident across close and reopen. The static fixture SHA-256 was
 The retail loader controls accepted read-only and writable data objects
 with the LE shared flag set. Both kinds of object were rejected without it.
 
-Conventional LE import resolution and the standalone Chicago `VIP.386`
-acceptance are tracked under
-[#359](https://github.com/ChickenParts/llvm/issues/359).
+The LE import test checks module and procedure name tables and both types
+of fixup records. On Windows 95 OSR2, the provider and import-free control
+loaded successfully. Name-only dependents failed to open with Win32
+error 2, including tests with uppercase import names and a resident export
+name. Dependents with 8-bit and 16-bit ordinals opened, but their
+relocated addresses differed from the provider's actual export address.
+Chicago reported two unresolved fixups and declined to start the image
+that used both LE import forms.
+
+Chicago's standalone `VIP.386` passed normal boots with an NE2000, an
+RTL8139, and both adapters together. The external VxD registered before
+the readiness check, and ping passed with cross-adapter return routing.
+Its `INT 20h` service calls worked in both directions. See
+[#359](https://github.com/ChickenParts/llvm/issues/359) for the exact
+build inputs and acceptance results.

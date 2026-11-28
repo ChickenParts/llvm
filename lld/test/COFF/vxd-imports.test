@@ -7,6 +7,9 @@
 # RUN: llvm-ar rcs %t-vxd.lib %t-ddb.obj
 # RUN: lld-link /machine:x86 /vxd /nodefaultlib /def:%S/Inputs/vxd-dynamic.def /out:%t.vxd %t-main.obj %t-vxd.lib
 # RUN: llvm-readobj --file-headers %t.vxd | FileCheck --check-prefix=LE %s
+# RUN: od -An -v -t x1 -j 0xec -N 16 %t.vxd | FileCheck --check-prefix=OFFSETS %s
+# RUN: od -An -v -t x1 -j 0x1b4 -N 45 %t.vxd | FileCheck --check-prefix=RECORDS %s
+# RUN: od -An -v -t x1 -j 0x1f5 -N 16 %t.vxd | FileCheck --check-prefix=IMPORTS %s
 
 # COFF: IMAGE_REL_I386_REL32 _ImportByName
 # COFF: IMAGE_REL_I386_REL32 _ImportByOrdinal
@@ -15,3 +18,19 @@
 
 # LE: Format: MZ-DOS
 # LE: Arch: i386
+
+# The fixup record, import module, and import procedure table offsets are
+# relative to the LE header at 0x80. There is one import module.
+# OFFSETS: 34 01 00 00 75 01 00 00 01 00 00 00 79 01 00 00
+
+# The six import fixups precede the internal fixups. The REL32 records use
+# source type 8, and the DIR32 records use type 7. All reference module 1,
+# with procedure name offset 1 or ordinal 7. The first two DIR32 records
+# encode addends 4 and -4.
+# RECORDS:      08 02 01 00 01 01 00 08 81 06 00 01 07 07 06 00
+# RECORDS-NEXT: 00 01 01 00 04 00 07 a5 04 00 01 07 fc ff ff ff
+# RECORDS-NEXT: 07 02 08 00 01 01 00 07 81 0c 00 01 07
+
+# The length-prefixed module VMM is followed by the procedure table, which
+# starts with an empty entry and then contains GetVersion at offset 1.
+# IMPORTS: 03 56 4d 4d 00 0a 47 65 74 56 65 72 73 69 6f 6e
