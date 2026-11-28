@@ -716,6 +716,34 @@ int getLFNAttributes(const char *path, uint8_t &path_attributes) {
   return 0;
 }
 
+int setDOSReadOnly(const char *path, bool read_only, bool lfn) {
+  if (copyPath(path) < 0)
+    return -1;
+
+  RealModeRegisters attributes{};
+  attributes.eax = lfn ? 0x7143 : 0x4300;
+  attributes.ds = __llvm_libc_dos_transfer_segment;
+  int result = lfn ? callDOSLFN(attributes) : callDOS(attributes);
+  if (result < 0)
+    return result == DOS_LFN_UNSUPPORTED ? result : fail(-result);
+
+  // DOS sets archive, system, hidden, and read-only in this call.
+  const unsigned original = attributes.ecx & 0x27;
+  const unsigned updated = (original & ~1u) | static_cast<unsigned>(read_only);
+  if (updated == original)
+    return 0;
+
+  attributes = {};
+  attributes.eax = lfn ? 0x7143 : 0x4301;
+  attributes.ebx = 1; // LFN set attributes subfunction.
+  attributes.ecx = updated;
+  attributes.ds = __llvm_libc_dos_transfer_segment;
+  result = lfn ? callDOSLFN(attributes) : callDOS(attributes);
+  if (result < 0)
+    return result == DOS_LFN_UNSUPPORTED ? result : fail(-result);
+  return 0;
+}
+
 int statPathLegacy(const char *path, struct stat *statbuf) {
   if (copyPath(path, DOS_DTA_OFFSET) < 0)
     return -1;
@@ -912,6 +940,20 @@ extern "C" uint64_t __llvm_libc_dos_get_path_identity(int fd) {
   if (static_cast<unsigned>(fd) >= DOS_MAX_TRACKED_HANDLES)
     return 0;
   return DOSHandlePathIdentity[fd];
+}
+
+extern "C" int __llvm_libc_dos_set_readonly(const char *path, int read_only) {
+  const int result = setDOSReadOnly(path, read_only, true);
+  if (result != DOS_LFN_UNSUPPORTED)
+    return result;
+
+  char alias[DOS_TRUENAME_SIZE];
+  const int converted = shortName(path, alias, sizeof(alias));
+  if (converted == DOS_LFN_UNSUPPORTED)
+    return setDOSReadOnly(path, read_only, false);
+  if (converted < 0)
+    return -1;
+  return setDOSReadOnly(alias, read_only, false);
 }
 
 extern "C" int __llvm_libc_dos_mkdir(const char *path) {

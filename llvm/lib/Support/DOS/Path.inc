@@ -33,6 +33,7 @@ extern "C" int __llvm_libc_dos_mkdir(const char *path);
 extern "C" int __llvm_libc_dos_rename(const char *from, const char *to);
 extern "C" uint64_t __llvm_libc_dos_path_identity(const char *path);
 extern "C" uint64_t __llvm_libc_dos_get_path_identity(int fd);
+extern "C" int __llvm_libc_dos_set_readonly(const char *path, int read_only);
 extern "C" int __llvm_libc_dos_true_name(const char *path, char *result,
                                          size_t result_size);
 
@@ -181,8 +182,12 @@ std::error_code status(int FD, file_status &Result) {
 
 unsigned getUmask() { return 0; }
 
-std::error_code setPermissions(const Twine &, perms) {
-  return make_error_code(errc::function_not_supported);
+std::error_code setPermissions(const Twine &Path, perms Permissions) {
+  SmallString<128> Storage;
+  StringRef P = Path.toNullTerminatedStringRef(Storage);
+  if (__llvm_libc_dos_set_readonly(P.begin(), !(Permissions & all_write)) < 0)
+    return errnoAsErrorCode();
+  return {};
 }
 
 std::error_code setPermissions(int, perms) {

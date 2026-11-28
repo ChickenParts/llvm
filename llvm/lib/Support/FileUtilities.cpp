@@ -319,7 +319,7 @@ Error FilePermissionsApplier::apply(
     sys::fs::perms Perm = Status.permissions();
     if (OutputFilename != InputFilename)
       Perm = static_cast<sys::fs::perms>(Perm & ~sys::fs::getUmask() & ~06000);
-#ifdef _WIN32
+#if defined(_WIN32) || defined(LLVM_ON_DOS)
     if (std::error_code EC = sys::fs::setPermissions(OutputFilename, Perm))
 #else
     if (std::error_code EC = sys::fs::setPermissions(FD, Perm))
