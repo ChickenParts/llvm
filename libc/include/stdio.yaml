@@ -312,6 +312,19 @@ functions:
     return_type: void
     arguments:
       - type: const char *
+  - name: pclose
+    standards:
+      - posix
+    return_type: int
+    arguments:
+      - type: FILE *
+  - name: popen
+    standards:
+      - posix
+    return_type: FILE *
+    arguments:
+      - type: const char *
+      - type: const char *
   - name: printf
     standards:
       - stdc

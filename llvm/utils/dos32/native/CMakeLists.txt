@@ -108,7 +108,8 @@ add_dos32_header(math ${dos32_math_functions})
 add_dos32_header(malloc aligned_alloc calloc free malloc realloc)
 add_dos32_header(setjmp longjmp setjmp)
 add_dos32_header(stdio ${dos32_stdio_functions} asprintf fdopen fileno freopen
-                        remove rename setbuf setvbuf snprintf sscanf vsnprintf)
+                        pclose popen remove rename setbuf setvbuf snprintf
+                        sscanf vsnprintf)
 add_dos32_header(stdlib _Exit abort abs aligned_alloc atol atexit atof atoi
                         bsearch calloc div exit free getenv labs ldiv llabs
                         lldiv malloc qsort realloc strtod strtof strtol strtold
@@ -324,6 +325,7 @@ add_dos32_image(dos32_ruby_basics RUBYAPI.EXE ruby_api_probe.c)
 add_dos32_image(dos32_child CHILD.EXE child.c)
 add_dos32_image(dos32_mmap MMAP.EXE mmap_probe.c)
 add_dos32_image(dos32_cruby_sdk CRUBYSDK.EXE cruby_sdk_probe.c)
+add_dos32_image(dos32_popen POPNTEST.EXE popen_probe.c)
 add_dos32_image(dos32_dirent DIRENT.EXE dirent_probe.c)
 add_dependencies(dos32_native dos32_child)
 
