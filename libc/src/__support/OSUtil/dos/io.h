@@ -42,6 +42,7 @@ int getDescriptorFlags(int fd, int &flags);
 int setDescriptorFlags(int fd, int flags);
 int getHandleStatusFlags(int fd, int &flags);
 int setHandleStatusFlags(int fd, int flags);
+int setHandleReadOnly(int fd, bool read_only);
 
 // The private DOS directory-search ABI uses caller-owned opaque storage. Keep
 // this large enough for future search state while the current implementation

@@ -16,6 +16,9 @@
 extern int __llvm_libc_dos_exec_wait(const char *, const char *);
 extern uint64_t __llvm_libc_dos_path_identity(const char *);
 extern uint64_t __llvm_libc_dos_get_path_identity(int);
+extern int fchmod(int, mode_t);
+extern int __llvm_libc_dos_rename(const char *, const char *);
+extern int __llvm_libc_dos_set_readonly(const char *, int);
 extern int dos32_check_malloc_header(void);
 extern int dos32_pipe_poll_probe(void);
 
@@ -658,6 +661,106 @@ static int check_dup2(void) {
   return 0;
 }
 
+static int check_fchmod(void) {
+  int (*const change_mode)(int, mode_t) = fchmod;
+  static const char payload[] = "fchmod";
+  char contents[sizeof(payload)];
+  struct stat status;
+
+  int fd = open("FCHMOD.BIN", O_CREAT | O_TRUNC | O_RDWR | O_BINARY, 0666);
+  if (fd < 0 || write(fd, payload, sizeof(payload)) != sizeof(payload))
+    return 180;
+  int independent = open("FCHMOD.BIN", O_RDONLY | O_BINARY);
+  if (independent < 0 || change_mode(fd, 0444) != 0)
+    return 180;
+  if (stat("FCHMOD.BIN", &status) != 0 || (status.st_mode & 0777) != 0444 ||
+      fstat(fd, &status) != 0 || (status.st_mode & 0777) != 0444)
+    return 181;
+
+  int denied = open("FCHMOD.BIN", O_WRONLY | O_BINARY);
+  if (denied != -1 || errno != EACCES || lseek(fd, 0, SEEK_SET) != 0 ||
+      read(fd, contents, sizeof(contents)) != sizeof(contents))
+    return 182;
+  for (size_t i = 0; i < sizeof(payload); ++i)
+    if (contents[i] != payload[i])
+      return 183;
+
+  int alias = dup(fd);
+  if (alias < 0 || close(fd) != 0 || stat("FCHMOD.BIN", &status) != 0 ||
+      (status.st_mode & 0777) != 0444 || close(independent) != 0 ||
+      stat("FCHMOD.BIN", &status) != 0 || (status.st_mode & 0777) != 0444 ||
+      close(alias) != 0 || stat("FCHMOD.BIN", &status) != 0 ||
+      (status.st_mode & 0777) != 0444)
+    return 184;
+  if (change_mode(alias, 0666) != -1 || errno != EBADF)
+    return 185;
+
+  fd = open("FCHMOD.BIN", O_RDONLY | O_BINARY);
+  if (fd < 0 || change_mode(fd, 0666) != 0 || close(fd) != 0 ||
+      stat("FCHMOD.BIN", &status) != 0 || (status.st_mode & 0777) != 0666)
+    return 186;
+  denied = open("FCHMOD.BIN", O_WRONLY | O_BINARY);
+  if (denied < 0 || close(denied) != 0)
+    return 187;
+
+  fd = open("FCHMOD.BIN", O_RDONLY | O_BINARY);
+  int target = open("FCHDST.BIN", O_CREAT | O_TRUNC | O_RDWR | O_BINARY, 0666);
+  if (fd < 0)
+    return 188;
+  if (target < 0)
+    return 189;
+  if (change_mode(fd, 0444) != 0)
+    return 190;
+  if (dup2(fd, target) != target)
+    return 191;
+  if (close(fd) != 0)
+    return 192;
+  if (close(target) != 0)
+    return 193;
+  if (stat("FCHMOD.BIN", &status) != 0 || (status.st_mode & 0777) != 0444)
+    return 194;
+
+  fd = open("FCHMOD.BIN", O_RDONLY | O_BINARY);
+  if (fd < 0 || __llvm_libc_dos_rename("FCHMOD.BIN", "FCHMOD2.BIN") != 0 ||
+      change_mode(fd, 0666) != 0 || close(fd) != 0 ||
+      stat("FCHMOD2.BIN", &status) != 0 || (status.st_mode & 0777) != 0666 ||
+      stat("FCHMOD.BIN", &status) != -1 || errno != ENOENT)
+    return 195;
+
+  fd = open("FCHMOD2.BIN", O_RDONLY | O_BINARY);
+  if (fd < 0 || change_mode(fd, 04777) != -1 || errno != ENOTSUP ||
+      close(fd) != 0)
+    return 196;
+
+  fd = open("FCHMOD2.BIN", O_RDONLY | O_BINARY);
+  if (fd < 0 || change_mode(fd, 0444) != 0)
+    return 197;
+  if (__llvm_libc_dos_exec_wait("A:\\CHILD.EXE",
+                                " \"replace-fchmod\" \"FCHMOD2.BIN\"") != 37)
+    return 201;
+  if (fstat(fd, &status) != 0 || (status.st_mode & 0777) != 0666)
+    return 202;
+  if (change_mode(fd, 0666) != -1 || errno != ENOTSUP)
+    return 203;
+  if (close(fd) != -1 || errno != ENOTSUP ||
+      stat("FCHMOD2.BIN", &status) != 0 || (status.st_mode & 0777) != 0666)
+    return 204;
+
+  int pipefd[2];
+  if (pipe(pipefd) != 0 || change_mode(pipefd[0], 0444) != -1 ||
+      errno != ENOTSUP || close(pipefd[0]) != 0 || close(pipefd[1]) != 0)
+    return 198;
+  if (change_mode(-1, 0444) != -1 || errno != EBADF ||
+      change_mode(65535, 0444) != -1 || errno != EBADF)
+    return 199;
+
+  if (__llvm_libc_dos_set_readonly("MOVED.BIN", 0) != 0 ||
+      remove("MOVED.BIN") != 0 || remove("FCHMOD2.BIN") != 0 ||
+      remove("FCHDST.BIN") != 0)
+    return 200;
+  return 0;
+}
+
 static int check_binary_standard_streams(void) {
   static const unsigned char raw[] = {'A', '\r', '\n', 0x1a, 0, 'B'};
   if (write(STDOUT_FILENO, raw, sizeof(raw)) != sizeof(raw))
@@ -792,6 +895,9 @@ int main(int argc, char **argv, char **envp) {
   int dup2_status = check_dup2();
   if (dup2_status)
     return dup2_status;
+  int fchmod_status = check_fchmod();
+  if (fchmod_status)
+    return fchmod_status;
   int stdlib_time = check_stdlib_time();
   if (stdlib_time)
     return stdlib_time;

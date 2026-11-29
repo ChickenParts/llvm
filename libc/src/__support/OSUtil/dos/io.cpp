@@ -208,7 +208,21 @@ constexpr size_t DOS_MAX_TRACKED_HANDLES = 256;
 // A 256-byte raw read-ahead buffer per tracked DOS open file description
 // limits buffered data to 64 KB. Text translation state remains per descriptor.
 constexpr size_t DOS_TEXT_READ_BUFFER_SIZE = 256;
+// DOS 6.22 has no attribute-by-handle setter or stable file ID query. The
+// canonical path and identity hash below are therefore safe only while known
+// mutations are mediated by this libc. Child execution invalidates the path
+// keys; callers that mutate paths outside the SDK cannot rely on fchmod.
 uint64_t DOSHandlePathIdentity[DOS_MAX_TRACKED_HANDLES] = {};
+constexpr uint8_t DOS_FCHMOD_TARGET_NONE = 0;
+constexpr uint8_t DOS_FCHMOD_TARGET_WRITABLE = 1;
+constexpr uint8_t DOS_FCHMOD_TARGET_READ_ONLY = 2;
+char DOSHandlePaths[DOS_MAX_TRACKED_HANDLES][dos::DOS_LFN_FIND_NAME_SIZE] = {};
+bool DOSHandlePathValid[DOS_MAX_TRACKED_HANDLES] = {};
+bool DOSHandlePathSafe[DOS_MAX_TRACKED_HANDLES] = {};
+uint8_t DOSHandleFchmodTargets[DOS_MAX_TRACKED_HANDLES] = {};
+
+void clearHandlePath(int fd);
+void duplicateHandlePath(int source_fd, int duplicate_fd);
 bool DOSHandleAppend[DOS_MAX_TRACKED_HANDLES] = {};
 int DOSHandleAccessFlags[DOS_MAX_TRACKED_HANDLES] = {};
 bool DOSHandleAccessFlagsInitialized[DOS_MAX_TRACKED_HANDLES] = {};
@@ -425,6 +439,7 @@ void duplicateHandleMetadata(int source_fd, int duplicate_fd) {
   if (source_index < DOS_MAX_TRACKED_HANDLES) {
     DOSHandlePathIdentity[duplicate_index] =
         DOSHandlePathIdentity[source_index];
+    duplicateHandlePath(source_fd, duplicate_fd);
     DOSHandleAppend[duplicate_index] = DOSHandleAppend[source_index];
     DOSHandleAccessFlags[duplicate_index] =
         DOSHandleAccessFlags[source_index];
@@ -437,6 +452,7 @@ void duplicateHandleMetadata(int source_fd, int duplicate_fd) {
     duplicateHandleReadBuffer(source_fd, duplicate_fd);
   } else {
     DOSHandlePathIdentity[duplicate_index] = 0;
+    clearHandlePath(duplicate_fd);
     DOSHandleAppend[duplicate_index] = false;
     DOSHandleAccessFlags[duplicate_index] = O_RDWR;
     DOSHandleAccessFlagsInitialized[duplicate_index] = false;
@@ -460,6 +476,7 @@ void forgetHandleMetadata(int fd) {
   if (buffer.pending_write_lf && buffer.pending_write_fd == index)
     buffer.pending_write_fd = UINT16_MAX;
   DOSHandlePathIdentity[index] = 0;
+  clearHandlePath(fd);
   DOSHandleAppend[index] = false;
   clearHandleMode(fd);
   DOSHandlePendingLFRetryCredit[index] = false;
@@ -789,6 +806,43 @@ int trueName(const char *path, char *result, size_t result_size) {
   return copyCanonicalPath(result, result_size, DOS_LFN_FIND_DATA_OFFSET);
 }
 
+int fchmodCanonicalPath(const char *path, char *result, size_t result_size) {
+  if (!result || result_size == 0 ||
+      copyPathAt(path, 0, DOS_LFN_FIND_DATA_OFFSET) < 0)
+    return -1;
+
+  RealModeRegisters registers{};
+  registers.eax = 0x7160;
+  registers.ecx = 0x0002; // Canonical path without SUBST preservation.
+  registers.ds = __llvm_libc_dos_transfer_segment;
+  registers.esi = 0;
+  registers.es = __llvm_libc_dos_transfer_segment;
+  registers.edi = DOS_LFN_FIND_DATA_OFFSET;
+  bool dos_called = false;
+  const int lfn_result = callDOSLFN(registers, &dos_called);
+  if (lfn_result == DOS_LFN_UNSUPPORTED)
+    return trueName(path, result, result_size);
+  if (lfn_result == -ENOENT && dos_called && (registers.flags & 1) &&
+      ((registers.eax & 0xffff) == 2 || (registers.eax & 0xffff) == 3)) {
+    // The existing-path form can reject a missing leaf. Use lexical
+    // canonicalization in that case; callers validate identity before use.
+    registers = {};
+    registers.eax = 0x7160;
+    registers.ecx = 0x0000;
+    registers.ds = __llvm_libc_dos_transfer_segment;
+    registers.esi = 0;
+    registers.es = __llvm_libc_dos_transfer_segment;
+    registers.edi = DOS_LFN_FIND_DATA_OFFSET;
+    const int lexical_result = callDOSLFN(registers);
+    if (lexical_result < 0)
+      return fail(-lexical_result);
+    return copyCanonicalPath(result, result_size, DOS_LFN_FIND_DATA_OFFSET);
+  }
+  if (lfn_result < 0)
+    return fail(-lfn_result);
+  return copyCanonicalPath(result, result_size, DOS_LFN_FIND_DATA_OFFSET);
+}
+
 int shortName(const char *path, char *result, size_t result_size) {
   if (!result || result_size == 0 ||
       copyPathAt(path, 0, DOS_LFN_FIND_DATA_OFFSET) < 0)
@@ -841,6 +895,140 @@ uint64_t pathIdentity(const char *path) {
     hash *= 1099511628211ULL;
   }
   return hash ? hash : 1;
+}
+
+bool sameDOSPath(const char *left, const char *right) {
+  size_t index = 0;
+  while (left[index] && left[index] == right[index])
+    ++index;
+  return left[index] == right[index];
+}
+
+void setHandlePath(int fd, const char *path) {
+  const unsigned index = static_cast<unsigned>(fd);
+  if (index >= DOS_MAX_TRACKED_HANDLES)
+    return;
+  DOSHandlePaths[index][0] = '\0';
+  DOSHandlePathValid[index] = false;
+  DOSHandlePathSafe[index] = false;
+  DOSHandleFchmodTargets[index] = DOS_FCHMOD_TARGET_NONE;
+  const int saved_errno = libc_errno;
+  if (fchmodCanonicalPath(path, DOSHandlePaths[index],
+                          sizeof(DOSHandlePaths[index])) == 0) {
+    DOSHandlePathValid[index] = true;
+    DOSHandlePathSafe[index] = true;
+  } else {
+    DOSHandlePaths[index][0] = '\0';
+  }
+  libc_errno = saved_errno;
+}
+
+void clearHandlePath(int fd) {
+  const unsigned index = static_cast<unsigned>(fd);
+  if (index >= DOS_MAX_TRACKED_HANDLES)
+    return;
+  DOSHandlePaths[index][0] = '\0';
+  DOSHandlePathValid[index] = false;
+  DOSHandlePathSafe[index] = false;
+  DOSHandleFchmodTargets[index] = DOS_FCHMOD_TARGET_NONE;
+}
+
+void duplicateHandlePath(int source_fd, int duplicate_fd) {
+  const unsigned source_index = static_cast<unsigned>(source_fd);
+  const unsigned duplicate_index = static_cast<unsigned>(duplicate_fd);
+  if (duplicate_index >= DOS_MAX_TRACKED_HANDLES)
+    return;
+  if (source_index >= DOS_MAX_TRACKED_HANDLES) {
+    clearHandlePath(duplicate_fd);
+    return;
+  }
+  for (size_t index = 0; index < dos::DOS_LFN_FIND_NAME_SIZE; ++index) {
+    DOSHandlePaths[duplicate_index][index] =
+        DOSHandlePaths[source_index][index];
+    if (!DOSHandlePaths[source_index][index])
+      break;
+  }
+  DOSHandlePathValid[duplicate_index] = DOSHandlePathValid[source_index];
+  DOSHandlePathSafe[duplicate_index] = DOSHandlePathSafe[source_index];
+  DOSHandleFchmodTargets[duplicate_index] =
+      DOSHandleFchmodTargets[source_index];
+}
+
+void inheritHandleFchmodTarget(int fd) {
+  const unsigned index = static_cast<unsigned>(fd);
+  if (index >= DOS_MAX_TRACKED_HANDLES || !DOSHandlePathValid[index] ||
+      !DOSHandlePathSafe[index])
+    return;
+  for (unsigned candidate = 0; candidate < DOS_MAX_TRACKED_HANDLES;
+       ++candidate) {
+    if (candidate == index || !DOSHandlePathValid[candidate] ||
+        !DOSHandlePathSafe[candidate] ||
+        DOSHandleFchmodTargets[candidate] == DOS_FCHMOD_TARGET_NONE ||
+        !sameDOSPath(DOSHandlePaths[index], DOSHandlePaths[candidate]))
+      continue;
+    DOSHandleFchmodTargets[index] = DOSHandleFchmodTargets[candidate];
+    return;
+  }
+}
+
+void setHandleFchmodTarget(int fd, uint8_t target) {
+  const unsigned index = static_cast<unsigned>(fd);
+  if (index >= DOS_MAX_TRACKED_HANDLES)
+    return;
+  for (unsigned candidate = 0; candidate < DOS_MAX_TRACKED_HANDLES; ++candidate)
+    if (candidate == index ||
+        (DOSHandlePathValid[candidate] && DOSHandlePathSafe[candidate] &&
+         sameDOSPath(DOSHandlePaths[index], DOSHandlePaths[candidate])))
+      DOSHandleFchmodTargets[candidate] = target;
+}
+
+void invalidateHandlePathsForExec() {
+  for (unsigned index = 0; index < DOS_MAX_TRACKED_HANDLES; ++index) {
+    if (!DOSHandlePathValid[index])
+      continue;
+    DOSHandlePathValid[index] = false;
+    DOSHandlePathSafe[index] = false;
+  }
+}
+
+void invalidateHandlePath(const char *path) {
+  for (unsigned index = 0; index < DOS_MAX_TRACKED_HANDLES; ++index) {
+    if (!DOSHandlePathValid[index] || !sameDOSPath(path, DOSHandlePaths[index]))
+      continue;
+    DOSHandlePathValid[index] = false;
+    DOSHandlePathSafe[index] = false;
+    DOSHandleFchmodTargets[index] = DOS_FCHMOD_TARGET_NONE;
+  }
+}
+
+void invalidateHandlePathIdentity(uint64_t identity) {
+  for (unsigned index = 0; index < DOS_MAX_TRACKED_HANDLES; ++index) {
+    if (DOSHandlePathIdentity[index] != identity)
+      continue;
+    DOSHandlePathValid[index] = false;
+    DOSHandlePathSafe[index] = false;
+    DOSHandleFchmodTargets[index] = DOS_FCHMOD_TARGET_NONE;
+  }
+}
+
+void updateHandlePathsForRename(const char *from, const char *to,
+                                uint64_t from_identity, uint64_t to_identity) {
+  for (unsigned index = 0; index < DOS_MAX_TRACKED_HANDLES; ++index) {
+    if (DOSHandlePathIdentity[index] == from_identity)
+      DOSHandlePathIdentity[index] = to_identity;
+    if (!DOSHandlePathValid[index] || !sameDOSPath(from, DOSHandlePaths[index]))
+      continue;
+    size_t character = 0;
+    for (; character < dos::DOS_LFN_FIND_NAME_SIZE - 1 && to[character];
+         ++character)
+      DOSHandlePaths[index][character] = to[character];
+    DOSHandlePaths[index][character] = '\0';
+    if (to[character]) {
+      DOSHandlePathValid[index] = false;
+      DOSHandlePathSafe[index] = false;
+      DOSHandleFchmodTargets[index] = DOS_FCHMOD_TARGET_NONE;
+    }
+  }
 }
 
 struct ExecParameters {
@@ -1113,7 +1301,98 @@ int statPath(const char *path, struct stat *statbuf) {
   return 0;
 }
 
+bool verifyRegularPathIdentity(const char *path, uint64_t identity,
+                               struct stat &path_status) {
+  if (!path || !path[0] || !identity)
+    return false;
+  const int saved_errno = libc_errno;
+  const int stat_result = statPath(path, &path_status);
+  if (stat_result < 0) {
+    libc_errno = saved_errno;
+    return false;
+  }
+  const bool valid =
+      S_ISREG(path_status.st_mode) && pathIdentity(path) == identity;
+  libc_errno = saved_errno;
+  return valid;
+}
+
+bool verifyTrackedHandlePath(int fd, struct stat &path_status) {
+  const unsigned index = static_cast<unsigned>(fd);
+  return index < DOS_MAX_TRACKED_HANDLES && DOSHandlePathValid[index] &&
+         DOSHandlePathSafe[index] &&
+         verifyRegularPathIdentity(DOSHandlePaths[index],
+                                   DOSHandlePathIdentity[index], path_status);
+}
+
+int setReadOnlyForPath(const char *path, bool read_only) {
+  const int result = setDOSReadOnly(path, read_only, true);
+  if (result != DOS_LFN_UNSUPPORTED)
+    return result;
+
+  char alias[DOS_TRUENAME_SIZE];
+  const int converted = shortName(path, alias, sizeof(alias));
+  if (converted == DOS_LFN_UNSUPPORTED)
+    return setDOSReadOnly(path, read_only, false);
+  if (converted < 0)
+    return -1;
+  return setDOSReadOnly(alias, read_only, false);
+}
+
+int reapplyHandleFchmodTarget(const char *path, uint64_t identity,
+                              uint8_t target) {
+  if (target == DOS_FCHMOD_TARGET_NONE)
+    return 0;
+  if (target != DOS_FCHMOD_TARGET_WRITABLE &&
+      target != DOS_FCHMOD_TARGET_READ_ONLY)
+    return fail(ENOTSUP);
+
+  struct stat path_status{};
+  if (!verifyRegularPathIdentity(path, identity, path_status))
+    return fail(ENOTSUP);
+  const bool read_only = target == DOS_FCHMOD_TARGET_READ_ONLY;
+  if (setReadOnlyForPath(path, read_only) < 0)
+    return -1;
+  if (!verifyRegularPathIdentity(path, identity, path_status))
+    return fail(ENOTSUP);
+  if (((path_status.st_mode & 0222) == 0) != read_only)
+    return fail(EIO);
+  return 0;
+}
+
 } // namespace
+
+int dos::setHandleReadOnly(int fd, bool read_only) {
+  if (!validHandle(fd))
+    return fail(EBADF);
+  if (dos::isPipeDescriptor(fd))
+    return fail(ENOTSUP);
+
+  const int info = handleDeviceInfo(fd);
+  if (info < 0)
+    return fail(-info);
+  if (info & DOS_CHARACTER_DEVICE)
+    return fail(ENOTSUP);
+
+  const unsigned index = static_cast<unsigned>(fd);
+  if (index >= DOS_MAX_TRACKED_HANDLES)
+    return fail(ENOTSUP);
+  struct stat path_status{};
+  if (!verifyTrackedHandlePath(fd, path_status))
+    return fail(ENOTSUP);
+
+  const int result = setReadOnlyForPath(DOSHandlePaths[index], read_only);
+  if (result < 0)
+    return result == DOS_LFN_UNSUPPORTED ? fail(ENOTSUP) : -1;
+  if (!verifyTrackedHandlePath(fd, path_status))
+    return fail(ENOTSUP);
+  if (((path_status.st_mode & 0222) == 0) != read_only)
+    return fail(EIO);
+
+  setHandleFchmodTarget(fd, read_only ? DOS_FCHMOD_TARGET_READ_ONLY
+                                      : DOS_FCHMOD_TARGET_WRITABLE);
+  return 0;
+}
 
 extern "C" int __llvm_libc_dos_exec_wait(const char *path,
                                          const char *command_tail) {
@@ -1166,6 +1445,7 @@ extern "C" int __llvm_libc_dos_exec_wait(const char *path,
   const int result = callDOS(exec);
   if (result < 0)
     return fail(-result);
+  invalidateHandlePathsForExec();
 
   RealModeRegisters status{};
   status.eax = 0x4d00;
@@ -1197,17 +1477,7 @@ extern "C" uint64_t __llvm_libc_dos_get_path_identity(int fd) {
 }
 
 extern "C" int __llvm_libc_dos_set_readonly(const char *path, int read_only) {
-  const int result = setDOSReadOnly(path, read_only, true);
-  if (result != DOS_LFN_UNSUPPORTED)
-    return result;
-
-  char alias[DOS_TRUENAME_SIZE];
-  const int converted = shortName(path, alias, sizeof(alias));
-  if (converted == DOS_LFN_UNSUPPORTED)
-    return setDOSReadOnly(path, read_only, false);
-  if (converted < 0)
-    return -1;
-  return setDOSReadOnly(alias, read_only, false);
+  return setReadOnlyForPath(path, read_only != 0);
 }
 
 extern "C" int __llvm_libc_dos_mkdir(const char *path) {
@@ -1245,7 +1515,13 @@ extern "C" int __llvm_libc_dos_chdir(const char *path) {
 }
 
 extern "C" int __llvm_libc_dos_rename(const char *from, const char *to) {
+  char canonical_from[DOS_TRUENAME_SIZE];
+  char canonical_to[DOS_TRUENAME_SIZE];
+  const int saved_errno = libc_errno;
   const uint64_t from_identity = pathIdentity(from);
+  const bool have_canonical_from =
+      fchmodCanonicalPath(from, canonical_from, sizeof(canonical_from)) == 0;
+  libc_errno = saved_errno;
   size_t from_length = 0;
   if (copyPathAt(from, 0, DOS_DTA_OFFSET, &from_length) < 0)
     return -1;
@@ -1270,10 +1546,22 @@ extern "C" int __llvm_libc_dos_rename(const char *from, const char *to) {
   }
   if (result < 0)
     return fail(-result);
+  const bool have_canonical_to =
+      fchmodCanonicalPath(to, canonical_to, sizeof(canonical_to)) == 0;
   const uint64_t to_identity = pathIdentity(to);
-  for (uint64_t &identity : DOSHandlePathIdentity)
-    if (identity == from_identity)
-      identity = to_identity;
+  if (have_canonical_from && have_canonical_to) {
+    updateHandlePathsForRename(canonical_from, canonical_to, from_identity,
+                               to_identity);
+  } else {
+    for (unsigned index = 0; index < DOS_MAX_TRACKED_HANDLES; ++index) {
+      if (DOSHandlePathIdentity[index] != from_identity)
+        continue;
+      DOSHandlePathIdentity[index] = to_identity;
+      DOSHandlePathValid[index] = false;
+      DOSHandlePathSafe[index] = false;
+    }
+  }
+  libc_errno = saved_errno;
   return 0;
 }
 
@@ -1699,6 +1987,8 @@ LLVM_LIBC_FUNCTION(int, open, (const char *path, int flags, ...)) {
   }
   dos::closePipeDescriptor(result);
   DOSHandlePathIdentity[result] = pathIdentity(path);
+  setHandlePath(result, path);
+  inheritHandleFchmodTarget(result);
   DOSHandleAppend[result] = false;
   DOSHandleAccessFlags[result] = access;
   DOSHandleAccessFlagsInitialized[result] = true;
@@ -1714,17 +2004,41 @@ LLVM_LIBC_FUNCTION(int, open, (const char *path, int flags, ...)) {
 LLVM_LIBC_FUNCTION(int, close, (int fd)) {
   if (!validHandle(fd))
     return fail(EBADF);
+
+  const unsigned index = static_cast<unsigned>(fd);
+  char path[dos::DOS_LFN_FIND_NAME_SIZE] = {};
+  uint64_t identity = 0;
+  uint8_t target = DOS_FCHMOD_TARGET_NONE;
+  bool path_safe = false;
+  if (index < DOS_MAX_TRACKED_HANDLES) {
+    identity = DOSHandlePathIdentity[index];
+    target = DOSHandleFchmodTargets[index];
+    path_safe = DOSHandlePathValid[index] && DOSHandlePathSafe[index];
+    for (size_t character = 0; character < sizeof(path); ++character) {
+      path[character] = DOSHandlePaths[index][character];
+      if (!path[character])
+        break;
+    }
+  }
+
   RealModeRegisters registers{};
   registers.eax = 0x3e00;
   registers.ebx = fd;
   const int result = callDOS(registers);
   if (result < 0)
     return fail(-result);
-  if (static_cast<unsigned>(fd) < DOS_MAX_TRACKED_HANDLES) {
+  if (index < DOS_MAX_TRACKED_HANDLES) {
     dos::closePipeDescriptor(fd);
     forgetHandleMetadata(fd);
   }
-  return 0;
+
+  if (target == DOS_FCHMOD_TARGET_NONE)
+    return 0;
+  // DOS has already closed fd. Report failed reapplication even though that
+  // close cannot be rolled back; never report a durable mode we could not set.
+  if (!path_safe)
+    return fail(ENOTSUP);
+  return reapplyHandleFchmodTarget(path, identity, target);
 }
 
 LLVM_LIBC_FUNCTION(int, dup, (int fd)) {
@@ -1771,6 +2085,24 @@ LLVM_LIBC_FUNCTION(int, dup2, (int oldfd, int newfd)) {
       destination_index >= DOS_MAX_TRACKED_HANDLES)
     return fail(EBADF);
 
+  char destination_path[dos::DOS_LFN_FIND_NAME_SIZE] = {};
+  uint64_t destination_identity = 0;
+  uint8_t destination_target = DOS_FCHMOD_TARGET_NONE;
+  bool destination_path_safe = false;
+  if (destination_index < DOS_MAX_TRACKED_HANDLES) {
+    destination_identity = DOSHandlePathIdentity[destination_index];
+    destination_target = DOSHandleFchmodTargets[destination_index];
+    destination_path_safe = DOSHandlePathValid[destination_index] &&
+                            DOSHandlePathSafe[destination_index];
+    for (size_t character = 0; character < sizeof(destination_path);
+         ++character) {
+      destination_path[character] =
+          DOSHandlePaths[destination_index][character];
+      if (!destination_path[character])
+        break;
+    }
+  }
+
   RealModeRegisters registers{};
   registers.eax = 0x4600;
   registers.ebx = oldfd;
@@ -1783,6 +2115,20 @@ LLVM_LIBC_FUNCTION(int, dup2, (int oldfd, int newfd)) {
     dos::duplicatePipeDescriptor(oldfd, newfd);
     forgetHandleMetadata(newfd);
     duplicateHandleMetadata(oldfd, newfd);
+  }
+  if (destination_target != DOS_FCHMOD_TARGET_NONE) {
+    if (!destination_path_safe)
+      return fail(ENOTSUP);
+    const unsigned source_index = static_cast<unsigned>(oldfd);
+    uint8_t target = destination_target;
+    if (source_index < DOS_MAX_TRACKED_HANDLES &&
+        DOSHandlePathValid[source_index] && DOSHandlePathSafe[source_index] &&
+        sameDOSPath(destination_path, DOSHandlePaths[source_index]) &&
+        DOSHandleFchmodTargets[source_index] != DOS_FCHMOD_TARGET_NONE)
+      target = DOSHandleFchmodTargets[source_index];
+    if (reapplyHandleFchmodTarget(destination_path, destination_identity,
+                                  target) < 0)
+      return -1;
   }
   return newfd;
 }
@@ -1892,6 +2238,12 @@ LLVM_LIBC_FUNCTION(char *, getcwd, (char *buffer, size_t size)) {
 }
 
 LLVM_LIBC_FUNCTION(int, remove, (const char *path)) {
+  char canonical[DOS_TRUENAME_SIZE];
+  const int saved_errno = libc_errno;
+  const uint64_t identity = pathIdentity(path);
+  const bool have_canonical =
+      fchmodCanonicalPath(path, canonical, sizeof(canonical)) == 0;
+  libc_errno = saved_errno;
   if (copyPath(path) < 0)
     return -1;
 
@@ -1924,10 +2276,22 @@ LLVM_LIBC_FUNCTION(int, remove, (const char *path)) {
     remove.ds = __llvm_libc_dos_transfer_segment;
     status = callDOS(remove);
   }
-  return status < 0 ? fail(-status) : 0;
+  if (status < 0)
+    return fail(-status);
+  if (have_canonical)
+    invalidateHandlePath(canonical);
+  else
+    invalidateHandlePathIdentity(identity);
+  return 0;
 }
 
 LLVM_LIBC_FUNCTION(int, unlink, (const char *path)) {
+  char canonical[DOS_TRUENAME_SIZE];
+  const int saved_errno = libc_errno;
+  const uint64_t identity = pathIdentity(path);
+  const bool have_canonical =
+      fchmodCanonicalPath(path, canonical, sizeof(canonical)) == 0;
+  libc_errno = saved_errno;
   if (copyPath(path) < 0)
     return -1;
   RealModeRegisters registers{};
@@ -1941,7 +2305,13 @@ LLVM_LIBC_FUNCTION(int, unlink, (const char *path)) {
     registers.ds = __llvm_libc_dos_transfer_segment;
     result = callDOS(registers);
   }
-  return result < 0 ? fail(-result) : 0;
+  if (result < 0)
+    return fail(-result);
+  if (have_canonical)
+    invalidateHandlePath(canonical);
+  else
+    invalidateHandlePathIdentity(identity);
+  return 0;
 }
 
 LLVM_LIBC_FUNCTION(int, stat,
@@ -1994,7 +2364,20 @@ LLVM_LIBC_FUNCTION(int, fstat, (int fd, struct stat *statbuf)) {
   const int timestamp_result = callDOS(timestamp);
   if (timestamp_result < 0)
     return fail(-timestamp_result);
-  initializeStat(statbuf, 0, false, static_cast<off_t>(size),
+  uint8_t path_attributes = 0;
+  const unsigned index = static_cast<unsigned>(fd);
+  if (index < DOS_MAX_TRACKED_HANDLES) {
+    const uint8_t target = DOSHandleFchmodTargets[index];
+    if (target == DOS_FCHMOD_TARGET_READ_ONLY && DOSHandlePathSafe[index]) {
+      path_attributes = 0x01;
+    } else if (target == DOS_FCHMOD_TARGET_NONE) {
+      struct stat path_status{};
+      if (verifyTrackedHandlePath(fd, path_status) &&
+          (path_status.st_mode & 0222) == 0)
+        path_attributes = 0x01;
+    }
+  }
+  initializeStat(statbuf, path_attributes, false, static_cast<off_t>(size),
                  dosDateTime(timestamp.edx, timestamp.ecx));
   return 0;
 }
