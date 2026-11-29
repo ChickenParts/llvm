@@ -32,14 +32,27 @@ Errno::operator int() { return thread_errno; }
 
 #elif LIBC_ERRNO_MODE == LIBC_ERRNO_MODE_SHARED
 
+#ifdef LIBC_TARGET_OS_IS_DOS32
+// Keep single-threaded links independent of the optional pthread archive.
+extern "C" int *__dos32_pthread_errno_ptr(void) __attribute__((weak));
+#endif
+
 namespace {
 int shared_errno;
+
+int *errno_location() {
+#ifdef LIBC_TARGET_OS_IS_DOS32
+  if (__dos32_pthread_errno_ptr)
+    return __dos32_pthread_errno_ptr();
+#endif
+  return &shared_errno;
 }
+} // namespace
 
-extern "C" int *__llvm_libc_errno() noexcept { return &shared_errno; }
+extern "C" int *__llvm_libc_errno() noexcept { return errno_location(); }
 
-void Errno::operator=(int a) { shared_errno = a; }
-Errno::operator int() { return shared_errno; }
+void Errno::operator=(int a) { *errno_location() = a; }
+Errno::operator int() { return *errno_location(); }
 
 #elif LIBC_ERRNO_MODE == LIBC_ERRNO_MODE_EXTERNAL
 

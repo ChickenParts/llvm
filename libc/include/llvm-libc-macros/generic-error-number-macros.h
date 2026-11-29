@@ -48,8 +48,12 @@
 #if defined(LIBC_TARGET_OS_IS_DOS32) ||                                         \
     (defined(__MSDOS__) && defined(__i386__) && !defined(__ia16__) &&            \
      !defined(__DJGPP__))
+#define EWOULDBLOCK EAGAIN
+#define EDEADLK 35
+#define ENOSYS 38
 #define EOPNOTSUPP 95
 #define ENOTSUP EOPNOTSUPP
+#define ETIMEDOUT 110
 #endif
 
 #endif // LLVM_LIBC_MACROS_GENERIC_ERROR_NUMBER_MACROS_H

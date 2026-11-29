@@ -31,6 +31,24 @@ foreach(source IN LISTS sdk_header_sources)
   file(MAKE_DIRECTORY "${destination_dir}")
   configure_file("${source}" "${sdk_headers}/${relative}" COPYONLY)
 endforeach()
+if(DOS32_ENABLE_COOPERATIVE_THREADS)
+  file(GLOB dos32_pthread_headers CONFIGURE_DEPENDS
+       "${libc}/include/dos/llvm-libc-types/pthread*.h"
+       "${libc}/include/dos/llvm-libc-types/sigset_t.h"
+       "${libc}/include/dos/llvm-libc-types/__pthread_cleanup_buffer.h"
+       "${libc}/include/dos/llvm-libc-macros/pthread-macros.h")
+  set(dos32_pthread_type_headers ${dos32_pthread_headers})
+  list(FILTER dos32_pthread_type_headers EXCLUDE REGEX "/pthread-macros[.]h$")
+  foreach(source IN LISTS dos32_pthread_headers)
+    get_filename_component(header_name "${source}" NAME)
+    if(header_name STREQUAL "pthread-macros.h")
+      set(destination "${sdk_headers}/llvm-libc-macros/${header_name}")
+    else()
+      set(destination "${sdk_headers}/llvm-libc-types/${header_name}")
+    endif()
+    configure_file("${source}" "${destination}" COPYONLY)
+  endforeach()
+endif()
 configure_file("${libc}/include/dos/signal.h" "${sdk_headers}/signal.h"
                COPYONLY)
 
@@ -95,6 +113,9 @@ add_dos32_header(string ${dos32_string_functions})
 add_dos32_header(strings bcmp)
 add_dos32_header(sys/stat stat fstat lstat)
 add_dos32_header(sys/select select)
+if(DOS32_ENABLE_COOPERATIVE_THREADS)
+  add_dos32_header(pthread)
+endif()
 add_dos32_header(sys/types)
 add_dos32_header(time clock_gettime gmtime gmtime_r localtime localtime_r
                        strftime time timespec_get)
@@ -221,6 +242,10 @@ add_dependencies(dos32_runtime dos32_headers)
 target_include_directories(dos32_runtime PRIVATE "${libc}" "${support_headers}"
                                                 "${sdk_headers}" "${libc}/include")
 target_link_libraries(dos32_runtime PRIVATE dos32_flags)
+if(DOS32_ENABLE_COOPERATIVE_THREADS)
+  target_compile_definitions(dos32_runtime PRIVATE
+    LIBC_TARGET_DOS32_COOPERATIVE_THREADS)
+endif()
 
 add_library(dos32_crt OBJECT "${libc}/startup/dos/start.S")
 target_link_libraries(dos32_crt PRIVATE dos32_flags)
@@ -266,6 +291,7 @@ if(DOS32_ENABLE_COOPERATIVE_THREADS)
   add_library(dos32_thread_runtime STATIC
     threads/emutls/thread_local_runtime.cpp
     threads/thread_runtime.c
+    threads/pthread/pthread.cpp
     threads/context_i386.S)
   set_target_properties(dos32_thread_runtime PROPERTIES
     OUTPUT_NAME DOS32THREADS)
@@ -286,6 +312,10 @@ install(FILES "$<TARGET_FILE:dos32_runtime>" DESTINATION lib/dos32 RENAME DOS32.
 if(DOS32_ENABLE_COOPERATIVE_THREADS)
   install(FILES "$<TARGET_FILE:dos32_thread_runtime>"
           DESTINATION lib/dos32/threaded RENAME DOS32THREADS.A)
+  install(FILES "$<TARGET_FILE:dos32_thread_runtime>"
+          DESTINATION lib/dos32 RENAME PTHREAD.A)
+  install(FILES "$<TARGET_FILE:dos32_thread_runtime>"
+          DESTINATION lib/dos32 RENAME libpthread.a)
 endif()
 install(FILES $<TARGET_OBJECTS:dos32_crt> DESTINATION lib/dos32 RENAME crt0.o)
 install(FILES $<TARGET_OBJECTS:dos32_debug_crt> DESTINATION lib/dos32 RENAME dbgcrt.o)
@@ -298,3 +328,9 @@ install(FILES "${libc}/include/dos/signal.h"
 install(DIRECTORY "${libc}/include/llvm-libc-macros"
                   "${libc}/include/llvm-libc-types"
         DESTINATION lib/dos32/include FILES_MATCHING PATTERN "*.h")
+if(DOS32_ENABLE_COOPERATIVE_THREADS)
+  install(FILES ${dos32_pthread_type_headers}
+          DESTINATION lib/dos32/include/llvm-libc-types)
+  install(FILES "${libc}/include/dos/llvm-libc-macros/pthread-macros.h"
+          DESTINATION lib/dos32/include/llvm-libc-macros)
+endif()
