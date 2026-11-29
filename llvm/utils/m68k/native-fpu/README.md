@@ -117,7 +117,7 @@ ruby llvm/utils/m68k/native-fpu/run-hatari-trap.rb \
 ```
 
 The build script invokes Ninja. The runner uses SDL dummy drivers and a fresh
-private HOME under OUTDIR, disables disk devices, refuses a host-wide Hatari
+private working directory under OUTDIR with HOME unset, disables disk devices, refuses a host-wide Hatari
 configuration, and verifies the CPU, exact vector sequence, and ROM exit status
 in `hatari-trap.log`. Record the compiler, Hatari, ROM, and archive hashes for
 any reported result. A pass establishes behavior in that emulator only; it is
