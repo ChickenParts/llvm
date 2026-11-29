@@ -87,8 +87,9 @@ set(dos32_ctype_functions isalnum isalpha isblank iscntrl isdigit isgraph
                          islower isprint ispunct isspace isupper isxdigit
                          tolower toupper)
 set(dos32_math_functions
-    acos asin atan atan2 ceil ceilf cos exp exp2 expm1 fabs fabsf fabsl floor fmod frexp
-    ldexp log log10 log1p log2 log2f logb lround modf pow rint round sin sqrt tan trunc)
+    acos asin atan atan2 ceil ceilf cos exp exp2 expm1 fabs fabsf fabsl floor
+    floorf fmod frexp ldexp log log10 log1p log2 log2f logb lround modf pow
+    rint round sin sqrt sqrtf tan trunc)
 set(dos32_stdio_functions fclose feof ferror fflush fgetc fgets fopen fprintf
                           fputc fputs fread fseek fseeko ftell ftello fwrite
                           getc getchar perror printf putc putchar puts ungetc
@@ -109,7 +110,7 @@ add_dos32_header(malloc aligned_alloc calloc free malloc realloc)
 add_dos32_header(setjmp longjmp setjmp)
 add_dos32_header(stdio ${dos32_stdio_functions} asprintf fdopen fileno freopen
                         pclose popen remove rename setbuf setvbuf snprintf
-                        sscanf vsnprintf)
+                        sprintf sscanf vsnprintf vsprintf)
 add_dos32_header(stdlib _Exit abort abs aligned_alloc atol atexit atof atoi
                         bsearch calloc div exit free getenv labs ldiv llabs
                         lldiv malloc qsort realloc strtod strtof strtol strtold
@@ -164,6 +165,8 @@ add_library(dos32_runtime STATIC
   "${libc}/src/setjmp/x86_64/setjmp.cpp"
   "${libc}/src/stdio/snprintf.cpp"
   "${libc}/src/stdio/snprintf_modular.cpp"
+  "${libc}/src/stdio/sprintf.cpp"
+  "${libc}/src/stdio/sprintf_modular.cpp"
   "${libc}/src/stdio/asprintf.cpp"
   "${libc}/src/stdio/dos/printf_modular.cpp"
   "${libc}/src/stdio/dos/fdopen.cpp"
@@ -173,6 +176,8 @@ add_library(dos32_runtime STATIC
   "${libc}/src/stdio/setbuf.cpp"
   "${libc}/src/stdio/setvbuf.cpp"
   "${libc}/src/stdio/vsnprintf.cpp"
+  "${libc}/src/stdio/vsprintf.cpp"
+  "${libc}/src/stdio/vsprintf_modular.cpp"
   "${libc}/src/locale/locale.cpp"
   "${libc}/src/locale/localeconv.cpp"
   "${libc}/src/locale/duplocale.cpp"

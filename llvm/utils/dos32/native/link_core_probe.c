@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 #include <fenv.h>
 #include <math.h>
+#include <stdarg.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -41,6 +42,15 @@ static int check_decimal_rounding(void) {
          fesetround(FE_TONEAREST) == 0;
 }
 
+__attribute__((format(printf, 2, 3)))
+static int format_v(char *dst, const char *format, ...) {
+  va_list ap;
+  va_start(ap, format);
+  int count = vsprintf(dst, format, ap);
+  va_end(ap);
+  return count;
+}
+
 int main(void) {
   wchar_t text[] = L"DOS32";
   if (wcslen(text) != 5 || wcslen(L"") != 0)
@@ -62,6 +72,15 @@ int main(void) {
     return 5;
   if (!check_decimal_rounding())
     return 6;
+  char text_buffer[32];
+  if (sprintf(text_buffer, "id%03d", 42) != 5 ||
+      strcmp(text_buffer, "id042") != 0 ||
+      format_v(text_buffer, "%s:%.1f", "dos", 2.5) != 7 ||
+      strcmp(text_buffer, "dos:2.5") != 0)
+    return 7;
+  if (sqrtf(6.25f) != 2.5f || floorf(-2.5f) != -3.0f ||
+      floorf(2.5f) != 2.0f)
+    return 8;
   puts("DOS32 LINK CORE PASS");
   return 37;
 }
