@@ -29,6 +29,12 @@ ssize_t writeHandle(unsigned handle, const char *buffer, size_t size);
 // explicitly selected a descriptor mode.
 bool descriptorModeIsSet(int fd);
 
+// Query DOS handle readiness without reading or writing through the handle.
+// Returns zero or a negative errno value. Local disk files are always ready,
+// including at EOF; character devices use DOS IOCTL readiness status.
+int queryHandleReadiness(int fd, bool want_read, bool want_write,
+                         bool &read_ready, bool &write_ready);
+
 } // namespace dos
 
 // Execute an explicit DOS pathname synchronously with the inherited

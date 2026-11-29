@@ -8,6 +8,7 @@
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <sys/select.h>
 #include <sys/stat.h>
 #include <time.h>
 #include <unistd.h>
@@ -118,6 +119,141 @@ static int check_clock_gettime(void) {
   errno = 0;
   if (clock_gettime((clockid_t)-1, &realtime) != -1 || errno != EINVAL)
     return 124;
+  return 0;
+}
+
+static int check_select(void) {
+  fd_set read_set;
+  fd_set write_set;
+  fd_set error_set;
+  FD_ZERO(&read_set);
+  FD_SET(1, &read_set);
+  if (!FD_ISSET(1, &read_set))
+    return 130;
+  FD_CLR(1, &read_set);
+  if (FD_ISSET(1, &read_set))
+    return 131;
+
+  int fd = open("SELECT.BIN", O_RDWR | O_CREAT | O_TRUNC | O_BINARY, 0666);
+  if (fd < 0 || write(fd, "sel", 3) != 3 || lseek(fd, 0, SEEK_SET) != 0)
+    return 132;
+
+  FD_ZERO(&read_set);
+  FD_ZERO(&write_set);
+  FD_ZERO(&error_set);
+  FD_SET(fd, &read_set);
+  FD_SET(fd, &write_set);
+  struct timeval zero = {0, 0};
+  int ready = select(fd + 1, &read_set, &write_set, &error_set, &zero);
+  if (ready != 2 || !FD_ISSET(fd, &read_set) || !FD_ISSET(fd, &write_set) ||
+      FD_ISSET(fd, &error_set))
+    return 133;
+
+  if (setmode(fd, O_TEXT) != O_BINARY || lseek(fd, 0, SEEK_SET) != 0)
+    return 134;
+  char contents[3];
+  if (read(fd, contents, 1) != 1 || contents[0] != 's')
+    return 135;
+  int alias = dup(fd);
+  if (alias < 0)
+    return 136;
+  FD_ZERO(&read_set);
+  FD_SET(alias, &read_set);
+  if (select(alias + 1, &read_set, 0, 0, &zero) != 1 ||
+      !FD_ISSET(alias, &read_set) || read(alias, contents + 1, 1) != 1 ||
+      contents[1] != 'e' || read(fd, contents + 2, 1) != 1 ||
+      contents[2] != 'l' || close(alias) != 0)
+    return 137;
+  if (read(fd, contents, 1) != 0)
+    return 138;
+  FD_ZERO(&read_set);
+  FD_SET(fd, &read_set);
+  if (select(fd + 1, &read_set, 0, 0, &zero) != 1 || !FD_ISSET(fd, &read_set))
+    return 139;
+
+  // Ask the headless guest runner for keyboard input over QMP. The first
+  // select must observe CON input without consuming it; the next one must see
+  // libc's text-mode read-ahead through the duplicate handle.
+  int console = open("CON", O_RDONLY | O_TEXT);
+  int serial = open("COM1", O_WRONLY | O_BINARY);
+  static const char input_request[] = "DOS32NATIVE_SENDKEYS abc.\r\n";
+  if (console < 0 || serial < 0 ||
+      write(serial, input_request, sizeof(input_request) - 1) !=
+          sizeof(input_request) - 1)
+    return 140;
+  FD_ZERO(&read_set);
+  FD_SET(console, &read_set);
+  struct timeval input_wait = {5, 0};
+  if (select(console + 1, &read_set, 0, 0, &input_wait) != 1 ||
+      !FD_ISSET(console, &read_set) || read(console, contents, 1) != 1 ||
+      contents[0] != 'a')
+    return 141;
+  FD_ZERO(&read_set);
+  FD_SET(console, &read_set);
+  if (select(console + 1, &read_set, 0, 0, &zero) != 1 ||
+      !FD_ISSET(console, &read_set) || read(console, contents, 1) != 1 ||
+      contents[0] != 'b' || close(console) != 0 || close(serial) != 0)
+    return 142;
+
+  // A timed wait with no descriptors must actually wait for its interval.
+  struct timeval short_wait = {0, 1};
+  struct timespec start;
+  struct timespec finish;
+  if (clock_gettime(CLOCK_MONOTONIC, &start) != 0 ||
+      select(0, 0, 0, 0, &short_wait) != 0 ||
+      clock_gettime(CLOCK_MONOTONIC, &finish) != 0 ||
+      finish.tv_sec < start.tv_sec ||
+      (finish.tv_sec == start.tv_sec && finish.tv_nsec <= start.tv_nsec) ||
+      short_wait.tv_sec != 0 || short_wait.tv_usec != 0)
+    return 147;
+
+  // Failures must preserve all caller-owned descriptor sets.
+  FD_ZERO(&read_set);
+  FD_ZERO(&write_set);
+  FD_ZERO(&error_set);
+  FD_SET(fd, &read_set);
+  FD_SET(256, &read_set);
+  FD_SET(1, &write_set);
+  errno = 0;
+  if (select(257, &read_set, &write_set, &error_set, &zero) != -1 ||
+      errno != EBADF || !FD_ISSET(fd, &read_set) || !FD_ISSET(256, &read_set) ||
+      !FD_ISSET(1, &write_set))
+    return 137;
+
+  FD_ZERO(&read_set);
+  FD_ZERO(&write_set);
+  FD_ZERO(&error_set);
+  FD_SET(fd, &error_set);
+  FD_SET(256, &error_set);
+  errno = 0;
+  if (select(257, &read_set, &write_set, &error_set, &zero) != -1 ||
+      errno != EBADF || !FD_ISSET(fd, &error_set) || !FD_ISSET(256, &error_set))
+    return 143;
+  FD_CLR(256, &error_set);
+  errno = 0;
+  if (select(fd + 1, &read_set, &write_set, &error_set, &zero) != -1 ||
+      errno != ENOTSUP || !FD_ISSET(fd, &error_set))
+    return 144;
+
+  struct timeval invalid = {0, 1000000};
+  FD_ZERO(&read_set);
+  FD_SET(fd, &read_set);
+  errno = 0;
+  if (select(fd + 1, &read_set, 0, 0, &invalid) != -1 || errno != EINVAL ||
+      !FD_ISSET(fd, &read_set))
+    return 145;
+
+  errno = 0;
+  if (select(-1, &read_set, 0, 0, &zero) != -1 || errno != EINVAL ||
+      !FD_ISSET(fd, &read_set))
+    return 148;
+  errno = 0;
+  if (select(FD_SETSIZE + 1, &read_set, 0, 0, &zero) != -1 || errno != EINVAL ||
+      !FD_ISSET(fd, &read_set))
+    return 149;
+
+  if (close(fd) != 0 || unlink("SELECT.BIN") != 0)
+    return 146;
   return 0;
 }
 
@@ -661,6 +797,9 @@ int main(int argc, char **argv, char **envp) {
   int clock_status = check_clock_gettime();
   if (clock_status)
     return clock_status;
+  int select_status = check_select();
+  if (select_status)
+    return select_status;
   if (check_setjmp(0) || check_setjmp(-2))
     return 33;
   int standard_mode = check_binary_standard_streams();

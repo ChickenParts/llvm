@@ -71,7 +71,7 @@ lanes.each do |lane, guest_exe, provider, arguments, status, expected|
     ':END'
   ])
   abort "Guest run failed: #{lane}" unless system(
-    'ruby', runner, '--name', 'DOS32NATIVE', '--boot-image', boot,
+    'ruby', runner, '--name', 'DOS32NATIVE', '--send-keys', '--boot-image', boot,
     '--program', guest_exe, *stages, '--source', File.join(__dir__, 'probe.c'),
     '--out', guest, '--autoexec', batch.join('\n')
   )

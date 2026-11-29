@@ -75,6 +75,26 @@ invalid handles, and preservation of the open file position across `fstat`.
 The metadata API uses FAT attributes and timestamps. DOS exposes no POSIX
 owner or inode identity through these calls.
 
+The standalone SDK generates `<sys/select.h>` from libc's public API spec and
+provides the `fd_set` type and `FD_ZERO`, `FD_SET`, `FD_CLR`, and `FD_ISSET`
+operations. `select` accepts descriptors below `nfds`, up to `FD_SETSIZE`.
+Local disk files are ready for requested reads and writes, including reads at
+EOF. Redirected standard handles that refer to local disk files have the same
+behavior. Character devices use DOS IOCTL input/output status queries, which
+do not consume pending input; bytes already buffered by libc are included in
+the read result. The DOS null device is immediately readable at EOF and
+writable.
+
+Timeout waits poll against `CLOCK_MONOTONIC` and update the `timeval` with the
+remaining interval. The DOS monotonic source advances at the BIOS timer rate
+(about 55 ms), so expiration can be rounded up by one tick. A null timeout
+waits until a requested handle becomes ready. DOS network redirected handles
+and character drivers that reject the IOCTL status queries return `ENOTSUP`.
+DOS has no exception-readiness interface, so a nonempty exception set also
+returns `ENOTSUP`. Invalid descriptors return `EBADF`, invalid `nfds` or
+timeouts return `EINVAL`, and failed calls leave the supplied descriptor sets
+unchanged.
+
 ## Link a C program with Clang
 
 Install the native runtime in Clang's resource directory using the standalone

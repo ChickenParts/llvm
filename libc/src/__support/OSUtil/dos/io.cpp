@@ -150,6 +150,7 @@ int fail(int error) {
 bool validHandle(int fd) { return static_cast<unsigned>(fd) <= UINT16_MAX; }
 
 constexpr int DOS_CHARACTER_DEVICE = 0x80;
+constexpr int DOS_NULL_DEVICE = 0x04;
 
 int handleDeviceInfo(int fd) {
   RealModeRegisters info{};
@@ -157,6 +158,30 @@ int handleDeviceInfo(int fd) {
   info.ebx = fd;
   const int result = callDOS(info);
   return result < 0 ? result : static_cast<uint16_t>(info.edx);
+}
+
+int handleRemoteInfo(int fd) {
+  RealModeRegisters info{};
+  info.eax = 0x440a;
+  info.ebx = fd;
+  const int result = callDOS(info);
+  if (result < 0)
+    return result;
+  return (info.edx & 0x8000) != 0;
+}
+
+int handleReadiness(int fd, unsigned subfunction) {
+  RealModeRegisters info{};
+  info.eax = 0x4400 | subfunction;
+  info.ebx = fd;
+  const int result = callDOS(info);
+  if (result < 0)
+    return result == -EINVAL ? -ENOTSUP : result;
+
+  const unsigned status = info.eax & 0xff;
+  if (status != 0 && status != 0xff)
+    return -EIO;
+  return status == 0xff;
 }
 
 struct __attribute__((packed)) DosDTA {
@@ -339,6 +364,25 @@ int handleMode(int fd) {
   if (DOSHandleModeInitialized[index])
     return DOSHandleMode[index];
   return O_BINARY;
+}
+
+bool bufferedReadCanComplete(int fd) {
+  const unsigned index = static_cast<unsigned>(fd);
+  if (index >= DOS_MAX_TRACKED_HANDLES ||
+      !DOSHandleReadBufferInitialized[index])
+    return false;
+
+  const unsigned owner = DOSHandleReadBufferOwners[index];
+  const auto &buffer = DOSHandleReadBuffers[owner];
+  if (DOSHandleReads[index].text_eof)
+    return true;
+  if (buffer.position >= buffer.size)
+    return false;
+  if (handleMode(fd) == O_BINARY)
+    return true;
+
+  const unsigned char next = buffer.buffer[buffer.position];
+  return next != '\r' || buffer.position + 1 < buffer.size;
 }
 
 int previousHandleMode(int fd) {
@@ -1420,6 +1464,61 @@ bool dos::descriptorModeIsSet(int fd) {
   const auto index = static_cast<unsigned>(fd);
   return index < DOS_MAX_TRACKED_HANDLES &&
          DOSHandleModeInitialized[index];
+}
+
+int dos::queryHandleReadiness(int fd, bool want_read, bool want_write,
+                              bool &read_ready, bool &write_ready) {
+  read_ready = false;
+  write_ready = false;
+  if (!validHandle(fd))
+    return -EBADF;
+
+  const int info = handleDeviceInfo(fd);
+  if (info < 0)
+    return info;
+
+  // DOS reports error 1 when the network redirector is not loaded. In that
+  // case handles are local; when a redirector is present, AH=44h/AL=0Ah
+  // distinguishes remote handles, whose readiness DOS cannot report safely.
+  const int remote = handleRemoteInfo(fd);
+  if (remote < 0 && remote != -EINVAL)
+    return remote;
+  if (remote > 0)
+    return -ENOTSUP;
+
+  if (!(info & DOS_CHARACTER_DEVICE)) {
+    // DOS disk-file status calls report EOF as not-ready, but POSIX select
+    // treats EOF as readable. Local disk-file reads and writes complete
+    // synchronously, so both directions are ready even at EOF.
+    read_ready = want_read;
+    write_ready = want_write;
+    return 0;
+  }
+
+  if (info & DOS_NULL_DEVICE) {
+    // Reads from NUL return EOF without blocking; writes complete immediately.
+    read_ready = want_read;
+    write_ready = want_write;
+    return 0;
+  }
+
+  if (want_read) {
+    read_ready = bufferedReadCanComplete(fd);
+    if (!read_ready) {
+      const int status = handleReadiness(fd, 6);
+      if (status < 0)
+        return status;
+      read_ready = status != 0;
+    }
+  }
+
+  if (want_write) {
+    const int status = handleReadiness(fd, 7);
+    if (status < 0)
+      return status;
+    write_ready = status != 0;
+  }
+  return 0;
 }
 
 LLVM_LIBC_FUNCTION(int, open, (const char *path, int flags, ...)) {
