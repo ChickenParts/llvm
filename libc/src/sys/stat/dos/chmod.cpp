@@ -9,6 +9,7 @@
 #include "src/sys/stat/chmod.h"
 
 #include "hdr/errno_macros.h"
+#include "include/llvm-libc-macros/dos/sys-stat-macros.h"
 #include "src/__support/OSUtil/dos/io.h"
 #include "src/__support/common.h"
 #include "src/__support/libc_errno.h"
@@ -16,8 +17,9 @@
 namespace LIBC_NAMESPACE_DECL {
 
 LLVM_LIBC_FUNCTION(int, chmod, (const char *path, mode_t mode)) {
-  // DOS chmod is represented by the filesystem's single read-only attribute.
-  if (static_cast<unsigned long>(mode) & ~0777UL) {
+  // File type bits from stat are ignored. DOS represents permissions by a
+  // single read-only attribute and cannot represent the special mode bits.
+  if (static_cast<unsigned long>(mode) & ~(0777UL | S_IFMT)) {
     libc_errno = ENOTSUP;
     return -1;
   }
