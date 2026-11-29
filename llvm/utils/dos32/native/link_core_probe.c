@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+#include <fenv.h>
 #include <math.h>
+#include <stdint.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <time.h>
 #include <wchar.h>
@@ -10,6 +13,34 @@ __attribute__((noinline)) static int checked_frame(const char *input) {
   bytes[31] = input[1];
   return bytes[0] + bytes[31];
 }
+
+static int check_decimal(const char *text, uint64_t expected) {
+  char *end;
+  double value = strtod(text, &end);
+  uint64_t bits;
+  memcpy(&bits, &value, sizeof(bits));
+  return bits == expected && *end == '\0';
+}
+
+static int check_decimal_rounding(void) {
+  if (fesetround(FE_TONEAREST) ||
+      !check_decimal("2.5", UINT64_C(0x4004000000000000)) ||
+      !check_decimal("0.1", UINT64_C(0x3fb999999999999a)))
+    return 0;
+  if (fesetround(FE_DOWNWARD) ||
+      !check_decimal("0.1", UINT64_C(0x3fb9999999999999)) ||
+      !check_decimal("-0.1", UINT64_C(0xbfb999999999999a)))
+    return 0;
+  if (fesetround(FE_UPWARD) ||
+      !check_decimal("0.1", UINT64_C(0x3fb999999999999a)) ||
+      !check_decimal("-0.1", UINT64_C(0xbfb9999999999999)))
+    return 0;
+  return fesetround(FE_TOWARDZERO) == 0 &&
+         check_decimal("0.1", UINT64_C(0x3fb9999999999999)) &&
+         check_decimal("-0.1", UINT64_C(0xbfb9999999999999)) &&
+         fesetround(FE_TONEAREST) == 0;
+}
+
 int main(void) {
   wchar_t text[] = L"DOS32";
   if (wcslen(text) != 5 || wcslen(L"") != 0)
@@ -29,6 +60,8 @@ int main(void) {
   if (timezone != 0 || daylight != 0 || !tzname[0] || !tzname[1] ||
       strcmp(tzname[0], "UTC") != 0 || strcmp(tzname[1], "UTC") != 0)
     return 5;
+  if (!check_decimal_rounding())
+    return 6;
   puts("DOS32 LINK CORE PASS");
   return 37;
 }
