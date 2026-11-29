@@ -2,7 +2,7 @@
 
 DOS EXEC creates a synchronous child and returns after it exits. It cannot
 atomically replace the calling process. `execl`, `execle`, `execv`, and `execve`
-therefore fail with `ENOTSUP` without starting a child. `waitpid` reports
+therefore fail with `ENOTSUP` without starting a child. `wait` and `waitpid` report
 `ECHILD`: this runtime has no asynchronous child to reap. `getppid` returns the
 parent PSP segment captured at startup, matching the PSP-based `getpid`.
 

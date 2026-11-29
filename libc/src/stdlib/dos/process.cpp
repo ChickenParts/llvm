@@ -9,6 +9,7 @@
 #include "src/__support/macros/config.h"
 #include "src/stdlib/system.h"
 #include "src/sys/stat/stat.h"
+#include "src/sys/wait/wait.h"
 #include "src/sys/wait/waitpid.h"
 #include "src/unistd/environ.h"
 #include "src/unistd/execl.h"
@@ -28,6 +29,13 @@ int unsupportedExec(const char *path) {
   return -1;
 }
 
+using EnvironmentByte =
+    const volatile unsigned char __attribute__((address_space(256)));
+EnvironmentByte &originalEnvironmentByte(unsigned offset) {
+  // On x86 address space 256 uses the GS segment set up by the DOS loader.
+  return *reinterpret_cast<EnvironmentByte *>(offset);
+}
+
 // GS addresses the original bounded DOS environment block. The EXEC helper
 // inherits that block, so reject changed environments instead of passing stale
 // variables to the command interpreter.
@@ -39,13 +47,7 @@ bool originalEnvironment() {
     for (const char *p = *entry;; ++p) {
       if (index >= __llvm_libc_dos_environment_size)
         return false;
-      unsigned char original;
-      asm volatile("movb %%gs:(%1), %0"
-                   : "=q"(original)
-                   : "r"(index)
-                   : "memory");
-      ++index;
-      if (original != static_cast<unsigned char>(*p))
+      if (originalEnvironmentByte(index++) != static_cast<unsigned char>(*p))
         return false;
       if (!*p)
         break;
@@ -53,9 +55,7 @@ bool originalEnvironment() {
   }
   if (index >= __llvm_libc_dos_environment_size)
     return false;
-  unsigned char terminal;
-  asm volatile("movb %%gs:(%1), %0" : "=q"(terminal) : "r"(index) : "memory");
-  return terminal == 0;
+  return originalEnvironmentByte(index) == 0;
 }
 
 const char *commandInterpreter() {
@@ -92,6 +92,9 @@ LLVM_LIBC_FUNCTION(int, execve,
 LLVM_LIBC_FUNCTION(pid_t, waitpid, (pid_t, int *, int options)) {
   libc_errno = options & ~(WNOHANG | WUNTRACED | WCONTINUED) ? EINVAL : ECHILD;
   return -1;
+}
+LLVM_LIBC_FUNCTION(pid_t, wait, (int *status)) {
+  return LIBC_NAMESPACE::waitpid(-1, status, 0);
 }
 LLVM_LIBC_FUNCTION(int, system, (const char *command)) {
   const char *shell = commandInterpreter();

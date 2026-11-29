@@ -124,7 +124,7 @@ if(DOS32_ENABLE_COOPERATIVE_THREADS)
   add_dos32_header(pthread)
 endif()
 add_dos32_header(sys/types)
-add_dos32_header(sys/wait waitpid)
+add_dos32_header(sys/wait wait waitpid)
 add_dos32_header(wchar wcslen)
 add_dos32_header(time clock clock_getres clock_gettime gmtime gmtime_r localtime localtime_r
                        strftime time timespec_get tzset)

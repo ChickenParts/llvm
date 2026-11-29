@@ -48,6 +48,9 @@ int main(void) {
   if (waitpid(-1, &untouched, 0x1000) != -1 || errno != EINVAL ||
       untouched != 123)
     return 13;
+  errno = 0;
+  if (wait(&untouched) != -1 || errno != ECHILD || untouched != 123)
+    return 16;
   char **saved = environ;
   char *altered[] = {"COMSPEC=A:\\COMMAND.COM", "PROC_TEST=changed", NULL};
   environ = altered;
