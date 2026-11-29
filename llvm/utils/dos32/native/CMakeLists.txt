@@ -166,6 +166,7 @@ add_library(dos32_runtime STATIC
   "${libc}/src/stdio/asprintf.cpp"
   "${libc}/src/stdio/dos/printf_modular.cpp"
   "${libc}/src/stdio/dos/fdopen.cpp"
+  "${libc}/src/stdio/dos/popen.cpp"
   "${libc}/src/stdio/generic/freopen.cpp"
   "${libc}/src/stdio/sscanf.cpp"
   "${libc}/src/stdio/setbuf.cpp"

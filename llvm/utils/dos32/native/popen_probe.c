@@ -6,8 +6,6 @@
 #include <stdlib.h>
 #include <string.h>
 
-extern int __llvm_libc_dos_exec_wait(const char *, const char *);
-
 static int fail(int code) {
   printf("DOS32 POPEN FAIL %d errno %d\n", code, errno);
   return code;
@@ -40,11 +38,24 @@ static int count_spools(void) {
   return count;
 }
 
-static int wait_status_from_dos(int raw_status, int *wait_status) {
-  if (raw_status < 0 || ((raw_status >> 8) & 0xff) != 0)
+static int check_read_mode(const char *mode, const char *expected) {
+  const int before = count_spools();
+  if (before < 0)
     return -1;
-  *wait_status = (raw_status & 0xff) << 8;
-  return 0;
+
+  FILE *reader = popen("ECHO DOS32 POPEN MODE PASS", mode);
+  if (reader == NULL)
+    return -1;
+
+  char output[64];
+  const size_t expected_size = strlen(expected);
+  const size_t size = fread(output, 1, sizeof(output), reader);
+  const int extra = fgetc(reader);
+  const int status = pclose(reader);
+  return size == expected_size && memcmp(output, expected, expected_size) == 0 &&
+                 extra == EOF && status == 0 && count_spools() == before
+             ? 0
+             : -1;
 }
 
 static int child_mode(const char *mode) {
@@ -74,6 +85,7 @@ static int check_exec_failure_cleanup(void) {
   FILE *reader = popen("ECHO SHOULD-NOT-RUN", "r");
   if (reader != NULL || errno != ENOENT || count_spools() != before)
     return fail(11);
+  puts("DOS32 POPEN ERROR STDOUT RESTORED");
 
   errno = 0;
   FILE *writer = popen("ECHO SHOULD-NOT-RUN", "w");
@@ -108,13 +120,8 @@ static int check_popen(void) {
       count_spools() != before)
     return fail(23);
 
-  const char *shell = getenv("COMSPEC");
-  if (shell == NULL || shell[0] == '\0')
-    return fail(24);
-  const int raw_child_status =
-      __llvm_libc_dos_exec_wait(shell, " /C POPNTEST.EXE --exit37");
-  int expected_status;
-  if (wait_status_from_dos(raw_child_status, &expected_status) != 0)
+  const int expected_status = system("POPNTEST.EXE --exit37");
+  if (expected_status < 0)
     return fail(25);
 
   fputs("DOS32 POPEN PARENT BEFORE", stdout);
@@ -129,18 +136,34 @@ static int check_popen(void) {
   if (!found || read_status != 0 || count_spools() != before)
     return fail(27);
 
+  if (check_read_mode("rb", "DOS32 POPEN MODE PASS\r\n") != 0)
+    return fail(28);
+  if (check_read_mode("rt", "DOS32 POPEN MODE PASS\n") != 0)
+    return fail(30);
+
+  reader = popen("ECHO DOS32 POPEN EARLY CLOSE", "r");
+  if (reader == NULL || pclose(reader) != 0 || count_spools() != before)
+    return fail(32);
+
   FILE *status_reader = popen("POPNTEST.EXE --exit37", "r");
   if (status_reader == NULL)
-    return fail(28);
+    return fail(33);
   if (pclose(status_reader) != expected_status || count_spools() != before)
-    return fail(29);
+    return fail(34);
 
   FILE *writer = popen("POPNTEST.EXE --stdin-check", "w");
   if (writer == NULL || fputs("DOS32 POPEN INPUT\n", writer) < 0)
-    return fail(30);
+    return fail(35);
   const int write_status = pclose(writer);
   if (write_status != expected_status || count_spools() != before)
-    return fail(31);
+    return fail(36);
+
+  writer = popen("POPNTEST.EXE --stdin-check", "wt");
+  if (writer == NULL || fputs("DOS32 POPEN INPUT\n", writer) < 0)
+    return fail(38);
+  const int text_write_status = pclose(writer);
+  if (text_write_status != expected_status || count_spools() != before)
+    return fail(39);
 
   printf("DOS32 POPEN STATUS %04X\n", (unsigned)expected_status);
   puts(" DOS32 POPEN PARENT AFTER");

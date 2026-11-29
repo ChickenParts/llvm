@@ -123,6 +123,24 @@ Native DOS32 pipes serve as process-local byte streams for worker wakeups. DOS
 EXEC leaves both endpoints in the parent process. Setting `FD_CLOEXEC` on an
 ordinary DOS handle returns `ENOTSUP`.
 
+`popen()` and `pclose()` use a uniquely created temporary spool file because
+DOS EXEC has no inherited anonymous pipe. Read mode runs the command
+synchronously inside `popen()` and returns the captured stdout stream. Write
+mode buffers the caller's input and runs the command synchronously inside
+`pclose()`. The default `r` and `w` modes preserve bytes; `rb`/`wb` are
+equivalent, while `rt`/`wt` enable DOS text translation. These calls cannot
+provide streaming or simultaneous bidirectional I/O; they use the current
+`COMSPEC` and report the wait-style status returned by that command
+interpreter. The runtime flushes stdio, serializes popen redirections, and
+saves and restores the redirected standard descriptor before returning;
+restoration failures return `-1`. Redirection is process-global, so callers
+must serialize unrelated access to the redirected standard handle. Temporary
+files are created under `TMP`, then `TEMP`, then the current directory, and
+cleanup failures return `-1`. Since DOS `dup2()` requires an open target,
+redirection to a closed standard descriptor fails with `EBADF` before changing
+the descriptor table. Bidirectional modes such as `r+` are rejected with
+`EINVAL`.
+
 ```sh
 LLVM_TOOLS_DIR="$NATIVE_LLVM/bin"
 resource_dir="$("$LLVM_TOOLS_DIR/clang" --print-resource-dir)"
