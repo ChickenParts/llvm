@@ -49,6 +49,7 @@ int setHandleReadOnly(int fd, bool read_only);
 // needs only the DOS search handle or the legacy DTA.
 constexpr size_t DOS_LFN_FIND_STATE_SIZE = 64;
 constexpr size_t DOS_LFN_FIND_NAME_SIZE = 260;
+constexpr unsigned DOS_DIRECTORY_ATTRIBUTE = 0x10;
 
 // Transfer at most DOS32_TRANSFER_SIZE bytes and return negative errno on
 // error.
@@ -87,6 +88,11 @@ extern "C" int __llvm_libc_dos_find_next_ex(
     void *state, size_t state_size, char *name, size_t name_size,
     unsigned *attributes, uint32_t *size, uint16_t *date, uint16_t *time);
 extern "C" int __llvm_libc_dos_find_close_ex(void *state, size_t state_size);
+extern "C" int __llvm_libc_dos_true_name(const char *path, char *result,
+                                          size_t result_size);
+extern "C" int __llvm_libc_dos_mkdir(const char *path);
+extern "C" int __llvm_libc_dos_chdir(const char *path);
+extern "C" int __llvm_libc_dos_rmdir(const char *path);
 
 } // namespace LIBC_NAMESPACE_DECL
 

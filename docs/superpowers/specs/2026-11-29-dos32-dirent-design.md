@@ -11,9 +11,12 @@ compile its `dir.c` for `i386-pc-msdos`, along with the `chdir`, `mkdir`, and
 The native DOS SDK will define a private per-`DIR` object containing a
 canonical absolute directory path, caller-owned DOS search state, the current
 `struct dirent` storage, and a logical entry position. `opendir` validates the
-path and records its canonical form. `readdir` calls the existing DOS LFN
-find-first/find-next helpers, which already fall back to the legacy DTA path
-when LFN search is unavailable. `closedir` releases that helper's state.
+path through the existing `stat` path and records its canonical form (`getcwd`
+resolves `.`). It starts the DOS LFN/DTA search and caches the first result so
+search errors surface at open; later `readdir` calls continue through the
+existing find-next helper. Both helpers fall back to the legacy DTA path when
+LFN search is unavailable. `closedir` releases the helper state even when
+iteration stops early.
 `rewinddir`, `telldir`, and `seekdir` use a logical entry count; seeking replays
 the search from its pinned path.
 
@@ -32,8 +35,9 @@ cannot remove regular files.
 
 CRuby probes `dirfd` and `fdopendir` conditionally. DOS search streams do not
 have directory file descriptors, so this feature implements the iteration and
-cursor functions directly used by `dir.c`; the qualification build will show
-whether CRuby selects any additional conditional APIs.
+cursor functions directly used by `dir.c`. The staged qualification detected
+`HAVE_DIRENT_H`, `HAVE_SEEKDIR`, and `HAVE_TELLDIR`, and compiled `dir.o`; it
+did not select `dirfd`, `fdopendir`, `openat`, or `fstatat`.
 
 ## Acceptance
 

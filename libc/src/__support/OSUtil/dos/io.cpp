@@ -1461,6 +1461,51 @@ extern "C" int __llvm_libc_dos_get_psp() {
                     : static_cast<int>(registers.ebx & 0xffff);
 }
 
+int getDOSPathAttributes(const char *path, unsigned &attributes,
+                         bool *lfn_out = nullptr) {
+  if (copyPath(path) < 0)
+    return -1;
+
+  RealModeRegisters registers{};
+  registers.eax = 0x7143;
+  registers.ebx = 0;
+  registers.ds = __llvm_libc_dos_transfer_segment;
+  registers.edx = 0;
+  int result = callDOSLFN(registers);
+  const bool lfn = result != DOS_LFN_UNSUPPORTED;
+  if (!lfn) {
+    registers = {};
+    registers.eax = 0x4300;
+    registers.ds = __llvm_libc_dos_transfer_segment;
+    result = callDOS(registers);
+  }
+  if (result < 0)
+    return fail(-result);
+
+  attributes = registers.ecx;
+  if (lfn_out)
+    *lfn_out = lfn;
+  return 0;
+}
+
+int removeDOSDirectory(const char *path) {
+  if (copyPath(path) < 0)
+    return -1;
+
+  RealModeRegisters registers{};
+  registers.eax = 0x713a;
+  registers.ds = __llvm_libc_dos_transfer_segment;
+  registers.edx = 0;
+  int result = callDOSLFN(registers);
+  if (result == DOS_LFN_UNSUPPORTED) {
+    registers = {};
+    registers.eax = 0x3a00;
+    registers.ds = __llvm_libc_dos_transfer_segment;
+    result = callDOS(registers);
+  }
+  return result < 0 ? fail(-result) : 0;
+}
+
 extern "C" int __llvm_libc_dos_true_name(const char *path, char *result,
                                           size_t result_size) {
   return trueName(path, result, result_size);
@@ -1511,7 +1556,36 @@ extern "C" int __llvm_libc_dos_chdir(const char *path) {
     registers.ds = __llvm_libc_dos_transfer_segment;
     result = callDOS(registers);
   }
-  return result < 0 ? fail(-result) : 0;
+  if (result < 0)
+    return fail(-result);
+
+  unsigned char drive_letter = static_cast<unsigned char>(path[0]);
+  if (path[0] && path[1] == ':') {
+    if (drive_letter >= 'a' && drive_letter <= 'z')
+      drive_letter = static_cast<unsigned char>(drive_letter - 'a' + 'A');
+    if (drive_letter >= 'A' && drive_letter <= 'Z') {
+      const unsigned requested_drive = drive_letter - 'A';
+      RealModeRegisters select_drive{};
+      select_drive.eax = 0x0e00;
+      select_drive.edx = requested_drive;
+      const int select_result = callDOS(select_drive);
+      if (select_result < 0)
+        return fail(-select_result);
+
+      RealModeRegisters current_drive{};
+      current_drive.eax = 0x1900;
+      const int current_result = callDOS(current_drive);
+      if (current_result < 0)
+        return fail(-current_result);
+      if ((current_drive.eax & 0xff) != requested_drive)
+        return fail(ENODEV);
+    }
+  }
+  return 0;
+}
+
+extern "C" int __llvm_libc_dos_rmdir(const char *path) {
+  return removeDOSDirectory(path);
 }
 
 extern "C" int __llvm_libc_dos_rename(const char *from, const char *to) {
@@ -2244,40 +2318,30 @@ LLVM_LIBC_FUNCTION(int, remove, (const char *path)) {
   const bool have_canonical =
       fchmodCanonicalPath(path, canonical, sizeof(canonical)) == 0;
   libc_errno = saved_errno;
-  if (copyPath(path) < 0)
+
+  unsigned path_attributes = 0;
+  bool lfn = false;
+  if (getDOSPathAttributes(path, path_attributes, &lfn) < 0)
     return -1;
 
-  RealModeRegisters attributes{};
-  attributes.eax = 0x7143;
-  attributes.ebx = 0;
-  attributes.ds = __llvm_libc_dos_transfer_segment;
-  attributes.edx = 0;
-  int result = callDOSLFN(attributes);
-  bool lfn = result != DOS_LFN_UNSUPPORTED;
-  if (!lfn) {
-    attributes = {};
-    attributes.eax = 0x4300;
-    attributes.ds = __llvm_libc_dos_transfer_segment;
-    result = callDOS(attributes);
-  }
-  if (result < 0)
-    return fail(-result);
-
-  const bool directory = attributes.ecx & 0x10;
-  RealModeRegisters remove{};
-  remove.eax = lfn ? (directory ? 0x713a : 0x7141)
-                   : (directory ? 0x3a00 : 0x4100);
-  remove.ds = __llvm_libc_dos_transfer_segment;
-  remove.edx = 0;
-  int status = lfn ? callDOSLFN(remove) : callDOS(remove);
-  if (status == DOS_LFN_UNSUPPORTED) {
-    remove = {};
-    remove.eax = directory ? 0x3a00 : 0x4100;
+  if (path_attributes & dos::DOS_DIRECTORY_ATTRIBUTE) {
+    if (removeDOSDirectory(path) < 0)
+      return -1;
+  } else {
+    RealModeRegisters remove{};
+    remove.eax = lfn ? 0x7141 : 0x4100;
     remove.ds = __llvm_libc_dos_transfer_segment;
-    status = callDOS(remove);
+    remove.edx = 0;
+    int status = lfn ? callDOSLFN(remove) : callDOS(remove);
+    if (status == DOS_LFN_UNSUPPORTED) {
+      remove = {};
+      remove.eax = 0x4100;
+      remove.ds = __llvm_libc_dos_transfer_segment;
+      status = callDOS(remove);
+    }
+    if (status < 0)
+      return fail(-status);
   }
-  if (status < 0)
-    return fail(-status);
   if (have_canonical)
     invalidateHandlePath(canonical);
   else

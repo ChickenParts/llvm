@@ -94,6 +94,7 @@ set(dos32_stdio_functions fclose feof ferror fflush fgetc fgets fopen fprintf
                           vfprintf vprintf)
 add_dos32_header(assert __assert_fail)
 add_dos32_header(ctype ${dos32_ctype_functions})
+add_dos32_header(dirent closedir opendir readdir rewinddir seekdir telldir)
 add_dos32_header(endian)
 add_dos32_header(errno)
 add_dos32_header(fcntl open fcntl)
@@ -112,7 +113,7 @@ add_dos32_header(stdlib _Exit abort abs aligned_alloc atexit atof atoi calloc
                         strtod strtof strtol strtold strtoll strtoul strtoull)
 add_dos32_header(string ${dos32_string_functions})
 add_dos32_header(strings bcmp)
-add_dos32_header(sys/stat stat fstat lstat fchmod)
+add_dos32_header(sys/stat mkdir stat fstat lstat fchmod)
 add_dos32_header(sys/mman mmap mprotect munmap)
 add_dos32_header(poll poll)
 add_dos32_header(sys/select select)
@@ -122,8 +123,8 @@ endif()
 add_dos32_header(sys/types)
 add_dos32_header(time clock_gettime gmtime gmtime_r localtime localtime_r
                        strftime time timespec_get)
-add_dos32_header(unistd access close dup dup2 getcwd getopt getpid isatty lseek
-                       pipe read sysconf unlink write)
+add_dos32_header(unistd access chdir close dup dup2 getcwd getopt getpid isatty
+                       lseek pipe read rmdir sysconf unlink write)
 add_custom_target(dos32_headers ALL DEPENDS ${public_headers})
 include(DOS32Runtimes.cmake)
 
@@ -207,7 +208,9 @@ add_library(dos32_runtime STATIC
   "${libc}/src/__support/time/dos/clock_gettime.cpp"
   "${libc}/src/time/dos/clock_gettime.cpp"
   "${libc}/src/time/dos/timespec_get.cpp"
+  "${libc}/src/dirent/dos/dirent.cpp"
   "${libc}/src/sys/stat/dos/fchmod.cpp"
+  "${libc}/src/sys/stat/dos/mkdir.cpp"
   "${libc}/src/sys/mman/dos/mman.cpp"
   "${libc}/startup/dos/mman.S"
   "${libc}/startup/dos/page_size.S"
@@ -216,7 +219,9 @@ add_library(dos32_runtime STATIC
   "${libc}/src/fcntl/dos/fcntl.cpp"
   "${libc}/src/__support/OSUtil/dos/pipe_runtime.cpp"
   "${libc}/src/unistd/dos/access.cpp"
+  "${libc}/src/unistd/dos/chdir.cpp"
   "${libc}/src/unistd/dos/getpid.cpp"
+  "${libc}/src/unistd/dos/rmdir.cpp"
   "${libc}/src/unistd/dos/sysconf.cpp"
   "${libc}/src/unistd/environ.cpp"
   "${libc}/src/unistd/getopt.cpp"
@@ -299,6 +304,7 @@ add_dos32_image(dos32_native NATIVE.EXE probe.c malloc_header_probe.c
 add_dos32_image(dos32_child CHILD.EXE child.c)
 add_dos32_image(dos32_mmap MMAP.EXE mmap_probe.c)
 add_dos32_image(dos32_cruby_sdk CRUBYSDK.EXE cruby_sdk_probe.c)
+add_dos32_image(dos32_dirent DIRENT.EXE dirent_probe.c)
 add_dependencies(dos32_native dos32_child)
 
 if(DOS32_ENABLE_COOPERATIVE_THREADS)

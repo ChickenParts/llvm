@@ -50,7 +50,9 @@
      !defined(__DJGPP__))
 #define EWOULDBLOCK EAGAIN
 #define EDEADLK 35
+#define ENAMETOOLONG 36
 #define ENOSYS 38
+#define EOVERFLOW 75
 #define EOPNOTSUPP 95
 #define ENOTSUP EOPNOTSUPP
 #define ETIMEDOUT 110
