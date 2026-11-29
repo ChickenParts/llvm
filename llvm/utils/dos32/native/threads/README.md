@@ -99,10 +99,11 @@ exits with status 37 and writes `DOS32 PTHREAD PASS`.
 
 Stock CRuby 4.0.10 builds and runs on 486 MS-DOS 6.22 with CWSDPMI r5 and
 DOSLFN. The qualified profile includes pthread-backed threads, queues, fibers,
-GC, regular and positioned file I/O, `Date`, `StringIO`, `JSON`, and synchronous
-`IO.popen` output capture. Use the staged, opt-in threaded SDK and its matching
-Clang resource headers. It provides `pthread_getattr_np`, `pthread_attr_getstack`
-and `pthread_attr_getguardsize` to report the real stack bounds to Ruby.
+GC, regular and positioned file I/O, `Date`, `StringIO`, `JSON`, RubyGems
+loading, and synchronous `IO.popen` output capture. Use the staged threaded SDK
+and its matching Clang resource headers. The SDK provides `pthread_getattr_np`,
+`pthread_attr_getstack`, and `pthread_attr_getguardsize` so Ruby can find the
+actual stack bounds.
 [Threaded SDK build](../../../../docs/DOS32Parity.md#native-dos32-cooperative-threads-checkpoint)
 
 From a separate Ruby build directory, configure the original sources with the
@@ -117,7 +118,7 @@ env CC="$LLVM_TOOLS_DIR/clang $target" CXX="$LLVM_TOOLS_DIR/clang++ $target" \
   AR="$LLVM_TOOLS_DIR/llvm-ar" NM="$LLVM_TOOLS_DIR/llvm-nm" \
   LD="$LLVM_TOOLS_DIR/ld.lld" RANLIB="$LLVM_TOOLS_DIR/llvm-ar s" \
   CPPFLAGS=-DGC_CAN_COMPILE_COMPACTION=0 \
-  LDFLAGS='-Wl,--defsym,__dos32_heap_size=0x1800000 -Wl,--defsym,__dos32_stack_size=0x80000' \
+  LDFLAGS='-Wl,--defsym,__dos32_heap_size=0x1800000 -Wl,--defsym,__dos32_stack_size=0x80000 -Wl,--defsym,__dos32_mmap_size=0x2000000' \
   PKG_CONFIG_LIBDIR=/nonexistent ac_cv_c_bigendian=no \
   "$RUBY_SOURCE/configure" --host=i386-pc-msdos --build=x86_64-pc-linux-gnu \
   --prefix=/ruby --with-baseruby="$HOST_RUBY" --with-thread=pthread \
@@ -137,13 +138,15 @@ default install
 ```
 
 After `ninja install`, copy `stage/ruby` to `/ruby` on the guest drive. Run
-`\RUBY\BIN\RUBY.EXE --disable-gems SCRIPT.RB` with DOSLFN and CWSDPMI loaded.
+`\RUBY\BIN\RUBY.EXE SCRIPT.RB` with DOSLFN and CWSDPMI loaded.
 The extension list includes the parent `json` directory so the stock extension
 configuration visits and statically links its parser and generator.
 Use current-drive paths such as `/ruby/lib/ruby/4.0.0` when passing library
-paths to Ruby. CRuby's DOS drive-letter normalization and RubyGems are outside
-this profile. Stock Ruby's optional GC compaction is disabled because its
-protection-fault recovery needs facilities beyond the DOS32 mmap implementation.
+paths to Ruby. CRuby's drive-letter normalization still needs a DOS port.
+The 32 MB mmap reserve provides space for the heap pages RubyGems allocates
+when explicitly loaded with `require 'rubygems'`. The profile disables optional
+GC compaction because its protection-fault recovery needs facilities beyond
+the DOS32 mmap implementation.
 `IO.popen` reports the `COMSPEC` interpreter's status, which DOS 6.22 may return
 as zero even when the external command exits nonzero.
 
