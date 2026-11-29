@@ -87,6 +87,8 @@ lanes = {
                            status: 130, output: [130, 37].pack('v*')},
   'software' => {mode: 'software', chord: [], console: false,
                  status: 143, output: [143, 37].pack('v*')},
+  'signal-mask' => {mode: 'signal-mask', chord: [], console: false,
+                     status: 37, output: [37, 37].pack('v*')},
   'abort-caught' => {mode: 'abort-caught', chord: [], console: false,
                      status: 134, output: 'A'.b + [134, 37].pack('v*')},
   'abort-ignored' => {mode: 'abort-ignored', chord: [], console: false,
