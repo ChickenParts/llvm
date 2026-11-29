@@ -1,6 +1,6 @@
 ; RUN: split-file %s %t
 ; RUN: not --crash llc -mtriple=m68k-linux-gnu -mcpu=M68020 -mattr=+hard-float-abi,+isa-68881 < %t/result_volatile.ll 2>&1 | FileCheck %s --check-prefix=OLD
-; RUN: not llc -mtriple=m68k-linux-gnu -mcpu=M68040 -mattr=+hard-float-abi < %t/volatile_unaligned_fallback.ll 2>&1 | FileCheck %s --check-prefix=ERR
+; RUN: not --crash llc -mtriple=m68k-linux-gnu -mcpu=M68020 -mattr=+hard-float-abi,+isa-68881 < %t/volatile_unaligned_fallback.ll 2>&1 | FileCheck %s --check-prefix=OLD
 ; RUN: not llc -mtriple=m68k-linux-gnu -mcpu=M68040 -mattr=+hard-float-abi < %t/shared_unsupported_user.ll 2>&1 | FileCheck %s --check-prefix=ERR
 ; RUN: not llc -mtriple=m68k-linux-gnu -mcpu=M68040 -mattr=+hard-float-abi < %t/prune_shared_component.ll 2>&1 | FileCheck %s --check-prefix=ERR
 ; RUN: not llc -mtriple=m68k-linux-gnu -mcpu=M68040 -mattr=+hard-float-abi < %t/fma.ll 2>&1 | FileCheck %s --check-prefix=ERR

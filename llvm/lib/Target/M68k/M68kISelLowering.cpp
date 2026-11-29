@@ -47,24 +47,30 @@ STATISTIC(NumTailCalls, "Number of tail calls");
 
 // Linux hard-float targets are M68040 or later; these CPUs support odd data
 // addresses. Misaligned operations can still require multiple bus transfers.
-static bool allowsRawUnalignedF64(const SelectionDAG &DAG) {
+static bool allowsRawUnalignedFP(const SelectionDAG &DAG) {
   const auto &ST = DAG.getSubtarget<M68kSubtarget>();
   return ST.usesHardFloatABI() && ST.atLeastM68040();
 }
 
 // Fold the raw integer view of a binary32 load into one load while preserving
-// its original memory operand. Volatile accesses are eligible only at M68k's
-// minimum legal word alignment; the original MMO keeps their type-independent
-// access size, volatility, alignment, pointer information, and alias metadata.
+// its original memory operand. Odd-address volatile accesses use a target
+// node only on Linux hard-float M68040 or later. The MMO preserves access
+// size, volatility, alignment, pointer information, and alias metadata.
 static SDValue getRawF32Load(SDValue Input, const SDLoc &DL,
                              SelectionDAG &DAG) {
   auto *Load = dyn_cast<LoadSDNode>(Input);
   if (!Load || !ISD::isNormalLoad(Input.getNode()) ||
       Input.getValueType() != MVT::f32 || Load->isAtomic() ||
-      (Load->isVolatile() && Load->getAlign() < Align(2)) ||
+      (Load->isVolatile() && Load->getAlign() < Align(2) &&
+       !allowsRawUnalignedFP(DAG)) ||
       !Load->hasNUsesOfValue(1, 0))
     return SDValue();
 
+  if (Load->isVolatile() && Load->getAlign() < Align(2))
+    return DAG.getMemIntrinsicNode(M68kISD::RAW_F32_LOAD, DL,
+                                   DAG.getVTList(MVT::i32, MVT::Other),
+                                   {Load->getChain(), Load->getBasePtr()},
+                                   MVT::f32, Load->getMemOperand());
   return DAG.getLoad(MVT::i32, DL, Load->getChain(), Load->getBasePtr(),
                      Load->getMemOperand());
 }
@@ -109,7 +115,7 @@ static SDValue getRawF64Load(SDValue Input, const SDLoc &DL,
   if (!Load || !ISD::isNormalLoad(Input.getNode()) ||
       Input.getValueType() != MVT::f64 || Load->isAtomic() ||
       !Load->isVolatile() ||
-      (Load->getAlign() < Align(2) && !allowsRawUnalignedF64(DAG)))
+      (Load->getAlign() < Align(2) && !allowsRawUnalignedFP(DAG)))
     return SDValue();
 
   return DAG.getMemIntrinsicNode(
@@ -126,7 +132,7 @@ static SDValue lowerRawF64Store(SDValue Op, SelectionDAG &DAG) {
   auto *Store = dyn_cast<StoreSDNode>(Op.getNode());
   if (!Store || !ISD::isNormalStore(Op.getNode()) || Store->isAtomic() ||
       !Store->isVolatile() || Store->getMemoryVT() != MVT::f64 ||
-      (Store->getAlign() < Align(2) && !allowsRawUnalignedF64(DAG)))
+      (Store->getAlign() < Align(2) && !allowsRawUnalignedFP(DAG)))
     return SDValue();
 
   SDValue Bits = Store->getValue();
@@ -229,7 +235,7 @@ M68kTargetLowering::M68kTargetLowering(const M68kTargetMachine &TM,
       setOperationAction(ISD::BITCAST, MVT::i32, Custom);
     if (Subtarget.usesHardFloatABI() && Subtarget.atLeastM68040()) {
       setOperationAction(ISD::STORE, MVT::f64, Custom);
-      setTargetDAGCombine({ISD::LOAD, ISD::BITCAST});
+      setTargetDAGCombine({ISD::LOAD, ISD::STORE, ISD::BITCAST});
     }
     setOperationAction(ISD::FP_EXTEND, MVT::f64, LibCall);
     setOperationAction(ISD::FP_ROUND, MVT::f32, Legal);
@@ -4221,9 +4227,40 @@ SDValue M68kTargetLowering::PerformDAGCombine(SDNode *N,
   if (DCI.isBeforeLegalize()) {
     SDLoc DL(N);
     switch (N->getOpcode()) {
+    case ISD::STORE: {
+      auto *Store = cast<StoreSDNode>(N);
+      SDValue Value = Store->getValue();
+      if (!allowsRawUnalignedFP(DAG) || !ISD::isNormalStore(N) ||
+          Store->isAtomic() || !Store->isVolatile() ||
+          Store->getMemoryVT() != MVT::f32 || Store->getAlign() >= Align(2) ||
+          Value.getOpcode() != ISD::BITCAST ||
+          Value.getOperand(0).getValueType() != MVT::i32)
+        return SDValue();
+      return DAG.getMemIntrinsicNode(
+          M68kISD::RAW_F32_STORE, DL, DAG.getVTList(MVT::Other),
+          {Store->getChain(), Value.getOperand(0), Store->getBasePtr()},
+          MVT::f32, Store->getMemOperand());
+    }
     case ISD::LOAD: {
       auto *Load = dyn_cast<LoadSDNode>(N);
-      if (!Load || !hasOnlyRawF64Consumers(N, allowsRawUnalignedF64(DAG)))
+      if (Load && Load->getValueType(0) == MVT::f32 && Load->isVolatile() &&
+          Load->getAlign() < Align(2) && allowsRawUnalignedFP(DAG) &&
+          Load->hasNUsesOfValue(1, 0)) {
+        SDNode *Use = nullptr;
+        for (SDUse &U : Load->uses())
+          if (U.getResNo() == 0)
+            Use = U.getUser();
+        if (Use && Use->getOpcode() == ISD::BITCAST &&
+            Use->getValueType(0) == MVT::i32) {
+          SDValue Raw = getRawF32Load(SDValue(Load, 0), DL, DAG);
+          if (Raw) {
+            SDValue FP = DAG.getBitcast(MVT::f32, Raw);
+            return DCI.CombineTo(N, FP, Raw.getValue(1));
+          }
+        }
+      }
+
+      if (!Load || !hasOnlyRawF64Consumers(N, allowsRawUnalignedFP(DAG)))
         return SDValue();
       SDValue Raw = getRawF64Load(SDValue(N, 0), DL, DAG);
       if (!Raw)
@@ -4248,7 +4285,7 @@ SDValue M68kTargetLowering::PerformDAGCombine(SDNode *N,
           return DCI.CombineTo(N, Input.getOperand(0));
 
         if (auto *Load = dyn_cast<LoadSDNode>(Input)) {
-          if (!hasOnlyRawF64Consumers(Load, allowsRawUnalignedF64(DAG)))
+          if (!hasOnlyRawF64Consumers(Load, allowsRawUnalignedFP(DAG)))
             return SDValue();
           SDValue Raw = getRawF64Load(Input, DL, DAG);
           if (!Raw)
@@ -4262,7 +4299,7 @@ SDValue M68kTargetLowering::PerformDAGCombine(SDNode *N,
       }
 
       if (N->getValueType(0) == MVT::f64 && Input.getValueType() == MVT::i64 &&
-          hasOnlyRawF64Consumers(N, allowsRawUnalignedF64(DAG))) {
+          hasOnlyRawF64Consumers(N, allowsRawUnalignedFP(DAG))) {
         SDValue Low, High;
         std::tie(Low, High) = DAG.SplitScalar(Input, DL, MVT::i32, MVT::i32);
         SDValue Raw = DAG.getNode(M68kISD::RAW_F64_BITS, DL, MVT::f64,
