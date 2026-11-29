@@ -338,6 +338,10 @@ public:
   bool ExpandMOVEM(MachineInstrBuilder &MIB, const MCInstrDesc &Desc,
                    bool IsRM) const;
 
+  /// Expand one raw binary64 MOVEM pair while preserving its original MMO.
+  bool ExpandMOVEM64(MachineInstrBuilder &MIB, const MCInstrDesc &Desc,
+                     bool IsRM) const;
+
   void buildClearRegister(Register Reg, MachineBasicBlock &MBB,
                           MachineBasicBlock::iterator Iter, DebugLoc &DL,
                           bool AllowSideEffects = true) const override;

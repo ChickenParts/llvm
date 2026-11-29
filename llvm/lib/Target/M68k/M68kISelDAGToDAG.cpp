@@ -830,6 +830,47 @@ void M68kDAGToDAGISel::Select(SDNode *Node) {
   case M68kISD::GLOBAL_BASE_REG:
     ReplaceNode(Node, getGlobalBaseReg());
     return;
+
+  case M68kISD::MOVEM_LOAD_PAIR: {
+    auto *Mem = cast<MemSDNode>(Node);
+    SDValue Disp, Base;
+    SDValue Addr = Node->getOperand(1);
+    if (!SelectARID(Node, Addr, Disp, Base)) {
+      // If the address is not a direct base-plus-displacement expression,
+      // materialize it in an address register and use zero displacement.
+      Disp = getI16Imm(0, DL);
+      Base = Addr;
+    }
+    SDValue Ops[] = {Disp, Base, Node->getOperand(0)};
+    MachineSDNode *Movem = CurDAG->getMachineNode(
+        M68k::MOVEM64_LOAD_P, DL, {MVT::i32, MVT::i32, MVT::Other}, Ops);
+    CurDAG->setNodeMemRefs(Movem, {Mem->getMemOperand()});
+    CurDAG->ReplaceAllUsesOfValueWith(SDValue(Node, 0), SDValue(Movem, 0));
+    CurDAG->ReplaceAllUsesOfValueWith(SDValue(Node, 1), SDValue(Movem, 1));
+    CurDAG->ReplaceAllUsesOfValueWith(SDValue(Node, 2), SDValue(Movem, 2));
+    CurDAG->RemoveDeadNode(Node);
+    return;
+  }
+
+  case M68kISD::MOVEM_STORE_PAIR: {
+    auto *Mem = cast<MemSDNode>(Node);
+    SDValue Disp, Base;
+    SDValue Addr = Node->getOperand(3);
+    if (!SelectARID(Node, Addr, Disp, Base)) {
+      // See the load case: retain one memory operation and calculate complex
+      // addresses before the address-only MOVEM effective address.
+      Disp = getI16Imm(0, DL);
+      Base = Addr;
+    }
+    SDValue Ops[] = {Disp, Base, Node->getOperand(1), Node->getOperand(2),
+                     Node->getOperand(0)};
+    MachineSDNode *Movem = CurDAG->getMachineNode(
+        M68k::MOVEM64_STORE_P, DL, MVT::Other, Ops);
+    CurDAG->setNodeMemRefs(Movem, {Mem->getMemOperand()});
+    CurDAG->ReplaceAllUsesOfValueWith(SDValue(Node, 0), SDValue(Movem, 0));
+    CurDAG->RemoveDeadNode(Node);
+    return;
+  }
   }
 
   SelectCode(Node);
@@ -885,6 +926,7 @@ static bool requiresAlterableAddress(const SDNode *Parent) {
   case ISD::ATOMIC_LOAD_UMAX:
   case ISD::ATOMIC_STORE:
   case ISD::STORE:
+  case M68kISD::MOVEM_STORE_PAIR:
     return true;
   default:
     return false;
@@ -899,6 +941,8 @@ static bool requiresAlterableAddress(const SDNode *Parent) {
   case ISD::STORE:
   case ISD::ATOMIC_LOAD:
   case ISD::ATOMIC_STORE:
+  case M68kISD::MOVEM_LOAD_PAIR:
+  case M68kISD::MOVEM_STORE_PAIR:
     return true;
   default:
     return false;

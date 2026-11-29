@@ -580,6 +580,18 @@ def MOVM8mp_P : MxMOVEM_RM_Pseudo<MxType8d, MxType8.POp>;
 def MOVM16mp_P : MxMOVEM_RM_Pseudo<MxType16r, MxType16.POp>;
 def MOVM32mp_P : MxMOVEM_RM_Pseudo<MxType32r, MxType32.POp>;
 
+// Strict raw binary64 accesses carry one eight-byte MMO while MOVEM transfers
+// the big-endian high/low longwords through two data registers. The pseudo is
+// expanded after register allocation, where it can encode the two-register
+// mask in architectural register order.
+let mayLoad = 1 in
+def MOVEM64_LOAD_P : MxPseudo<(outs MxDRD32:$hi, MxARD32_NOSP:$lo),
+                              (ins MxType32.POp:$src)>;
+let mayStore = 1 in
+def MOVEM64_STORE_P : MxPseudo<(outs),
+                               (ins MxType32.POp:$dst,
+                                    MxDRD32:$hi, MxARD32_NOSP:$lo)>;
+
 
 //===----------------------------------------------------------------------===//
 // MOVE to/from SR/CCR

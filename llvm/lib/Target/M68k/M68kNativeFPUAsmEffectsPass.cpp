@@ -46,11 +46,12 @@ static bool isSupportedStrictIntType(Type *Ty) {
   return Width <= 32 || Width == 64;
 }
 
-// A volatile binary32 raw copy can use one integer longword access when the
-// address is at least word-aligned on M68k. This does not imply bus atomicity;
-// atomic accesses retain their separate natural-alignment requirement.
+// A volatile binary32 or binary64 raw copy can use one integer MOVEM access
+// when the address is at least word-aligned on M68k. This does not imply bus
+// atomicity; atomic accesses retain their separate natural-alignment
+// requirement.
 static bool isSupportedVolatileFPAccess(Type *Ty, Align Alignment) {
-  return Ty->isFloatTy() && Alignment >= Align(2);
+  return (Ty->isFloatTy() || Ty->isDoubleTy()) && Alignment >= Align(2);
 }
 
 static bool containsRegister(StringRef Asm, StringRef RegName) {
@@ -1260,7 +1261,8 @@ static bool prepareStrictRawOperations(Function &F, const M68kSubtarget &STI) {
     Value *Bits = RawBits(Store->getValueOperand());
     IRBuilder<> B(Store);
     if (Store->isVolatile() &&
-        Store->getValueOperand()->getType()->isFloatTy()) {
+        (Store->getValueOperand()->getType()->isFloatTy() ||
+         Store->getValueOperand()->getType()->isDoubleTy())) {
       // Preserve the original volatile FP store in IR. SelectionDAG's
       // bitcast-store fold can choose the integer move while keeping its MMO.
       if (auto *Load = dyn_cast<LoadInst>(Store->getValueOperand()))

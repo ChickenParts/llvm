@@ -637,6 +637,58 @@ bool M68kInstrInfo::ExpandMOVEM(MachineInstrBuilder &MIB,
   return true;
 }
 
+bool M68kInstrInfo::ExpandMOVEM64(MachineInstrBuilder &MIB,
+                                  const MCInstrDesc &Desc, bool IsRM) const {
+  MachineInstr *MI = MIB.getInstr();
+  MachineBasicBlock &MBB = *MI->getParent();
+  DebugLoc DL = MI->getDebugLoc();
+
+  Register High, Low, Base;
+  int64_t Offset;
+  if (IsRM) {
+    High = MI->getOperand(0).getReg();
+    Low = MI->getOperand(1).getReg();
+    Offset = MI->getOperand(2).getImm();
+    Base = MI->getOperand(3).getReg();
+  } else {
+    Offset = MI->getOperand(0).getImm();
+    Base = MI->getOperand(1).getReg();
+    High = MI->getOperand(2).getReg();
+    Low = MI->getOperand(3).getReg();
+  }
+
+  assert(M68k::DR32RegClass.contains(High) &&
+         M68k::AR32_NOSPRegClass.contains(Low) &&
+         "MOVEM binary64 pair must use Dn then non-SP An registers");
+
+  unsigned HighOrder = RI.getSpillRegisterOrder(High);
+  unsigned LowOrder = RI.getSpillRegisterOrder(Low);
+  assert(HighOrder < LowOrder &&
+         "MOVEM binary64 words must use architectural register order");
+  unsigned Mask = (1U << HighOrder) | (1U << LowOrder);
+
+  MachineInstrBuilder Movem;
+  if (IsRM) {
+    Movem = BuildMI(MBB, MI->getIterator(), DL, Desc)
+                .addImm(Mask)
+                .addImm(Offset)
+                .addReg(Base)
+                .addReg(High, RegState::ImplicitDefine)
+                .addReg(Low, RegState::ImplicitDefine);
+  } else {
+    Movem = BuildMI(MBB, MI->getIterator(), DL, Desc)
+                .addImm(Offset)
+                .addReg(Base)
+                .addImm(Mask)
+                .addReg(High, RegState::Implicit)
+                .addReg(Low, RegState::Implicit);
+  }
+  Movem.cloneMemRefs(*MI).copyImplicitOps(*MIB);
+
+  MI->eraseFromParent();
+  return true;
+}
+
 void M68kInstrInfo::buildClearRegister(Register Reg, MachineBasicBlock &MBB,
                                        MachineBasicBlock::iterator Iter,
                                        DebugLoc &DL,

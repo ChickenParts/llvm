@@ -211,6 +211,11 @@ bool M68kExpandPseudo::ExpandMI(MachineBasicBlock &MBB,
   case M68k::MOVM32mp_P:
     return TII->ExpandMOVEM(MIB, TII->get(M68k::MOVM32mp), /*IsRM=*/true);
 
+  case M68k::MOVEM64_LOAD_P:
+    return TII->ExpandMOVEM64(MIB, TII->get(M68k::MOVM32mp), /*IsRM=*/true);
+  case M68k::MOVEM64_STORE_P:
+    return TII->ExpandMOVEM64(MIB, TII->get(M68k::MOVM32pm), /*IsRM=*/false);
+
   case M68k::TCRETURNq:
   case M68k::TCRETURNj: {
     MachineOperand &JumpTarget = MI.getOperand(0);
