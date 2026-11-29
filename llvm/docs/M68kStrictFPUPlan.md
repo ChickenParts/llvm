@@ -980,8 +980,22 @@ qualify physical hardware, enabled traps, or operating-system FPSP behavior.
 Argument spills are rewritten only for a single, nonescaping entry-block store
 of a matching FP argument. Volatile locals and aligned atomic f32 locals retain
 their existing raw-load eligibility. Nonescaping slots initialized by integer
-arguments or constants also support multiple integer stores. Other ordinary
-alloca-backed inputs remain rejected: a two-FP-argument conditional store
-lowered through FMOVE.S before the branch in the former path, allowing an sNaN
-to signal before its strict consumer. Raw returns outside the supported mixed
+arguments or constants also support multiple integer stores. In a function
+with a supported strict operation, promotable nonescaping scalar f32/f64
+locals with multiple stores are promoted to SSA before raw graph validation.
+This covers ordinary loop-carried locals without a premature FP spill; volatile
+and address-taken locals are not promoted. Unsupported graphs still fail
+closed. Raw returns outside the supported mixed
 select/PHI graph remain rejected. The frontend FENV_ACCESS gate is unchanged.
+
+### Strict C local-loop audit
+
+An experimental strict C inventory on M68040 at O0 and O2 covers ordinary
+local loops, branches, calls, volatile state and fenv observations. Scalar
+nonescaping multi-store loop locals now reach the existing raw PHI lowering.
+Original C and IR guests on QEMU 68040/68060 check zero and multiple loop
+iterations, signaling-NaN payloads, all FPCR rounding modes, and inexact
+observations through both FPSR and `fetestexcept`. This is disabled-trap
+qualification only. Address-taken FP locals crossing calls, some reused call
+results, and a mixed add/round/raw-return graph still reject in the inventory.
+They remain separate blockers to public `FENV_ACCESS`.

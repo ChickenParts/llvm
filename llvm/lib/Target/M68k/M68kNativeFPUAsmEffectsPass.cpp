@@ -10,21 +10,23 @@
 #include "M68kSubtarget.h"
 #include "M68kTargetMachine.h"
 #include "llvm/ADT/DenseMap.h"
-#include "llvm/ADT/SmallVector.h"
 #include "llvm/ADT/STLExtras.h"
+#include "llvm/ADT/SmallVector.h"
 #include "llvm/ADT/StringExtras.h"
 #include "llvm/ADT/StringRef.h"
 #include "llvm/IR/BasicBlock.h"
+#include "llvm/IR/Dominators.h"
 #include "llvm/IR/Function.h"
-#include "llvm/IR/InlineAsm.h"
 #include "llvm/IR/IRBuilder.h"
+#include "llvm/IR/InlineAsm.h"
 #include "llvm/IR/IntrinsicInst.h"
 #include "llvm/IR/PassManager.h"
 #include "llvm/Pass.h"
-#include "llvm/Passes/PassBuilder.h"
 #include "llvm/PassRegistry.h"
+#include "llvm/Passes/PassBuilder.h"
 #include "llvm/Support/ErrorHandling.h"
 #include "llvm/Support/raw_ostream.h"
+#include "llvm/Transforms/Utils/PromoteMemToReg.h"
 #include <optional>
 #include <utility>
 
@@ -1516,6 +1518,40 @@ static bool prepareStrictRawOperations(Function &F, const M68kSubtarget &STI) {
   return !Work.empty();
 }
 
+// Clang's unoptimized local variables often contain loop-carried FP state.
+// Promote only nonescaping multi-store scalar FP allocas when a strict graph
+// exists; the raw graph can then validate and rewrite the resulting PHIs.
+static bool promoteStrictFPLocals(Function &F, const M68kSubtarget &STI) {
+  if (F.isDeclaration() || !STI.usesHardFloatABI())
+    return false;
+  bool HasStrict = false;
+  for (BasicBlock &BB : F)
+    for (Instruction &I : BB)
+      if (auto *FP = dyn_cast<ConstrainedFPIntrinsic>(&I))
+        HasStrict |= isStrictRawOperation(FP);
+  if (!HasStrict)
+    return false;
+  SmallVector<AllocaInst *, 4> Slots;
+  for (Instruction &I : F.getEntryBlock()) {
+    auto *Slot = dyn_cast<AllocaInst>(&I);
+    if (!Slot ||
+        !(Slot->getAllocatedType()->isFloatTy() ||
+          Slot->getAllocatedType()->isDoubleTy()) ||
+        !isAllocaPromotable(Slot))
+      continue;
+    unsigned Stores = 0;
+    for (User *U : Slot->users())
+      Stores += isa<StoreInst>(U);
+    if (Stores > 1)
+      Slots.push_back(Slot);
+  }
+  if (Slots.empty())
+    return false;
+  DominatorTree DT(F);
+  PromoteMemToReg(Slots, DT);
+  return true;
+}
+
 static bool prepareM68kFPFunction(Function &F, const M68kSubtarget &STI) {
   bool Changed = false;
   // Clang's LLVM-IR input path can supply subtarget defaults only through the
@@ -1523,7 +1559,8 @@ static bool prepareM68kFPFunction(Function &F, const M68kSubtarget &STI) {
   // (including explicit FP register constraints) may next be lowered by LTO
   // with a different target machine. Ordinary FP producers need the same ABI
   // even when they have no operations for this pass to rewrite. Fill the two
-  // defaults independently; explicit per-function settings remain authoritative.
+  // defaults independently; explicit per-function settings remain
+  // authoritative.
   if (!F.isDeclaration() && STI.usesNativeFPU()) {
     if (!F.hasFnAttribute("target-cpu")) {
       F.addFnAttr("target-cpu", STI.getCPU());
@@ -1535,15 +1572,17 @@ static bool prepareM68kFPFunction(Function &F, const M68kSubtarget &STI) {
     }
   }
   Changed |= processFunction(F, STI);
+  Changed |= promoteStrictFPLocals(F, STI);
   Changed |= prepareStrictRawOperations(F, STI);
   Changed |= prepareIntToFP(F, STI);
   if (STI.usesHardFloatABI())
     for (BasicBlock &BB : F)
       for (Instruction &I : BB)
         if (auto *FP = dyn_cast<ConstrainedFPIntrinsic>(&I))
-          reportFatalUsageError(
-              Twine("M68k hard-float cannot safely lower constrained operation ") +
-              FP->getCalledFunction()->getName() + " in function " + F.getName());
+          reportFatalUsageError(Twine("M68k hard-float cannot safely lower "
+                                      "constrained operation ") +
+                                FP->getCalledFunction()->getName() +
+                                " in function " + F.getName());
   return Changed;
 }
 
