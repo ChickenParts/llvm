@@ -579,3 +579,35 @@ TEST(LlvmLibcMkTime, Max64BitYear) {
                  tm_data);
   }
 }
+
+TEST(LlvmLibcMkTime, LargeCalendarFieldsAndYearBounds) {
+  if (sizeof(time_t) < 8)
+    return;
+  tm value{};
+  value.tm_year = 70;
+  value.tm_mday = 1;
+  value.tm_min = INT_MAX;
+  EXPECT_EQ(LIBC_NAMESPACE::mktime(&value), static_cast<time_t>(INT_MAX) * 60);
+
+  value = {};
+  value.tm_year = INT_MIN;
+  value.tm_mday = 1;
+  EXPECT_EQ(LIBC_NAMESPACE::mktime(&value), -67768040609740800LL);
+  EXPECT_EQ(value.tm_year, INT_MIN);
+  EXPECT_EQ(value.tm_mon, 0);
+  EXPECT_EQ(value.tm_mday, 1);
+
+  value = {};
+  value.tm_year = INT_MAX;
+  value.tm_mday = 1;
+  EXPECT_EQ(LIBC_NAMESPACE::mktime(&value), 67768036160140800LL);
+  EXPECT_EQ(value.tm_year, INT_MAX);
+  EXPECT_EQ(value.tm_mon, 0);
+  EXPECT_EQ(value.tm_mday, 1);
+
+  value = {};
+  value.tm_year = INT_MIN;
+  value.tm_mday = 0;
+  EXPECT_THAT(LIBC_NAMESPACE::mktime(&value),
+              Fails<time_t>(LIBC_NAMESPACE::time_utils::TIME_OVERFLOW));
+}

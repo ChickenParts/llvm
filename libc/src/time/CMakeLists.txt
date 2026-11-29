@@ -153,6 +153,7 @@ add_entrypoint_object(
   HDRS
     difftime.h
   DEPENDS
+    libc.src.__support.CPP.type_traits
     libc.include.time
     libc.hdr.types.time_t
 )

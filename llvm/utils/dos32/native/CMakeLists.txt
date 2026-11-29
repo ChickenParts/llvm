@@ -126,7 +126,7 @@ endif()
 add_dos32_header(sys/types)
 add_dos32_header(sys/wait wait waitpid)
 add_dos32_header(wchar wcslen)
-add_dos32_header(time clock clock_getres clock_gettime gmtime gmtime_r localtime localtime_r
+add_dos32_header(time clock clock_getres clock_gettime difftime gmtime gmtime_r localtime localtime_r mktime
                        strftime time timespec_get tzset)
 add_dos32_header(unistd _exit access chdir chown close dup dup2 execl execle execv execve
                        getcwd getegid geteuid getgid getlogin getopt getpid getppid getuid
@@ -211,6 +211,8 @@ add_library(dos32_runtime STATIC
   "${libc}/src/strings/bcmp.cpp"
   "${libc}/src/strings/strcasecmp.cpp"
   "${libc}/src/strings/strncasecmp.cpp"
+  "${libc}/src/time/difftime.cpp"
+  "${libc}/src/time/mktime.cpp"
   "${libc}/src/time/gmtime.cpp"
   "${libc}/src/time/gmtime_r.cpp"
   "${libc}/src/time/localtime.cpp"

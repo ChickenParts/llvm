@@ -41,37 +41,26 @@ cpp::optional<time_t> mktime_internal(const tm *tm_out) {
   month += 1; // 1-12 range
   int64_t day = tm_out->tm_mday;
 
-  // Inverse date algorithm from Ben Joffe, "The Julian Map" (Nov 2025).
-  // https://www.benjoffe.com/fast-date#inverse
-  //
-  // Calculates the number of days since 1970-01-01 (Unix epoch).
-  //
-  // Key constants:
-  //   S = 14700: biases years positive to avoid negative division.
-  //     YEAR_SHIFT = 400*S, RATA_SHIFT = 719468 + 146097*S + 1
-  //     where 719468 = days from 0000-02-29 to 1970-01-01.
-  //   979/32: Neri-Schneider EAF approximation for cumulative month days.
-  //   phase (-2919 or 8829): month offset selecting March-start vs
-  //     January-start, depending on whether month <= 2 ("bump").
-  constexpr int64_t S = 14700;
-  constexpr int64_t YEAR_SHIFT = 400 * S;
-  constexpr int64_t RATA_SHIFT = 719468 + 146097 * S + 1;
-
-  bool bump = (month <= 2);
-  int64_t y = year + YEAR_SHIFT - bump;
-  int64_t cent = y / 100;
-  int64_t phase = bump ? 8829 : -2919;
-
-  int64_t y_days = y * 365 + (y / 4) - cent + (cent / 4);
-  int64_t m_days = (979 * month + phase) / 32;
-  int64_t total_days = y_days + m_days + day - RATA_SHIFT;
+  // March-based 400-year eras keep division nonnegative even for the
+  // full range of tm_year. All tm members are int, so the resulting days
+  // and seconds fit in int64_t, including normalization of other fields.
+  year -= month <= 2;
+  const int64_t era = (year >= 0 ? year : year - 399) / 400;
+  const int64_t year_of_era = year - era * 400;
+  const int64_t march_month = month + (month > 2 ? -3 : 9);
+  const int64_t day_of_year = (153 * march_month + 2) / 5 + day - 1;
+  const int64_t day_of_era =
+      year_of_era * 365 + year_of_era / 4 - year_of_era / 100 + day_of_year;
+  const int64_t total_days = era * 146097 + day_of_era - 719468;
 
   // TODO: https://github.com/llvm/llvm-project/issues/121962
   // Need to handle timezone and update of tm_isdst.
   time_t seconds = static_cast<time_t>(
-      tm_out->tm_sec + tm_out->tm_min * time_constants::SECONDS_PER_MIN +
-      tm_out->tm_hour * time_constants::SECONDS_PER_HOUR +
+      static_cast<int64_t>(tm_out->tm_sec) +
+      static_cast<int64_t>(tm_out->tm_min) * time_constants::SECONDS_PER_MIN +
+      static_cast<int64_t>(tm_out->tm_hour) * time_constants::SECONDS_PER_HOUR +
       total_days * time_constants::SECONDS_PER_DAY);
+
   return seconds;
 }
 
@@ -160,10 +149,10 @@ ErrorOr<void> update_from_seconds(time_t total_seconds, tm *tm) {
 
   // Pseudocode lines 24-25: Year-modulo-bitshift for leap years.
   // N packs month (high 16 bits) and day-part (low 16 bits).
-  // (yrs % 4) * 512 corrects a 1/4-day-per-year drift introduced by
-  // skipping the explicit day-of-year step. 512 = 2^16 / 32 / 4, i.e.
-  // one quarter of a "fake 32-day month" in 16-bit space.
-  int64_t n_val = (yrs % 4) * 512 + shift - static_cast<int64_t>(ypt);
+  // The nonnegative year modulo four times 512 corrects the 1/4-day-per-year
+  // drift introduced by skipping the explicit day-of-year step. 512 = 2^16 / 32
+  // / 4, i.e. one quarter of a "fake 32-day month" in 16-bit space.
+  int64_t n_val = ((yrs % 4 + 4) % 4) * 512 + shift - static_cast<int64_t>(ypt);
   int64_t d_val =
       static_cast<int64_t>((static_cast<UInt128>(n_val & 65535) * C3) >> 64);
 
@@ -171,14 +160,14 @@ ErrorOr<void> update_from_seconds(time_t total_seconds, tm *tm) {
   const int month = static_cast<int>(n_val >> 16);
   const int64_t year_full = yrs + (bump ? 1 : 0);
 
-  if (year_full > INT_MAX || year_full < INT_MIN)
+  const int64_t tm_year = year_full - time_constants::TIME_YEAR_BASE;
+  if (tm_year > INT_MAX || tm_year < INT_MIN)
     return cpp::unexpected(TIME_OVERFLOW);
-  const int year = static_cast<int>(year_full);
 
   // Step 4: Calculate day of year (yday) in January-based calendar [0, 365]
   // Use cumulative-days lookup table for O(1) computation instead of a loop.
   LIBC_ASSERT(month >= 1 && month <= 12);
-  const bool is_leap = time_utils::is_leap_year(year);
+  const bool is_leap = time_utils::is_leap_year(year_full);
   int yday = time_constants::CUMULATIVE_DAYS_BEFORE_MONTH[month] + d - 1;
   if (is_leap && month > 2)
     yday++;
@@ -190,7 +179,7 @@ ErrorOr<void> update_from_seconds(time_t total_seconds, tm *tm) {
     wday += 7;
 
   // Step 6: Populate tm structure with all calculated values
-  tm->tm_year = year - time_constants::TIME_YEAR_BASE; // Years since 1900
+  tm->tm_year = static_cast<int>(tm_year);             // Years since 1900
   tm->tm_mon = month - 1;                              // Months [0, 11]
   tm->tm_mday = d;                                     // Day of month [1, 31]
   tm->tm_wday = wday;                                  // Day of week [0, 6]
