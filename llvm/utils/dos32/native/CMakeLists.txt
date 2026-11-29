@@ -122,10 +122,10 @@ if(DOS32_ENABLE_COOPERATIVE_THREADS)
   add_dos32_header(pthread)
 endif()
 add_dos32_header(sys/types)
-add_dos32_header(time clock_gettime gmtime gmtime_r localtime localtime_r
+add_dos32_header(time clock clock_getres clock_gettime gmtime gmtime_r localtime localtime_r
                        strftime time timespec_get)
 add_dos32_header(unistd _exit access chdir close dup dup2 getcwd getopt getpid isatty
-                       lseek pipe pread pwrite read rmdir sysconf unlink write)
+                       lseek pipe pread pwrite read rmdir sleep sysconf unlink write)
 add_custom_target(dos32_headers ALL DEPENDS ${public_headers})
 include(DOS32Runtimes.cmake)
 
@@ -208,6 +208,8 @@ add_library(dos32_runtime STATIC
   "${libc}/src/time/time.cpp"
   "${libc}/src/time/time_utils.cpp"
   "${libc}/src/__support/time/dos/clock_gettime.cpp"
+  "${libc}/src/time/dos/clock.cpp"
+  "${libc}/src/time/dos/clock_getres.cpp"
   "${libc}/src/time/dos/clock_gettime.cpp"
   "${libc}/src/time/dos/timespec_get.cpp"
   "${libc}/src/dirent/dos/dirent.cpp"
@@ -225,6 +227,7 @@ add_library(dos32_runtime STATIC
   "${libc}/src/unistd/dos/chdir.cpp"
   "${libc}/src/unistd/dos/getpid.cpp"
   "${libc}/src/unistd/dos/rmdir.cpp"
+  "${libc}/src/unistd/dos/sleep.cpp"
   "${libc}/src/unistd/dos/sysconf.cpp"
   "${libc}/src/unistd/environ.cpp"
   "${libc}/src/unistd/getopt.cpp"
