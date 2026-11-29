@@ -88,7 +88,7 @@ set(dos32_ctype_functions isalnum isalpha isblank iscntrl isdigit isgraph
                          tolower toupper)
 set(dos32_math_functions
     acos asin atan atan2 ceil ceilf cos exp exp2 expm1 fabs fabsf fabsl floor fmod frexp
-    ldexp log log10 log1p log2 log2f logb lround modf pow rint round sin sqrt tan)
+    ldexp log log10 log1p log2 log2f logb lround modf pow rint round sin sqrt tan trunc)
 set(dos32_stdio_functions fclose feof ferror fflush fgetc fgets fopen fprintf
                           fputc fputs fread fseek fseeko ftell ftello fwrite
                           getc getchar perror printf putc putchar puts ungetc
@@ -124,8 +124,9 @@ if(DOS32_ENABLE_COOPERATIVE_THREADS)
   add_dos32_header(pthread)
 endif()
 add_dos32_header(sys/types)
+add_dos32_header(wchar wcslen)
 add_dos32_header(time clock clock_getres clock_gettime gmtime gmtime_r localtime localtime_r
-                       strftime time timespec_get)
+                       strftime time timespec_get tzset)
 add_dos32_header(unistd _exit access chdir close dup dup2 getcwd getopt getpid isatty
                        lseek pipe pread pwrite read rmdir sleep sysconf unlink write)
 add_custom_target(dos32_headers ALL DEPENDS ${public_headers})
@@ -152,6 +153,7 @@ add_library(dos32_runtime STATIC
   "${libc}/src/__support/freelist_heap.cpp"
   "${libc}/src/__support/freetrie.cpp"
   "${libc}/src/assert/generic/__assert_fail.cpp"
+  "${libc}/src/compiler/generic/__stack_chk_fail.cpp"
   "${libc}/src/errno/libc_errno.cpp"
   "${libc}/src/errno/program_invocation_name.cpp"
   "${libc}/src/errno/program_invocation_short_name.cpp"
@@ -218,6 +220,8 @@ add_library(dos32_runtime STATIC
   "${libc}/src/time/dos/clock_getres.cpp"
   "${libc}/src/time/dos/clock_gettime.cpp"
   "${libc}/src/time/dos/timespec_get.cpp"
+  "${libc}/src/time/dos/tzset.cpp"
+  "${libc}/src/wchar/wcslen.cpp"
   "${libc}/src/dirent/dos/dirent.cpp"
   "${libc}/src/sys/file/dos/flock.cpp"
   "${libc}/src/sys/stat/dos/fchmod.cpp"
