@@ -942,3 +942,14 @@ compiler-generated call paths were checked in QEMU user mode on M68040 and
 M68060 with disabled traps, including status and FPCR preservation. A C
 `FENV_ACCESS` matrix was also emitted by Clang's experimental strict frontend,
 optimized with the private M68k pipeline and executed against that runtime.
+
+### Constrained minNum and maxNum
+
+The native Linux hard-float raw graph supports scalar f32 and f64 constrained
+`minnum` and `maxnum` with strict exception behavior. These implement IEEE
+754-2008: a signaling NaN raises invalid and produces a quiet NaN; a lone quiet
+NaN yields the numeric operand. Opposite-signed zeros select negative zero for
+minNum and positive zero for maxNum. The separate `minimum` and `maximum`
+operations propagate quiet NaNs and remain rejected. Vectors, non-strict
+exception modes, and unsupported graphs remain rejected. This does not enable
+frontend `FENV_ACCESS` or qualify enabled floating-point traps.

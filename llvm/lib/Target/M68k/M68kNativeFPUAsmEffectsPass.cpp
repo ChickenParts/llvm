@@ -328,10 +328,23 @@ static bool isStrictIntegralRound(const ConstrainedFPIntrinsic *FP) {
   }
 }
 
+static bool isStrictMinMax(const ConstrainedFPIntrinsic *FP) {
+  if (!FP || FP->getExceptionBehavior() != fp::ExceptionBehavior::ebStrict ||
+      FP->hasOperandBundles() || FP->isMustTailCall() ||
+      FP->getCallingConv() != CallingConv::C)
+    return false;
+  Type *Input = FP->getArgOperand(0)->getType();
+  Intrinsic::ID ID = FP->getIntrinsicID();
+  return (ID == Intrinsic::experimental_constrained_minnum ||
+          ID == Intrinsic::experimental_constrained_maxnum) &&
+         FP->getType() == Input && (Input->isFloatTy() || Input->isDoubleTy());
+}
+
 static bool isStrictRawOperation(const ConstrainedFPIntrinsic *FP) {
   if (!FP || FP->getExceptionBehavior() != fp::ExceptionBehavior::ebStrict)
     return false;
-  if (isStrictIntToRawFloat(FP) || isStrictIntegralRound(FP))
+  if (isStrictIntToRawFloat(FP) || isStrictIntegralRound(FP) ||
+      isStrictMinMax(FP))
     return true;
   Intrinsic::ID ID = FP->getIntrinsicID();
   Type *Input = FP->getArgOperand(0)->getType();
@@ -1009,6 +1022,26 @@ static bool prepareStrictRawOperations(Function &F, const M68kSubtarget &STI) {
       }
       return RawValues[FP];
     }
+    if (isStrictMinMax(FP)) {
+      Value *Right = RawBits(FP->getArgOperand(1));
+      Value *Max = B.getInt32(ID == Intrinsic::experimental_constrained_maxnum);
+      if (FP->getType()->isFloatTy()) {
+        FunctionCallee Callee = F.getParent()->getOrInsertFunction(
+            "__m68k_strict_minmaxsf_raw", I32, I32, I32, I32);
+        RawValues[FP] = B.CreateCall(Callee, {Left, Right, Max});
+      } else {
+        auto High = [&](Value *V) {
+          return B.CreateTrunc(B.CreateLShr(V, 32), I32);
+        };
+        FunctionCallee Callee = F.getParent()->getOrInsertFunction(
+            "__m68k_strict_minmaxdf_raw", B.getInt64Ty(), I32, I32, I32, I32,
+            I32);
+        RawValues[FP] =
+            B.CreateCall(Callee, {High(Left), B.CreateTrunc(Left, I32),
+                                  High(Right), B.CreateTrunc(Right, I32), Max});
+      }
+      return RawValues[FP];
+    }
     if (ID == Intrinsic::experimental_constrained_fma) {
       Value *Right = RawBits(FP->getArgOperand(1));
       Value *Addend = RawBits(FP->getArgOperand(2));
@@ -1113,7 +1146,7 @@ static bool prepareStrictRawOperations(Function &F, const M68kSubtarget &STI) {
         FP->getIntrinsicID() == Intrinsic::experimental_constrained_fptosi;
     Value *Replacement;
     if (FP->getIntrinsicID() == Intrinsic::experimental_constrained_frem ||
-        isStrictIntegralRound(FP)) {
+        isStrictIntegralRound(FP) || isStrictMinMax(FP)) {
       Value *Bits = EmitRawOperation(FP);
       if (FP->use_empty()) {
         // The helper call carries the strict exception effect. An unused
