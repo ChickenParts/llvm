@@ -154,6 +154,14 @@ def JMP32j : MxJMP<MxARI32, MxEncAddrMode_j<"dst">>;
 def JMP32b : MxJMP<MxAL32, MxEncAddrMode_abs<"dst", true>> {
   let Pattern = [];
 }
+// GNU ELF bare symbolic jumps start PC-relative and grow to absolute when
+// their target is interposable, in another section, or out of word range.
+// The parser selects this MC-only opcode after matching a bare JMP.
+def JMPGNU16 : MxInst<(outs), (ins i32imm:$dst), "jmp\t$dst", []> {
+  let isCodeGenOnly = 1;
+  let Inst = (ascend (descend 0b0100111011111010),
+                     (operand "$dst", 16, (encoder "encodePCRelImm<16>")));
+}
 // Assembly displacement form, including A5-relative classic Mac veneers.
 // Keep the register-only indirect-branch selection pattern on JMP32j.
 def JMP32p : MxJMP<MxARID32, MxEncAddrMode_p<"dst">> {
@@ -527,6 +535,11 @@ def CALLPCIBD16L
 def CALLf : MxCall<MxARII32, MxEncAddrMode_f<"dst">>;
 def CALLp : MxCall<MxARID32, MxEncAddrMode_p<"dst">>;
 def CALLb : MxCall<MxAL32,  MxEncAddrMode_abs<"dst", true>>;
+def CALLGNU16 : MxInst<(outs), (ins i32imm:$dst), "jsr\t$dst", []> {
+  let isCodeGenOnly = 1;
+  let Inst = (ascend (descend 0b0100111010111010),
+                     (operand "$dst", 16, (encoder "encodePCRelImm<16>")));
+}
 def CALLj : MxCall<MxARI32, MxEncAddrMode_j<"dst">>;
 
 multiclass CallPat<MxCall callOp, Predicate pred> {
