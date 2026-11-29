@@ -13,6 +13,7 @@
 #include "src/__support/libc_errno.h"
 #include "src/fcntl/open.h"
 #include "src/stdio/remove.h"
+#include "src/stdio/rename.h"
 #include "src/sys/stat/fstat.h"
 #include "src/sys/stat/lstat.h"
 #include "src/sys/stat/stat.h"
@@ -30,6 +31,7 @@
 
 #include <stddef.h>
 #include <stdint.h>
+#include <utime.h>
 
 extern "C" {
 uint16_t __llvm_libc_dos_transfer_segment;
@@ -1588,6 +1590,56 @@ extern "C" int __llvm_libc_dos_rmdir(const char *path) {
   return removeDOSDirectory(path);
 }
 
+extern "C" bool __llvm_libc_timespec_get_utc(struct timespec *);
+int utime(const char *, const struct utimbuf *);
+
+LLVM_LIBC_FUNCTION(int, utime, (const char *path, const struct utimbuf *times)) {
+  if (!path)
+    return fail(EINVAL);
+  time_t modified;
+  if (times) {
+    if (times->actime / 2 != times->modtime / 2)
+      return fail(ENOTSUP);
+    modified = times->modtime;
+  } else {
+    struct timespec now{};
+    if (!__llvm_libc_timespec_get_utc(&now))
+      return fail(EIO);
+    modified = now.tv_sec;
+  }
+  struct tm calendar{};
+  if (!time_utils::update_from_seconds(modified, &calendar) ||
+      calendar.tm_year < 80 || calendar.tm_year > 207)
+    return fail(EOVERFLOW);
+  int fd = open(path, O_RDONLY);
+  if (fd < 0)
+    return -1;
+  int info = handleDeviceInfo(fd);
+  int result;
+  if (info < 0) {
+    result = fail(-info);
+  } else if (info & DOS_CHARACTER_DEVICE) {
+    result = fail(ENOTSUP);
+  } else {
+    RealModeRegisters registers{};
+    registers.eax = 0x5701;
+    registers.ebx = fd;
+    registers.ecx = (calendar.tm_hour << 11) | (calendar.tm_min << 5) |
+                    (calendar.tm_sec / 2);
+    registers.edx = ((calendar.tm_year - 80) << 9) |
+                    ((calendar.tm_mon + 1) << 5) | calendar.tm_mday;
+    int status = callDOS(registers);
+    result = status < 0 ? fail(-status) : 0;
+  }
+  int saved_errno = libc_errno;
+  int close_result = close(fd);
+  if (result < 0) {
+    libc_errno = saved_errno;
+    return -1;
+  }
+  return close_result;
+}
+
 extern "C" int __llvm_libc_dos_rename(const char *from, const char *to) {
   char canonical_from[DOS_TRUENAME_SIZE];
   char canonical_to[DOS_TRUENAME_SIZE];
@@ -1637,6 +1689,19 @@ extern "C" int __llvm_libc_dos_rename(const char *from, const char *to) {
   }
   libc_errno = saved_errno;
   return 0;
+}
+
+LLVM_LIBC_FUNCTION(int, rename, (const char *from, const char *to)) {
+  if (!from || !to)
+    return fail(EINVAL);
+  size_t index = 0;
+  while (from[index] && from[index] == to[index])
+    ++index;
+  if (from[index] == to[index]) {
+    struct stat status{};
+    return statPath(from, &status);
+  }
+  return __llvm_libc_dos_rename(from, to);
 }
 
 // The opaque state is a DOS Disk Transfer Area. FindNext requires the DTA

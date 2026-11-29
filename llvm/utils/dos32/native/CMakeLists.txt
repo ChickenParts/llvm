@@ -50,6 +50,7 @@ foreach(source IN LISTS dos32_type_overrides)
   configure_file("${source}" "${destination}" COPYONLY)
   list(APPEND dos32_type_headers "${destination}")
 endforeach()
+configure_file("${libc}/include/dos/utime.h" "${sdk_headers}/utime.h" COPYONLY)
 configure_file("${libc}/include/dos/signal.h" "${sdk_headers}/signal.h"
                COPYONLY)
 
@@ -106,7 +107,7 @@ add_dos32_header(locale duplocale freelocale localeconv newlocale setlocale
 add_dos32_header(math ${dos32_math_functions})
 add_dos32_header(malloc aligned_alloc calloc free malloc realloc)
 add_dos32_header(setjmp longjmp setjmp)
-add_dos32_header(stdio ${dos32_stdio_functions} asprintf fdopen fileno remove
+add_dos32_header(stdio ${dos32_stdio_functions} asprintf fdopen fileno remove rename
                         setbuf setvbuf snprintf sscanf vsnprintf)
 add_dos32_header(stdlib _Exit abort abs aligned_alloc atexit atof atoi calloc
                         div exit free getenv labs ldiv llabs lldiv malloc qsort realloc
@@ -343,6 +344,7 @@ install(FILES $<TARGET_OBJECTS:dos32_loader> DESTINATION lib/dos32 RENAME loader
 install(FILES "${script}" DESTINATION lib/dos32 RENAME dos32.ld)
 install(FILES "${libc}/include/__llvm-libc-common.h"
         DESTINATION lib/dos32/include)
+install(FILES "${libc}/include/dos/utime.h" DESTINATION lib/dos32/include)
 install(FILES "${libc}/include/dos/signal.h"
         DESTINATION lib/dos32/include)
 install(DIRECTORY "${libc}/include/llvm-libc-macros"
