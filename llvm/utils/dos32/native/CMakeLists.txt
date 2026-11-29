@@ -113,6 +113,7 @@ add_dos32_header(stdlib _Exit abort abs aligned_alloc atexit atof atoi calloc
                         strtod strtof strtol strtold strtoll strtoul strtoull)
 add_dos32_header(string ${dos32_string_functions})
 add_dos32_header(strings bcmp)
+add_dos32_header(sys/file flock)
 add_dos32_header(sys/stat mkdir stat fstat lstat fchmod)
 add_dos32_header(sys/mman mmap mprotect munmap)
 add_dos32_header(poll poll)
@@ -209,6 +210,7 @@ add_library(dos32_runtime STATIC
   "${libc}/src/time/dos/clock_gettime.cpp"
   "${libc}/src/time/dos/timespec_get.cpp"
   "${libc}/src/dirent/dos/dirent.cpp"
+  "${libc}/src/sys/file/dos/flock.cpp"
   "${libc}/src/sys/stat/dos/fchmod.cpp"
   "${libc}/src/sys/stat/dos/mkdir.cpp"
   "${libc}/src/sys/mman/dos/mman.cpp"

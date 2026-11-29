@@ -14,7 +14,9 @@
 #ifndef LLVM_LIBC_MACROS_SYS_FILE_MACROS_H
 #define LLVM_LIBC_MACROS_SYS_FILE_MACROS_H
 
-#ifdef __linux__
+#if defined(LIBC_TARGET_OS_IS_DOS32) || defined(__MSDOS__)
+#include "dos/sys-file-macros.h"
+#elif defined(__linux__)
 #include "linux/sys-file-macros.h"
 #endif
 
