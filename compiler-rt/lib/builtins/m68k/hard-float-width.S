@@ -275,4 +275,46 @@ __m68k_strict_rawdf_to_fp:
   rts
   .cfi_endproc
 .size __m68k_strict_rawdf_to_fp, .-__m68k_strict_rawdf_to_fp
+/* Exact FP0 return, including an sNaN, without touching FPCR or FPSR. */
+.globl __m68k_strict_rawsf_to_fp_exact
+.type __m68k_strict_rawsf_to_fp_exact,@function
+__m68k_strict_rawsf_to_fp_exact:
+  .cfi_startproc simple
+  .cfi_return_column 24
+  .cfi_def_cfa 15, 4
+  .cfi_offset 24, -4
+  suba.l #20, %sp
+  .cfi_adjust_cfa_offset 20
+  move.l 24(%sp), 0(%sp)
+  lea 8(%sp), %a0
+  move.l %a0, 4(%sp)
+  jsr (__m68k_fp32_to_extended@PLT,%pc)
+  fmovem.x 8(%sp), %fp0
+  adda.l #20, %sp
+  .cfi_adjust_cfa_offset -20
+  rts
+  .cfi_endproc
+.size __m68k_strict_rawsf_to_fp_exact, .-__m68k_strict_rawsf_to_fp_exact
+
+.globl __m68k_strict_rawdf_to_fp_exact
+.type __m68k_strict_rawdf_to_fp_exact,@function
+__m68k_strict_rawdf_to_fp_exact:
+  .cfi_startproc simple
+  .cfi_return_column 24
+  .cfi_def_cfa 15, 4
+  .cfi_offset 24, -4
+  suba.l #24, %sp
+  .cfi_adjust_cfa_offset 24
+  move.l 28(%sp), 0(%sp)
+  move.l 32(%sp), 4(%sp)
+  lea 12(%sp), %a0
+  move.l %a0, 8(%sp)
+  jsr (__m68k_fp64_to_extended@PLT,%pc)
+  fmovem.x 12(%sp), %fp0
+  adda.l #24, %sp
+  .cfi_adjust_cfa_offset -24
+  rts
+  .cfi_endproc
+.size __m68k_strict_rawdf_to_fp_exact, .-__m68k_strict_rawdf_to_fp_exact
+
 .section .note.GNU-stack,"",@progbits

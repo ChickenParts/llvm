@@ -953,3 +953,20 @@ minNum and positive zero for maxNum. The separate `minimum` and `maximum`
 operations propagate quiet NaNs and remain rejected. Vectors, non-strict
 exception modes, and unsupported graphs remain rejected. This does not enable
 frontend `FENV_ACCESS` or qualify enabled floating-point traps.
+
+### Mixed raw and quiet FP0 returns
+
+A supported strict graph may return a select or PHI combining a raw operand
+with a quiet computed result. Its raw integer shadow is widened to extended
+precision by integer operations and loaded into FP0 using static `FMOVEM.X`.
+The Motorola 68040 User's Manual section 9.6.2 and 68060 User's Manual section
+6.6.2 identify FMOVEM as non-exception-generating and suitable for signaling
+NaNs; the M68000 Family Programmer's Reference Manual describes FMOVEM as
+performing no conversion or rounding. The 040 and 060 QEMU disabled-trap tests
+check extended FP0 bits and FPCR/FPSR, including signaling NaNs. They do not
+qualify physical hardware, enabled traps, or operating-system FPSP behavior.
+
+Argument spills are rewritten only for a single, nonescaping entry-block store
+of a matching FP argument. Other alloca-backed graph inputs are rejected; raw
+returns outside the supported mixed select/PHI graph remain rejected. The
+frontend FENV_ACCESS gate remains unchanged.
