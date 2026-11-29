@@ -53,6 +53,8 @@ endforeach()
 configure_file("${libc}/include/dos/utime.h" "${sdk_headers}/utime.h" COPYONLY)
 configure_file("${libc}/include/dos/signal.h" "${sdk_headers}/signal.h"
                COPYONLY)
+configure_file("${libc}/include/dos/dos32/filesystem.h"
+               "${sdk_headers}/dos32/filesystem.h" COPYONLY)
 
 # Generate the public declarations for the entrypoints built below.
 function(add_dos32_header name)
@@ -387,6 +389,8 @@ install(FILES "${libc}/include/__llvm-libc-common.h"
 install(FILES "${libc}/include/dos/utime.h" DESTINATION lib/dos32/include)
 install(FILES "${libc}/include/dos/signal.h"
         DESTINATION lib/dos32/include)
+install(FILES "${libc}/include/dos/dos32/filesystem.h"
+        DESTINATION lib/dos32/include/dos32)
 install(DIRECTORY "${libc}/include/llvm-libc-macros"
                   "${libc}/include/llvm-libc-types"
         DESTINATION lib/dos32/include FILES_MATCHING PATTERN "*.h"

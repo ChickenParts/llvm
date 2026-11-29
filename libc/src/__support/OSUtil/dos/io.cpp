@@ -2635,23 +2635,31 @@ LLVM_LIBC_FUNCTION(int, isatty, (int fd)) {
   return 0;
 }
 
-LLVM_LIBC_FUNCTION(char *, getcwd, (char *buffer, size_t size)) {
-  if (!buffer || size == 0) {
+LLVM_LIBC_FUNCTION(char *, dos32_getdcwd,
+                   (unsigned drive, char *buffer, size_t size)) {
+  if (!buffer || size == 0 || drive > 26) {
     fail(EINVAL);
     return nullptr;
   }
 
-  RealModeRegisters drive{};
-  drive.eax = 0x1900;
-  const int result = callDOS(drive);
-  if (result < 0) {
-    fail(-result);
-    return nullptr;
+  if (drive == 0) {
+    RealModeRegisters active_drive{};
+    active_drive.eax = 0x1900;
+    const int result = callDOS(active_drive);
+    if (result < 0) {
+      fail(-result);
+      return nullptr;
+    }
+    drive = (result & 0xff) + 1;
+    if (drive > 26) {
+      fail(EIO);
+      return nullptr;
+    }
   }
   RealModeRegisters directory{};
   directory.eax = 0x7147;
   directory.ds = __llvm_libc_dos_transfer_segment;
-  directory.edx = (result & 0xff) + 1;
+  directory.edx = drive;
   directory.esi = DOS_LFN_FIND_DATA_OFFSET;
   int status = callDOSLFN(directory);
   unsigned path_offset = DOS_LFN_FIND_DATA_OFFSET;
@@ -2660,6 +2668,7 @@ LLVM_LIBC_FUNCTION(char *, getcwd, (char *buffer, size_t size)) {
     directory = {};
     directory.eax = 0x4700;
     directory.ds = __llvm_libc_dos_transfer_segment;
+    directory.edx = drive;
     status = callDOS(directory);
     path_offset = 0;
     path_capacity = 64;
@@ -2687,7 +2696,7 @@ LLVM_LIBC_FUNCTION(char *, getcwd, (char *buffer, size_t size)) {
     fail(ERANGE);
     return nullptr;
   }
-  buffer[0] = 'A' + (result & 0xff);
+  buffer[0] = 'A' + (drive - 1);
   buffer[1] = ':';
   buffer[2] = '\\';
   size_t destination = 3;
@@ -2699,6 +2708,10 @@ LLVM_LIBC_FUNCTION(char *, getcwd, (char *buffer, size_t size)) {
   }
   buffer[destination] = '\0';
   return buffer;
+}
+
+LLVM_LIBC_FUNCTION(char *, getcwd, (char *buffer, size_t size)) {
+  return LIBC_NAMESPACE::dos32_getdcwd(0, buffer, size);
 }
 
 LLVM_LIBC_FUNCTION(int, remove, (const char *path)) {

@@ -13,6 +13,7 @@
 namespace LIBC_NAMESPACE_DECL {
 
 int setmode(int fd, int mode);
+char *dos32_getdcwd(unsigned drive, char *buffer, size_t size);
 
 namespace dos {
 

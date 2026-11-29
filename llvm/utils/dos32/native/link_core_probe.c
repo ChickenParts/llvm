@@ -1,4 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+#include <dos32/filesystem.h>
+#include <errno.h>
 #include <fenv.h>
 #include <math.h>
 #include <stdarg.h>
@@ -6,7 +8,9 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/stat.h>
 #include <time.h>
+#include <unistd.h>
 #include <wchar.h>
 __attribute__((noinline)) static int checked_frame(const char *input) {
   volatile char bytes[32];
@@ -51,6 +55,27 @@ static int format_v(char *dst, const char *format, ...) {
   return count;
 }
 
+static int check_drive_cwd(void) {
+  char original[260], original_b[260], queried[260];
+  if (!getcwd(original, sizeof(original)) || original[0] != 'A' ||
+      !dos32_getdcwd(2, original_b, sizeof(original_b)) ||
+      mkdir("B:\\D32CWD", 0777) != 0 || chdir("B:\\D32CWD") != 0 ||
+      chdir(original) != 0)
+    return 0;
+  if (!dos32_getdcwd(2, queried, sizeof(queried)) ||
+      strcmp(queried, "B:\\D32CWD") != 0 ||
+      !getcwd(queried, sizeof(queried)) || strcmp(queried, original) != 0 ||
+      !dos32_getdcwd(0, queried, sizeof(queried)) ||
+      strcmp(queried, original) != 0)
+    return 0;
+  if (dos32_getdcwd(2, queried, 3) != NULL || errno != ERANGE ||
+      dos32_getdcwd(27, queried, sizeof(queried)) != NULL || errno != EINVAL ||
+      dos32_getdcwd(0, NULL, sizeof(queried)) != NULL || errno != EINVAL)
+    return 0;
+  return chdir(original_b) == 0 && chdir(original) == 0 &&
+         rmdir("B:\\D32CWD") == 0;
+}
+
 int main(void) {
   wchar_t text[] = L"DOS32";
   if (wcslen(text) != 5 || wcslen(L"") != 0)
@@ -81,6 +106,8 @@ int main(void) {
   if (sqrtf(6.25f) != 2.5f || floorf(-2.5f) != -3.0f ||
       floorf(2.5f) != 2.0f)
     return 8;
+  if (!check_drive_cwd())
+    return 9;
   puts("DOS32 LINK CORE PASS");
   return 37;
 }
