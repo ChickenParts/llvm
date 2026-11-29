@@ -145,13 +145,15 @@ conversion; keep unsupported producers and mixed uses outside the graph.
 
 ### Volatile binary32 copies
 
-- [x] Permit 4-byte-aligned volatile f32 loads and stores in the raw graph only when
-replacing each with one volatile i32 access at the same IR position and alignment. Remove the
-original volatile instruction only after all its FP graph uses are gone; never
-duplicate or drop an access. Continue to reject volatile f64 and direct FP atomic
-accesses because splitting or changing target atomic lowering needs a separate
-contract. Test access count/order in generated code, signaling-NaN payloads,
-and FPSR before and after conversion in both optimized and unoptimized code.
+- [x] Permit volatile f32 loads and stores with at least 2-byte alignment in
+the raw graph only when replacing each with one volatile i32 access at the
+same IR position and alignment. Remove the original volatile instruction only
+after all its FP graph uses are gone; never duplicate or drop an access. The
+tested align-2 shapes lower to one integer `move.l`; this is not a claim of
+hardware bus atomicity. Continue to reject align-1 volatile f32, volatile f64
+and direct FP atomic accesses. Test access count/order in generated code,
+signaling-NaN payloads, and FPSR before and after conversion in both optimized
+and unoptimized code.
 
 ### Existing integer-backed atomic inputs
 
@@ -729,3 +731,21 @@ nineteen-member/94-function-FDE check. Helpers were built into the shared
 resource archive before updating the compiler. Constrained FMA, unsupported
 call/return/memory graphs, frontend FENV_ACCESS and enabled-exception/physical
 FPSP acceptance remain open; this remainder work does not enable those gates.
+
+## Volatile binary32 align-2 codegen (2026-11-28)
+
+Extend the hard-float raw graph to word-aligned volatile f32 copies. The
+existing i32 shadow preserves the original volatile access and alignment; the
+M68k codegen regression requires one integer longword instruction for each
+accepted load/store shape and forbids FPU transfers. Keep align-1 rejection and
+the separate align-4 atomic path. This codegen check does not establish bus
+atomicity, enabled exception delivery or physical 68040/FPSP behavior.
+
+- [x] Add align-2 volatile load-to-conversion and strict-result-to-store cases
+  at O0 and the default optimization level. Check one volatile s32 MIR access
+  and one `move.l` instruction per access.
+- [x] Retain the align-4 volatile and atomic controls and change the negative
+  volatile control to align 1; keep atomics at align 4.
+- [x] Run the focused tests and `ninja -C /mnt/build/llvm/issue292 -j8
+  check-llvm-codegen-m68k`; all 192 M68k CodeGen tests passed in the private
+  build. No guest or shared-toolchain validation was performed for this slice.

@@ -63,7 +63,7 @@ declare float @llvm.experimental.constrained.fadd.f32(float, float, metadata, me
 declare void @consume_float(float)
 
 define i32 @volatile_unaligned_fallback(ptr %p) strictfp {
-  %x = load volatile float, ptr %p, align 2
+  %x = load volatile float, ptr %p, align 1
   %r = call i32 @llvm.experimental.constrained.fptosi.i32.f32(float %x, metadata !"fpexcept.strict")
   ret i32 %r
 }
