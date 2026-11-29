@@ -3,6 +3,7 @@
 #include <errno.h>
 #include <fcntl.h>
 #include <stdlib.h>
+#include <unistd.h>
 
 static int equal(const char *left, const char *right) {
   while (*left && *left == *right) {
@@ -17,6 +18,17 @@ static int is_closed(int fd) {
 }
 
 int main(int argc, char **argv, char **envp) {
+  if (argc == 3 && equal(argv[1], "replace-fchmod")) {
+    extern int __llvm_libc_dos_rename(const char *, const char *);
+    extern int __llvm_libc_dos_set_readonly(const char *, int);
+    if (__llvm_libc_dos_set_readonly(argv[2], 0) != 0 ||
+        __llvm_libc_dos_rename(argv[2], "MOVED.BIN") != 0)
+      return 5;
+    int fd = open(argv[2], O_CREAT | O_EXCL | O_WRONLY | O_BINARY, 0666);
+    if (fd < 0 || write(fd, "replacement", 11) != 11 || close(fd) != 0)
+      return 6;
+    return 37;
+  }
   if (argc == 5 && equal(argv[1], "pipe handles"))
     return is_closed(atoi(argv[2])) && is_closed(atoi(argv[3])) &&
                    fcntl(atoi(argv[4]), F_GETFD) == 0
