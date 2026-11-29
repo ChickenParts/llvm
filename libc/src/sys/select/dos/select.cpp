@@ -194,6 +194,8 @@ LLVM_LIBC_FUNCTION(int, select,
         return 0;
       }
     }
+    if (const int error = dos::waitForIOProgress())
+      return fail(error);
   }
 }
 

@@ -50,15 +50,6 @@ void addTimeout(int milliseconds, timespec &deadline) {
   deadline.tv_nsec = nanoseconds;
 }
 
-extern "C" int __dos32_pthread_poll_interrupt(void) __attribute__((weak));
-
-int yieldForPoll() {
-  if (!__dos32_pthread_poll_interrupt)
-    return 0;
-  const int result = __dos32_pthread_poll_interrupt();
-  return result > 0 ? -result : 0;
-}
-
 } // namespace
 
 LLVM_LIBC_FUNCTION(int, poll, (pollfd * fds, nfds_t nfds, int timeout)) {
@@ -122,9 +113,8 @@ LLVM_LIBC_FUNCTION(int, poll, (pollfd * fds, nfds_t nfds, int timeout)) {
       if (isExpired(now, deadline))
         return 0;
     }
-    const int result = yieldForPoll();
-    if (result < 0)
-      return fail(-result);
+    if (const int error = dos::waitForIOProgress())
+      return fail(error);
   }
 }
 

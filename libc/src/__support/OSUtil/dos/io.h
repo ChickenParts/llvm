@@ -17,6 +17,14 @@ namespace dos {
 
 constexpr unsigned DOS_MAX_TRACKED_HANDLES = 256;
 
+// The single-thread SDK links without a scheduler. When available, the
+// pthread hook runs other tasks and returns any interrupt as a positive errno.
+extern "C" int __dos32_pthread_poll_interrupt(void) __attribute__((weak));
+
+inline int waitForIOProgress() {
+  return __dos32_pthread_poll_interrupt ? __dos32_pthread_poll_interrupt() : 0;
+}
+
 int createPipe(int pipefd[2]);
 bool isPipeDescriptor(int fd);
 ssize_t readPipe(int fd, void *buffer, size_t count);

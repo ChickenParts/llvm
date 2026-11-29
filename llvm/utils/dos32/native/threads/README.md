@@ -74,8 +74,8 @@ implicitly yields.
   delivered at `pthread_testcancel`, condition waits, joins, and the native
   I/O poll hook. Condition-wait cancellation reacquires the mutex before
   running cleanup handlers.
-- `pthread_kill` supports signal zero and `SIGVTALRM`. The native `poll` and
-  process-local pipe wait paths check for queued signals at cooperative
+- `pthread_kill` supports signal zero and `SIGVTALRM`. Native `poll`, `select`,
+  and process-local pipe wait paths check for queued signals at cooperative
   checkpoints. A dispatched signal interrupts the wait with `EINTR`. Arbitrary
   code and synchronous DOS/DPMI calls run without signal interruption.
   `pthread_sigmask` manages `SIGVTALRM` only and returns `ENOTSUP` for other
@@ -92,8 +92,8 @@ installed header and `-lpthread`, then runs it on the pinned MS-DOS 6.22 and
 CWSDPMI r5 guest. It checks lifecycle, synchronization, timed waits, rwlocks,
 once, TSS destructor passes, deferred cancellation and cleanup, custom stacks,
 `errno` isolation, masked `SIGVTALRM` delivery, signal interruption of a
-blocked `poll`, and a self-pipe write waking `poll`. The fixture exits with
-status 37 and writes `DOS32 PTHREAD PASS`.
+blocked `poll`, and a self-pipe write waking `poll` and `select`. The fixture
+exits with status 37 and writes `DOS32 PTHREAD PASS`.
 
 Stock CRuby 4.0.10 configure selects pthreads and finds `pthread_create`,
 `pipe`, and `poll` in the native SDK. Its build still requires

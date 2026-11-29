@@ -4,6 +4,7 @@
 #include <pthread.h>
 #include <signal.h>
 #include <stdio.h>
+#include <sys/select.h>
 #include <time.h>
 #include <unistd.h>
 
@@ -46,7 +47,7 @@ static pthread_key_t TSSKey;
 static volatile int TSSDestructorCalls;
 static int TSSValue;
 static volatile int SignalHandlerCalls;
-static volatile int PollEntered;
+static volatile int WaitEntered;
 static unsigned char CustomStack[32768];
 
 static void once_function(void) { ++OnceCalls; }
@@ -199,18 +200,33 @@ static void *signal_worker(void *argument) {
 
 static void *interrupted_poll_worker(void *argument) {
   struct pollfd fd = {.fd = *(const int *)argument, .events = POLLIN};
-  PollEntered = 1;
+  WaitEntered = 1;
   int ready = poll(&fd, 1, 1000);
   return ready == -1 && errno == EINTR ? 0 : (void *)1;
 }
 
 static void *readable_poll_worker(void *argument) {
   struct pollfd fd = {.fd = *(const int *)argument, .events = POLLIN};
-  PollEntered = 1;
+  WaitEntered = 1;
   int ready = poll(&fd, 1, 1000);
   char byte = 0;
   return ready == 1 && (fd.revents & POLLIN) && read(fd.fd, &byte, 1) == 1 &&
                  byte == 'x'
+             ? 0
+             : (void *)1;
+}
+
+static void *readable_select_worker(void *argument) {
+  const int fd = *(const int *)argument;
+  fd_set read_set;
+  FD_ZERO(&read_set);
+  FD_SET(fd, &read_set);
+  struct timeval timeout = {.tv_sec = 1, .tv_usec = 0};
+  WaitEntered = 1;
+  int ready = select(fd + 1, &read_set, 0, 0, &timeout);
+  char byte = 0;
+  return ready == 1 && FD_ISSET(fd, &read_set) && read(fd, &byte, 1) == 1 &&
+                 byte == 'y'
              ? 0
              : (void *)1;
 }
@@ -411,16 +427,22 @@ int main(void) {
   CHECK(pipe(endpoints) == 0, 93);
   CHECK(pthread_create(&thread, 0, interrupted_poll_worker, endpoints) == 0, 94);
   dos32_thread_yield();
-  CHECK(PollEntered && pthread_kill(thread, SIGVTALRM) == 0, 95);
+  CHECK(WaitEntered && pthread_kill(thread, SIGVTALRM) == 0, 95);
   CHECK(pthread_join(thread, &result) == 0 && result == 0, 96);
   CHECK(SignalHandlerCalls == 2, 97);
 
-  PollEntered = 0;
+  WaitEntered = 0;
   CHECK(pthread_create(&thread, 0, readable_poll_worker, endpoints) == 0, 98);
   dos32_thread_yield();
-  CHECK(PollEntered && write(endpoints[1], "x", 1) == 1, 99);
+  CHECK(WaitEntered && write(endpoints[1], "x", 1) == 1, 99);
   CHECK(pthread_join(thread, &result) == 0 && result == 0, 100);
-  CHECK(close(endpoints[0]) == 0 && close(endpoints[1]) == 0, 101);
+
+  WaitEntered = 0;
+  CHECK(pthread_create(&thread, 0, readable_select_worker, endpoints) == 0, 101);
+  dos32_thread_yield();
+  CHECK(WaitEntered && write(endpoints[1], "y", 1) == 1, 102);
+  CHECK(pthread_join(thread, &result) == 0 && result == 0, 103);
+  CHECK(close(endpoints[0]) == 0 && close(endpoints[1]) == 0, 104);
   puts("DOS32 PTHREAD PASS");
   return 37;
 }
