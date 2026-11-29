@@ -13,6 +13,7 @@
 #include "clang/Driver/InputInfo.h"
 #include "clang/Options/Options.h"
 #include "llvm/ADT/SmallString.h"
+#include "llvm/ADT/STLExtras.h"
 #include "llvm/ADT/StringSwitch.h"
 #include "llvm/Config/llvm-config.h"
 #include "llvm/Option/ArgList.h"
@@ -258,6 +259,48 @@ void constructDJGPPLinkJob(const Tool &Linker, Compilation &C,
       Args.MakeArgString(ToolPath), CmdArgs, Inputs, Output));
 }
 
+bool isDOS32LayoutSymbolDefinition(StringRef Definition) {
+  size_t Equal = Definition.find('=');
+  if (Equal == StringRef::npos)
+    return false;
+  StringRef Symbol = Definition.take_front(Equal);
+  return Symbol == "__dos32_heap_size" || Symbol == "__dos32_stack_size";
+}
+
+void moveDOS32DefsymArgsBeforeScript(ArgStringList &CmdArgs) {
+  if (llvm::none_of(CmdArgs,
+                    [](const char *Arg) { return StringRef(Arg) == "-T"; }))
+    return;
+
+  // LLD applies linker-script PROVIDE() defaults in command-line order.
+  // Move the two DOS32 layout overrides ahead of dos32.ld so they override
+  // its heap and stack defaults. Leave unrelated definitions in their original
+  // positions relative to other linker arguments.
+  ArgStringList DefsymArgs;
+  for (size_t I = 0; I < CmdArgs.size();) {
+    StringRef Arg(CmdArgs[I]);
+    if (Arg == "--defsym" && I + 1 < CmdArgs.size() &&
+        isDOS32LayoutSymbolDefinition(CmdArgs[I + 1])) {
+      DefsymArgs.push_back(CmdArgs[I]);
+      DefsymArgs.push_back(CmdArgs[I + 1]);
+      CmdArgs.erase(CmdArgs.begin() + I, CmdArgs.begin() + I + 2);
+    } else if (StringRef Definition = Arg;
+               Definition.consume_front("--defsym=") &&
+               isDOS32LayoutSymbolDefinition(Definition)) {
+      DefsymArgs.push_back(CmdArgs[I]);
+      CmdArgs.erase(CmdArgs.begin() + I);
+    } else {
+      ++I;
+    }
+  }
+
+  if (DefsymArgs.empty())
+    return;
+  auto Script = llvm::find_if(
+      CmdArgs, [](const char *Arg) { return StringRef(Arg) == "-T"; });
+  CmdArgs.insert(Script, DefsymArgs.begin(), DefsymArgs.end());
+}
+
 void constructNativeDOS32LinkJob(const Tool &Linker, Compilation &C,
                                  const JobAction &JA, const InputInfo &Output,
                                  const InputInfoList &Inputs,
@@ -330,6 +373,8 @@ void constructNativeDOS32LinkJob(const Tool &Linker, Compilation &C,
   if (auto LTO = TC.getLTOMode(Args); LTO != LTOK_None)
     addLTOOptions(TC, Args, CmdArgs, Output, Inputs, LTO == LTOK_Thin);
   AddLinkerInputs(TC, Inputs, Args, CmdArgs, JA);
+  if (!Relocatable)
+    moveDOS32DefsymArgsBeforeScript(CmdArgs);
   // Native DOS32 exposes its math functions through the runtime archive.
   // The SDK ships a libm.a linker-script alias for that archive, so -lm can
   // use the ordinary linker search path and retain its input position.

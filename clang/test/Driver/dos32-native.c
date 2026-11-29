@@ -1,4 +1,7 @@
 // RUN: split-file %s %t
+// RUN: %clang --target=i386-pc-msdos -resource-dir %t/resource -### -Wl,--defsym=__dos32_heap_size=0x1800000 -Xlinker --defsym -Xlinker __dos32_stack_size=0x80000 -Wl,--defsym,__dos32_user_symbol=0x1234 %t/hello.c -o HEAP.EXE 2>&1 | FileCheck %s --check-prefix=DEFSYM
+// RUN: %clang --target=i386-pc-msdos -resource-dir %t/resource -### %t/hello.c -o DEFAULT.EXE 2>&1 | FileCheck %s --check-prefix=DEFAULT --implicit-check-not=--defsym
+// RUN: %clang --target=i386-pc-msdos -resource-dir %t/resource -### -r -Wl,--defsym,__dos32_heap_size=0x1800000 %t/hello.c -o RELOC-DEFSYM.o 2>&1 | FileCheck %s --check-prefix=RELOC-DEFSYM --implicit-check-not=dos32.ld --implicit-check-not=loader.o --implicit-check-not=crt0.o
 // RUN: %clang --target=i386-pc-msdos -E -dM %t/hello.c | FileCheck %s --check-prefix=MACROS --implicit-check-not=__DJGPP__ --implicit-check-not=__GO32__
 // RUN: %clang --target=i386-pc-msdos -resource-dir %t/resource -### %t/hello.c -o HELLO.EXE 2>&1 | FileCheck %s --check-prefix=NATIVE --implicit-check-not=elf_ia16 --implicit-check-not=djgpp --implicit-check-not=libgcc --implicit-check-not=-ffreestanding --implicit-check-not=/usr/include --implicit-check-not=/usr/local/include
 // RUN: %clang --target=i386-pc-msdos -resource-dir %t/resource -### -r %t/hello.c -o combined.o 2>&1 | FileCheck %s --check-prefix=RELOC --implicit-check-not=loader.o --implicit-check-not=crt0.o --implicit-check-not=libdos32_runtime.a
@@ -26,6 +29,12 @@
 // NATIVE: "{{[^"]*}}ld.lld{{(\.exe)?}}" "-m" "elf_i386" "-o" "HELLO.EXE" "--oformat=binary" "--eh-frame-hdr" "--gc-sections"
 // NATIVE-SAME: "-T" "{{[^"]*}}dos32.ld" "{{[^"]*}}loader.o" "{{[^"]*}}crt0.o" "{{[^"]*}}hello-{{[^"]*}}.o" "-L" "{{[^"]*}}resource{{[/\\]}}lib{{[/\\]}}dos32"
 // NATIVE-SAME: "{{[^"]*}}libdos32_runtime.a" "{{[^"]*}}libclang_rt.builtins-i386.a"
+// DEFSYM: "{{[^"]*}}ld.lld{{(\.exe)?}}" "-m" "elf_i386" "-o" "HEAP.EXE" "--oformat=binary" "--eh-frame-hdr" "--gc-sections" "--defsym=__dos32_heap_size=0x1800000" "--defsym" "__dos32_stack_size=0x80000" "-T" "{{[^"]*}}dos32.ld"
+// DEFSYM-SAME: "{{[^"]*}}loader.o" "{{[^"]*}}crt0.o" "--defsym" "__dos32_user_symbol=0x1234" "{{[^"]*}}hello-{{[^"]*}}.o"
+// DEFAULT: "{{[^"]*}}ld.lld{{(\.exe)?}}" "-m" "elf_i386" "-o" "DEFAULT.EXE" "--oformat=binary" "--eh-frame-hdr" "--gc-sections"
+// DEFAULT-SAME: "-T" "{{[^"]*}}dos32.ld"
+// RELOC-DEFSYM: "{{[^"]*}}ld.lld{{(\.exe)?}}" "-m" "elf_i386" "-o" "RELOC-DEFSYM.o" "-r" "-r" "--defsym" "__dos32_heap_size=0x1800000"
+// RELOC-DEFSYM-SAME: "{{[^"]*}}hello-{{[^"]*}}.o"
 // RELOC: "{{[^"]*}}ld.lld{{(\.exe)?}}" "-m" "elf_i386" "-o" "combined.o" "-r"
 // NOCRT: "-o" "NOCRT.EXE" "--oformat=binary" "--eh-frame-hdr" "--gc-sections" "-T" "{{[^"]*}}dos32.ld" "{{[^"]*}}loader.o"
 // LIBM: "{{[^"]*}}ld.lld{{(\.exe)?}}"
