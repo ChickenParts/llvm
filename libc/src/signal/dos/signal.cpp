@@ -38,7 +38,12 @@ using SignalHandler = void (*)(int);
 
 constexpr uint32_t DOS_INT23 = 0x23;
 
+#ifdef LIBC_TARGET_DOS32_COOPERATIVE_THREADS
+SignalHandler SignalHandlers[32] = {};
+#else
 SignalHandler SignalHandlers[16] = {};
+#endif
+
 uint16_t PreviousInt23Selector = 0;
 uint32_t PreviousInt23Offset = 0;
 uint32_t CodeLockAddress = 0;
@@ -59,6 +64,11 @@ bool isSupportedSignal(int Signum) {
   case SIGSEGV:
   case SIGTERM:
     return true;
+#ifdef LIBC_TARGET_DOS32_COOPERATIVE_THREADS
+  case 26: // SIGVTALRM is dispatched at cooperative runtime poll points.
+    return true;
+#endif
+
   default:
     return false;
   }
@@ -217,6 +227,17 @@ LLVM_LIBC_FUNCTION(int, raise, (int Signum)) {
   initializeSignalSupport();
   dispatchSignal(Signum);
   return 0;
+}
+
+extern "C" void __dos32_libc_dispatch_thread_signal(int Signum) {
+#ifdef LIBC_TARGET_DOS32_COOPERATIVE_THREADS
+  if (isSupportedSignal(Signum)) {
+    initializeSignalSupport();
+    dispatchSignal(Signum);
+  }
+#else
+  (void)Signum;
+#endif
 }
 
 extern "C" void __llvm_libc_dos_signal_initialize(void) {

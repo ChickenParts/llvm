@@ -41,7 +41,7 @@ implicitly yields.
 - Each task has its own stack and saved i386 callee-saved registers. The
   context switch does not save x87 or SIMD state.
 - `dos32_thread_get_specific` and `dos32_thread_set_specific` access one
-  pointer in the task control block. TSS keys provide a separate 16-slot
+  pointer in the task control block. TSS keys provide a separate 128-slot
   per-task value table. The runtime invokes key destructors at task exit for
   up to four passes, allowing destructors to repopulate a key.
 - Mutex acquisition yields while another task owns the lock. Condition waits
@@ -61,7 +61,43 @@ implicitly yields.
 - Emutls control indices are shared between tasks. This provider relies on the
   scheduler's cooperative execution: no task switch occurs during index
   assignment or allocation. Do not use it with preemptive scheduling.
-- Cancellation and POSIX `pthread` symbols are unsupported.
+- The opt-in C `<pthread.h>` facade exposes a bounded subset over this
+  cooperative scheduler. It supports create/join/detach, caller-provided
+  stacks, mutexes, condition variables, timed waits using realtime or
+  monotonic clocks, rwlocks, once, TSS destructors, deferred cancellation,
+  cleanup handlers, and per-task `errno`. Process-shared synchronization
+  attributes return `ENOTSUP`.
+- `PTHREAD_STACK_MIN` is 16 KB. Supplied stacks remain owned by the caller and
+  must stay valid until the thread has been joined or has finished after
+  detachment. The runtime supports at most seven non-main threads at a time.
+- Asynchronous cancellation returns `ENOTSUP`. Deferred cancellation is
+  delivered at `pthread_testcancel`, condition waits, joins, and the native
+  I/O poll hook. Condition-wait cancellation reacquires the mutex before
+  running cleanup handlers.
+- `pthread_kill` supports signal zero and `SIGVTALRM`. It queues the signal;
+  delivery happens when the target reaches `__dos32_pthread_poll_interrupt`.
+  The pthread facade does not install that hook into libc I/O. A native I/O
+  readiness loop must call it to receive the signal during a wait. It does not
+  interrupt arbitrary code or synchronous DOS/DPMI calls. `pthread_sigmask`
+  manages `SIGVTALRM` only and returns `ENOTSUP` for other signal numbers.
+When `DOS32_ENABLE_COOPERATIVE_THREADS=ON`, the standalone native SDK also
+installs the opt-in public `<pthread.h>`, its DOS-specific ABI headers, and a
+`libpthread.a` linker alias alongside the existing `DOS32THREADS.A` archive.
+Consumers that need POSIX thread symbols use `-lpthread`; the default
+single-thread SDK does not install the pthread header or alias.
+
+`pthread/run.rb` builds and links the public C API fixture through the
+installed header and `-lpthread`, then runs it on the pinned MS-DOS 6.22 and
+CWSDPMI r5 guest. It checks lifecycle, synchronization, timed waits, rwlocks,
+once, TSS destructor passes, deferred cancellation and cleanup, custom stacks,
+`errno` isolation, and `SIGVTALRM` delivery through the explicit poll hook. The fixture exits
+with status 37 and writes `DOS32 PTHREAD PASS`.
+
+The currently verified stock CRuby 4.0.10 build selects its pthread model and
+links `pthread_create` from this archive. Its subsequent build still requires
+separate native DOS SDK support for `poll` and the timer self-pipe, and CRuby's
+`ruby_posix_signal` source path needs a signal API gate resolved in the
+consumer or SDK. Those are not supplied by this pthread facade.
 
 The standalone native SDK configuration `DOS32_ENABLE_COOPERATIVE_THREADS=ON`
 builds threaded libc++ and libc++abi and installs the runtime archive. In a
