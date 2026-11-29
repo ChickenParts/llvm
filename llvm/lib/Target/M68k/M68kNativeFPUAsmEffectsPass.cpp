@@ -760,6 +760,22 @@ static bool isRawResultReturn(Value *V, User *U, bool AllowUnaligned) {
   });
 }
 
+// Keep raw FP bits in data registers so later IR combines cannot turn their
+// integer operations back into an early FPU transfer.
+static Value *keepIntegerFPBits(IRBuilder<> &B, Value *Bits) {
+  Type *IntTy = Bits->getType();
+  Type *I32 = B.getInt32Ty();
+  FunctionType *FT = FunctionType::get(I32, {I32}, false);
+  InlineAsm *Identity = InlineAsm::get(FT, "", "=d,0", /*hasSideEffects=*/true);
+  auto KeepWord = [&](Value *Word) { return B.CreateCall(Identity, {Word}); };
+  if (IntTy->isIntegerTy(32))
+    return KeepWord(Bits);
+  Value *High = KeepWord(B.CreateTrunc(B.CreateLShr(Bits, 32), I32));
+  Value *Low = KeepWord(B.CreateTrunc(Bits, I32));
+  return B.CreateOr(B.CreateShl(B.CreateZExt(High, IntTy), 32),
+                    B.CreateZExt(Low, IntTy));
+}
+
 // Loading an sNaN into an FPU register can signal and quiet it before the
 // conversion. Keep eligible values as integer bits from their original source.
 static bool prepareStrictRawOperations(Function &F, const M68kSubtarget &STI) {
@@ -902,21 +918,6 @@ static bool prepareStrictRawOperations(Function &F, const M68kSubtarget &STI) {
   SmallPtrSet<AllocaInst *, 4> RewrittenSpills;
   DenseMap<Value *, Value *> RawValues;
   SmallVector<std::pair<PHINode *, PHINode *>, 4> PendingPhis;
-  auto KeepIntegerBits = [&](IRBuilder<> &B, Value *Bits) -> Value * {
-    Type *IntTy = Bits->getType();
-    Type *I32 = B.getInt32Ty();
-    FunctionType *FT = FunctionType::get(I32, {I32}, false);
-    InlineAsm *Identity = InlineAsm::get(FT, "", "=d,0", true);
-    auto KeepWord = [&](Value *Word) {
-      return B.CreateCall(Identity, {Word});
-    };
-    if (IntTy->isIntegerTy(32))
-      return KeepWord(Bits);
-    Value *High = KeepWord(B.CreateTrunc(B.CreateLShr(Bits, 32), I32));
-    Value *Low = KeepWord(B.CreateTrunc(Bits, I32));
-    return B.CreateOr(B.CreateShl(B.CreateZExt(High, IntTy), 32),
-                      B.CreateZExt(Low, IntTy));
-  };
   std::function<Value *(Value *)> RawBits;
   std::function<Value *(ConstrainedFPIntrinsic *)> EmitRawOperation;
   RawBits = [&](Value *V) -> Value * {
@@ -942,7 +943,7 @@ static bool prepareStrictRawOperations(Function &F, const M68kSubtarget &STI) {
         // selects. An FP transfer of a signaling NaN would signal early.
         // Empty tied data-register asm keeps each word unchanged and makes
         // its integer representation opaque to subsequent IR combines.
-        Raw = KeepIntegerBits(B, Raw);
+        Raw = keepIntegerFPBits(B, Raw);
       }
     } else if (isRawCallResult(V)) {
       auto *Call = cast<CallInst>(V);
@@ -997,7 +998,7 @@ static bool prepareStrictRawOperations(Function &F, const M68kSubtarget &STI) {
       }
     } else if (auto *Cast = dyn_cast<BitCastInst>(V)) {
       IRBuilder<> B(Cast->getNextNode());
-      Raw = KeepIntegerBits(B, Cast->getOperand(0));
+      Raw = keepIntegerFPBits(B, Cast->getOperand(0));
     } else if (auto *Load = dyn_cast<LoadInst>(V)) {
       if (Load->isVolatile()) {
         // Keep volatile memory operations in their original FP-typed IR form.
@@ -1005,7 +1006,7 @@ static bool prepareStrictRawOperations(Function &F, const M68kSubtarget &STI) {
         // but the IR-level volatile load must not change type.
         IRBuilder<> B(Load->getNextNode());
         B.SetCurrentDebugLocation(Load->getDebugLoc());
-        Raw = KeepIntegerBits(B, B.CreateBitCast(Load, IntTy));
+        Raw = keepIntegerFPBits(B, B.CreateBitCast(Load, IntTy));
       } else {
         IRBuilder<> B(Load);
         if (auto *Slot = dyn_cast<AllocaInst>(Load->getPointerOperand());
@@ -1028,7 +1029,7 @@ static bool prepareStrictRawOperations(Function &F, const M68kSubtarget &STI) {
             *Load, {LLVMContext::MD_tbaa, LLVMContext::MD_alias_scope,
                     LLVMContext::MD_noalias, LLVMContext::MD_invariant_load,
                     LLVMContext::MD_nontemporal, LLVMContext::MD_access_group});
-        Raw = KeepIntegerBits(B, RawLoad);
+        Raw = keepIntegerFPBits(B, RawLoad);
       }
     } else if (auto *Freeze = dyn_cast<FreezeInst>(V)) {
       Value *Input = RawBits(Freeze->getOperand(0));
@@ -1483,7 +1484,7 @@ static bool prepareStrictRawOperations(Function &F, const M68kSubtarget &STI) {
       // bitcast-store fold can choose the integer move while keeping its MMO.
       if (auto *Load = dyn_cast<LoadInst>(Store->getValueOperand()))
         if (Load->isVolatile())
-          Bits = KeepIntegerBits(B, Bits);
+          Bits = keepIntegerFPBits(B, Bits);
       Store->setOperand(
           0, B.CreateBitCast(Bits, Store->getValueOperand()->getType()));
     } else {
@@ -1665,19 +1666,41 @@ static bool prepareOrdinaryMulDiv(Function &F, const M68kSubtarget &STI) {
       if (!isa<ConstantFP>(Operand))
         DirectInputs.insert(Operand);
 
+  // Remove operations until every source is used only by the operations that
+  // remain eligible. This closure prevents a source shared with an ineligible
+  // operation from being loaded into an FPU register before another gate.
+  SmallPtrSet<BinaryOperator *, 8> EligibleSet;
+  for (BinaryOperator *Op : DirectOperations)
+    EligibleSet.insert(Op);
   SmallPtrSet<Value *, 16> RawSources;
-  for (Value *Input : DirectInputs)
-    if (!Input->use_empty() && llvm::all_of(Input->users(), [&](User *U) {
-          return DirectOperations.contains(dyn_cast<BinaryOperator>(U));
-        }))
-      RawSources.insert(Input);
+  bool Pruned;
+  do {
+    RawSources.clear();
+    for (Value *Input : DirectInputs)
+      if (!Input->use_empty() &&
+          llvm::all_of(Input->users(), [&](User *U) {
+            return EligibleSet.contains(dyn_cast<BinaryOperator>(U));
+          }))
+        RawSources.insert(Input);
+
+    Pruned = false;
+    for (BinaryOperator *Op : Operations) {
+      if (!EligibleSet.contains(Op))
+        continue;
+      bool HasUnrawInput = llvm::any_of(Op->operands(), [&](const Use &Operand) {
+        return !isa<ConstantFP>(Operand.get()) &&
+               !RawSources.contains(Operand.get());
+      });
+      if (HasUnrawInput) {
+        EligibleSet.erase(Op);
+        Pruned = true;
+      }
+    }
+  } while (Pruned);
 
   SmallVector<BinaryOperator *, 8> EligibleOperations;
-  for (BinaryOperator *Op : DirectOperations)
-    if (llvm::all_of(Op->operands(), [&](const Use &Operand) {
-          return isa<ConstantFP>(Operand.get()) ||
-                 RawSources.contains(Operand.get());
-        }))
+  for (BinaryOperator *Op : Operations)
+    if (EligibleSet.contains(Op))
       EligibleOperations.push_back(Op);
   if (EligibleOperations.empty())
     return false;
@@ -1693,14 +1716,17 @@ static bool prepareOrdinaryMulDiv(Function &F, const M68kSubtarget &STI) {
     if (auto *Constant = dyn_cast<ConstantFP>(Input)) {
       Bits = ConstantExpr::getBitCast(Constant, IntTy);
     } else if (auto *Arg = dyn_cast<Argument>(Input)) {
-      Bits = EntryBuilder.CreateBitCast(Arg, IntTy,
-                                        Arg->getName() + ".m68k.raw-bits");
+      Bits = keepIntegerFPBits(
+          EntryBuilder,
+          EntryBuilder.CreateBitCast(Arg, IntTy,
+                                     Arg->getName() + ".m68k.raw-bits"));
     } else {
       auto *Load = cast<LoadInst>(Input);
       if (Load->isVolatile()) {
         IRBuilder<> B(Load->getNextNode());
         B.SetCurrentDebugLocation(Load->getDebugLoc());
-        Bits = B.CreateBitCast(Load, IntTy, "m68k.fp.load-bits");
+        Bits = keepIntegerFPBits(
+            B, B.CreateBitCast(Load, IntTy, "m68k.fp.load-bits"));
       } else {
         IRBuilder<> B(Load);
         B.SetCurrentDebugLocation(Load->getDebugLoc());
@@ -1711,7 +1737,7 @@ static bool prepareOrdinaryMulDiv(Function &F, const M68kSubtarget &STI) {
             *Load, {LLVMContext::MD_tbaa, LLVMContext::MD_alias_scope,
                     LLVMContext::MD_noalias, LLVMContext::MD_invariant_load,
                     LLVMContext::MD_nontemporal, LLVMContext::MD_access_group});
-        Bits = RawLoad;
+        Bits = keepIntegerFPBits(B, RawLoad);
       }
     }
     RawInputBits[Input] = Bits;
