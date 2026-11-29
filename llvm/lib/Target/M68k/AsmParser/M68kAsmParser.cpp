@@ -379,6 +379,7 @@ public:
   // PCIBD
   bool isPCIBD() const;
   bool isPCIBD32() const;
+  bool isGNUGOTPC() const;
   bool isPCIBD16() const;
   bool isPCIBD32W() const;
   bool isPCIBD16W() const;
@@ -594,6 +595,19 @@ void M68kOperand::addBitfieldStaticRegOperands(MCInst &Inst, unsigned N) const {
 
 std::unique_ptr<M68kOperand> M68kOperand::createMemOp(M68kMemOp MemOp,
                                                       SMLoc Start, SMLoc End) {
+  if ((MemOp.Op == M68kMemOp::Kind::RegIndirectDisplacement ||
+       MemOp.Op == M68kMemOp::Kind::RegIndirectDisplacementIndex) &&
+      MemOp.OuterDisp && MemOp.DispSize == 0) {
+    MCValue Value;
+    if (MemOp.OuterDisp->evaluateAsRelocatable(Value, nullptr)) {
+      auto Spec = Value.getSpecifier();
+      if (Spec == M68k::S_GNU_GOT_W)
+        MemOp.DispSize = 16;
+      else if (Spec == M68k::S_GNU_GOT_L ||
+               (Spec == M68k::S_GNU_GOT && MemOp.AtLeast68020))
+        MemOp.DispSize = 32;
+    }
+  }
   auto Op = std::make_unique<M68kOperand>(KindTy::MemOp, Start, End);
   Op->MemOp = MemOp;
   return Op;
@@ -1033,8 +1047,15 @@ void M68kOperand::addARIPIOperands(MCInst &Inst, unsigned N) const {
 
 // PCD
 bool M68kOperand::isPCD() const {
-  return isMemOp() && MemOp.Op == M68kMemOp::Kind::RegIndirectDisplacement &&
-         MemOp.OuterReg == M68k::PC && !MemOp.AtLeast68020 &&
+  if (!isMemOp() || MemOp.Op != M68kMemOp::Kind::RegIndirectDisplacement ||
+      MemOp.OuterReg != M68k::PC)
+    return false;
+  MCValue Value;
+  const bool GNUWordGOT =
+      MemOp.OuterDisp &&
+      MemOp.OuterDisp->evaluateAsRelocatable(Value, nullptr) &&
+      Value.getSpecifier() == M68k::S_GNU_GOT_W;
+  return (!MemOp.AtLeast68020 || GNUWordGOT) &&
          (MemOp.DispSize == 0 || MemOp.DispSize == 16);
 }
 void M68kOperand::addPCDOperands(MCInst &Inst, unsigned N) const {
@@ -1150,6 +1171,14 @@ bool M68kOperand::isPCIBD32() const {
          (!MemOp.InnerReg.isValid() ||
           getM68kMCRegisterClass(M68k::XR32RegClassID)
               .contains(MemOp.InnerReg));
+}
+bool M68kOperand::isGNUGOTPC() const {
+  if (!isPCIBD() || MemOp.InnerReg.isValid() || !MemOp.OuterDisp)
+    return false;
+  MCValue Value;
+  return MemOp.OuterDisp->evaluateAsRelocatable(Value, nullptr) &&
+         (Value.getSpecifier() == M68k::S_GNU_GOT ||
+          Value.getSpecifier() == M68k::S_GNU_GOT_L);
 }
 bool M68kOperand::isPCIBD16() const {
   return isPCIBD() &&

@@ -38,6 +38,9 @@ namespace M68k {
 enum Specifier {
   S_None,
   S_GOT,
+  S_GNU_GOT,
+  S_GNU_GOT_W,
+  S_GNU_GOT_L,
   S_GOTOFF,
   S_GOTPCREL,
   S_GOTTPOFF,
