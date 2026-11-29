@@ -787,11 +787,12 @@ bits and the explicit LLVM rounding mode to `__m68k_strict_fmasf_raw`; dynamic
 rounding reads FPCR in the runtime wrapper. The helper forms the exact product
 and sum with integer arithmetic and rounds once. Existing status raisers
 preserve accrued FPSR and FPCR, and the result bridge sets condition codes.
-Unused results retain the side-effecting helper call. Strict f64 FMA and other
-unsupported graphs remain fail-closed; frontend FENV_ACCESS is unchanged.
+Unused results retain the side-effecting helper call. Unsupported graphs remain
+fail-closed; frontend FENV_ACCESS is unchanged.
 
 - [x] Add f32 codegen coverage for static/dynamic rounding metadata, chained
-  operations, returned/stored/unused results, and a strict f64 rejection.
+  operations, returned/stored/unused results, and rejection of an unsupported
+  f64 input graph.
 - [x] Add an independent Ruby Rational oracle for all five static modes across
   signed zeros, subnormals, normals, infinities, qNaNs and sNaNs, plus
   deterministic random triples. Include exact fused-versus-unfused and signed
@@ -800,7 +801,7 @@ unsupported graphs remain fail-closed; frontend FENV_ACCESS is unchanged.
   hard-float compiler-rt archive; check kernel bits/flags and guest FPSR/FPCR
   against 39,430 exact vectors and the dynamic FPCR controls.
 - [x] Run the focused M68k CodeGen suite and the fresh headless guest; retain
-  f64 and unsupported forms on the existing fail-closed path.
+  unsupported forms on the existing fail-closed path.
 
 Private qualification on `work/issue292-strict-fma-f32` passed 194 M68k
 CodeGen tests and 39,430 UBSan-checked host oracle comparisons. The source-built
@@ -810,3 +811,36 @@ dynamic-rounding controls. The discriminator
 `fma(0x3f800001, 0x3f7ffffe, 0xbf800000)` returns exact `0xa8800000` under all
 rounding modes; separate multiply-then-add rounds to zero or `-2^-24`. Enabled
 exception delivery and physical 68040/FPSP qualification remain open.
+
+## Strict binary64 fused multiply-add (2026-11-29)
+
+The Linux M68k hard-float raw path now also accepts strict constrained f64 FMA
+for the same bit-preserving input graphs. The compiler passes six 32-bit
+operand words and the rounding mode to `__m68k_strict_fmadf_raw`; the helper
+forms the exact binary64 product and sum in a 50-limb integer workspace, then
+rounds once. The binary32 kernel keeps its eight-limb workspace and four
+16-bit partial products. Static and dynamic rounding, current/accrued FPSR
+status, FPCR preservation, condition codes and unused-result side effects use
+the existing runtime protocol. Unsupported input graphs and exception modes
+still fail closed. Frontend FENV_ACCESS remains unchanged.
+
+- [x] Add f64 codegen checks for returned, stored, unused, chained, selected,
+  loaded, and FP0-returned results at O0 and O2; keep unsupported graphs and
+  exception modes on the fail-closed path.
+- [x] Extend the Ruby exact Rational oracle to binary64 across all five
+  rounding modes, including subnormals, cancellation, ties, NaNs, infinities,
+  overflow, underflow and deterministic random triples.
+- [x] Build and run the shared f32/f64 integer kernel with host UBSan against
+  39,430 exact vectors per format. Run both guest fixtures against a
+  source-built hard-float compiler-rt archive and check raw result bits,
+  current/accrued FPSR, FPCR preservation, and dynamic rounding controls.
+- [x] Pass the focused M68k CodeGen and MC suites and a fresh headless guest
+  containing the f32 and f64 runtime fixtures.
+
+Private compiler qualification passed all 195 M68k CodeGen tests and 369 MC
+tests. The host UBSan run passed 39,430 vectors for each format. A fresh
+headless M68k guest reported success for both f32 and f64 fixtures; the f64
+fixture passed its exact vector matrix, status checks and dynamic controls.
+The compiler-generated ABI probe also passed the fused-versus-unfused
+discriminator, upward rounding, unused overflow status and FPCR preservation.
+Enabled exception delivery and physical 68040/FPSP qualification remain open.

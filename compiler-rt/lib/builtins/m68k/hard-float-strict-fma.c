@@ -1,4 +1,4 @@
-//===-- hard-float-strict-fma.c - M68k integer binary32 FMA --------------===//
+//===-- hard-float-strict-fma.c - M68k integer FMA -----------------------===//
 //
 // Part of the LLVM Project, under the Apache License v2.0 with LLVM Exceptions.
 // See https://llvm.org/LICENSE.txt for license information.
@@ -8,71 +8,131 @@
 
 #include "hard-float-strict-fma.h"
 
-#define FMA_SIGN UINT32_C(0x80000000)
-#define FMA_EXP UINT32_C(0x7f800000)
-#define FMA_FRAC UINT32_C(0x007fffff)
-#define FMA_QUIET UINT32_C(0x00400000)
-#define FMA_CANONICAL_NAN UINT32_C(0x7fc00000)
-/* The largest alignment span is 402 bits between the minimum product scale
- * and maximum addend scale, plus a 24-bit significand. */
-#define FMA_LIMBS 8
+/* Binary64's most distant exact product and addend span 3172 bits. */
+#define FMA_MAX_LIMBS 50
+#define FMA_F32_LIMBS 8
+#define FMA_WORD_BITS 64
 
 typedef struct {
-  uint64_t Limb[FMA_LIMBS];
+  uint64_t *Limb;
+  unsigned Count;
 } BigMagnitude;
 
-/* Keep these copies explicit so the builtins archive never calls libc. */
+typedef struct {
+  unsigned FractionBits;
+  unsigned ExponentBits;
+  unsigned Bias;
+  unsigned LimbCount;
+  uint64_t SignMask;
+  uint64_t ExponentMask;
+  uint64_t FractionMask;
+  uint64_t QuietBit;
+  uint64_t CanonicalNaN;
+} FMAFormat;
+
+static FMAFormat get_format(unsigned Width) {
+  FMAFormat Format;
+  Format.FractionBits = Width == 32 ? 23 : 52;
+  Format.ExponentBits = Width == 32 ? 8 : 11;
+  Format.Bias = Width == 32 ? 127 : 1023;
+  Format.LimbCount = Width == 32 ? FMA_F32_LIMBS : FMA_MAX_LIMBS;
+  Format.SignMask = UINT64_C(1) << (Width - 1);
+  Format.FractionMask = (UINT64_C(1) << Format.FractionBits) - 1;
+  Format.ExponentMask =
+      ((UINT64_C(1) << Format.ExponentBits) - 1) << Format.FractionBits;
+  Format.QuietBit = UINT64_C(1) << (Format.FractionBits - 1);
+  Format.CanonicalNaN = Format.ExponentMask | Format.QuietBit;
+  return Format;
+}
+
+/* Keep the integer kernel self-contained; compiler-rt builtins must not call
+ * libc memory routines. Volatile accesses also keep these loops explicit. */
 static void clear(BigMagnitude *Value) {
   volatile uint64_t *Limb = Value->Limb;
-  for (unsigned I = 0; I < FMA_LIMBS; ++I)
+  for (unsigned I = 0; I < Value->Count; ++I)
     Limb[I] = 0;
 }
 
 static void copy(BigMagnitude *Destination, const BigMagnitude *Source) {
   volatile uint64_t *Out = Destination->Limb;
   const volatile uint64_t *In = Source->Limb;
-  for (unsigned I = 0; I < FMA_LIMBS; ++I)
+  for (unsigned I = 0; I < Destination->Count; ++I)
     Out[I] = In[I];
 }
 
-static int is_nan(uint32_t Bits) {
-  return (Bits & FMA_EXP) == FMA_EXP && (Bits & FMA_FRAC) != 0;
+static void add_word(BigMagnitude *Value, unsigned Index, uint64_t Word) {
+  while (Word && Index < Value->Count) {
+    uint64_t Old = Value->Limb[Index];
+    uint64_t Sum = Old + Word;
+    Value->Limb[Index] = Sum;
+    Word = Sum < Old;
+    ++Index;
+  }
 }
 
-static int is_snan(uint32_t Bits) {
-  return is_nan(Bits) && !(Bits & FMA_QUIET);
+static void add_shifted_word(BigMagnitude *Value, uint64_t Bits,
+                             unsigned Shift) {
+  unsigned Index = Shift / FMA_WORD_BITS;
+  unsigned Offset = Shift % FMA_WORD_BITS;
+  add_word(Value, Index, Bits << Offset);
+  if (Offset)
+    add_word(Value, Index + 1, Bits >> (FMA_WORD_BITS - Offset));
 }
 
-static int is_inf(uint32_t Bits) { return (Bits & ~FMA_SIGN) == FMA_EXP; }
+static void multiply_significands(BigMagnitude *Product, uint64_t A,
+                                  uint64_t B, unsigned Precision) {
+  if (Precision == 24) {
+    uint32_t A0 = (uint32_t)A & UINT32_C(0xffff);
+    uint32_t A1 = (uint32_t)(A >> 16);
+    uint32_t B0 = (uint32_t)B & UINT32_C(0xffff);
+    uint32_t B1 = (uint32_t)(B >> 16);
+    uint32_t P00 = A0 * B0;
+    uint32_t P01 = A0 * B1;
+    uint32_t P10 = A1 * B0;
+    uint32_t P11 = A1 * B1;
+    Product->Limb[0] = (uint64_t)P00 + ((uint64_t)P01 << 16) +
+                       ((uint64_t)P10 << 16) + ((uint64_t)P11 << 32);
+    return;
+  }
+  for (unsigned I = 0; I < Precision && A; ++I, A >>= 1)
+    if (A & 1)
+      add_shifted_word(Product, B, I);
+}
 
-static int is_zero(uint32_t Bits) { return (Bits & ~FMA_SIGN) == 0; }
+static int is_nan(uint64_t Bits, const FMAFormat *Format) {
+  return (Bits & Format->ExponentMask) == Format->ExponentMask &&
+         (Bits & Format->FractionMask) != 0;
+}
 
-static uint32_t decode_significand(uint32_t Bits, int *Scale) {
-  unsigned Exponent = (Bits & FMA_EXP) >> 23;
-  uint32_t Fraction = Bits & FMA_FRAC;
+static int is_snan(uint64_t Bits, const FMAFormat *Format) {
+  return is_nan(Bits, Format) && !(Bits & Format->QuietBit);
+}
+
+static int is_inf(uint64_t Bits, const FMAFormat *Format) {
+  return (Bits & ~Format->SignMask) == Format->ExponentMask;
+}
+
+static int is_zero(uint64_t Bits, const FMAFormat *Format) {
+  return (Bits & ~Format->SignMask) == 0;
+}
+
+static uint64_t decode_significand(uint64_t Bits, const FMAFormat *Format,
+                                   int *Scale) {
+  unsigned Exponent =
+      (unsigned)((Bits & Format->ExponentMask) >> Format->FractionBits);
+  uint64_t Fraction = Bits & Format->FractionMask;
   if (!Exponent) {
-    *Scale = -149;
+    *Scale = 1 - (int)Format->Bias - (int)Format->FractionBits;
     return Fraction;
   }
-  *Scale = (int)Exponent - 150;
-  return UINT32_C(0x00800000) | Fraction;
-}
-
-/* The 24-bit inputs split into 16-bit partial products, avoiding a 64-bit
- * multiplication helper in the runtime archive. */
-static uint64_t multiply_significands(uint32_t A, uint32_t B) {
-  uint32_t A0 = A & UINT32_C(0xffff), A1 = A >> 16;
-  uint32_t B0 = B & UINT32_C(0xffff), B1 = B >> 16;
-  uint32_t P00 = A0 * B0;
-  uint32_t P01 = A0 * B1;
-  uint32_t P10 = A1 * B0;
-  uint32_t P11 = A1 * B1;
-  return (uint64_t)P00 + ((uint64_t)P01 << 16) + ((uint64_t)P10 << 16) +
-         ((uint64_t)P11 << 32);
+  *Scale = (int)Exponent - (int)Format->Bias - (int)Format->FractionBits;
+  return (UINT64_C(1) << Format->FractionBits) | Fraction;
 }
 
 static void set_bit(BigMagnitude *Value, unsigned Position) {
-  Value->Limb[Position / 64] |= UINT64_C(1) << (Position % 64);
+  if (Position < Value->Count * FMA_WORD_BITS)
+    Value->Limb[Position / FMA_WORD_BITS] |=
+        UINT64_C(1) << (Position % FMA_WORD_BITS);
 }
 
 static void set_shifted(BigMagnitude *Value, uint64_t Bits, unsigned Shift) {
@@ -81,35 +141,52 @@ static void set_shifted(BigMagnitude *Value, uint64_t Bits, unsigned Shift) {
       set_bit(Value, Shift + I);
 }
 
+static void shift_left(BigMagnitude *Value, unsigned Shift) {
+  unsigned WordShift = Shift / FMA_WORD_BITS;
+  unsigned BitShift = Shift % FMA_WORD_BITS;
+  for (unsigned I = Value->Count; I != 0; --I) {
+    unsigned Destination = I - 1;
+    uint64_t Word = 0;
+    if (Destination >= WordShift) {
+      unsigned Source = Destination - WordShift;
+      Word = Value->Limb[Source] << BitShift;
+      if (BitShift && Source)
+        Word |= Value->Limb[Source - 1] >> (FMA_WORD_BITS - BitShift);
+    }
+    Value->Limb[Destination] = Word;
+  }
+}
+
 static unsigned bit_length(const BigMagnitude *Value) {
-  for (unsigned I = FMA_LIMBS; I != 0; --I) {
+  for (unsigned I = Value->Count; I != 0; --I) {
     uint64_t Word = Value->Limb[I - 1];
     if (Word) {
       unsigned Length = 1;
       while (Word >>= 1)
         ++Length;
-      return (I - 1) * 64 + Length;
+      return (I - 1) * FMA_WORD_BITS + Length;
     }
   }
   return 0;
 }
 
 static unsigned bit_at(const BigMagnitude *Value, unsigned Position) {
-  if (Position >= FMA_LIMBS * 64)
+  if (Position >= Value->Count * FMA_WORD_BITS)
     return 0;
-  return (unsigned)((Value->Limb[Position / 64] >> (Position % 64)) & 1);
+  return (unsigned)((Value->Limb[Position / FMA_WORD_BITS] >>
+                     (Position % FMA_WORD_BITS)) & 1);
 }
 
 /* Return whether any of the low Count bits are set. */
 static int any_below(const BigMagnitude *Value, unsigned Count) {
-  unsigned FullWords = Count / 64;
-  unsigned Remaining = Count % 64;
-  if (FullWords > FMA_LIMBS)
-    FullWords = FMA_LIMBS;
+  unsigned FullWords = Count / FMA_WORD_BITS;
+  unsigned Remaining = Count % FMA_WORD_BITS;
+  if (FullWords > Value->Count)
+    FullWords = Value->Count;
   for (unsigned I = 0; I < FullWords; ++I)
     if (Value->Limb[I])
       return 1;
-  if (Remaining && FullWords < FMA_LIMBS) {
+  if (Remaining && FullWords < Value->Count) {
     uint64_t Mask = (UINT64_C(1) << Remaining) - 1;
     if (Value->Limb[FullWords] & Mask)
       return 1;
@@ -117,16 +194,17 @@ static int any_below(const BigMagnitude *Value, unsigned Count) {
   return 0;
 }
 
-static uint32_t extract_shifted(const BigMagnitude *Value, unsigned Shift) {
-  uint32_t Result = 0;
-  for (unsigned I = 0; I < 25; ++I)
+static uint64_t extract_shifted(const BigMagnitude *Value, unsigned Shift,
+                                unsigned Count) {
+  uint64_t Result = 0;
+  for (unsigned I = 0; I < Count; ++I)
     if (bit_at(Value, Shift + I))
-      Result |= UINT32_C(1) << I;
+      Result |= UINT64_C(1) << I;
   return Result;
 }
 
 static int compare(const BigMagnitude *A, const BigMagnitude *B) {
-  for (unsigned I = FMA_LIMBS; I != 0; --I) {
+  for (unsigned I = A->Count; I != 0; --I) {
     if (A->Limb[I - 1] < B->Limb[I - 1])
       return -1;
     if (A->Limb[I - 1] > B->Limb[I - 1])
@@ -137,7 +215,7 @@ static int compare(const BigMagnitude *A, const BigMagnitude *B) {
 
 static void add(BigMagnitude *A, const BigMagnitude *B) {
   uint64_t Carry = 0;
-  for (unsigned I = 0; I < FMA_LIMBS; ++I) {
+  for (unsigned I = 0; I < A->Count; ++I) {
     uint64_t First = A->Limb[I] + B->Limb[I];
     uint64_t CarryFirst = First < A->Limb[I];
     uint64_t Second = First + Carry;
@@ -150,7 +228,7 @@ static void add(BigMagnitude *A, const BigMagnitude *B) {
 /* A must be greater than or equal to B. */
 static void subtract(BigMagnitude *A, const BigMagnitude *B) {
   uint64_t Borrow = 0;
-  for (unsigned I = 0; I < FMA_LIMBS; ++I) {
+  for (unsigned I = 0; I < A->Count; ++I) {
     uint64_t First = A->Limb[I] - B->Limb[I];
     uint64_t BorrowFirst = A->Limb[I] < B->Limb[I];
     uint64_t Second = First - Borrow;
@@ -160,7 +238,7 @@ static void subtract(BigMagnitude *A, const BigMagnitude *B) {
   }
 }
 
-static int should_increment(unsigned Mode, int Sign, uint32_t Quotient,
+static int should_increment(unsigned Mode, int Sign, uint64_t Quotient,
                             unsigned Guard, int Sticky) {
   switch (Mode) {
   case 0: // toward zero
@@ -179,27 +257,33 @@ static int should_increment(unsigned Mode, int Sign, uint32_t Quotient,
 }
 
 static int overflow_to_infinity(unsigned Mode, int Sign) {
-  return Mode == 1 || Mode == 4 || (Mode == 2 && !Sign) || (Mode == 3 && Sign);
+  return Mode == 1 || Mode == 4 || (Mode == 2 && !Sign) ||
+         (Mode == 3 && Sign);
 }
 
-static uint32_t round_finite(const BigMagnitude *Magnitude, int Scale,
-                             unsigned Mode, int Sign, unsigned *Flags) {
+static uint64_t round_finite(const BigMagnitude *Magnitude, int Scale,
+                             unsigned Mode, int Sign,
+                             const FMAFormat *Format, unsigned *Flags) {
+  unsigned Precision = Format->FractionBits + 1;
   unsigned Length = bit_length(Magnitude);
   int Exponent = Scale + (int)Length - 1;
-  int Tiny = Exponent < -126;
-  int TargetScale = Tiny ? -149 : Exponent - 23;
+  int MinNormalExponent = 1 - (int)Format->Bias;
+  int MaxExponent = (int)Format->Bias;
+  int Tiny = Exponent < MinNormalExponent;
+  int TargetScale = Tiny ? MinNormalExponent - (int)Format->FractionBits
+                         : Exponent - (int)Format->FractionBits;
   int Shift = TargetScale - Scale;
-  uint32_t Quotient;
+  uint64_t Quotient;
   unsigned Guard = 0;
   int Sticky = 0;
 
   if (Shift > 0) {
-    Quotient = extract_shifted(Magnitude, (unsigned)Shift);
+    Quotient = extract_shifted(Magnitude, (unsigned)Shift, Precision + 1);
     Guard = bit_at(Magnitude, (unsigned)Shift - 1);
     Sticky = any_below(Magnitude, (unsigned)Shift - 1);
   } else {
-    /* The exact value has fewer than 24 significant bits here. */
-    Quotient = (uint32_t)(Magnitude->Limb[0] << (unsigned)-Shift);
+    /* The exact value has at most Precision significant bits here. */
+    Quotient = Magnitude->Limb[0] << (unsigned)-Shift;
   }
 
   *Flags = Tiny ? M68K_STRICT_FMA_TINY : 0;
@@ -209,64 +293,75 @@ static uint32_t round_finite(const BigMagnitude *Magnitude, int Scale,
     ++Quotient;
 
   if (Tiny) {
-    uint32_t ExponentField = Quotient >= UINT32_C(0x00800000) ? 1 : 0;
-    uint32_t Fraction =
-        ExponentField ? Quotient - UINT32_C(0x00800000) : Quotient;
-    return (Sign ? FMA_SIGN : 0) | (ExponentField << 23) | Fraction;
+    uint64_t ExponentField =
+        Quotient >= (UINT64_C(1) << Format->FractionBits) ? 1 : 0;
+    uint64_t Fraction = ExponentField
+                            ? Quotient - (UINT64_C(1) << Format->FractionBits)
+                            : Quotient;
+    return (Sign ? Format->SignMask : 0) |
+           (ExponentField << Format->FractionBits) | Fraction;
   }
 
-  if (Quotient >= UINT32_C(0x01000000)) {
+  if (Quotient >= (UINT64_C(1) << Precision)) {
     Quotient >>= 1;
     ++Exponent;
   }
-  if (Exponent > 127) {
+  if (Exponent > MaxExponent) {
     *Flags = M68K_STRICT_FMA_OVERFLOW | M68K_STRICT_FMA_INEXACT;
-    uint32_t Result =
-        overflow_to_infinity(Mode, Sign) ? FMA_EXP : UINT32_C(0x7f7fffff);
-    return (Sign ? FMA_SIGN : 0) | Result;
+    uint64_t ExponentField = (UINT64_C(1) << Format->ExponentBits) - 1;
+    uint64_t Result = overflow_to_infinity(Mode, Sign)
+                          ? Format->ExponentMask
+                          : ((ExponentField - 1) << Format->FractionBits) |
+                                Format->FractionMask;
+    return (Sign ? Format->SignMask : 0) | Result;
   }
 
-  return (Sign ? FMA_SIGN : 0) | ((uint32_t)(Exponent + 127) << 23) |
-         (Quotient & FMA_FRAC);
+  return (Sign ? Format->SignMask : 0) |
+         ((uint64_t)(Exponent + (int)Format->Bias) << Format->FractionBits) |
+         (Quotient & Format->FractionMask);
 }
 
-uint32_t __m68k_strict_fmasf_bits(uint32_t A, uint32_t B, uint32_t C,
-                                  unsigned Mode, unsigned *Flags) {
-  uint32_t Inputs[3] = {A, B, C};
+static uint64_t strict_fma_bits(uint64_t A, uint64_t B, uint64_t C,
+                                unsigned Width, unsigned Mode,
+                                unsigned *Flags) {
+  FMAFormat Format = get_format(Width);
+  uint64_t Inputs[3] = {A, B, C};
   int HasNaN = 0;
-  uint32_t ChosenNaN = 0;
-  uint32_t ChosenSNaN = 0;
+  uint64_t ChosenNaN = 0;
+  uint64_t ChosenSNaN = 0;
   for (unsigned I = 0; I < 3; ++I) {
-    if (!is_nan(Inputs[I]))
+    if (!is_nan(Inputs[I], &Format))
       continue;
     HasNaN = 1;
     if (!ChosenNaN)
       ChosenNaN = Inputs[I];
-    if (is_snan(Inputs[I]) && !ChosenSNaN)
+    if (is_snan(Inputs[I], &Format) && !ChosenSNaN)
       ChosenSNaN = Inputs[I];
   }
   if (HasNaN) {
-    uint32_t Chosen = ChosenSNaN ? ChosenSNaN : ChosenNaN;
+    uint64_t Chosen = ChosenSNaN ? ChosenSNaN : ChosenNaN;
     *Flags = ChosenSNaN ? M68K_STRICT_FMA_SNAN : 0;
-    return Chosen | FMA_QUIET;
+    return Chosen | Format.QuietBit;
   }
 
-  int AZero = is_zero(A), BZero = is_zero(B), CZero = is_zero(C);
-  int AInf = is_inf(A), BInf = is_inf(B), CInf = is_inf(C);
-  int ProductSign = ((A ^ B) & FMA_SIGN) != 0;
-  int CSign = (C & FMA_SIGN) != 0;
+  int AZero = is_zero(A, &Format), BZero = is_zero(B, &Format);
+  int CZero = is_zero(C, &Format);
+  int AInf = is_inf(A, &Format), BInf = is_inf(B, &Format);
+  int CInf = is_inf(C, &Format);
+  int ProductSign = ((A ^ B) & Format.SignMask) != 0;
+  int CSign = (C & Format.SignMask) != 0;
 
   if ((AInf && BZero) || (BInf && AZero)) {
     *Flags = M68K_STRICT_FMA_INVALID;
-    return FMA_CANONICAL_NAN;
+    return Format.CanonicalNaN;
   }
   if (AInf || BInf) {
     if (CInf && ProductSign != CSign) {
       *Flags = M68K_STRICT_FMA_INVALID;
-      return FMA_CANONICAL_NAN;
+      return Format.CanonicalNaN;
     }
     *Flags = 0;
-    return (ProductSign ? FMA_SIGN : 0) | FMA_EXP;
+    return (ProductSign ? Format.SignMask : 0) | Format.ExponentMask;
   }
   if (CInf) {
     *Flags = 0;
@@ -276,27 +371,30 @@ uint32_t __m68k_strict_fmasf_bits(uint32_t A, uint32_t B, uint32_t C,
   if ((AZero || BZero) && CZero) {
     int Sign = ProductSign == CSign ? ProductSign : Mode == 3;
     *Flags = 0;
-    return Sign ? FMA_SIGN : 0;
+    return Sign ? Format.SignMask : 0;
   }
 
-  BigMagnitude Product, Addend;
+  uint64_t ProductWords[Format.LimbCount];
+  uint64_t AddendWords[Format.LimbCount];
+  uint64_t ResultWords[Format.LimbCount];
+  BigMagnitude Product = {ProductWords, Format.LimbCount};
+  BigMagnitude Addend = {AddendWords, Format.LimbCount};
+  BigMagnitude Result = {ResultWords, Format.LimbCount};
   clear(&Product);
   clear(&Addend);
   int ProductScale = 0, AddendScale = 0;
-  uint64_t ProductBits = 0;
+  uint64_t ProductA = 0, ProductB = 0, AddendBits = 0;
   int ProductZero = AZero || BZero;
   int AddendZero = CZero;
+  unsigned Precision = Format.FractionBits + 1;
   if (!ProductZero) {
-    int AScale, BScale;
-    uint32_t ASignificand = decode_significand(A, &AScale);
-    uint32_t BSignificand = decode_significand(B, &BScale);
-    ProductBits = multiply_significands(ASignificand, BSignificand);
-    ProductScale = AScale + BScale;
+    ProductA = decode_significand(A, &Format, &ProductScale);
+    int BScale;
+    ProductB = decode_significand(B, &Format, &BScale);
+    ProductScale += BScale;
   }
-  if (!AddendZero) {
-    uint32_t CSignificand = decode_significand(C, &AddendScale);
-    set_shifted(&Addend, CSignificand, 0);
-  }
+  if (!AddendZero)
+    AddendBits = decode_significand(C, &Format, &AddendScale);
 
   int Scale;
   if (ProductZero)
@@ -307,18 +405,14 @@ uint32_t __m68k_strict_fmasf_bits(uint32_t A, uint32_t B, uint32_t C,
     Scale = ProductScale < AddendScale ? ProductScale : AddendScale;
 
   if (!ProductZero) {
-    set_shifted(&Product, ProductBits, (unsigned)(ProductScale - Scale));
+    multiply_significands(&Product, ProductA, ProductB, Precision);
+    if (ProductScale != Scale)
+      shift_left(&Product, (unsigned)(ProductScale - Scale));
   }
-  if (!AddendZero && AddendScale != Scale) {
-    uint32_t CSignificand = decode_significand(C, &AddendScale);
-    BigMagnitude Shifted;
-    clear(&Shifted);
-    set_shifted(&Shifted, CSignificand, (unsigned)(AddendScale - Scale));
-    copy(&Addend, &Shifted);
-  }
+  if (!AddendZero)
+    set_shifted(&Addend, AddendBits, (unsigned)(AddendScale - Scale));
 
   int ResultSign;
-  BigMagnitude Result;
   copy(&Result, &Product);
   if (ProductSign == CSign) {
     add(&Result, &Addend);
@@ -327,7 +421,7 @@ uint32_t __m68k_strict_fmasf_bits(uint32_t A, uint32_t B, uint32_t C,
     int Order = compare(&Product, &Addend);
     if (!Order) {
       *Flags = 0;
-      return Mode == 3 ? FMA_SIGN : 0;
+      return Mode == 3 ? Format.SignMask : 0;
     }
     if (Order > 0) {
       subtract(&Result, &Addend);
@@ -338,5 +432,19 @@ uint32_t __m68k_strict_fmasf_bits(uint32_t A, uint32_t B, uint32_t C,
       ResultSign = CSign;
     }
   }
-  return round_finite(&Result, Scale, Mode, ResultSign, Flags);
+  return round_finite(&Result, Scale, Mode, ResultSign, &Format, Flags);
+}
+
+uint32_t __m68k_strict_fmasf_bits(uint32_t A, uint32_t B, uint32_t C,
+                                  unsigned Mode, unsigned *Flags) {
+  return (uint32_t)strict_fma_bits(A, B, C, 32, Mode, Flags);
+}
+
+uint64_t __m68k_strict_fmadf_bits(uint32_t Ah, uint32_t Al, uint32_t Bh,
+                                  uint32_t Bl, uint32_t Ch, uint32_t Cl,
+                                  unsigned Mode, unsigned *Flags) {
+  uint64_t A = ((uint64_t)Ah << 32) | Al;
+  uint64_t B = ((uint64_t)Bh << 32) | Bl;
+  uint64_t C = ((uint64_t)Ch << 32) | Cl;
+  return strict_fma_bits(A, B, C, 64, Mode, Flags);
 }

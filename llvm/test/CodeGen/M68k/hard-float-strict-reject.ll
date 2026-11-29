@@ -24,7 +24,7 @@ define float @selected_return(i1 %c, float %a, float %b, ptr %out) strictfp {
 ;--- fma.ll
 declare double @llvm.experimental.constrained.fma.f64(double, double, double, metadata, metadata)
 define double @fma(double %a, double %b, double %c) strictfp {
-  %r = call double @llvm.experimental.constrained.fma.f64(double %a, double %b, double %c, metadata !"round.dynamic", metadata !"fpexcept.strict")
+  %r = call double @llvm.experimental.constrained.fma.f64(double %a, double %b, double %c, metadata !"round.dynamic", metadata !"fpexcept.maytrap")
   ret double %r
 }
 
