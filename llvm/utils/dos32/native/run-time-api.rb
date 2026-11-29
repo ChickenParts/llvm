@@ -156,7 +156,7 @@ guest_runner = paths.fetch(:guest_runner)
   abort "owned QEMU process remains after #{lane}" if ps.lines.any? do |line|
     line.include?(qemu_name)
   end
-  puts "PASS #{lane}: clock resolutions, sleep and signals"
+  puts "PASS #{lane}: clock resolutions, fractional sleep and signals"
 end
 
 clang_version, clang_status = Open3.capture2(paths.fetch(:clang), '--version')

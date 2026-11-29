@@ -101,6 +101,23 @@ int main(void) {
       pthread_join(worker, &worker_result) || worker_result)
     return 20;
 #endif
+  struct timespec request = {0, 150000000};
+  if (clock_gettime(CLOCK_MONOTONIC, &start) || nanosleep(&request, NULL) ||
+      clock_gettime(CLOCK_MONOTONIC, &end) ||
+      (end.tv_sec - start.tv_sec) * 1000000000 + end.tv_nsec - start.tv_nsec <
+          request.tv_nsec)
+    return 21;
+  request.tv_nsec = 1000000000;
+  if (nanosleep(&request, NULL) != -1 || errno != EINVAL)
+    return 22;
+  request = (struct timespec){3, 500000000};
+  __llvm_libc_dos_pending_signal = 1;
+  if (nanosleep(&request, &request) != -1 || errno != EINTR || handled != 3 ||
+      request.tv_sec < 0 || request.tv_sec > 3 || request.tv_nsec < 0 ||
+      request.tv_nsec >= 1000000000 ||
+      (request.tv_sec == 3 && request.tv_nsec > 500000000) ||
+      (!request.tv_sec && !request.tv_nsec))
+    return 23;
   puts("DOS32 TIME API PASS");
   return 37;
 }
