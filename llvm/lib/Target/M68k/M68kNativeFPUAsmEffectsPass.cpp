@@ -572,6 +572,45 @@ static bool isRawIntegerSlot(LoadInst *Load) {
   return HasStore;
 }
 
+// Keep a call-visible local in memory. Only its direct strict-result stores,
+// ordinary scalar loads, lifetime markers, and supported pointer calls are
+// admitted. A call may capture and mutate it; each load stays at its site.
+static bool isRawCallVisibleSlot(LoadInst *Load) {
+  auto *Slot = dyn_cast<AllocaInst>(Load->getPointerOperand());
+  if (!Slot || Slot->getAllocatedType() != Load->getType() ||
+      !(Load->getType()->isFloatTy() || Load->getType()->isDoubleTy()))
+    return false;
+  bool HasStore = false, HasCall = false;
+  for (User *U : Slot->users()) {
+    if (auto *S = dyn_cast<StoreInst>(U)) {
+      auto *FP = dyn_cast<ConstrainedFPIntrinsic>(S->getValueOperand());
+      if (S->getPointerOperand() != Slot || S->isVolatile() || S->isAtomic() ||
+          S->getValueOperand()->getType() != Load->getType() ||
+          !isStrictRawOperation(FP) || FP->hasOperandBundles() ||
+          FP->isMustTailCall() || FP->getCallingConv() != CallingConv::C)
+        return false;
+      HasStore = true;
+    } else if (auto *L = dyn_cast<LoadInst>(U)) {
+      if (L->getPointerOperand() != Slot || L->getType() != Load->getType() ||
+          L->isVolatile() || L->isAtomic())
+        return false;
+    } else if (auto *Call = dyn_cast<CallInst>(U)) {
+      if (auto *Intrinsic = dyn_cast<IntrinsicInst>(Call)) {
+        if (Intrinsic->isLifetimeStartOrEnd())
+          continue;
+        return false;
+      }
+      if (!isRawCallABI(Call) || Call->hasFnAttr(Attribute::ReturnsTwice) ||
+          Call->arg_size() != 1 || Call->getArgOperand(0) != Slot)
+        return false;
+      HasCall = true;
+    } else {
+      return false;
+    }
+  }
+  return HasStore && HasCall;
+}
+
 // Collect only bit-preserving FP dataflow. A placeholder in Seen permits PHI
 // cycles; calls, arithmetic and memory accesses with observable read behavior
 // need separate treatment.
@@ -622,7 +661,7 @@ static bool collectRawFPGraph(Value *V, SmallPtrSetImpl<Value *> &Seen,
   if (auto *Load = dyn_cast<LoadInst>(V))
     return (!isa<AllocaInst>(Load->getPointerOperand()) || Load->isVolatile() ||
             Load->isAtomic() || isRawIntegerSlot(Load) ||
-            getRawArgumentSpill(Load)) &&
+            isRawCallVisibleSlot(Load) || getRawArgumentSpill(Load)) &&
            (!Load->isAtomic() ||
             (Load->getType()->isFloatTy() && Load->getAlign() >= Align(4))) &&
            (!Load->isVolatile() ||
@@ -790,6 +829,7 @@ static bool prepareStrictRawOperations(Function &F, const M68kSubtarget &STI) {
   SmallVector<ConstrainedFPIntrinsic *, 4> Work;
   SmallPtrSet<Instruction *, 16> OriginalNodes;
   SmallPtrSet<Instruction *, 16> Copies;
+  SmallPtrSet<AllocaInst *, 4> CallVisibleSlots;
   for (BasicBlock &BB : F)
     for (Instruction &I : BB) {
       auto *FP = dyn_cast<ConstrainedFPIntrinsic>(&I);
@@ -884,6 +924,9 @@ static bool prepareStrictRawOperations(Function &F, const M68kSubtarget &STI) {
     if (!C.Active)
       continue;
     for (Value *V : C.Graph) {
+      if (auto *Load = dyn_cast<LoadInst>(V))
+        if (isRawCallVisibleSlot(Load))
+          CallVisibleSlots.insert(cast<AllocaInst>(Load->getPointerOperand()));
       if (auto *I = dyn_cast<Instruction>(V)) {
         bool PreserveVolatileLoad = false;
         if (auto *Load = dyn_cast<LoadInst>(I))
@@ -991,8 +1034,8 @@ static bool prepareStrictRawOperations(Function &F, const M68kSubtarget &STI) {
         auto *II = cast<IntrinsicInst>(I);
         Raw = B.CreateAnd(Magnitude, MagnitudeMask);
         if (II->getIntrinsicID() == Intrinsic::copysign)
-          Raw = B.CreateOr(Raw,
-                           B.CreateAnd(RawBits(II->getArgOperand(1)), SignMask));
+          Raw = B.CreateOr(
+              Raw, B.CreateAnd(RawBits(II->getArgOperand(1)), SignMask));
       }
     } else if (auto *Cast = dyn_cast<BitCastInst>(V)) {
       IRBuilder<> B(Cast->getNextNode());
@@ -1008,7 +1051,8 @@ static bool prepareStrictRawOperations(Function &F, const M68kSubtarget &STI) {
       } else {
         IRBuilder<> B(Load);
         if (auto *Slot = dyn_cast<AllocaInst>(Load->getPointerOperand());
-            Slot && !Load->isAtomic() && !isRawIntegerSlot(Load)) {
+            Slot && !Load->isAtomic() && !isRawIntegerSlot(Load) &&
+            !CallVisibleSlots.contains(Slot)) {
           if (RewrittenSpills.insert(Slot).second) {
             StoreInst *Old = getRawArgumentSpill(Load);
             assert(Old && "raw argument spill must have been validated");
