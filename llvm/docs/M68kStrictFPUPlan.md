@@ -844,3 +844,38 @@ fixture passed its exact vector matrix, status checks and dynamic controls.
 The compiler-generated ABI probe also passed the fused-versus-unfused
 discriminator, upward rounding, unused overflow status and FPCR preservation.
 Enabled exception delivery and physical 68040/FPSP qualification remain open.
+
+## Word-aligned volatile binary64 (2026-11-29)
+
+The backend uses a single longword MOVEM pair for a volatile binary64 load or
+store with at least two-byte alignment. The high word occupies a data register
+and the low word occupies a non-SP address register, so the mask orders the
+words correctly even if their values are identical. The compiler keeps the
+original eight-byte volatile memory operand and its chain. This preserves the
+access and its order in the generated instruction stream. MOVEM does not
+guarantee bus atomicity. Atomic accesses and byte-aligned accesses follow their
+separate lowering paths.
+
+All 195 M68k CodeGen tests and 369 MC tests passed. A headless 68040 guest
+checked low-word-only use of a volatile load, load/store ordering around a
+strict conversion, an identical-word store, and an ordinary strict binary64
+round trip. Moving the signaling NaN kept the FPSR status intact until the
+conversion consumed it.
+
+## mlibc floating environment (2026-11-29)
+
+[ChickenParts/mlibc 7e8821c7](https://github.com/ChickenParts/mlibc/commit/7e8821c7)
+gives hard-float `fenv_t` the 12-byte layout its assembly saves for FPCR, FPSR
+and FPIAR. Soft-float retains its four-byte layout and software `fenv`
+implementation. Meson/Ninja built both Linux M68k static libraries. The
+maintained fenv regression linked against each library and passed under
+QEMU user mode on a 68040 and 68020, respectively. The hard-float test checked
+the guard words after the save and verified restored rounding and accrued
+status. The soft-float test checked nearest rounding and rejection of
+unsupported rounding and exception requests.
+
+A direct assembly control in QEMU 11.1.3 user mode read back FPCR with the
+operand-error exception enabled, took the square root of negative one and
+observed accrued invalid status. Execution continued past the instruction.
+That leaves enabled exception delivery and physical 68040/FPSP qualification
+open, along with frontend `FENV_ACCESS`.
