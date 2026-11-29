@@ -100,6 +100,66 @@ static int check_drive_cwd(void) {
          rmdir("B:\\D32CWD") == 0;
 }
 
+static int check_realpath(int lfn) {
+  char result[260], cwd[260], original_b[260];
+  char overlong[261];
+  memset(overlong, 'A', sizeof(overlong));
+  overlong[260] = '\0';
+  errno = 0;
+  if (realpath("", result) || errno != ENOENT)
+    return 0;
+  errno = 0;
+  if (realpath(overlong, result) || errno != ENAMETOOLONG)
+    return 0;
+  errno = 0;
+  if (realpath("NUL", result))
+    return 0;
+  if (!getcwd(cwd, sizeof(cwd)) || !dos32_getdcwd(2, original_b, sizeof(original_b)) ||
+      mkdir("RPTEST", 0777) || mkdir("RPTEST/SUB", 0777))
+    return 0;
+  FILE *f = fopen("RPTEST/SUB/FILE.TXT", "wb");
+  if (!f || fputs("x", f) == EOF || fclose(f))
+    return 0;
+  if (realpath("/RPTEST/SUB/FILE.TXT", result) != result ||
+      strcmp(result, "A:/RPTEST/SUB/FILE.TXT"))
+    return 0;
+  char *allocated = realpath("RPTEST\\SUB\\.\\FILE.TXT", NULL);
+  if (!allocated || strcmp(allocated, result))
+    return 0;
+  free(allocated);
+  errno = 0;
+  if (realpath("RPTEST/MISSING/../SUB", result) || errno != ENOENT)
+    return 0;
+  errno = 0;
+  if (realpath("RPTEST/SUB/FILE.TXT/../FILE.TXT", result) || errno != ENOTDIR)
+    return 0;
+  errno = 0;
+  if (realpath("RPTEST/SUB/FILE.TXT/", result) || errno != ENOTDIR)
+    return 0;
+  if (lfn) {
+    f = fopen("RPTEST/SUB/DeepName Control.txt", "wb");
+    char alias[260];
+    if (!f || fclose(f) ||
+        !realpath("RPTEST/SUB/DeepName Control.txt", result) ||
+        !realpath("RPTEST/SUB/DEEPNA~1.TXT", alias) || strcmp(result, alias) ||
+        unlink("RPTEST/SUB/DeepName Control.txt"))
+      return 0;
+  }
+  if (mkdir("B:/RPDIR", 0777) || chdir("B:/RPDIR"))
+    return 0;
+  f = fopen("DEMO.TXT", "wb");
+  if (!f || fclose(f) || chdir(cwd) ||
+      realpath("B:.", result) != result || strcmp(result, "B:/RPDIR") ||
+      realpath("B:DEMO.TXT", result) != result ||
+      strcmp(result, "B:/RPDIR/DEMO.TXT") ||
+      !getcwd(result, sizeof(result)) || strcmp(result, cwd) ||
+      unlink("B:/RPDIR/DEMO.TXT") || chdir(original_b) || chdir(cwd) ||
+      rmdir("B:/RPDIR"))
+    return 0;
+  return unlink("RPTEST/SUB/FILE.TXT") == 0 && rmdir("RPTEST/SUB") == 0 &&
+         rmdir("RPTEST") == 0;
+}
+
 static int check_wall_clock(void) {
   struct timespec before, after;
   struct timeval now;
@@ -131,7 +191,7 @@ static int check_clearerr(void) {
          remove(path) == 0;
 }
 
-int main(void) {
+int main(int argc, char **argv) {
   wchar_t text[] = L"DOS32";
   if (wcslen(text) != 5 || wcslen(L"") != 0)
     return 1;
@@ -165,6 +225,8 @@ int main(void) {
     return 9;
   if (!check_wall_clock())
     return 10;
+  if (!check_realpath(argc > 1 && strcmp(argv[1], "LFN") == 0))
+    return 12;
   if (!check_clearerr())
     return 11;
   if (!check_stat_modes())

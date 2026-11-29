@@ -115,7 +115,7 @@ add_dos32_header(stdio ${dos32_stdio_functions} asprintf fdopen fileno freopen
                         sprintf sscanf vsnprintf vsprintf)
 add_dos32_header(stdlib _Exit abort abs aligned_alloc atol atexit atof atoi
                         bsearch calloc div exit free getenv labs ldiv llabs
-                        lldiv malloc qsort realloc strtod strtof strtol strtold
+                        lldiv malloc qsort realloc realpath strtod strtof strtol strtold
                         strtoll strtoul strtoull system)
 add_dos32_header(string ${dos32_string_functions})
 add_dos32_header(strings bcmp strcasecmp strncasecmp)
@@ -201,6 +201,7 @@ add_library(dos32_runtime STATIC
   "${libc}/src/stdlib/exit.cpp"
   "${libc}/src/stdlib/getenv.cpp"
   "${libc}/src/stdlib/dos/process.cpp"
+  "${libc}/src/stdlib/dos/realpath.cpp"
   "${libc}/src/stdlib/labs.cpp"
   "${libc}/src/stdlib/ldiv.cpp"
   "${libc}/src/stdlib/llabs.cpp"
