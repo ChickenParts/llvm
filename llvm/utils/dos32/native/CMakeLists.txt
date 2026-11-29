@@ -116,7 +116,7 @@ add_dos32_header(stdlib _Exit abort abs aligned_alloc atol atexit atof atoi
 add_dos32_header(string ${dos32_string_functions})
 add_dos32_header(strings bcmp strcasecmp strncasecmp)
 add_dos32_header(sys/file flock)
-add_dos32_header(sys/stat mkdir stat fstat lstat fchmod)
+add_dos32_header(sys/stat chmod mkdir stat fstat lstat fchmod umask)
 add_dos32_header(sys/mman mmap mprotect munmap)
 add_dos32_header(poll poll)
 add_dos32_header(sys/select select)
@@ -128,8 +128,9 @@ add_dos32_header(sys/wait wait waitpid)
 add_dos32_header(wchar wcslen)
 add_dos32_header(time clock clock_getres clock_gettime gmtime gmtime_r localtime localtime_r
                        strftime time timespec_get tzset)
-add_dos32_header(unistd _exit access chdir close dup dup2 execl execle execv execve getcwd getopt getpid getppid isatty
-                       lseek pipe pread pwrite read rmdir sleep sysconf unlink write)
+add_dos32_header(unistd _exit access chdir chown close dup dup2 execl execle execv execve
+                       getcwd getegid geteuid getgid getlogin getopt getpid getppid getuid
+                       isatty lseek pipe pread pwrite read rmdir sleep sysconf unlink write)
 add_custom_target(dos32_headers ALL DEPENDS ${public_headers})
 include(DOS32Runtimes.cmake)
 
@@ -239,6 +240,12 @@ add_library(dos32_runtime STATIC
   "${libc}/src/unistd/dos/access.cpp"
   "${libc}/src/unistd/dos/chdir.cpp"
   "${libc}/src/unistd/dos/getpid.cpp"
+  "${libc}/src/unistd/dos/identity.cpp"
+  "${libc}/src/unistd/dos/getlogin.cpp"
+  "${libc}/src/unistd/dos/chown.cpp"
+  "${libc}/src/sys/stat/dos/chmod.cpp"
+  "${libc}/src/sys/stat/dos/umask.cpp"
+  "${libc}/src/signal/dos/kill.cpp"
   "${libc}/src/unistd/dos/rmdir.cpp"
   "${libc}/src/unistd/dos/sleep.cpp"
   "${libc}/src/unistd/dos/sysconf.cpp"
@@ -324,6 +331,7 @@ add_dos32_image(dos32_ruby_basics RUBYAPI.EXE ruby_api_probe.c)
 add_dos32_image(dos32_child CHILD.EXE child.c)
 add_dos32_image(dos32_mmap MMAP.EXE mmap_probe.c)
 add_dos32_image(dos32_cruby_sdk CRUBYSDK.EXE cruby_sdk_probe.c)
+add_dos32_image(dos32_identity IDENTITY.EXE ruby_identity_probe.c)
 add_dos32_image(dos32_dirent DIRENT.EXE dirent_probe.c)
 add_dependencies(dos32_native dos32_child)
 

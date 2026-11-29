@@ -3,6 +3,7 @@
 #ifndef LLVM_LIBC_SRC___SUPPORT_OSUTIL_DOS_IO_H
 #define LLVM_LIBC_SRC___SUPPORT_OSUTIL_DOS_IO_H
 
+#include "hdr/types/mode_t.h"
 #include "hdr/types/size_t.h"
 #include "hdr/types/ssize_t.h"
 #include "src/__support/macros/config.h"
@@ -43,6 +44,8 @@ int setDescriptorFlags(int fd, int flags);
 int getHandleStatusFlags(int fd, int &flags);
 int setHandleStatusFlags(int fd, int flags);
 int setHandleReadOnly(int fd, bool read_only);
+mode_t setUmask(mode_t mask);
+mode_t applyUmask(mode_t mode);
 
 // The private DOS directory-search ABI uses caller-owned opaque storage. Keep
 // this large enough for future search state while the current implementation
@@ -90,7 +93,8 @@ extern "C" int __llvm_libc_dos_find_next_ex(
 extern "C" int __llvm_libc_dos_find_close_ex(void *state, size_t state_size);
 extern "C" int __llvm_libc_dos_true_name(const char *path, char *result,
                                           size_t result_size);
-extern "C" int __llvm_libc_dos_mkdir(const char *path);
+extern "C" int __llvm_libc_dos_mkdir(const char *path, mode_t mode);
+extern "C" int __llvm_libc_dos_set_readonly(const char *path, int read_only);
 extern "C" int __llvm_libc_dos_chdir(const char *path);
 extern "C" int __llvm_libc_dos_rmdir(const char *path);
 

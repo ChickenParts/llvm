@@ -341,6 +341,12 @@ functions:
     return_type: int
     arguments:
       - type: void
+  - name: getlogin
+    standards:
+      - posix
+    return_type: char *
+    arguments:
+      - type: void
   - name: getppid
     standards:
       - posix

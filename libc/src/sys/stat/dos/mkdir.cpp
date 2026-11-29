@@ -25,7 +25,7 @@ LLVM_LIBC_FUNCTION(int, mkdir, (const char *path, mode_t mode)) {
     libc_errno = ENOTSUP;
     return -1;
   }
-  return __llvm_libc_dos_mkdir(path);
+  return __llvm_libc_dos_mkdir(path, dos::applyUmask(mode));
 }
 
 } // namespace LIBC_NAMESPACE_DECL

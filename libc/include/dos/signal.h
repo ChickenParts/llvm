@@ -5,6 +5,7 @@
 
 #include "__llvm-libc-common.h"
 #include "llvm-libc-macros/signal-macros.h"
+#include "llvm-libc-types/pid_t.h"
 #include "llvm-libc-types/sig_atomic_t.h"
 #include "llvm-libc-types/sigset_t.h"
 #include "llvm-libc-types/struct_sigaction.h"
@@ -15,6 +16,7 @@ extern "C" {
 
 void (*signal(int, void (*)(int)))(int);
 int raise(int);
+int kill(pid_t, int);
 int sigaction(int, const struct sigaction *__restrict,
               struct sigaction *__restrict);
 int sigprocmask(int, const sigset_t *__restrict, sigset_t *__restrict);

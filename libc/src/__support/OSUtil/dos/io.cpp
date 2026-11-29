@@ -31,6 +31,7 @@
 #include "src/unistd/write.h"
 #include "startup/dos/startup.h"
 
+#include <stdarg.h>
 #include <stddef.h>
 #include <stdint.h>
 #include <utime.h>
@@ -209,6 +210,7 @@ constexpr unsigned DOS_TRUENAME_OFFSET = 512;
 constexpr size_t DOS_TRUENAME_SIZE = 260;
 constexpr unsigned DOS_LFN_FIND_DATA_OFFSET = 1024;
 constexpr size_t DOS_MAX_TRACKED_HANDLES = 256;
+mode_t DOSUmask = 0022;
 // A 256-byte raw read-ahead buffer per tracked DOS open file description
 // limits buffered data to 64 KB. Text translation state remains per descriptor.
 constexpr size_t DOS_TEXT_READ_BUFFER_SIZE = 256;
@@ -1398,6 +1400,14 @@ int dos::setHandleReadOnly(int fd, bool read_only) {
   return 0;
 }
 
+mode_t dos::setUmask(mode_t mask) {
+  const mode_t previous = DOSUmask;
+  DOSUmask = mask & 0777;
+  return previous;
+}
+
+mode_t dos::applyUmask(mode_t mode) { return mode & ~DOSUmask & 0777; }
+
 extern "C" int __llvm_libc_dos_exec_wait(const char *path,
                                          const char *command_tail) {
   ExecTransfer transfer{};
@@ -1529,7 +1539,7 @@ extern "C" int __llvm_libc_dos_set_readonly(const char *path, int read_only) {
   return setReadOnlyForPath(path, read_only != 0);
 }
 
-extern "C" int __llvm_libc_dos_mkdir(const char *path) {
+extern "C" int __llvm_libc_dos_mkdir(const char *path, mode_t mode) {
   if (copyPath(path) < 0)
     return -1;
   RealModeRegisters registers{};
@@ -1543,7 +1553,11 @@ extern "C" int __llvm_libc_dos_mkdir(const char *path) {
     registers.ds = __llvm_libc_dos_transfer_segment;
     result = callDOS(registers);
   }
-  return result < 0 ? fail(-result) : 0;
+  if (result < 0)
+    return fail(-result);
+  if ((mode & 0222) == 0 && setReadOnlyForPath(path, true) < 0)
+    return -1;
+  return 0;
 }
 
 extern "C" int __llvm_libc_dos_chdir(const char *path) {
@@ -2078,11 +2092,18 @@ int dos::queryHandleReadiness(int fd, bool want_read, bool want_write,
 
 LLVM_LIBC_FUNCTION(int, open, (const char *path, int flags, ...)) {
   const unsigned access = flags & O_ACCMODE;
-  const unsigned mode = flags & (O_BINARY | O_TEXT);
+  const unsigned file_mode = flags & (O_BINARY | O_TEXT);
+  mode_t creation_mode = 0;
+  if (flags & O_CREAT) {
+    va_list args;
+    va_start(args, flags);
+    creation_mode = dos::applyUmask(va_arg(args, mode_t));
+    va_end(args);
+  }
   if (access > O_RDWR ||
       (flags & ~(O_ACCMODE | O_CREAT | O_EXCL | O_TRUNC | O_APPEND |
                  O_BINARY | O_TEXT)) ||
-      mode == (O_BINARY | O_TEXT) ||
+      file_mode == (O_BINARY | O_TEXT) ||
       ((flags & O_TRUNC) && access == O_RDONLY))
     return fail(EINVAL);
 
@@ -2094,11 +2115,16 @@ LLVM_LIBC_FUNCTION(int, open, (const char *path, int flags, ...)) {
     action = (flags & O_TRUNC) ? 2 : 1;
   if (flags & O_CREAT)
     action |= 0x10;
+  // DOS can represent only a single read-only attribute. Apply the creation
+  // mask when it removes every write bit; other POSIX permission distinctions
+  // cannot be represented by the DOS filesystem.
+  const unsigned creation_attributes =
+      (flags & O_CREAT) && (creation_mode & 0222) == 0 ? 0x01 : 0;
 
   RealModeRegisters registers{};
   registers.eax = 0x716c;
   registers.ebx = access;
-  registers.ecx = 0;
+  registers.ecx = creation_attributes;
   registers.edx = action;
   registers.ds = __llvm_libc_dos_transfer_segment;
   registers.esi = 0;
@@ -2111,6 +2137,7 @@ LLVM_LIBC_FUNCTION(int, open, (const char *path, int flags, ...)) {
       // and bit 4 permits creating a missing file.
       registers.eax = 0x6c00;
       registers.ebx = access;
+      registers.ecx = creation_attributes;
       registers.edx = action;
     } else {
       registers.eax = 0x3d00 | access;
@@ -2134,7 +2161,7 @@ LLVM_LIBC_FUNCTION(int, open, (const char *path, int flags, ...)) {
   DOSHandleAccessFlags[result] = access;
   DOSHandleAccessFlagsInitialized[result] = true;
   DOSHandleDescriptorFlags[result] = 0;
-  resetHandleMode(result, mode == O_TEXT ? O_TEXT : O_BINARY);
+  resetHandleMode(result, file_mode == O_TEXT ? O_TEXT : O_BINARY);
   if ((flags & O_APPEND) && access != O_RDONLY) {
     const int info = handleDeviceInfo(result);
     DOSHandleAppend[result] = info < 0 || !(info & DOS_CHARACTER_DEVICE);
