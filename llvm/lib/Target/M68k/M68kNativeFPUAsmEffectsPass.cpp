@@ -750,7 +750,60 @@ static bool collectRawCallArguments(SmallPtrSetImpl<Value *> &Graph,
   return true;
 }
 
+// Classification must consume the integer shadow, not rematerialize an sNaN
+// in an FPU register. Only scalar, ordinary intrinsic calls are supported.
+static bool isRawFPClass(Value *V, User *U) {
+  auto *II = dyn_cast<IntrinsicInst>(U);
+  return II && II->getIntrinsicID() == Intrinsic::is_fpclass &&
+         II->getArgOperand(0) == V &&
+         (V->getType()->isFloatTy() || V->getType()->isDoubleTy()) &&
+         isa<ConstantInt>(II->getArgOperand(1)) && !II->hasOperandBundles() &&
+         !II->isMustTailCall() && II->getCallingConv() == CallingConv::C;
+}
+
+// IEEE binary32/binary64 classification is purely representational. A NaN's
+// sign is irrelevant; its quiet bit distinguishes the two NaN classes.
+static Value *emitRawFPClass(IRBuilder<> &B, Value *Bits, unsigned Mask) {
+  Type *Ty = Bits->getType();
+  unsigned Width = Ty->getIntegerBitWidth();
+  unsigned FractionBits = Width == 32 ? 23 : 52;
+  APInt FractionMask = APInt::getLowBitsSet(Width, FractionBits);
+  APInt ExponentMask = APInt::getSignedMaxValue(Width) & ~FractionMask;
+  Value *Zero = ConstantInt::get(Ty, 0);
+  Value *Fraction = B.CreateAnd(Bits, ConstantInt::get(Ty, FractionMask));
+  Value *Exponent = B.CreateAnd(Bits, ConstantInt::get(Ty, ExponentMask));
+  Value *ExpZero = B.CreateICmpEQ(Exponent, Zero);
+  Value *ExpAll = B.CreateICmpEQ(Exponent, ConstantInt::get(Ty, ExponentMask));
+  Value *FracZero = B.CreateICmpEQ(Fraction, Zero);
+  Value *Negative = B.CreateICmpSLT(Bits, Zero);
+  Value *Result = B.getFalse();
+  auto Add = [&](unsigned Class, Value *Test) {
+    if (Mask & Class)
+      Result = B.CreateOr(Result, Test);
+  };
+  Value *NaN = B.CreateAnd(ExpAll, B.CreateNot(FracZero));
+  Value *Quiet = B.CreateICmpNE(
+      B.CreateAnd(Fraction, ConstantInt::get(Ty, APInt::getOneBitSet(
+                                                     Width, FractionBits - 1))),
+      Zero);
+  Add(fcSNan, B.CreateAnd(NaN, B.CreateNot(Quiet)));
+  Add(fcQNan, B.CreateAnd(NaN, Quiet));
+  auto AddSigned = [&](unsigned NegClass, unsigned PosClass, Value *Test) {
+    Add(NegClass, B.CreateAnd(Test, Negative));
+    Add(PosClass, B.CreateAnd(Test, B.CreateNot(Negative)));
+  };
+  AddSigned(fcNegInf, fcPosInf, B.CreateAnd(ExpAll, FracZero));
+  AddSigned(fcNegNormal, fcPosNormal,
+            B.CreateAnd(B.CreateNot(ExpZero), B.CreateNot(ExpAll)));
+  AddSigned(fcNegSubnormal, fcPosSubnormal,
+            B.CreateAnd(ExpZero, B.CreateNot(FracZero)));
+  AddSigned(fcNegZero, fcPosZero, B.CreateAnd(ExpZero, FracZero));
+  return Result;
+}
+
 static bool isRawBitCopy(Value *V, User *U, bool AllowUnaligned) {
+  if (isRawFPClass(V, U))
+    return true;
   if (auto *Cast = dyn_cast<BitCastInst>(U))
     return Cast->getOperand(0) == V &&
            Cast->getType()->isIntegerTy(V->getType()->getPrimitiveSizeInBits());
@@ -1521,7 +1574,10 @@ static bool prepareStrictRawOperations(Function &F, const M68kSubtarget &STI) {
   // constrained operation in Work; first creating it during copy replacement
   // would otherwise leave its incoming edges unresolved.
   for (Instruction *I : Copies) {
-    if (auto *Call = dyn_cast<CallInst>(I)) {
+    if (auto *II = dyn_cast<IntrinsicInst>(I);
+        II && II->getIntrinsicID() == Intrinsic::is_fpclass) {
+      RawBits(II->getArgOperand(0));
+    } else if (auto *Call = dyn_cast<CallInst>(I)) {
       for (Use &Arg : Call->args()) {
         Value *Old = Arg.get();
         if (!(Old->getType()->isFloatTy() || Old->getType()->isDoubleTy()))
@@ -1549,6 +1605,16 @@ static bool prepareStrictRawOperations(Function &F, const M68kSubtarget &STI) {
                        Old->getIncomingBlock(J));
   }
   for (Instruction *I : Copies) {
+    if (auto *II = dyn_cast<IntrinsicInst>(I);
+        II && II->getIntrinsicID() == Intrinsic::is_fpclass) {
+      IRBuilder<> B(II);
+      B.SetCurrentDebugLocation(II->getDebugLoc());
+      Value *Bits = RawBits(II->getArgOperand(0));
+      unsigned Mask = cast<ConstantInt>(II->getArgOperand(1))->getZExtValue();
+      II->replaceAllUsesWith(emitRawFPClass(B, Bits, Mask));
+      II->eraseFromParent();
+      continue;
+    }
     if (isa<CallInst>(I))
       continue;
     if (auto *Ret = dyn_cast<ReturnInst>(I)) {

@@ -26,6 +26,8 @@ File.write(File.join(out, 'build.ninja'), <<~NINJA)
     command = $cc $flags -fno-math-errno -fPIC -c $in -o $out
   rule gen_vectors
     command = ruby $in $out
+  rule gen_fpclass
+    command = ruby $in #{out}/strict-fpclass-generated.ll #{out}/strict-fpclass-generated.h
   rule cc_vectors
     command = $cc $flags -fPIC -I#{out} -c $in -o $out
   rule host_ubsan
@@ -36,6 +38,7 @@ File.write(File.join(out, 'build.ninja'), <<~NINJA)
     command = $cc $flags --ld-path=$ld -shared -fPIC -nostdlib -Wl,-m,m68kchickenos -Wl,-soname,lib292mul.so $in -o $out
   rule link
     command = $cc $flags --ld-path=$ld -Wl,-m,m68kchickenos -nostdlib -no-pie -Wl,--dynamic-linker,/lib/ld.so -Wl,-rpath,/usr/lib #{crt1} $in -L$libcdir -Wl,-rpath-link,$libcdir -lc -o $out
+  #{builtins ? "build strict-fpclass-generated.ll strict-fpclass-generated.h: gen_fpclass #{src}/strict-fpclass-generate.rb\nbuild strict-fpclass-ir.o: cc strict-fpclass-generated.ll\nbuild strict-fpclass-guest.o: cc_vectors #{src}/strict-fpclass-guest.c | strict-fpclass-generated.h\nbuild strict-fpclass-guest: link strict-fpclass-ir.o strict-fpclass-guest.o #{builtins}" : ''}
   #{builtins ? "build strict-int-double-vectors.h: gen_vectors #{src}/strict-int-double-oracle.rb\nbuild strict-int-double.o: cc_vectors #{src}/strict-int-double.c | strict-int-double-vectors.h\nbuild strict-int-double-ir.o: cc #{src}/strict-int-double.ll\nbuild strict-int-double-observe.o: cc #{src}/strict-int-double-observe.S\nbuild strict-int-double: link strict-int-double.o strict-int-double-ir.o strict-int-double-observe.o #{builtins}\ndefault strict-int-double" : ''}
   #{builtins ? "build strict-sign.o: cc #{src}/strict-sign.c\nbuild strict-sign-ir.o: cc #{src}/strict-sign.ll\nbuild strict-sign-observe.o: cc #{src}/strict-sign-observe.S\nbuild strict-sign: link strict-sign.o strict-sign-ir.o strict-sign-observe.o #{builtins}\ndefault strict-sign" : ''}
   #{builtins ? "build strict-int64-vectors.h: gen_vectors #{src}/strict-int64-oracle.rb\nbuild strict-int64-kernels.o: cc_vectors #{src}/strict-int64-kernels.c | strict-int64-vectors.h\nbuild strict-int64-kernels: link strict-int64-kernels.o #{builtins}\nbuild strict-int64.o: cc_vectors #{src}/strict-int64.c | strict-int64-vectors.h\nbuild strict-int64-ir.o: cc #{src}/strict-int64.ll\nbuild strict-int64-observe.o: cc #{src}/strict-int64-observe.S\nbuild strict-int64: link strict-int64.o strict-int64-ir.o strict-int64-observe.o #{builtins}\ndefault strict-int64-kernels strict-int64" : ''}

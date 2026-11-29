@@ -122,3 +122,10 @@ configuration, and verifies the CPU, exact vector sequence, and ROM exit status
 in `hatari-trap.log`. Record the compiler, Hatari, ROM, and archive hashes for
 any reported result. A pass establishes behavior in that emulator only; it is
 not Linux SIGFPE, physical M68040, or operating-system FPSP qualification.
+
+`M68K_NATIVE_FPU_TARGETS=strict-fpclass-guest` builds an optional guest that
+checks all 1024 FP classification masks for binary32 and binary64. It uses a
+strict operation followed by a raw select, covers both signs of signaling and
+quiet NaNs and boundary values, and verifies FPSR after classification. Run
+it on the intended hard-float M68k guest; emulated status checks do not
+qualify enabled traps or physical hardware.
