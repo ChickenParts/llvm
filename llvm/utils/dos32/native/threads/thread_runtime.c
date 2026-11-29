@@ -22,6 +22,7 @@ enum {
 };
 
 extern const unsigned char __dos32_thread_stack_size[] __attribute__((weak));
+extern unsigned char __llvm_libc_heap_limit[], __dos32_stack_top[];
 
 typedef struct {
   uint32_t stack_pointer;
@@ -369,15 +370,17 @@ static int create_thread(dos32_thread_t *id, dos32_thread_fn function,
   return DOS32_THREAD_OK;
 }
 
+size_t dos32_thread_default_stack_size(void) {
+  size_t configured = (uintptr_t)__dos32_thread_stack_size;
+  return configured ? configured : THREAD_DEFAULT_STACK_SIZE;
+}
+
 int dos32_thread_create(dos32_thread_t *id, dos32_thread_fn function,
                         void *argument, size_t stack_size) {
   if (!id || !function)
     return DOS32_THREAD_INVALID;
-  if (!stack_size) {
-    size_t default_stack_size = (uintptr_t)__dos32_thread_stack_size;
-    stack_size =
-        default_stack_size ? default_stack_size : THREAD_DEFAULT_STACK_SIZE;
-  }
+  if (!stack_size)
+    stack_size = dos32_thread_default_stack_size();
   if (stack_size < THREAD_MIN_STACK_SIZE)
     return DOS32_THREAD_INVALID;
   void *stack = malloc(stack_size);
@@ -545,6 +548,29 @@ int dos32_thread_slot(dos32_thread_t id) {
 int dos32_thread_exists(dos32_thread_t id) {
   initialize_runtime();
   return find_thread(id) != 0;
+}
+
+int dos32_thread_get_stack(dos32_thread_t id, void **base, size_t *size,
+                           int *detached) {
+  if (!base || !size || !detached)
+    return DOS32_THREAD_INVALID;
+  initialize_runtime();
+  ThreadControl *thread = find_thread(id);
+  if (!thread)
+    return DOS32_THREAD_INVALID;
+  if (thread == &Threads[0]) {
+    uintptr_t bottom = (uintptr_t)__llvm_libc_heap_limit;
+    uintptr_t top = (uintptr_t)__dos32_stack_top;
+    if (top <= bottom)
+      return DOS32_THREAD_UNSUPPORTED;
+    *base = (void *)bottom;
+    *size = top - bottom;
+  } else {
+    *base = thread->stack;
+    *size = thread->stack_size;
+  }
+  *detached = thread->detached;
+  return DOS32_THREAD_OK;
 }
 
 int *dos32_thread_errno_location(void) {

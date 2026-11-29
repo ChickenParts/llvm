@@ -174,6 +174,43 @@ int pthread_attr_destroy(pthread_attr_t *attribute) noexcept {
   return 0;
 }
 
+int pthread_attr_getstack(const pthread_attr_t *attribute, void **stack,
+                          size_t *stack_size) noexcept {
+  if (!attribute || !stack || !stack_size)
+    return EINVAL;
+  *stack = attribute->__stack;
+  *stack_size = attribute->__stacksize ? attribute->__stacksize
+                                       : dos32_thread_default_stack_size();
+  return 0;
+}
+
+int pthread_attr_getguardsize(const pthread_attr_t *attribute,
+                              size_t *guard_size) noexcept {
+  if (!attribute || !guard_size)
+    return EINVAL;
+  *guard_size = attribute->__guardsize;
+  return 0;
+}
+
+int pthread_getattr_np(pthread_t thread, pthread_attr_t *attribute) noexcept {
+  if (!attribute)
+    return EINVAL;
+  void *stack;
+  size_t stack_size;
+  int detached;
+  int status = dos32_thread_get_stack(thread, &stack, &stack_size, &detached);
+  if (status)
+    return thread_status_to_errno(status);
+  int result = pthread_attr_init(attribute);
+  if (result)
+    return result;
+  attribute->__stack = stack;
+  attribute->__stacksize = stack_size;
+  attribute->__detachstate =
+      detached ? PTHREAD_CREATE_DETACHED : PTHREAD_CREATE_JOINABLE;
+  return 0;
+}
+
 int pthread_attr_setdetachstate(pthread_attr_t *attribute,
                                 int detach_state) noexcept {
   if (!attribute || (detach_state != PTHREAD_CREATE_JOINABLE &&

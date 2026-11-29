@@ -70,6 +70,11 @@ void dos32_thread_yield(void);
 dos32_thread_t dos32_thread_self(void);
 int dos32_thread_slot(dos32_thread_t thread);
 int dos32_thread_exists(dos32_thread_t thread);
+// Return the stack size selected for a worker created with size zero.
+size_t dos32_thread_default_stack_size(void);
+// Query the live task's actual stack allocation and detach state.
+int dos32_thread_get_stack(dos32_thread_t thread, void **base, size_t *size,
+                           int *detached);
 int *dos32_thread_errno_location(void);
 
 // Cooperative deferred cancellation. Asynchronous cancellation is unsupported.

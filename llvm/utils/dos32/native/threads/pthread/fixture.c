@@ -4,6 +4,7 @@
 #include <poll.h>
 #include <pthread.h>
 #include <signal.h>
+#include <stdint.h>
 #include <stdio.h>
 #include <sys/select.h>
 #include <sys/stat.h>
@@ -71,6 +72,32 @@ static void cancel_cleanup(void *argument) {
   int *ran = (int *)argument;
   *ran = 1;
   (void)pthread_mutex_unlock(&CancelMutex);
+}
+
+extern unsigned char __llvm_libc_heap_limit[], __dos32_stack_top[];
+
+static int check_stack_extent(pthread_t id, void *local, void *expected,
+                              size_t expected_size) {
+  pthread_attr_t attribute;
+  void *base = 0;
+  size_t size = 0, guard = 1;
+  if (pthread_getattr_np(id, &attribute) ||
+      pthread_attr_getstack(&attribute, &base, &size) ||
+      pthread_attr_getguardsize(&attribute, &guard) || guard || !base || !size)
+    return 1;
+  uintptr_t low = (uintptr_t)base, address = (uintptr_t)local;
+  if (low > UINTPTR_MAX - size || address < low || address >= low + size)
+    return 2;
+  if (expected && (base != expected || size != expected_size))
+    return 3;
+  return pthread_attr_destroy(&attribute);
+}
+
+static void *stack_query_worker(void *expected) {
+  volatile char local = 0;
+  return (void *)(uintptr_t)check_stack_extent(
+      pthread_self(), (void *)&local, expected,
+      expected ? sizeof(CustomStack) : 0);
 }
 
 static void *echo_worker(void *argument) { return argument; }
@@ -308,6 +335,56 @@ int main(void) {
   pthread_t thread;
   void *result = 0;
   CHECK(pthread_self() != PTHREAD_NULL, 1);
+  volatile char local = 0;
+  CHECK(check_stack_extent(pthread_self(), (void *)&local,
+                           __llvm_libc_heap_limit,
+                           (size_t)((uintptr_t)__dos32_stack_top -
+                                    (uintptr_t)__llvm_libc_heap_limit)) == 0,
+        120);
+  pthread_attr_t observed;
+  void *base = 0;
+  size_t size = 0;
+  CHECK(pthread_getattr_np(PTHREAD_NULL, &observed) == ESRCH, 121);
+  CHECK(pthread_getattr_np(pthread_self(), 0) == EINVAL, 122);
+  CHECK(pthread_attr_getstack(0, &base, &size) == EINVAL, 123);
+  CHECK(pthread_attr_getguardsize(0, &size) == EINVAL, 124);
+  CHECK(pthread_attr_init(&observed) == 0 &&
+            pthread_attr_getstack(&observed, 0, &size) == EINVAL &&
+            pthread_attr_getstack(&observed, &base, 0) == EINVAL &&
+            pthread_attr_getguardsize(&observed, 0) == EINVAL &&
+            pthread_attr_destroy(&observed) == 0,
+        134);
+  errno = EDOM;
+  CHECK(pthread_getattr_np(PTHREAD_NULL, &observed) == ESRCH && errno == EDOM,
+        135);
+  CHECK(pthread_attr_init(&observed) == 0 &&
+            pthread_attr_getstack(&observed, &base, &size) == 0 && base == 0 &&
+            size >= PTHREAD_STACK_MIN && pthread_attr_destroy(&observed) == 0,
+        136);
+  const size_t default_size = size;
+  CHECK(pthread_create(&thread, 0, stack_query_worker, 0) == 0, 125);
+  CHECK(pthread_getattr_np(thread, &observed) == 0 &&
+            pthread_attr_getstack(&observed, &base, &size) == 0 && base &&
+            size == default_size,
+        126);
+  CHECK(pthread_attr_destroy(&observed) == 0, 127);
+  CHECK(pthread_join(thread, &result) == 0 && result == 0, 128);
+  CHECK(pthread_getattr_np(thread, &observed) == ESRCH, 129);
+  CHECK(pthread_attr_init(&observed) == 0 &&
+            pthread_attr_setstack(&observed, CustomStack,
+                                  sizeof(CustomStack)) == 0 &&
+            pthread_create(&thread, &observed, stack_query_worker,
+                           CustomStack) == 0,
+        130);
+  CHECK(pthread_attr_destroy(&observed) == 0, 131);
+  CHECK(pthread_getattr_np(thread, &observed) == 0 &&
+            pthread_attr_getstack(&observed, &base, &size) == 0 &&
+            base == CustomStack && size == sizeof(CustomStack),
+        132);
+  CHECK(pthread_attr_destroy(&observed) == 0 &&
+            pthread_join(thread, &result) == 0 && result == 0,
+        133);
+
   int previous_cancel_state = -1;
   CHECK(pthread_setcancelstate(PTHREAD_CANCEL_DISABLE,
                                &previous_cancel_state) == 0 &&
