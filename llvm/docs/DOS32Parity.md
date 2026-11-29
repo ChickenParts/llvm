@@ -932,6 +932,49 @@ and generated files remain in that directory.
 Run this smoke test before staging the DOS-side SDK and qualifying in-guest C
 and C++ linking and execution.
 
+## DOS-hosted FAT12 boot-sector builder
+
+`llvm-ia16-boot` can also be built as a DOS32-hosted executable with the
+native DOS SDK. Include that executable in a normalized SDK package with
+`--llvm-ia16-boot`; the package stages it as `IA16BOOT.EXE` and reports its
+SHA-256. The option is optional so existing package commands keep their
+current contents.
+
+```sh
+ninja -C "$DOS_LLVM_BUILD" llvm-ia16-boot
+ruby llvm/utils/dos32/host/package.rb \
+  --clang "$DOS_LLVM_BUILD/bin/clang.exe" \
+  --lld "$DOS_LLVM_BUILD/bin/ld.lld.exe" \
+  --llvm-ar "$DOS_LLVM_BUILD/bin/llvm-ar.exe" \
+  --llvm-ia16-boot "$DOS_LLVM_BUILD/bin/llvm-ia16-boot.exe" \
+  --resource-dir "$DOS32_RESOURCE_DIR" \
+  --output "$DOS32_BUILD/ia16boot-sdk"
+```
+
+In the package, `IA16BOOT.EXE` finds `CLANG.EXE`, `LLD.EXE`, `SDK/`, and
+`HDRS.OVL` beside itself. It uses response files for child invocations to fit
+the DOS command-tail limit. The DOS default report replaces the output
+extension with `.JSN` (`VBR.BIN` produces `VBR.JSN`); Linux keeps the existing
+`.json` default. DOS output replacement preserves a previous regular file
+while installing the new result, and rejects a directory at the output path.
+`--version` prints the LLVM version for package and guest receipts.
+
+The acceptance runner uses an unchanged copy of `examples/boot.c` and
+`examples/fat12.json`, stages the package on a private FAT16 disk, and runs
+`IA16BOOT.EXE` under MS-DOS 6.22 with CWSDPMI. It compares the exact 512-byte
+sector and JSON report semantics with the matching Linux-hosted tool, checks
+the BPB and `55 aa` signature, reruns over existing outputs, and verifies
+compile/link failure propagation and preservation of an existing directory.
+The runner records pinned guest and child-tool hashes in a host-side
+`MANIFEST.json` receipt:
+
+```sh
+ruby llvm/utils/dos32/host/run-ia16-boot.rb \
+  --host-tools "$LLVM_TOOLS_DIR" --sdk-manifest "$DOS_SDK_MANIFEST" \
+  "$DOS32_BUILD/ia16boot-sdk" "$MSDOS_BOOT_IMAGE" "$CWSDPMI_EXE" \
+  "$MSDOS_GUEST_RUNNER" "$DOS32_BUILD/ia16boot-acceptance"
+```
+
 ## DOS-side reference linker checkpoint
 
 The DOS executables from the [DJGPP mirrors](https://www.delorie.com/djgpp/getting.html)

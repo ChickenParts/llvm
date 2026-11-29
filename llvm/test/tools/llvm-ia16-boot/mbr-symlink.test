@@ -9,3 +9,7 @@
 # RUN: ln -sfn %t.real/deeper %t.link
 # RUN: not llvm-ia16-boot mbr --layout %S/Inputs/mbr.json %t.real/input.c -o %t.link/../input.c 2>&1 | FileCheck %s
 # RUN: cmp %S/Inputs/boot.c %t.real/input.c
+# RUN: mkdir %t.output-directory
+# RUN: not llvm-ia16-boot mbr --layout %S/Inputs/mbr.json %S/Inputs/boot.c -o %t.output-directory 2>&1 | FileCheck %s --check-prefix=OUTPUTDIR
+# RUN: test -d %t.output-directory
+# OUTPUTDIR: cannot replace

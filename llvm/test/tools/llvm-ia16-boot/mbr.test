@@ -1,4 +1,6 @@
 # REQUIRES: x86-registered-target, clang, ld.lld, llvm-ia16-boot, ruby
+# RUN: llvm-ia16-boot --version | FileCheck %s --check-prefix=VERSION
+# VERSION: llvm-ia16-boot {{[0-9]+\.[0-9]+\.[0-9]+.*}}
 # RUN: llvm-ia16-boot mbr --layout %S/Inputs/mbr.json %S/Inputs/boot.c -o %t.bin
 # RUN: ruby %S/Inputs/check-mbr.rb %t.bin
 # RUN: not llvm-ia16-boot mbr --layout %S/Inputs/invalid.json %S/Inputs/boot.c -o %t.invalid 2>&1 | FileCheck %s --check-prefix=INVALID
