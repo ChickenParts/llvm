@@ -817,6 +817,50 @@ static Value *keepIntegerFPBits(IRBuilder<> &B, Value *Bits) {
                     B.CreateZExt(Low, IntTy));
 }
 
+static bool prepareStrictFmulAdd(Function &F, const M68kSubtarget &STI) {
+  if (!STI.usesHardFloatABI())
+    return false;
+
+  SmallVector<ConstrainedFPIntrinsic *, 4> Work;
+  for (BasicBlock &BB : F)
+    for (Instruction &I : BB) {
+      auto *FP = dyn_cast<ConstrainedFPIntrinsic>(&I);
+      if (!FP ||
+          FP->getIntrinsicID() != Intrinsic::experimental_constrained_fmuladd ||
+          FP->getExceptionBehavior() != fp::ExceptionBehavior::ebStrict ||
+          FP->hasOperandBundles() || FP->isMustTailCall() ||
+          FP->getCallingConv() != CallingConv::C ||
+          !(FP->getType()->isFloatTy() || FP->getType()->isDoubleTy()))
+        continue;
+      auto Mode = FP->getRoundingMode();
+      if (!Mode || *Mode == RoundingMode::Invalid)
+        continue;
+      Work.push_back(FP);
+    }
+
+  for (ConstrainedFPIntrinsic *FP : Work) {
+    // LangRef allows constrained.fmuladd to be lowered either fused or as
+    // separate constrained multiply and add operations. M68k's strict raw
+    // path has no fused multiply-add instruction; choose the unfused form and
+    // retain the original rounding and exception behavior on both operations.
+    IRBuilder<> B(FP);
+    B.SetCurrentDebugLocation(FP->getDebugLoc());
+    std::optional<RoundingMode> Rounding = FP->getRoundingMode();
+    std::optional<fp::ExceptionBehavior> Except = FP->getExceptionBehavior();
+    Value *Product = B.CreateConstrainedFPBinOp(
+        Intrinsic::experimental_constrained_fmul, FP->getArgOperand(0),
+        FP->getArgOperand(1), {}, "m68k.fmuladd.product", nullptr, Rounding,
+        Except);
+    CallInst *Sum = B.CreateConstrainedFPBinOp(
+        Intrinsic::experimental_constrained_fadd, Product, FP->getArgOperand(2),
+        {}, FP->getName(), nullptr, Rounding, Except);
+    Sum->takeName(FP);
+    FP->replaceAllUsesWith(Sum);
+    FP->eraseFromParent();
+  }
+  return !Work.empty();
+}
+
 // Loading an sNaN into an FPU register can signal and quiet it before the
 // conversion. Keep eligible values as integer bits from their original source.
 static bool prepareStrictRawOperations(Function &F, const M68kSubtarget &STI) {
@@ -1908,6 +1952,7 @@ static bool prepareM68kFPFunction(Function &F, const M68kSubtarget &STI) {
     }
   }
   Changed |= processFunction(F, STI);
+  Changed |= prepareStrictFmulAdd(F, STI);
   Changed |= promoteStrictFPLocals(F, STI);
   Changed |= prepareStrictRawOperations(F, STI);
   Changed |= prepareIntToFP(F, STI);
