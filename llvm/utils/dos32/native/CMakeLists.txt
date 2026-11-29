@@ -98,7 +98,7 @@ add_dos32_header(ctype ${dos32_ctype_functions})
 add_dos32_header(dirent closedir opendir readdir rewinddir seekdir telldir)
 add_dos32_header(endian)
 add_dos32_header(errno)
-add_dos32_header(fcntl open fcntl)
+add_dos32_header(fcntl open fcntl setmode)
 add_dos32_header(io setmode)
 add_dos32_header(fenv ${dos32_fenv_functions})
 add_dos32_header(inttypes imaxabs imaxdiv strtoimax strtoumax)
@@ -124,7 +124,7 @@ endif()
 add_dos32_header(sys/types)
 add_dos32_header(time clock_gettime gmtime gmtime_r localtime localtime_r
                        strftime time timespec_get)
-add_dos32_header(unistd access chdir close dup dup2 getcwd getopt getpid isatty
+add_dos32_header(unistd _exit access chdir close dup dup2 getcwd getopt getpid isatty
                        lseek pipe pread pwrite read rmdir sysconf unlink write)
 add_custom_target(dos32_headers ALL DEPENDS ${public_headers})
 include(DOS32Runtimes.cmake)
@@ -220,6 +220,7 @@ add_library(dos32_runtime STATIC
   "${libc}/src/poll/dos/poll.cpp"
   "${libc}/src/fcntl/dos/fcntl.cpp"
   "${libc}/src/__support/OSUtil/dos/pipe_runtime.cpp"
+  "${libc}/src/unistd/_exit.cpp"
   "${libc}/src/unistd/dos/access.cpp"
   "${libc}/src/unistd/dos/chdir.cpp"
   "${libc}/src/unistd/dos/getpid.cpp"

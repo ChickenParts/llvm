@@ -92,3 +92,10 @@ functions:
       - type: off64_t
       - type: off64_t
       - type: int
+  - name: setmode
+    standards:
+      - gnu
+    return_type: int
+    arguments:
+      - type: int
+      - type: int
