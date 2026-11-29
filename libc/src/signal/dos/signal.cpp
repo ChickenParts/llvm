@@ -478,6 +478,19 @@ extern "C" void __llvm_libc_dos_dispatch_pending_signal(void) {
   requestSignal(SIGINT, SI_KERNEL);
 }
 
+// Dispatch the DOS Ctrl-C indication at a sleep interruption point. A masked
+// or ignored signal does not interrupt the wait, though a masked signal is
+// retained by requestSignal for later delivery.
+extern "C" int __llvm_libc_dos_dispatch_sleep_signal(void) {
+  if (!__llvm_libc_dos_pending_signal)
+    return 0;
+  const bool interrupted = SignalActions[SIGINT].sa_handler != SIG_IGN &&
+                           !(currentSignalMask() & signalBit(SIGINT));
+  __llvm_libc_dos_pending_signal = 0;
+  requestSignal(SIGINT, SI_KERNEL);
+  return interrupted;
+}
+
 extern "C" void __llvm_libc_dos_signal_shutdown(void) {
   if (Int23Installed) {
     if (__llvm_libc_dos_dpmi_set_protected_vector(
