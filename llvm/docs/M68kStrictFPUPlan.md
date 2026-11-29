@@ -907,6 +907,13 @@ under QEMU. LLVM MC accepts the original GNU address-register arithmetic,
 LLD writes the link-time `_DYNAMIC` address at GOT[0] for the single-GOT shared
 and PIE outputs, where the loader reads it before applying relocations.
 
+Hard-float `feholdexcept()` now masks all eight FPCR exception enables while
+preserving rounding and precision. The regression reads FPCR and FPSR directly
+and checks that `fesetenv()` restores the saved environment. Static and PIE
+tests passed on QEMU 68040 and 68060 with hard-float mlibc and on 68020 with
+soft-float mlibc.
+[ChickenParts/mlibc 1a5488b0](https://github.com/ChickenParts/mlibc/commit/1a5488b0)
+
 A direct assembly control in QEMU 11.1.3 user mode read back FPCR with the
 operand-error exception enabled, took the square root of negative one and
 observed accrued invalid status. Execution continued past the instruction.
