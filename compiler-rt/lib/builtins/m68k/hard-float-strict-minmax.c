@@ -6,7 +6,9 @@
 #include "hard-float-strict-minmax.h"
 
 uint64_t __m68k_strict_minmax_bits(uint64_t a, uint64_t b, unsigned width,
-                                   unsigned max, unsigned *invalid) {
+                                   unsigned op, unsigned *invalid) {
+  const unsigned max = op & 1;
+  const int propagate_nan = (op & 2) != 0;
   const uint64_t sign = UINT64_C(1) << (width - 1);
   const unsigned fraction_bits = width == 32 ? 23 : 52;
   const uint64_t fraction = (UINT64_C(1) << fraction_bits) - 1;
@@ -20,9 +22,9 @@ uint64_t __m68k_strict_minmax_bits(uint64_t a, uint64_t b, unsigned width,
   if (*invalid)
     return (asnan ? a : b) | quiet;
   if (anan)
-    return bnan ? a : b;
+    return (propagate_nan || bnan) ? a : b;
   if (bnan)
-    return a;
+    return propagate_nan ? b : a;
   if ((a & ~sign) == 0 && (b & ~sign) == 0)
     return max ? (a & b) : (a | b);
   if ((a ^ b) & sign)
