@@ -29,6 +29,7 @@ public:
                      const uint8_t *loc) const override;
   RelType getDynRel(RelType type) const override;
   int64_t getImplicitAddend(const uint8_t *buf, RelType type) const override;
+  void writeGotHeader(uint8_t *buf) const override;
   void writeGotPltHeader(uint8_t *buf) const override;
   void writeGotPlt(uint8_t *buf, const Symbol &sym) const override;
   void writeIplt(uint8_t *buf, const Symbol &sym, uint64_t addr) const override;
@@ -49,6 +50,10 @@ M68k::M68k(Ctx &ctx) : TargetInfo(ctx) {
   // ILLEGAL; ILLEGAL
   trapInstr = {0x4a, 0xfc, 0x4a, 0xfc};
   gotEntrySize = 4;
+  // The standard GOT has an unrelocated _DYNAMIC word at its base. The
+  // opt-in multigot layout uses per-object bases within the slot arrays.
+  if (ctx.arg.isPic && !ctx.arg.m68kMultiGot)
+    gotHeaderEntriesNum = 1;
   pltHeaderSize = 20;
   pltEntrySize = 20;
   ipltEntrySize = 8;
@@ -236,6 +241,11 @@ int64_t M68k::getImplicitAddend(const uint8_t *buf, RelType type) const {
   default:
     return TargetInfo::getImplicitAddend(buf, type);
   }
+}
+
+void M68k::writeGotHeader(uint8_t *buf) const {
+  if (gotHeaderEntriesNum)
+    write32be(buf, ctx.in.dynamic->getVA());
 }
 
 void M68k::writeGotPltHeader(uint8_t *buf) const {
