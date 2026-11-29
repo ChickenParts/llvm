@@ -23,6 +23,8 @@
 #include "src/unistd/getcwd.h"
 #include "src/unistd/isatty.h"
 #include "src/unistd/lseek.h"
+#include "src/unistd/pread.h"
+#include "src/unistd/pwrite.h"
 #include "src/unistd/read.h"
 #include "src/unistd/unlink.h"
 #include "src/unistd/write.h"
@@ -2472,6 +2474,150 @@ extern "C" bool __llvm_libc_timespec_get_utc(struct timespec *ts) {
   ts->tv_sec = *seconds;
   ts->tv_nsec = (time.edx & 0xff) * 10000000L;
   return true;
+}
+
+// No scheduler or signal dispatch occurs between the save and restore. DOS
+// dup handles share the kernel position, so this must remain a single
+// cooperative operation and must not use the public read/seek entrypoints.
+static ssize_t positionedIO(int fd, void *data, size_t count, off_t offset,
+                            bool writing) {
+  if (!validHandle(fd))
+    return fail(EBADF);
+  if (count > INT32_MAX || offset < 0 || offset > INT32_MAX)
+    return fail(EINVAL);
+  if (count && !data)
+    return fail(EFAULT);
+  if (dos::isPipeDescriptor(fd))
+    return fail(ESPIPE);
+  int flags = 0;
+  int status = dos::getHandleStatusFlags(fd, flags);
+  if (status < 0)
+    return fail(-status);
+  if ((writing && (flags & O_ACCMODE) == O_RDONLY) ||
+      (!writing && (flags & O_ACCMODE) == O_WRONLY))
+    return fail(EBADF);
+  int info = handleDeviceInfo(fd);
+  if (info < 0)
+    return fail(-info);
+  if (info & DOS_CHARACTER_DEVICE)
+    return fail(ESPIPE);
+  auto &buffer = readBuffer(fd);
+  if (buffer.pending_write_lf)
+    return fail(EBUSY);
+  uint32_t saved = 0;
+  status = seekDOSHandle(fd, SEEK_CUR, 0, saved);
+  if (status < 0)
+    return fail(-status);
+  if (saved > INT32_MAX)
+    return fail(EOVERFLOW);
+  uint32_t ignored = 0;
+  status = seekDOSHandle(fd, SEEK_SET, static_cast<uint32_t>(offset), ignored);
+  if (status < 0)
+    return fail(-status);
+  auto *bytes = static_cast<char *>(data);
+  size_t done = 0, raw_done = 0;
+  int error = 0;
+  bool text = handleMode(fd) == O_TEXT;
+  bool pending_cr = false;
+  while (done < count) {
+    if (!writing) {
+      RealModeRegisters regs{};
+      size_t chunk =
+          text ? 1 : cpp::min(count - done, size_t(DOS32_TRANSFER_SIZE));
+      regs.eax = 0x3f00;
+      regs.ebx = fd;
+      regs.ecx = chunk;
+      regs.ds = __llvm_libc_dos_transfer_segment;
+      int n = callDOS(regs);
+      if (n < 0) {
+        error = -n;
+        break;
+      }
+      if (!n) {
+        if (pending_cr)
+          bytes[done++] = '\r';
+        break;
+      }
+      if (!text) {
+        copyFromTransfer(bytes + done, n);
+        done += n;
+        if (static_cast<size_t>(n) < chunk)
+          break;
+      } else {
+        char ch;
+        copyFromTransfer(&ch, 1);
+        if (static_cast<unsigned char>(ch) == 0x1a) {
+          if (pending_cr)
+            bytes[done++] = '\r';
+          break;
+        }
+        if (pending_cr) {
+          bytes[done++] = ch == '\n' ? '\n' : '\r';
+          pending_cr = false;
+          if (ch == '\n' || done == count)
+            continue;
+        }
+        if (ch == '\r')
+          pending_cr = true;
+        else
+          bytes[done++] = ch;
+      }
+    } else {
+      char translated[2];
+      const char *source = bytes + done;
+      size_t chunk = cpp::min(count - done, size_t(DOS32_TRANSFER_SIZE));
+      if (text) {
+        translated[0] = bytes[done] == '\n' ? '\r' : bytes[done];
+        translated[1] = '\n';
+        source = translated;
+        chunk = bytes[done] == '\n' ? 2 : 1;
+      }
+      ssize_t n = dos::writeHandle(fd, source, chunk);
+      if (n < 0) {
+        error = -n;
+        break;
+      }
+      if (!n) {
+        error = ENOSPC;
+        break;
+      }
+      // Keep shared read-ahead coherent if this write overlaps it.
+      uint64_t start = static_cast<uint64_t>(offset) + raw_done;
+      uint64_t buffer_start = saved >= buffer.size ? saved - buffer.size : 0;
+      for (ssize_t i = 0; i < n; ++i) {
+        uint64_t position = start + i;
+        if (saved >= buffer.size && position >= buffer_start &&
+            position < saved)
+          buffer.buffer[position - buffer_start] = source[i];
+      }
+      raw_done += n;
+      if (text) {
+        if (static_cast<size_t>(n) == chunk)
+          ++done;
+        else
+          error = ENOSPC;
+      } else
+        done += n;
+      if (static_cast<size_t>(n) < chunk)
+        break;
+    }
+  }
+  status = seekDOSHandle(fd, SEEK_SET, saved, ignored);
+  ssize_t result = status < 0       ? fail(-status)
+                   : error && !done ? fail(error)
+                                    : static_cast<ssize_t>(done);
+  __llvm_libc_dos_dispatch_pending_signal();
+  return result;
+}
+
+LLVM_LIBC_FUNCTION(ssize_t, pread,
+                   (int fd, void *buffer, size_t count, off_t offset)) {
+  return positionedIO(fd, buffer, count, offset, false);
+}
+
+LLVM_LIBC_FUNCTION(ssize_t, pwrite,
+                   (int fd, const void *buffer, size_t count, off_t offset)) {
+  return positionedIO(fd, const_cast<void *>(buffer), count, offset, true);
 }
 
 LLVM_LIBC_FUNCTION(off_t, lseek, (int fd, off_t offset, int whence)) {

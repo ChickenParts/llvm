@@ -17,6 +17,7 @@
 #include "src/stdio/stdin.h"
 #include "src/stdio/stdout.h"
 #include "src/unistd/close.h"
+#include "src/unistd/dup2.h"
 #include "src/unistd/lseek.h"
 #include "src/unistd/read.h"
 #include "src/unistd/write.h"
@@ -94,13 +95,14 @@ ErrorOr<off_t> dos_file_seek(File *f, off_t offset, int whence) {
 
 int dos_file_close(File *f) {
   auto *dos_file = reinterpret_cast<DOSFile *>(f);
-  if (!dos_file->owns_descriptor())
-    return 0;
-
-  File::remove_file(f);
-  int result = LIBC_NAMESPACE::close(dos_file->get_fd());
+  int result = 0;
+  if (dos_file->owns_descriptor() && dos_file->get_fd() >= 0)
+    result = LIBC_NAMESPACE::close(dos_file->get_fd());
   int error = result < 0 ? libc_errno : 0;
-  delete dos_file;
+  if (dos_file->is_dynamic_file()) {
+    File::remove_file(f);
+    delete dos_file;
+  }
   return error;
 }
 
@@ -172,5 +174,77 @@ ErrorOr<File *> openfile(const char *path, const char *mode) {
 }
 
 int get_fileno(File *f) { return reinterpret_cast<DOSFile *>(f)->get_fd(); }
+
+int DOSFile::reopen_unlocked(const char *path, const char *mode) {
+  flush_unlocked();
+  const FileMode new_mode(mode);
+  if (!path) {
+    if (!new_mode.is_valid())
+      return EINVAL;
+    int flags = 0;
+    int result = dos::getHandleStatusFlags(fd, flags);
+    if (result < 0)
+      return -result;
+    if (((flags & O_ACCMODE) == O_RDONLY && new_mode.write_allowed()) ||
+        ((flags & O_ACCMODE) == O_WRONLY && new_mode.read_allowed()))
+      return EBADF;
+    if ((flags & O_APPEND) && !new_mode.is_append())
+      return ENOTSUP;
+    append = new_mode.is_append();
+    reset_stream_state_unlocked(new_mode);
+    return 0;
+  }
+
+  int old_fd = fd;
+  int error = 0;
+  int new_fd = -1;
+  if (!new_mode.is_valid()) {
+    error = EINVAL;
+  } else {
+    int flags = new_mode.is_update() ? O_RDWR
+                : new_mode.is_read() ? O_RDONLY
+                                     : O_WRONLY;
+    if (new_mode.is_write())
+      flags |= O_CREAT | O_TRUNC;
+    if (new_mode.is_append())
+      flags |= O_CREAT | O_APPEND;
+    if (new_mode.is_exclusive_create())
+      flags |= O_CREAT | O_EXCL;
+    new_fd = LIBC_NAMESPACE::open(path, flags, 0666);
+    if (new_fd < 0)
+      error = libc_errno;
+  }
+  if (error) {
+    if (old_fd >= 0)
+      LIBC_NAMESPACE::close(old_fd);
+    fd = -1;
+  } else if (old_fd >= 0) {
+    if (LIBC_NAMESPACE::dup2(new_fd, old_fd) < 0) {
+      error = libc_errno;
+      LIBC_NAMESPACE::close(new_fd);
+      LIBC_NAMESPACE::close(old_fd);
+      fd = -1;
+    } else {
+      LIBC_NAMESPACE::close(new_fd);
+      fd = old_fd;
+    }
+  } else {
+    fd = new_fd;
+  }
+  owns_fd = true;
+  standard_stream = false;
+  append = new_mode.is_append();
+  reset_stream_state_unlocked(new_mode);
+  return error;
+}
+
+int reopenfile_unlocked(File *f, const char *path, const char *mode) {
+  return reinterpret_cast<DOSFile *>(f)->reopen_unlocked(path, mode);
+}
+
+int reopenfile(File *f, const char *path, const char *mode) {
+  File::FileLock lock(f);
+  return reopenfile_unlocked(f, path, mode);
+}
 
 } // namespace LIBC_NAMESPACE_DECL
