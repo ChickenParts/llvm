@@ -94,3 +94,31 @@ bitcast/select round trips, all four FPCR rounding modes and an FP0 result
 returned after the observer call. Repeat this executable at O0 and with full
 and thin LTO in addition to the normal O2 build. These are disabled-trap
 checks; they do not establish physical hardware or enabled-trap behavior.
+
+### Hatari supervisor-mode enabled exception control
+
+This independent synthetic ROM tests CPU exception vectors, without a guest OS.
+It first checks the accrued FPSR flags with OPERR and INEX masked, then checks
+that enabled direct `fsqrt(-1)` and extended `1/3` reach vectors 52 and 49.
+It repeats the enabled checks through compiler-generated constrained f32 square
+root and division, linked to a supplied M68k hard-float compiler-rt archive.
+The four handlers must arrive in order; continuation without the corresponding
+exception fails. The ROM abandons the exception frames and does not test trap
+restart, precise frame contents or an FPSP handler.
+
+With Ruby, Ninja, Hatari with UAE softfloat support, Clang, LLD, llvm-objcopy
+and a matching builtins archive available, use absolute paths:
+
+```sh
+ruby llvm/utils/m68k/native-fpu/build-hatari-trap.rb \
+  "$CLANG" "$LLD" "$OBJCOPY" "$HARD_BUILTINS" "$OUTDIR"
+ruby llvm/utils/m68k/native-fpu/run-hatari-trap.rb \
+  "$HATARI" "$OUTDIR/trap.rom" "$OUTDIR"
+```
+
+The build script invokes Ninja. The runner uses SDL dummy drivers and a fresh
+private HOME under OUTDIR, disables disk devices, refuses a host-wide Hatari
+configuration, and verifies the CPU, exact vector sequence, and ROM exit status
+in `hatari-trap.log`. Record the compiler, Hatari, ROM, and archive hashes for
+any reported result. A pass establishes behavior in that emulator only; it is
+not Linux SIGFPE, physical M68040, or operating-system FPSP qualification.
