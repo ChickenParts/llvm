@@ -264,7 +264,8 @@ bool isDOS32LayoutSymbolDefinition(StringRef Definition) {
   if (Equal == StringRef::npos)
     return false;
   StringRef Symbol = Definition.take_front(Equal);
-  return Symbol == "__dos32_heap_size" || Symbol == "__dos32_stack_size";
+  return Symbol == "__dos32_heap_size" || Symbol == "__dos32_stack_size" ||
+         Symbol == "__dos32_mmap_size";
 }
 
 void moveDOS32DefsymArgsBeforeScript(ArgStringList &CmdArgs) {
@@ -273,9 +274,9 @@ void moveDOS32DefsymArgsBeforeScript(ArgStringList &CmdArgs) {
     return;
 
   // LLD applies linker-script PROVIDE() defaults in command-line order.
-  // Move the two DOS32 layout overrides ahead of dos32.ld so they override
-  // its heap and stack defaults. Leave unrelated definitions in their original
-  // positions relative to other linker arguments.
+  // Move the DOS32 layout overrides ahead of dos32.ld so they override
+  // its heap, stack, and mmap defaults. Leave unrelated definitions in their
+  // original positions relative to other linker arguments.
   ArgStringList DefsymArgs;
   for (size_t I = 0; I < CmdArgs.size();) {
     StringRef Arg(CmdArgs[I]);

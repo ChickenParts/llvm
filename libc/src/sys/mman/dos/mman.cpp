@@ -13,9 +13,13 @@
 
 #include <stdint.h>
 
+enum class DOS32MapState : unsigned char { Free, Writable, Guard };
+
 extern "C" {
 extern uint32_t __llvm_libc_dos_image_handle;
-extern unsigned char __llvm_libc_dos_mmap_arena[DOS32_MMAP_SIZE];
+extern unsigned char __llvm_libc_dos_mmap_arena[];
+extern unsigned char __dos32_mmap_size;
+extern DOS32MapState __llvm_libc_dos_mmap_page_state[];
 unsigned __llvm_libc_dos_get_ds();
 int __llvm_libc_dos_dpmi_get_segment_base(unsigned selector, uint32_t *base);
 unsigned __llvm_libc_dos_set_page_attributes(uint32_t handle, uint32_t offset,
@@ -26,19 +30,20 @@ namespace LIBC_NAMESPACE_DECL {
 namespace {
 
 constexpr size_t PageSize = DOS32_PAGE_SIZE;
-constexpr size_t PageCount = DOS32_MMAP_SIZE / PageSize;
+size_t arenaSize() { return reinterpret_cast<uintptr_t>(&__dos32_mmap_size); }
+size_t pageLimit() { return arenaSize() / PageSize; }
 constexpr int ReadWrite = PROT_READ | PROT_WRITE;
 
-enum class State : unsigned char { Free, Writable, Guard };
-State Pages[PageCount];
+using State = DOS32MapState;
+State *const Pages = __llvm_libc_dos_mmap_page_state;
 
 size_t pageCount(size_t size) { return (size + PageSize - 1) / PageSize; }
 
 bool pageRange(void *address, size_t size, size_t &first, size_t &count) {
   const auto base = reinterpret_cast<uintptr_t>(__llvm_libc_dos_mmap_arena);
   const auto offset = reinterpret_cast<uintptr_t>(address) - base;
-  if (!size || offset >= DOS32_MMAP_SIZE || offset % PageSize ||
-      size > DOS32_MMAP_SIZE - offset)
+  if (!size || offset >= arenaSize() || offset % PageSize ||
+      size > arenaSize() - offset)
     return false;
   first = offset / PageSize;
   count = pageCount(size);
@@ -93,7 +98,7 @@ LLVM_LIBC_FUNCTION(void *, mmap,
     libc_errno = ENOTSUP;
     return MAP_FAILED;
   }
-  if (size > DOS32_MMAP_SIZE) {
+  if (size > arenaSize()) {
     libc_errno = ENOMEM;
     return MAP_FAILED;
   }
@@ -108,7 +113,7 @@ LLVM_LIBC_FUNCTION(void *, mmap,
 
   const size_t needed = pageCount(size);
   size_t consecutive = 0;
-  for (size_t i = 0; i < PageCount; ++i) {
+  for (size_t i = 0; i < pageLimit(); ++i) {
     if (Pages[i] != State::Free) {
       consecutive = 0;
       continue;

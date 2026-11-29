@@ -1,4 +1,7 @@
 // RUN: split-file %s %t
+// RUN: %clang --target=i386-pc-msdos -resource-dir %t/resource -### -Wl,--defsym=__dos32_mmap_size=0x2000000 %t/hello.c -o MMAP.EXE 2>&1 | FileCheck %s --check-prefix=MMAP-DEFSYM
+// RUN: %clang --target=i386-pc-msdos -resource-dir %t/resource -### -Xlinker --defsym -Xlinker __dos32_mmap_size=0x4000000 %t/hello.c -o MMAP.EXE 2>&1 | FileCheck %s --check-prefix=MMAP-SPLIT
+// RUN: %clang --target=i386-pc-msdos -resource-dir %t/resource -### -r -Wl,--defsym,__dos32_mmap_size=0x2000000 %t/hello.c -o MMAP.o 2>&1 | FileCheck %s --check-prefix=MMAP-RELOC --implicit-check-not=dos32.ld
 // RUN: %clang --target=i386-pc-msdos -resource-dir %t/resource -### -Wl,--defsym=__dos32_heap_size=0x1800000 -Xlinker --defsym -Xlinker __dos32_stack_size=0x80000 -Wl,--defsym,__dos32_user_symbol=0x1234 %t/hello.c -o HEAP.EXE 2>&1 | FileCheck %s --check-prefix=DEFSYM
 // RUN: %clang --target=i386-pc-msdos -resource-dir %t/resource -### %t/hello.c -o DEFAULT.EXE 2>&1 | FileCheck %s --check-prefix=DEFAULT --implicit-check-not=--defsym
 // RUN: %clang --target=i386-pc-msdos -resource-dir %t/resource -### -r -Wl,--defsym,__dos32_heap_size=0x1800000 %t/hello.c -o RELOC-DEFSYM.o 2>&1 | FileCheck %s --check-prefix=RELOC-DEFSYM --implicit-check-not=dos32.ld --implicit-check-not=loader.o --implicit-check-not=crt0.o
@@ -20,6 +23,9 @@
 // RUN: not %clang --target=i386-pc-msdos -resource-dir %t/missing -### %t/hello.c 2>&1 | FileCheck %s --check-prefix=MISSING
 // RUN: not %clang --target=i386-pc-msdos -resource-dir %t/resource -### -shared %t/hello.c 2>&1 | FileCheck %s --check-prefix=SHARED
 
+// MMAP-DEFSYM: "--defsym=__dos32_mmap_size=0x2000000" "-T" "{{[^"]*}}dos32.ld"
+// MMAP-SPLIT: "--defsym" "__dos32_mmap_size=0x4000000" "-T" "{{[^"]*}}dos32.ld"
+// MMAP-RELOC: "-r" "-r" "--defsym" "__dos32_mmap_size=0x2000000"
 // MACROS: #define __MSDOS__ 1
 // NATIVE: "-triple" "i386-pc-msdos"
 // NATIVE-SAME: "-nostdsysteminc"
