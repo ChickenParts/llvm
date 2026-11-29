@@ -327,7 +327,8 @@ static bool isStrictRawOperation(const ConstrainedFPIntrinsic *FP) {
     if (!Mode || *Mode == RoundingMode::Invalid)
       return false;
     if (ID == Intrinsic::experimental_constrained_fma)
-      return FP->getType()->isFloatTy() && Input->isFloatTy();
+      return (FP->getType()->isFloatTy() && Input->isFloatTy()) ||
+             (FP->getType()->isDoubleTy() && Input->isDoubleTy());
     return Input->isFloatTy() || Input->isDoubleTy();
   }
   if (ID == Intrinsic::experimental_constrained_sqrt) {
@@ -954,9 +955,26 @@ static bool prepareStrictRawOperations(Function &F, const M68kSubtarget &STI) {
       RoundingMode Mode = *FP->getRoundingMode();
       Value *ModeValue = B.getInt32(
           Mode == RoundingMode::Dynamic ? 5 : static_cast<unsigned>(Mode));
-      FunctionCallee Callee = F.getParent()->getOrInsertFunction(
-          "__m68k_strict_fmasf_raw", I32, I32, I32, I32, I32);
-      RawValues[FP] = B.CreateCall(Callee, {Left, Right, Addend, ModeValue});
+      if (FP->getType()->isFloatTy()) {
+        FunctionCallee Callee = F.getParent()->getOrInsertFunction(
+            "__m68k_strict_fmasf_raw", I32, I32, I32, I32, I32);
+        RawValues[FP] =
+            B.CreateCall(Callee, {Left, Right, Addend, ModeValue});
+      } else {
+        auto AppendWords = [&](SmallVectorImpl<Value *> &Args, Value *Bits) {
+          Args.push_back(B.CreateTrunc(B.CreateLShr(Bits, 32), I32));
+          Args.push_back(B.CreateTrunc(Bits, I32));
+        };
+        SmallVector<Value *, 7> Args;
+        AppendWords(Args, Left);
+        AppendWords(Args, Right);
+        AppendWords(Args, Addend);
+        Args.push_back(ModeValue);
+        FunctionCallee Callee = F.getParent()->getOrInsertFunction(
+            "__m68k_strict_fmadf_raw", B.getInt64Ty(), I32, I32, I32, I32,
+            I32, I32, I32);
+        RawValues[FP] = B.CreateCall(Callee, Args);
+      }
       return RawValues[FP];
     }
     if (ID == Intrinsic::experimental_constrained_fpext) {
@@ -1084,9 +1102,18 @@ static bool prepareStrictRawOperations(Function &F, const M68kSubtarget &STI) {
         FP->eraseFromParent();
         continue;
       }
-      FunctionCallee Callee = F.getParent()->getOrInsertFunction(
-          "__m68k_strict_rawsf_to_fp", B.getFloatTy(), I32);
-      Replacement = B.CreateCall(Callee, {Bits});
+      if (FP->getType()->isFloatTy()) {
+        FunctionCallee Callee = F.getParent()->getOrInsertFunction(
+            "__m68k_strict_rawsf_to_fp", B.getFloatTy(), I32);
+        Replacement = B.CreateCall(Callee, {Bits});
+      } else {
+        Value *High = B.CreateTrunc(B.CreateLShr(Bits, 32), B.getInt32Ty());
+        Value *Low = B.CreateTrunc(Bits, B.getInt32Ty());
+        FunctionCallee DoubleCallee = F.getParent()->getOrInsertFunction(
+            "__m68k_strict_rawdf_to_fp", B.getDoubleTy(), B.getInt32Ty(),
+            B.getInt32Ty());
+        Replacement = B.CreateCall(DoubleCallee, {High, Low});
+      }
     } else if (FP->getIntrinsicID() == Intrinsic::experimental_constrained_fadd ||
                FP->getIntrinsicID() == Intrinsic::experimental_constrained_fsub ||
                FP->getIntrinsicID() == Intrinsic::experimental_constrained_fmul ||
