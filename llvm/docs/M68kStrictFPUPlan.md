@@ -411,14 +411,15 @@ returned 77 for both enabled controls. The same executable on the 68040
 system guest in QEMU 11.1.1 produced the same four outcomes. The guest
 recorded ordinary exit status 77 for both enabled cases.
 
-The [standalone Hatari control](../utils/m68k/native-fpu/README.md) passed on
-its emulated 68040 with softfloat and JIT disabled. It observes accrued OPERR
-and INEX with exceptions masked, then observes vectors 52 and 49 first from
+The standalone Hatari control passed on its emulated 68040 and 68060 with
+softfloat and JIT disabled. It observes accrued OPERR and INEX with
+exceptions masked, then observes vectors 52 and 49 first from
 direct instructions and again from LLVM-lowered strict square root and division
 linked with the installed hard-float compiler-rt. Each enabled case must reach
 the expected handler before returning to its caller. This establishes vector
 delivery for those cases in Hatari. OS signal delivery, instruction restart,
 and physical 68040 FPSP remain separate qualification work.
+[Standalone Hatari control](../utils/m68k/native-fpu/README.md)
 
 ## C call argument boundaries (2026-11-14)
 

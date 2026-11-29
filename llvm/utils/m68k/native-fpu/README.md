@@ -114,14 +114,18 @@ ruby llvm/utils/m68k/native-fpu/build-hatari-trap.rb \
   "$CLANG" "$LLD" "$OBJCOPY" "$HARD_BUILTINS" "$OUTDIR"
 ruby llvm/utils/m68k/native-fpu/run-hatari-trap.rb \
   "$HATARI" "$OUTDIR/trap.rom" "$OUTDIR"
+mkdir -p "$OUTDIR/68060"
+ruby llvm/utils/m68k/native-fpu/run-hatari-trap.rb \
+  "$HATARI" "$OUTDIR/trap.rom" "$OUTDIR/68060" 68060
 ```
 
-The build script invokes Ninja. The runner uses SDL dummy drivers and a fresh
-private working directory under OUTDIR with HOME unset, disables disk devices, refuses a host-wide Hatari
-configuration, and verifies the CPU, exact vector sequence, and ROM exit status
-in `hatari-trap.log`. Record the compiler, Hatari, ROM, and archive hashes for
-any reported result. A pass establishes behavior in that emulator only; it is
-not Linux SIGFPE, physical M68040, or operating-system FPSP qualification.
+The build script invokes Ninja. The runner defaults to 68040 and also accepts
+68060. It uses SDL dummy drivers and a fresh private working directory under
+OUTDIR with HOME unset, disables disk devices, refuses a host-wide Hatari
+configuration, and verifies the CPU, exact vector sequence, and ROM exit
+status in `hatari-trap.log`. Record the compiler, Hatari, ROM, and archive
+hashes for any reported result. Linux SIGFPE, physical CPUs, and OS FPSP
+require separate qualification.
 
 `M68K_NATIVE_FPU_TARGETS=strict-fpclass-guest` builds an optional guest that
 checks all 1024 FP classification masks for binary32 and binary64. It uses a
