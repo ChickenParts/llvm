@@ -317,6 +317,8 @@ static bool isStrictIntegralRound(const ConstrainedFPIntrinsic *FP) {
   case Intrinsic::experimental_constrained_ceil:
   case Intrinsic::experimental_constrained_floor:
   case Intrinsic::experimental_constrained_trunc:
+  case Intrinsic::experimental_constrained_round:
+  case Intrinsic::experimental_constrained_roundeven:
     return true;
   case Intrinsic::experimental_constrained_rint:
   case Intrinsic::experimental_constrained_nearbyint: {
@@ -1080,11 +1082,14 @@ static bool prepareStrictRawOperations(Function &F, const M68kSubtarget &STI) {
     }
     Value *Left = RawBits(FP->getArgOperand(0));
     if (isStrictIntegralRound(FP)) {
-      unsigned Operation = ID == Intrinsic::experimental_constrained_ceil    ? 0
-                           : ID == Intrinsic::experimental_constrained_floor ? 1
-                           : ID == Intrinsic::experimental_constrained_trunc ? 2
-                           : ID == Intrinsic::experimental_constrained_rint ? 3
-                                                                            : 4;
+      unsigned Operation =
+          ID == Intrinsic::experimental_constrained_ceil        ? 0
+          : ID == Intrinsic::experimental_constrained_floor     ? 1
+          : ID == Intrinsic::experimental_constrained_trunc     ? 2
+          : ID == Intrinsic::experimental_constrained_rint      ? 3
+          : ID == Intrinsic::experimental_constrained_nearbyint ? 4
+          : ID == Intrinsic::experimental_constrained_round     ? 5
+                                                                : 6;
       unsigned Mode = 0;
       if (auto Rounding = FP->getRoundingMode())
         Mode = *Rounding == RoundingMode::Dynamic

@@ -39,6 +39,10 @@ uint64_t __m68k_strict_round_bits(uint64_t bits, unsigned width, unsigned mode,
     mode = 3;
   else if (operation == M68K_ROUND_TRUNC)
     mode = 0;
+  else if (operation == M68K_ROUND_AWAY)
+    mode = 4;
+  else if (operation == M68K_ROUND_EVEN)
+    mode = 1;
 
   uint64_t result, remainder;
   int above_half, exactly_half;

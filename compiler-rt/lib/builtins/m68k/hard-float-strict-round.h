@@ -14,7 +14,9 @@ enum {
   M68K_ROUND_FLOOR = 1,
   M68K_ROUND_TRUNC = 2,
   M68K_ROUND_RINT = 3,
-  M68K_ROUND_NEARBYINT = 4
+  M68K_ROUND_NEARBYINT = 4,
+  M68K_ROUND_AWAY = 5,
+  M68K_ROUND_EVEN = 6
 };
 uint64_t __m68k_strict_round_bits(uint64_t bits, unsigned width, unsigned mode,
                                   unsigned operation, unsigned *flags);
