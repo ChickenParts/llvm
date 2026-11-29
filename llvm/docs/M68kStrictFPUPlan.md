@@ -386,14 +386,15 @@ its own private lit-exec directory, so generated test `Output` files do not
 land in the shared compiler build or the source tree. Preserve this override
 when regenerating the site configuration.
 
-Enable Clang FENV_ACCESS only after every reachable constrained operation has
-correct sequencing, raw movement and rounding. Independently test a real
-68040 with an OS unsupported-data/FPSP handler and enabled exception delivery;
-QEMU accrued flags and a platform whose direct SIGFPE control fails do not
-qualify that behavior. The canonical shared build has an eighteen-instance
-runtime graph. Validate that graph and staged hard and soft consumers in a
-coordinated integration candidate before updating the shared toolchain; the
-private strict qualification rebuilt the four Linux M68k tiers separately.
+Enable public Clang FENV_ACCESS only after all constrained operations and
+dataflow emitted by Clang for this target have correct sequencing, raw
+movement and rounding. Qualify enabled CPU exceptions with a control that enters
+the expected vector. Track OS signal delivery, exception-frame restart, and
+physical 68040 unsupported-data/FPSP handling separately. The canonical shared
+build has an eighteen-instance runtime graph. Validate that graph and staged
+hard and soft consumers in a coordinated integration candidate before updating
+the shared toolchain; the private strict qualification rebuilt the four Linux
+M68k tiers separately.
 
 The native FPU `build.rb` can build the `hardware-trap-control` Ninja target
 with `M68K_NATIVE_FPU_TARGETS=hardware-trap-control`. Run the executable with
@@ -408,8 +409,16 @@ Keep this target out of the default masked-exception qualification suite.
 In QEMU 11.1.3 user mode, both 68040 and 68060 passed the masked controls and
 returned 77 for both enabled controls. The same executable on the 68040
 system guest in QEMU 11.1.1 produced the same four outcomes. The guest
-recorded ordinary exit status 77 for both enabled cases. The runtime and
-Clang gate still need qualification on a platform that delivers both traps.
+recorded ordinary exit status 77 for both enabled cases.
+
+The [standalone Hatari control](../utils/m68k/native-fpu/README.md) passed on
+its emulated 68040 with softfloat and JIT disabled. It observes accrued OPERR
+and INEX with exceptions masked, then observes vectors 52 and 49 first from
+direct instructions and again from LLVM-lowered strict square root and division
+linked with the installed hard-float compiler-rt. Each enabled case must reach
+the expected handler before returning to its caller. This establishes vector
+delivery for those cases in Hatari. OS signal delivery, instruction restart,
+and physical 68040 FPSP remain separate qualification work.
 
 ## C call argument boundaries (2026-11-14)
 

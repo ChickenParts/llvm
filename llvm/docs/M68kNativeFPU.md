@@ -28,11 +28,13 @@ ordinary non-strict conversions. The strict implementation supports raw-bit
 graphs for selected operations and rejects unsupported constrained operations
 and graphs. A private integrated compiler and source-built runtime were tested
 with the M68k CodeGen and MC suites, Linux hard- and soft-float guests, and
-full and thin LTO status controls. These tests cover disabled-trap behavior;
-they do not establish support for every constrained graph. See
-`M68kStrictFPUPlan.md`. Frontend `FENV_ACCESS` remains disabled. Enabled traps,
-handler-visible exception details, and physical hardware remain unqualified.
-Selecting the ABI does not by itself install matching runtime libraries.
+full and thin LTO status controls. These tests cover disabled-trap behavior
+for the constrained graphs described in
+`M68kStrictFPUPlan.md`. The standalone Hatari 68040 control also verifies
+enabled OPERR and INEX vectors for strict square root and division. Frontend
+`FENV_ACCESS` remains disabled. OS signal delivery, handler-visible exception
+details, and physical hardware remain unqualified. Selecting the ABI does not
+by itself install matching runtime libraries.
 
 Supported raw graphs can pass f32/f64 arguments to ordinary direct, indirect
 and variadic C calls without routing those arguments through FPU registers.
@@ -73,9 +75,9 @@ capture its inexact status, and restore both registers before the final typed
 conversion. They preserve that conversion's FPSR across the return-value
 reload. Their special-value path keeps the original control mode and preserves
 the operation's FPSR across the typed store and reload. The acceptance fixture
-checks rounding modes, special values and accrued flags in QEMU. Enabled trap
-delivery and observation from asynchronous signal handlers are not yet
-qualified; physical 68040 behavior and its OS handler require separate tests.
+checks rounding modes, special values and accrued flags in QEMU. Hatari takes
+the enabled inexact vector for a strict single-precision division. Physical
+68040 behavior and delivery to OS signal handlers require separate tests.
 
 On a physical 68040, denormalized operands to even implemented FPU operations
 raise an unsupported-data-type exception. General IEEE arithmetic therefore
