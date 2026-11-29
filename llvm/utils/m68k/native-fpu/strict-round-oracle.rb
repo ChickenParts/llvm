@@ -13,7 +13,7 @@ def round_reference(bits, width, mode, operation)
   magnitude = value.abs
   integral = magnitude.floor
   fraction = magnitude - integral
-  direction = [FMA_UPWARD, FMA_DOWNWARD, FMA_ZERO, mode, mode][operation]
+  direction = [FMA_UPWARD, FMA_DOWNWARD, FMA_ZERO, mode, mode, FMA_NEAREST_AWAY, FMA_NEAREST_EVEN][operation]
   integral += 1 if fma_should_increment?(fraction, integral, value.negative?, direction)
   rounded = value.negative? ? -integral : integral
   result, = fma_round_finite(Rational(rounded), FMA_NEAREST_EVEN,
@@ -39,7 +39,7 @@ File.open(ARGV[0], 'w') do |out|
     end
     160.times { values << rng.rand(1 << width) }
     values.uniq.each do |bits|
-      5.times do |operation|
+      7.times do |operation|
         5.times do |mode|
           expected, flags = round_reference(bits, width, mode, operation)
           out.puts "  {UINT64_C(0x#{bits.to_s(16)}), UINT64_C(0x#{expected.to_s(16)}), #{width}, #{mode}, #{operation}, #{flags}},"
