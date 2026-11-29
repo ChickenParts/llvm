@@ -917,3 +917,28 @@ describe odd-address operands and noncacheable transfer splitting.
 
 This slice does not enable frontend `FENV_ACCESS` or establish enabled-trap,
 asynchronous-signal, or physical 68040/FPSP behavior.
+
+## Strict same-format integral rounding
+
+Linux M68040/M68060 hard-float raw graphs support scalar f32 and f64
+constrained `ceil`, `floor`, `trunc`, `rint` and `nearbyint` with
+`fpexcept.strict`. Fixed-direction operations ignore FPCR rounding;
+`rint` and `nearbyint` follow their valid static mode or the current FPCR
+mode for `round.dynamic`. The integer bit kernel preserves signed zero and
+infinities, quiets signaling NaNs with invalid status, and retains NaN sign
+and payload. For nonintegral finite inputs this implementation raises inexact
+for `rint`; `nearbyint` never raises inexact. `ceil`, `floor`, and `trunc`
+choose the permitted behavior of not raising inexact. Current status,
+accrued status, result condition codes, and FPCR use the existing raw-helper
+protocol. The calls remain effectful when their result is unused.
+
+Vector and other formats, `fpexcept.ignore`/`fpexcept.maytrap`, operand
+bundles and unsupported input or result graphs remain rejected. This does not
+change the frontend `FENV_ACCESS` gate or qualify enabled traps, asynchronous
+signal observation, physical 68040 unsupported-data exceptions, or FPSP.
+The Rational oracle in `strict-round-oracle.rb` covers 12,500 signed f32/f64
+vectors and five rounding modes. Source-built hard-float compiler-rt and the
+compiler-generated call paths were checked in QEMU user mode on M68040 and
+M68060 with disabled traps, including status and FPCR preservation. A C
+`FENV_ACCESS` matrix was also emitted by Clang's experimental strict frontend,
+optimized with the private M68k pipeline and executed against that runtime.
