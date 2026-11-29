@@ -305,28 +305,37 @@ static bool isStrictIntToRawFloat(const ConstrainedFPIntrinsic *FP) {
          Mode && *Mode != RoundingMode::Invalid;
 }
 
-static bool isStrictIntegralRound(const ConstrainedFPIntrinsic *FP) {
+static std::optional<unsigned>
+getStrictIntegralRoundOperation(const ConstrainedFPIntrinsic *FP) {
   if (!FP || FP->getExceptionBehavior() != fp::ExceptionBehavior::ebStrict ||
       FP->hasOperandBundles() || FP->isMustTailCall() ||
       FP->getCallingConv() != CallingConv::C)
-    return false;
+    return std::nullopt;
   Type *Input = FP->getArgOperand(0)->getType();
   if (FP->getType() != Input || !(Input->isFloatTy() || Input->isDoubleTy()))
-    return false;
-  switch (FP->getIntrinsicID()) {
+    return std::nullopt;
+  // These operation numbers are part of the compiler-rt rounding ABI.
+  Intrinsic::ID ID = FP->getIntrinsicID();
+  switch (ID) {
   case Intrinsic::experimental_constrained_ceil:
+    return 0;
   case Intrinsic::experimental_constrained_floor:
+    return 1;
   case Intrinsic::experimental_constrained_trunc:
+    return 2;
   case Intrinsic::experimental_constrained_round:
+    return 5;
   case Intrinsic::experimental_constrained_roundeven:
-    return true;
+    return 6;
   case Intrinsic::experimental_constrained_rint:
   case Intrinsic::experimental_constrained_nearbyint: {
     auto Mode = FP->getRoundingMode();
-    return Mode && *Mode != RoundingMode::Invalid;
+    if (!Mode || *Mode == RoundingMode::Invalid)
+      return std::nullopt;
+    return ID == Intrinsic::experimental_constrained_rint ? 3 : 4;
   }
   default:
-    return false;
+    return std::nullopt;
   }
 }
 
@@ -345,7 +354,7 @@ static bool isStrictMinMax(const ConstrainedFPIntrinsic *FP) {
 static bool isStrictRawOperation(const ConstrainedFPIntrinsic *FP) {
   if (!FP || FP->getExceptionBehavior() != fp::ExceptionBehavior::ebStrict)
     return false;
-  if (isStrictIntToRawFloat(FP) || isStrictIntegralRound(FP) ||
+  if (isStrictIntToRawFloat(FP) || getStrictIntegralRoundOperation(FP) ||
       isStrictMinMax(FP))
     return true;
   Intrinsic::ID ID = FP->getIntrinsicID();
@@ -1081,15 +1090,7 @@ static bool prepareStrictRawOperations(Function &F, const M68kSubtarget &STI) {
       return RawValues[FP];
     }
     Value *Left = RawBits(FP->getArgOperand(0));
-    if (isStrictIntegralRound(FP)) {
-      unsigned Operation =
-          ID == Intrinsic::experimental_constrained_ceil        ? 0
-          : ID == Intrinsic::experimental_constrained_floor     ? 1
-          : ID == Intrinsic::experimental_constrained_trunc     ? 2
-          : ID == Intrinsic::experimental_constrained_rint      ? 3
-          : ID == Intrinsic::experimental_constrained_nearbyint ? 4
-          : ID == Intrinsic::experimental_constrained_round     ? 5
-                                                                : 6;
+    if (auto Operation = getStrictIntegralRoundOperation(FP)) {
       unsigned Mode = 0;
       if (auto Rounding = FP->getRoundingMode())
         Mode = *Rounding == RoundingMode::Dynamic
@@ -1099,14 +1100,14 @@ static bool prepareStrictRawOperations(Function &F, const M68kSubtarget &STI) {
         FunctionCallee Callee = F.getParent()->getOrInsertFunction(
             "__m68k_strict_roundsf_raw", I32, I32, I32, I32);
         RawValues[FP] = B.CreateCall(
-            Callee, {Left, B.getInt32(Operation), B.getInt32(Mode)});
+            Callee, {Left, B.getInt32(*Operation), B.getInt32(Mode)});
       } else {
         Value *High = B.CreateTrunc(B.CreateLShr(Left, 32), I32);
         Value *Low = B.CreateTrunc(Left, I32);
         FunctionCallee Callee = F.getParent()->getOrInsertFunction(
             "__m68k_strict_rounddf_raw", B.getInt64Ty(), I32, I32, I32, I32);
         RawValues[FP] = B.CreateCall(
-            Callee, {High, Low, B.getInt32(Operation), B.getInt32(Mode)});
+            Callee, {High, Low, B.getInt32(*Operation), B.getInt32(Mode)});
       }
       return RawValues[FP];
     }
@@ -1234,7 +1235,7 @@ static bool prepareStrictRawOperations(Function &F, const M68kSubtarget &STI) {
         FP->getIntrinsicID() == Intrinsic::experimental_constrained_fptosi;
     Value *Replacement;
     if (FP->getIntrinsicID() == Intrinsic::experimental_constrained_frem ||
-        isStrictIntegralRound(FP) || isStrictMinMax(FP)) {
+        getStrictIntegralRoundOperation(FP) || isStrictMinMax(FP)) {
       Value *Bits = EmitRawOperation(FP);
       if (FP->use_empty()) {
         // The helper call carries the strict exception effect. An unused
