@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 #include <dos32/filesystem.h>
 #include <errno.h>
+#include <fcntl.h>
 #include <fenv.h>
 #include <math.h>
 #include <stdarg.h>
@@ -55,6 +56,28 @@ static int format_v(char *dst, const char *format, ...) {
   va_end(ap);
   return count;
 }
+
+static int check_stat_modes(void) {
+  const char *path = "MODE.TMP";
+  int fd = open(path, O_CREAT | O_TRUNC | O_RDWR, 0666);
+  struct stat st;
+  if (fd < 0 || fstat(fd, &st) || fchmod(fd, st.st_mode) ||
+      fchmod(fd, S_IFREG | 0444) || access(path, W_OK) != -1 ||
+      errno != EACCES || fchmod(fd, S_IFREG | 0644) ||
+      chmod(path, S_IFREG | 0444) || access(path, W_OK) != -1 ||
+      errno != EACCES || chmod(path, S_IFREG | 0644))
+    return 0;
+  errno = 0;
+  if (fchmod(fd, S_IFREG | 04755) != -1 || errno != ENOTSUP ||
+      access(path, W_OK))
+    return 0;
+  errno = 0;
+  if (chmod(path, S_IFREG | 01755) != -1 || errno != ENOTSUP ||
+      access(path, W_OK))
+    return 0;
+  return close(fd) == 0 && unlink(path) == 0;
+}
+
 
 static int check_drive_cwd(void) {
   char original[260], original_b[260], queried[260];
@@ -144,6 +167,8 @@ int main(void) {
     return 10;
   if (!check_clearerr())
     return 11;
+  if (!check_stat_modes())
+    return 12;
   puts("DOS32 LINK CORE PASS");
   return 37;
 }

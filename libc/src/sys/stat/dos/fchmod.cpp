@@ -9,6 +9,7 @@
 #include "src/sys/stat/fchmod.h"
 
 #include "hdr/errno_macros.h"
+#include "include/llvm-libc-macros/dos/sys-stat-macros.h"
 #include "src/__support/OSUtil/dos/io.h"
 #include "src/__support/common.h"
 #include "src/__support/libc_errno.h"
@@ -16,9 +17,9 @@
 namespace LIBC_NAMESPACE_DECL {
 
 LLVM_LIBC_FUNCTION(int, fchmod, (int fd, mode_t mode)) {
-  // FAT has one writable/read-only attribute. It cannot represent POSIX
-  // special bits, so reject them rather than reporting a partial success.
-  if (static_cast<unsigned long>(mode) & ~0777UL) {
+  // Ignore file type bits from stat. FAT cannot represent POSIX special mode
+  // bits, so reject them rather than reporting a partial success.
+  if (static_cast<unsigned long>(mode) & ~(0777UL | S_IFMT)) {
     libc_errno = ENOTSUP;
     return -1;
   }
