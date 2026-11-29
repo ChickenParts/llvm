@@ -3904,6 +3904,22 @@ bool M68kAsmParser::matchAndEmitInstruction(SMLoc Loc, unsigned &Opcode,
     if (hasFullARIDisplacement(Inst) && !STI->hasFeature(M68k::FeatureISA20))
       return missingFeature(Loc, ErrorInfo);
 
+    if (Out.getAssemblerPtr() &&
+        getContext().getObjectFileType() == MCContext::IsELF &&
+        (Inst.getOpcode() == M68k::JMP32b || Inst.getOpcode() == M68k::CALLb) &&
+        Operands.size() == 2 &&
+        static_cast<const M68kOperand *>(Operands[1].get())->isUnqualifiedAddr() &&
+        Inst.getNumOperands() == 1 && Inst.getOperand(0).isExpr()) {
+      MCValue Target;
+      if (Inst.getOperand(0).getExpr()->evaluateAsRelocatable(Target, nullptr) &&
+          Target.getSpecifier() == M68k::S_None && Target.getAddSym() &&
+          !Target.getSubSym() &&
+          !Target.getAddSym()->getName().ends_with_insensitive(".l") &&
+          !Target.getAddSym()->getName().ends_with_insensitive(".w"))
+        Inst.setOpcode(Inst.getOpcode() == M68k::JMP32b ? M68k::JMPGNU16
+                                                       : M68k::CALLGNU16);
+    }
+
     // CACR and MSP require M68020. The shared MOVEC encoding is selected by
     // the base opcode, so enforce their later CPU requirement from the
     // control-register number after matching.

@@ -275,6 +275,10 @@ static unsigned getRelaxedOpcodeBranch(unsigned Op) {
 }
 
 static unsigned getRelaxedOpcode(unsigned Opcode) {
+  if (Opcode == M68k::JMPGNU16)
+    return M68k::JMP32b;
+  if (Opcode == M68k::CALLGNU16)
+    return M68k::CALLb;
   if (Opcode == M68k::CALLq)
     return M68k::CALLl;
   if (Opcode == M68k::LEA32q)
@@ -349,6 +353,8 @@ static int oldCPUFarBranchCondition(unsigned Opcode) {
 
 bool M68kAsmBackend::mayNeedRelaxation(unsigned Opcode, ArrayRef<MCOperand> Ops,
                                        const MCSubtargetInfo &STI) const {
+  if (Opcode == M68k::JMPGNU16 || Opcode == M68k::CALLGNU16)
+    return true;
   // M68000/M68010 have no long PC-relative encoding. Keep unresolved
   // references at the largest supported width; resolved overflow is diagnosed
   // when applying the word fixup.
