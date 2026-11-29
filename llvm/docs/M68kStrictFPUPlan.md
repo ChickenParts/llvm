@@ -900,3 +900,20 @@ and [M68060 manual, section 7.6](https://www.nxp.com/docs/en/data-sheet/MC68060U
 allow odd data addresses but describe splitting noncacheable misaligned accesses.
 Atomic operations retain their separate lowering. Strict byte-aligned
 volatile binary32 remains rejected; this slice does not enable FENV_ACCESS.
+
+## Byte-aligned volatile binary32
+
+Linux M68040 and M68060 hard-float raw binary32 graphs now use a chained
+target memory node for an odd-address volatile load or store. Instruction
+selection emits one integer `MOVE.L` and retains the original four-byte
+volatile memory operand. This preserves raw signaling-NaN bits and ordering
+until a strict operation consumes the value. The processor may split an
+unaligned access into multiple bus transfers; this does not establish MMIO
+atomicity. Atomic accesses remain on their existing separate lowering path,
+soft-float targets do not use these nodes, and mixed unsupported graphs still
+fail closed. The [M68040 manual, section 7.3](https://www.nxp.com/docs/en/data-sheet/M68040UM.pdf)
+and [M68060 manual, section 7.6](https://www.nxp.com/docs/en/data-sheet/MC68060UM.pdf)
+describe odd-address operands and noncacheable transfer splitting.
+
+This slice does not enable frontend `FENV_ACCESS` or establish enabled-trap,
+asynchronous-signal, or physical 68040/FPSP behavior.

@@ -132,6 +132,16 @@ def MxWrapper   : SDNode<"M68kISD::Wrapper",   MxSDT_Wrapper>;
 // relative displacements.
 def MxWrapperPC : SDNode<"M68kISD::WrapperPC", MxSDT_Wrapper>;
 
+// Chained raw binary32 transfers retain the original volatile memory operand.
+def SDT_MxRawF32Load : SDTypeProfile<1, 1,
+    [SDTCisVT<0, i32>, SDTCisPtrTy<1>]>;
+def SDT_MxRawF32Store : SDTypeProfile<0, 2,
+    [SDTCisVT<0, i32>, SDTCisPtrTy<1>]>;
+def MxRawF32Load : SDNode<"M68kISD::RAW_F32_LOAD", SDT_MxRawF32Load,
+    [SDNPHasChain, SDNPMayLoad, SDNPMemOperand]>;
+def MxRawF32Store : SDNode<"M68kISD::RAW_F32_STORE", SDT_MxRawF32Store,
+    [SDNPHasChain, SDNPMayStore, SDNPMemOperand]>;
+
 // A word-aligned volatile binary64 value is transferred as its two raw
 // longwords. Keep both results on one chained memory node so instruction
 // selection can use one MOVEM and retain the original eight-byte MMO.

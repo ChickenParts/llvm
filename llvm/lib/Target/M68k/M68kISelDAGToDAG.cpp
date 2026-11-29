@@ -831,6 +831,33 @@ void M68kDAGToDAGISel::Select(SDNode *Node) {
     ReplaceNode(Node, getGlobalBaseReg());
     return;
 
+  case M68kISD::RAW_F32_LOAD:
+  case M68kISD::RAW_F32_STORE: {
+    auto *Mem = cast<MemSDNode>(Node);
+    bool IsLoad = Node->getOpcode() == M68kISD::RAW_F32_LOAD;
+    SDValue Disp, Base;
+    SDValue Addr = Node->getOperand(IsLoad ? 1 : 2);
+    if (!SelectARID(Node, Addr, Disp, Base)) {
+      Disp = getI16Imm(0, DL);
+      Base = Addr;
+    }
+    MachineSDNode *Move;
+    if (IsLoad) {
+      SDValue Ops[] = {Disp, Base, Node->getOperand(0)};
+      Move = CurDAG->getMachineNode(M68k::MOV32rp, DL, {MVT::i32, MVT::Other},
+                                    Ops);
+    } else {
+      SDValue Ops[] = {Disp, Base, Node->getOperand(1), Node->getOperand(0)};
+      Move = CurDAG->getMachineNode(M68k::MOV32pr, DL, MVT::Other, Ops);
+    }
+    CurDAG->setNodeMemRefs(Move, {Mem->getMemOperand()});
+    CurDAG->ReplaceAllUsesOfValueWith(SDValue(Node, 0), SDValue(Move, 0));
+    if (IsLoad)
+      CurDAG->ReplaceAllUsesOfValueWith(SDValue(Node, 1), SDValue(Move, 1));
+    CurDAG->RemoveDeadNode(Node);
+    return;
+  }
+
   case M68kISD::MOVEM_LOAD_PAIR: {
     auto *Mem = cast<MemSDNode>(Node);
     SDValue Disp, Base;
@@ -927,6 +954,7 @@ static bool requiresAlterableAddress(const SDNode *Parent) {
   case ISD::ATOMIC_STORE:
   case ISD::STORE:
   case M68kISD::MOVEM_STORE_PAIR:
+  case M68kISD::RAW_F32_STORE:
     return true;
   default:
     return false;
@@ -943,6 +971,8 @@ static bool requiresAlterableAddress(const SDNode *Parent) {
   case ISD::ATOMIC_STORE:
   case M68kISD::MOVEM_LOAD_PAIR:
   case M68kISD::MOVEM_STORE_PAIR:
+  case M68kISD::RAW_F32_LOAD:
+  case M68kISD::RAW_F32_STORE:
     return true;
   default:
     return false;

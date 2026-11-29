@@ -47,12 +47,12 @@ static bool isSupportedStrictIntType(Type *Ty) {
 }
 
 // Volatile raw copies use one integer instruction at word alignment.
-// On M68040 and later the binary64 MOVEM also supports odd addresses; it can
-// still require multiple bus transfers. Atomic accesses use a separate path.
+// On M68040 and later binary32 MOVE and binary64 MOVEM support odd addresses;
+// they can still require multiple bus transfers. Atomics use a separate path.
 static bool isSupportedVolatileFPAccess(Type *Ty, Align Alignment,
                                         bool AllowUnaligned) {
   return (Ty->isFloatTy() || Ty->isDoubleTy()) &&
-         (Alignment >= Align(2) || (AllowUnaligned && Ty->isDoubleTy()));
+         (Alignment >= Align(2) || AllowUnaligned);
 }
 
 static bool containsRegister(StringRef Asm, StringRef RegName) {
