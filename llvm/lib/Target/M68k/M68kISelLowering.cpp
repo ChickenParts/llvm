@@ -45,6 +45,23 @@ using namespace llvm;
 
 STATISTIC(NumTailCalls, "Number of tail calls");
 
+// Fold the raw integer view of a binary32 load into one load while preserving
+// its original memory operand. Volatile accesses are eligible only at M68k's
+// minimum legal word alignment; the original MMO keeps their type-independent
+// access size, volatility, alignment, pointer information, and alias metadata.
+static SDValue getRawF32Load(SDValue Input, const SDLoc &DL,
+                             SelectionDAG &DAG) {
+  auto *Load = dyn_cast<LoadSDNode>(Input);
+  if (!Load || !ISD::isNormalLoad(Input.getNode()) ||
+      Input.getValueType() != MVT::f32 || Load->isAtomic() ||
+      (Load->isVolatile() && Load->getAlign() < Align(2)) ||
+      !Load->hasNUsesOfValue(1, 0))
+    return SDValue();
+
+  return DAG.getLoad(MVT::i32, DL, Load->getChain(), Load->getBasePtr(),
+                     Load->getMemOperand());
+}
+
 static unsigned getFPCondition(ISD::CondCode CC) {
   switch (CC) {
   case ISD::SETOEQ: case ISD::SETEQ: return 1;
@@ -665,21 +682,15 @@ SDValue M68kTargetLowering::LowerMemOpCallTo(SDValue Chain, SDValue StackPtr,
   if (Subtarget.usesHardFloatABI() && Arg.getOpcode() == ISD::BITCAST &&
       Arg.getValueType() == MVT::i32) {
     SDValue Input = Arg.getOperand(0);
-    if (auto *Load = dyn_cast<LoadSDNode>(Input)) {
-      if (Input.getValueType() == MVT::f32 && !Load->isVolatile() &&
-          !Load->isAtomic() && Load->hasNUsesOfValue(1, 0)) {
-        SDValue Raw =
-            DAG.getLoad(MVT::i32, DL, Load->getChain(), Load->getBasePtr(),
-                        Load->getPointerInfo(), Load->getAlign(),
-                        Load->getMemOperand()->getFlags());
-        SDValue OldChain(Load, 1);
-        if (Chain == OldChain)
-          Chain = Raw.getValue(1);
-        DAG.ReplaceAllUsesOfValueWith(OldChain, Raw.getValue(1));
-        Chain = DAG.getNode(ISD::TokenFactor, DL, MVT::Other, Chain,
-                            Raw.getValue(1));
-        Arg = Raw;
-      }
+    if (SDValue Raw = getRawF32Load(Input, DL, DAG)) {
+      auto *Load = cast<LoadSDNode>(Input);
+      SDValue OldChain(Load, 1);
+      if (Chain == OldChain)
+        Chain = Raw.getValue(1);
+      DAG.ReplaceAllUsesOfValueWith(OldChain, Raw.getValue(1));
+      Chain = DAG.getNode(ISD::TokenFactor, DL, MVT::Other, Chain,
+                          Raw.getValue(1));
+      Arg = Raw;
     }
   }
 
@@ -1697,16 +1708,10 @@ SDValue M68kTargetLowering::LowerOperation(SDValue Op,
   case ISD::BITCAST: {
     SDLoc DL(Op);
     SDValue Input = Op.getOperand(0);
-    if (auto *Load = dyn_cast<LoadSDNode>(Input)) {
-      if (Input.getValueType() == MVT::f32 && !Load->isVolatile() &&
-          !Load->isAtomic() && Load->hasNUsesOfValue(1, 0)) {
-        SDValue Raw =
-            DAG.getLoad(MVT::i32, DL, Load->getChain(), Load->getBasePtr(),
-                        Load->getPointerInfo(), Load->getAlign(),
-                        Load->getMemOperand()->getFlags());
-        DAG.ReplaceAllUsesOfValueWith(SDValue(Load, 1), Raw.getValue(1));
-        return Raw;
-      }
+    if (SDValue Raw = getRawF32Load(Input, DL, DAG)) {
+      auto *Load = cast<LoadSDNode>(Input);
+      DAG.ReplaceAllUsesOfValueWith(SDValue(Load, 1), Raw.getValue(1));
+      return Raw;
     }
     SDValue Slot = DAG.CreateStackTemporary(Input.getValueType());
     int FI = cast<FrameIndexSDNode>(Slot)->getIndex();

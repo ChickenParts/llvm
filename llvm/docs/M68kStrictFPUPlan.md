@@ -145,15 +145,18 @@ conversion; keep unsupported producers and mixed uses outside the graph.
 
 ### Volatile binary32 copies
 
-- [x] Permit volatile f32 loads and stores with at least 2-byte alignment in
-the raw graph only when replacing each with one volatile i32 access at the
-same IR position and alignment. Remove the original volatile instruction only
-after all its FP graph uses are gone; never duplicate or drop an access. The
-tested align-2 shapes lower to one integer `move.l`; this is not a claim of
-hardware bus atomicity. Continue to reject align-1 volatile f32, volatile f64
-and direct FP atomic accesses. Test access count/order in generated code,
-signaling-NaN payloads, and FPSR before and after conversion in both optimized
-and unoptimized code.
+- [x] Keep volatile f32 loads/stores FP-typed in LLVM IR. For an eligible raw
+graph, take the loaded bits through an adjacent bitcast and keep the original
+volatile store with an integer-to-f32 bitcast as its value; use the existing
+tied-register integer identity when a volatile copy and strict consumer share
+the load so early optimization cannot cancel both bitcasts. At SelectionDAG,
+fold a normal, single-use, non-atomic f32 load into one i32 load only when a
+volatile access has at least 2-byte alignment, carrying the original chain and
+MMO. The store bitcast fold likewise retains the original volatile store MMO.
+The accepted shapes lower to one integer `move.l` per access, with no FPU data
+transfer; this is not a claim of hardware bus atomicity. Continue to reject
+align-1 volatile f32, volatile f64 and direct FP atomic accesses. AtomicExpand
+remains responsible for the existing integer-backed atomic path.
 
 ### Existing integer-backed atomic inputs
 
@@ -735,11 +738,13 @@ FPSP acceptance remain open; this remainder work does not enable those gates.
 ## Volatile binary32 align-2 codegen (2026-11-28)
 
 Extend the hard-float raw graph to word-aligned volatile f32 copies. The
-existing i32 shadow preserves the original volatile access and alignment; the
-M68k codegen regression requires one integer longword instruction for each
-accepted load/store shape and forbids FPU transfers. Keep align-1 rejection and
-the separate align-4 atomic path. This codegen check does not establish bus
-atomicity, enabled exception delivery or physical 68040/FPSP behavior.
+original FP-typed volatile load/store remains in LLVM IR; integer bitcasts feed
+the raw graph. M68k SelectionDAG selects one integer longword instruction for
+each accepted memory access while reusing its chain and MMO. A tied-register
+identity keeps a shared volatile load/copy from collapsing back to a direct FP
+use before instruction selection. Keep align-1 rejection and the separate
+align-4 atomic path. This codegen check does not establish bus atomicity,
+enabled exception delivery or physical 68040/FPSP behavior.
 
 - [x] Add align-2 volatile load-to-conversion and strict-result-to-store cases
   at O0 and the default optimization level. Check one volatile s32 MIR access
@@ -749,3 +754,27 @@ atomicity, enabled exception delivery or physical 68040/FPSP behavior.
 - [x] Run the focused tests and `ninja -C /mnt/build/llvm/issue292 -j8
   check-llvm-codegen-m68k`; all 192 M68k CodeGen tests passed in the private
   build. No guest or shared-toolchain validation was performed for this slice.
+
+## Volatile f32 IR type preservation (2026-11-28)
+
+The align-2 strict raw path previously rewrote volatile f32 loads/stores to
+volatile i32 in LLVM IR. Preserve the original FP-typed volatile operations
+through the M68k IR pass. SelectionDAG may select a raw integer move for the
+existing access only with its original MMO and chain; no volatile access is
+added, removed, split, or merged. The raw copy identity prevents O2 from
+cancelling the bitcast pair when a load feeds both a volatile store and a strict
+consumer. Tests check post-pass and O2 IR types, MIR volatility/alignment,
+single `move.l` accesses, no FPU transfer, the paired copy/convert shape, and
+the preserved align-4 and align-1 controls. Atomics remain on the existing
+AtomicExpand path. No hardware bus atomicity or physical 68040/FPSP behavior is
+claimed.
+
+Validation in the private `/mnt/build/llvm/issue292` build:
+
+- The focused volatile-access test passes at O0/default codegen, MIR, IR after
+  the M68k pass, optimized IR, and the combined atomic-volatile controls.
+- `ninja -C /mnt/build/llvm/issue292 -j8 check-llvm-codegen-m68k` passes all
+  192 tests; `ninja -C /mnt/build/llvm/issue292 -j8 check-llvm-mc-m68k` passes
+  all 369 tests.
+- No guest or shared-toolchain validation was performed for this compiler
+  lowering repair.

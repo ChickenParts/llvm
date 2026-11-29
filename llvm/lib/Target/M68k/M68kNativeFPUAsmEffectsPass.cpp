@@ -725,9 +725,13 @@ static bool prepareStrictRawOperations(Function &F, const M68kSubtarget &STI) {
     if (!C.Active)
       continue;
     for (Value *V : C.Graph) {
-      if (auto *I = dyn_cast<Instruction>(V))
-        if (!isRawCallResult(I))
+      if (auto *I = dyn_cast<Instruction>(V)) {
+        bool PreserveVolatileLoad = false;
+        if (auto *Load = dyn_cast<LoadInst>(I))
+          PreserveVolatileLoad = Load->isVolatile();
+        if (!isRawCallResult(I) && !PreserveVolatileLoad)
           OriginalNodes.insert(I);
+      }
       // Constants are module-uniqued and can have unrelated users in other
       // functions; the graph only owns their use as an incoming value.
       if (isa<Constant>(V))
@@ -848,17 +852,26 @@ static bool prepareStrictRawOperations(Function &F, const M68kSubtarget &STI) {
       IRBuilder<> B(Cast->getNextNode());
       Raw = KeepIntegerBits(B, Cast->getOperand(0));
     } else if (auto *Load = dyn_cast<LoadInst>(V)) {
-      IRBuilder<> B(Load);
-      auto *RawLoad = B.CreateLoad(IntTy, Load->getPointerOperand());
-      RawLoad->setAlignment(Load->getAlign());
-      RawLoad->setVolatile(Load->isVolatile());
-      RawLoad->setAtomic(Load->getOrdering(), Load->getSyncScopeID());
-      RawLoad->setDebugLoc(Load->getDebugLoc());
-      RawLoad->copyMetadata(
-          *Load, {LLVMContext::MD_tbaa, LLVMContext::MD_alias_scope,
-                  LLVMContext::MD_noalias, LLVMContext::MD_invariant_load,
-                  LLVMContext::MD_nontemporal, LLVMContext::MD_access_group});
-      Raw = RawLoad;
+      if (Load->isVolatile()) {
+        // Keep volatile memory operations in their original FP-typed IR form.
+        // Target lowering may select the raw integer access for this bitcast,
+        // but the IR-level volatile load must not change type.
+        IRBuilder<> B(Load->getNextNode());
+        B.SetCurrentDebugLocation(Load->getDebugLoc());
+        Raw = B.CreateBitCast(Load, IntTy);
+      } else {
+        IRBuilder<> B(Load);
+        auto *RawLoad = B.CreateLoad(IntTy, Load->getPointerOperand());
+        RawLoad->setAlignment(Load->getAlign());
+        RawLoad->setVolatile(Load->isVolatile());
+        RawLoad->setAtomic(Load->getOrdering(), Load->getSyncScopeID());
+        RawLoad->setDebugLoc(Load->getDebugLoc());
+        RawLoad->copyMetadata(
+            *Load, {LLVMContext::MD_tbaa, LLVMContext::MD_alias_scope,
+                    LLVMContext::MD_noalias, LLVMContext::MD_invariant_load,
+                    LLVMContext::MD_nontemporal, LLVMContext::MD_access_group});
+        Raw = RawLoad;
+      }
     } else if (auto *Freeze = dyn_cast<FreezeInst>(V)) {
       Value *Input = RawBits(Freeze->getOperand(0));
       IRBuilder<> B(Freeze);
@@ -1209,20 +1222,31 @@ static bool prepareStrictRawOperations(Function &F, const M68kSubtarget &STI) {
     auto *Store = cast<StoreInst>(I);
     Value *Bits = RawBits(Store->getValueOperand());
     IRBuilder<> B(Store);
-    StoreInst *RawStore = B.CreateAlignedStore(Bits, Store->getPointerOperand(),
-                                               Store->getAlign());
-    RawStore->setVolatile(Store->isVolatile());
-    RawStore->setAtomic(Store->getOrdering(), Store->getSyncScopeID());
-    RawStore->setDebugLoc(Store->getDebugLoc());
-    RawStore->copyMetadata(
-        *Store, {LLVMContext::MD_tbaa, LLVMContext::MD_alias_scope,
-                 LLVMContext::MD_noalias, LLVMContext::MD_nontemporal,
-                 LLVMContext::MD_access_group});
-    Store->eraseFromParent();
+    if (Store->isVolatile() &&
+        Store->getValueOperand()->getType()->isFloatTy()) {
+      // Preserve the original volatile FP store in IR. SelectionDAG's
+      // bitcast-store fold can choose the integer move while keeping its MMO.
+      if (auto *Load = dyn_cast<LoadInst>(Store->getValueOperand()))
+        if (Load->isVolatile())
+          Bits = KeepIntegerBits(B, Bits);
+      Store->setOperand(
+          0, B.CreateBitCast(Bits, Store->getValueOperand()->getType()));
+    } else {
+      StoreInst *RawStore = B.CreateAlignedStore(
+          Bits, Store->getPointerOperand(), Store->getAlign());
+      RawStore->setVolatile(Store->isVolatile());
+      RawStore->setAtomic(Store->getOrdering(), Store->getSyncScopeID());
+      RawStore->setDebugLoc(Store->getDebugLoc());
+      RawStore->copyMetadata(
+          *Store, {LLVMContext::MD_tbaa, LLVMContext::MD_alias_scope,
+                   LLVMContext::MD_noalias, LLVMContext::MD_nontemporal,
+                   LLVMContext::MD_access_group});
+      Store->eraseFromParent();
+    }
   }
-  // Every remaining use of the old graph is internal to that graph. Drop all
-  // edges first so loop cycles can be erased, including replaced volatile
-  // loads that generic dead-instruction cleanup must otherwise retain.
+  // Every remaining use of a rewritten node is internal to the graph. Drop
+  // all edges first so loop cycles can be erased; FP-typed volatile loads are
+  // deliberately excluded from OriginalNodes and remain as observable IR.
   for (Instruction *I : OriginalNodes) {
     assert(llvm::all_of(I->users(),
                         [&](User *U) {
