@@ -502,6 +502,36 @@ static bool isRawCallResult(Value *V) {
          (V->getType()->isFloatTy() || V->getType()->isDoubleTy());
 }
 
+// A frontend argument spill can otherwise be promoted back to an FP SSA
+// argument and materialized through an FPU register in another basic block.
+// Only rewrite a single, nonescaping entry-block argument spill.
+static StoreInst *getRawArgumentSpill(LoadInst *Load) {
+  auto *Slot = dyn_cast<AllocaInst>(Load->getPointerOperand());
+  if (!Slot || Slot->getParent() != &Load->getFunction()->getEntryBlock())
+    return nullptr;
+  StoreInst *Store = nullptr;
+  for (User *U : Slot->users()) {
+    if (auto *S = dyn_cast<StoreInst>(U)) {
+      if (Store || S->getPointerOperand() != Slot || S->isVolatile() ||
+          S->isAtomic() || !isa<Argument>(S->getValueOperand()) ||
+          S->getValueOperand()->getType() != Load->getType() ||
+          S->getParent() != Slot->getParent())
+        return nullptr;
+      Store = S;
+    } else if (auto *L = dyn_cast<LoadInst>(U)) {
+      if (L->getPointerOperand() != Slot || L->getType() != Load->getType() ||
+          L->isAtomic() || L->isVolatile())
+        return nullptr;
+    } else {
+      return nullptr;
+    }
+  }
+  if (!Store ||
+      (Load->getParent() == Store->getParent() && !Store->comesBefore(Load)))
+    return nullptr;
+  return Store;
+}
+
 // Collect only bit-preserving FP dataflow. A placeholder in Seen permits PHI
 // cycles; calls, arithmetic and memory accesses with observable read behavior
 // need separate treatment.
@@ -550,7 +580,9 @@ static bool collectRawFPGraph(Value *V, SmallPtrSetImpl<Value *> &Seen,
     return Input->getType()->isIntegerTy();
   }
   if (auto *Load = dyn_cast<LoadInst>(V))
-    return (!Load->isAtomic() ||
+    return (!isa<AllocaInst>(Load->getPointerOperand()) ||
+            getRawArgumentSpill(Load)) &&
+           (!Load->isAtomic() ||
             (Load->getType()->isFloatTy() && Load->getAlign() >= Align(4))) &&
            (!Load->isVolatile() ||
             isSupportedVolatileFPAccess(Load->getType(), Load->getAlign(),
@@ -668,13 +700,23 @@ static bool isQuietRawResult(Value *V, SmallPtrSetImpl<Value *> &Seen) {
   return false;
 }
 
-static bool isRawResultReturn(Value *V, User *U) {
+static bool isRawResultReturn(Value *V, User *U, bool AllowUnaligned) {
   auto *Ret = dyn_cast<ReturnInst>(U);
   if (!Ret || Ret->getReturnValue() != V ||
       !(V->getType()->isFloatTy() || V->getType()->isDoubleTy()))
     return false;
-  SmallPtrSet<Value *, 8> Seen;
-  return isQuietRawResult(V, Seen);
+  SmallPtrSet<Value *, 8> QuietSeen;
+  if (isQuietRawResult(V, QuietSeen))
+    return true;
+  if (!isa<SelectInst, PHINode>(V))
+    return false;
+  SmallPtrSet<Value *, 16> Seen;
+  if (!collectRawFPGraph(V, Seen, AllowUnaligned))
+    return false;
+  return llvm::any_of(Seen, [](Value *Node) {
+    auto *FP = dyn_cast<ConstrainedFPIntrinsic>(Node);
+    return FP && (FP->getType()->isFloatTy() || FP->getType()->isDoubleTy());
+  });
 }
 
 // Loading an sNaN into an FPU register can signal and quiet it before the
@@ -749,7 +791,7 @@ static bool prepareStrictRawOperations(Function &F, const M68kSubtarget &STI) {
           llvm::any_of(Result->users(), [&](User *U) {
             return !Nodes.contains(U) &&
                    !isRawBitCopy(Result, U, STI.atLeastM68040()) &&
-                   !isRawResultReturn(Result, U) &&
+                   !isRawResultReturn(Result, U, STI.atLeastM68040()) &&
                    !Operations.contains(dyn_cast<Instruction>(U));
           })) {
         C.Active = false;
@@ -769,7 +811,7 @@ static bool prepareStrictRawOperations(Function &F, const M68kSubtarget &STI) {
         bool Unsafe = llvm::any_of(V->users(), [&](User *U) {
           return !Nodes.contains(U) &&
                  !isRawBitCopy(V, U, STI.atLeastM68040()) &&
-                 !isRawResultReturn(V, U) &&
+                 !isRawResultReturn(V, U, STI.atLeastM68040()) &&
                  !Operations.contains(dyn_cast<Instruction>(U));
         });
         if (Unsafe) {
@@ -797,7 +839,8 @@ static bool prepareStrictRawOperations(Function &F, const M68kSubtarget &STI) {
       if (isa<Constant>(V))
         continue;
       for (User *U : V->users())
-        if (isRawBitCopy(V, U, STI.atLeastM68040()) || isRawResultReturn(V, U))
+        if (isRawBitCopy(V, U, STI.atLeastM68040()) ||
+            isRawResultReturn(V, U, STI.atLeastM68040()))
           Copies.insert(cast<Instruction>(U));
     }
     // Terminal bit-preserving consumers need the integer shadow too.
@@ -809,12 +852,13 @@ static bool prepareStrictRawOperations(Function &F, const M68kSubtarget &STI) {
       OriginalNodes.insert(C.Operation);
       for (User *U : Result->users())
         if (isRawBitCopy(Result, U, STI.atLeastM68040()) ||
-            isRawResultReturn(Result, U))
+            isRawResultReturn(Result, U, STI.atLeastM68040()))
           Copies.insert(cast<Instruction>(U));
     }
     Work.push_back(C.Operation);
   }
 
+  SmallPtrSet<AllocaInst *, 4> RewrittenSpills;
   DenseMap<Value *, Value *> RawValues;
   SmallVector<std::pair<PHINode *, PHINode *>, 4> PendingPhis;
   auto KeepIntegerBits = [&](IRBuilder<> &B, Value *Bits) -> Value * {
@@ -923,6 +967,16 @@ static bool prepareStrictRawOperations(Function &F, const M68kSubtarget &STI) {
         Raw = B.CreateBitCast(Load, IntTy);
       } else {
         IRBuilder<> B(Load);
+        if (auto *Slot = dyn_cast<AllocaInst>(Load->getPointerOperand())) {
+          if (RewrittenSpills.insert(Slot).second) {
+            StoreInst *Old = getRawArgumentSpill(Load);
+            assert(Old && "raw argument spill must have been validated");
+            Value *Bits = RawBits(Old->getValueOperand());
+            IRBuilder<> StoreBuilder(Old);
+            Old->setOperand(0,
+                            StoreBuilder.CreateBitCast(Bits, Load->getType()));
+          }
+        }
         auto *RawLoad = B.CreateLoad(IntTy, Load->getPointerOperand());
         RawLoad->setAlignment(Load->getAlign());
         RawLoad->setVolatile(Load->isVolatile());
@@ -932,7 +986,7 @@ static bool prepareStrictRawOperations(Function &F, const M68kSubtarget &STI) {
             *Load, {LLVMContext::MD_tbaa, LLVMContext::MD_alias_scope,
                     LLVMContext::MD_noalias, LLVMContext::MD_invariant_load,
                     LLVMContext::MD_nontemporal, LLVMContext::MD_access_group});
-        Raw = RawLoad;
+        Raw = KeepIntegerBits(B, RawLoad);
       }
     } else if (auto *Freeze = dyn_cast<FreezeInst>(V)) {
       Value *Input = RawBits(Freeze->getOperand(0));
@@ -1357,16 +1411,21 @@ static bool prepareStrictRawOperations(Function &F, const M68kSubtarget &STI) {
       IRBuilder<> B(Ret);
       FunctionCallee Callee;
       CallInst *Result;
+      SmallPtrSet<Value *, 8> Seen;
+      bool Exact = !isQuietRawResult(Old, Seen);
       if (Old->getType()->isFloatTy()) {
         Callee = F.getParent()->getOrInsertFunction(
-            "__m68k_strict_rawsf_to_fp", B.getFloatTy(), B.getInt32Ty());
+            Exact ? "__m68k_strict_rawsf_to_fp_exact"
+                  : "__m68k_strict_rawsf_to_fp",
+            B.getFloatTy(), B.getInt32Ty());
         Result = B.CreateCall(Callee, {Bits});
       } else {
         Value *High = B.CreateTrunc(B.CreateLShr(Bits, 32), B.getInt32Ty());
         Value *Low = B.CreateTrunc(Bits, B.getInt32Ty());
         Callee = F.getParent()->getOrInsertFunction(
-            "__m68k_strict_rawdf_to_fp", B.getDoubleTy(), B.getInt32Ty(),
-            B.getInt32Ty());
+            Exact ? "__m68k_strict_rawdf_to_fp_exact"
+                  : "__m68k_strict_rawdf_to_fp",
+            B.getDoubleTy(), B.getInt32Ty(), B.getInt32Ty());
         Result = B.CreateCall(Callee, {High, Low});
       }
       Ret->setOperand(0, Result);

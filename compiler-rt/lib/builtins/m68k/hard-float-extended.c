@@ -33,3 +33,29 @@ void __m68k_fp64_to_extended(uint32_t high, uint32_t low, uint32_t out[3]) {
   out[1] = (uint32_t)(significand >> 32);
   out[2] = (uint32_t)significand;
 }
+
+/* Widen binary32 by bits, including a signaling NaN and its payload. */
+void __m68k_fp32_to_extended(uint32_t bits, uint32_t out[3]) {
+  uint32_t sign = bits & 0x80000000U;
+  unsigned exponent = (bits >> 23) & 0xff;
+  uint32_t fraction = bits & 0x7fffffU;
+  uint64_t significand;
+  if (exponent == 0xff) {
+    exponent = 0x7fff;
+    significand = (1ULL << 63) | ((uint64_t)fraction << 40);
+  } else if (exponent == 0 && !fraction) {
+    significand = 0;
+  } else {
+    int unbiased = exponent ? (int)exponent - 127 : -126;
+    significand = fraction | (exponent ? 1U << 23 : 0);
+    while (!(significand & (1U << 23))) {
+      significand <<= 1;
+      --unbiased;
+    }
+    exponent = (unsigned)(unbiased + 16383);
+    significand <<= 40;
+  }
+  out[0] = sign | (exponent << 16);
+  out[1] = (uint32_t)(significand >> 32);
+  out[2] = (uint32_t)significand;
+}

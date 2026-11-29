@@ -6,20 +6,8 @@
 ; RUN: not llc -mtriple=m68k-linux-gnu -mcpu=M68040 -mattr=+hard-float-abi < %t/fma.ll 2>&1 | FileCheck %s --check-prefix=ERR
 ; RUN: not llc -mtriple=m68k-linux-gnu -mcpu=M68040 -mattr=+hard-float-abi < %t/wide_integer.ll 2>&1 | FileCheck %s --check-prefix=ERR
 ; RUN: not llc -mtriple=m68k-linux-gnu -mcpu=M68040 -mattr=+hard-float-abi < %t/maytrap.ll 2>&1 | FileCheck %s --check-prefix=ERR
-; RUN: not llc -O0 -mtriple=m68k-linux-gnu -mcpu=M68040 -mattr=+hard-float-abi < %t/selected_return.ll 2>&1 | FileCheck %s --check-prefix=ERR
 ; OLD: M68k Linux hard-float ABI requires M68040 or later
 ; ERR: M68k hard-float cannot safely lower constrained operation
-
-;--- selected_return.ll
-declare float @llvm.experimental.constrained.fadd.f32(float, float, metadata, metadata)
-declare i32 @llvm.experimental.constrained.fptosi.i32.f32(float, metadata)
-define float @selected_return(i1 %c, float %a, float %b, ptr %out) strictfp {
-  %x = call float @llvm.experimental.constrained.fadd.f32(float %a, float %b, metadata !"round.upward", metadata !"fpexcept.strict")
-  %y = select i1 %c, float %x, float %a
-  %r = call i32 @llvm.experimental.constrained.fptosi.i32.f32(float %y, metadata !"fpexcept.strict")
-  store i32 %r, ptr %out
-  ret float %y
-}
 
 ;--- fma.ll
 declare double @llvm.experimental.constrained.fma.f64(double, double, double, metadata, metadata)
