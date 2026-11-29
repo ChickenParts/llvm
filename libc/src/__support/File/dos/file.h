@@ -21,6 +21,7 @@ class DOSFile : public File {
   bool owns_fd;
   bool standard_stream;
   bool append;
+  bool dynamic_file;
 
 public:
   constexpr DOSFile(int descriptor, uint8_t *buffer, size_t buffer_size,
@@ -30,12 +31,15 @@ public:
       : File(&dos_file_write, &dos_file_read, &dos_file_seek, &dos_file_close,
              buffer, buffer_size, buffer_mode, owns_buffer, mode),
         fd(descriptor), owns_fd(owns_descriptor),
-        standard_stream(is_standard_stream), append(is_append) {}
+        standard_stream(is_standard_stream), append(is_append),
+        dynamic_file(owns_descriptor) {}
 
   int get_fd() const { return fd; }
   bool owns_descriptor() const { return owns_fd; }
   bool is_standard_stream() const { return standard_stream; }
   bool is_append() const { return append; }
+  bool is_dynamic_file() const { return dynamic_file; }
+  int reopen_unlocked(const char *, const char *);
 };
 
 } // namespace LIBC_NAMESPACE_DECL

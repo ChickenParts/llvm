@@ -107,8 +107,8 @@ add_dos32_header(locale duplocale freelocale localeconv newlocale setlocale
 add_dos32_header(math ${dos32_math_functions})
 add_dos32_header(malloc aligned_alloc calloc free malloc realloc)
 add_dos32_header(setjmp longjmp setjmp)
-add_dos32_header(stdio ${dos32_stdio_functions} asprintf fdopen fileno remove rename
-                        setbuf setvbuf snprintf sscanf vsnprintf)
+add_dos32_header(stdio ${dos32_stdio_functions} asprintf fdopen fileno freopen
+                        remove rename setbuf setvbuf snprintf sscanf vsnprintf)
 add_dos32_header(stdlib _Exit abort abs aligned_alloc atexit atof atoi calloc
                         div exit free getenv labs ldiv llabs lldiv malloc qsort realloc
                         strtod strtof strtol strtold strtoll strtoul strtoull)
@@ -125,7 +125,7 @@ add_dos32_header(sys/types)
 add_dos32_header(time clock_gettime gmtime gmtime_r localtime localtime_r
                        strftime time timespec_get)
 add_dos32_header(unistd access chdir close dup dup2 getcwd getopt getpid isatty
-                       lseek pipe read rmdir sysconf unlink write)
+                       lseek pipe pread pwrite read rmdir sysconf unlink write)
 add_custom_target(dos32_headers ALL DEPENDS ${public_headers})
 include(DOS32Runtimes.cmake)
 
@@ -160,6 +160,7 @@ add_library(dos32_runtime STATIC
   "${libc}/src/stdio/asprintf.cpp"
   "${libc}/src/stdio/dos/printf_modular.cpp"
   "${libc}/src/stdio/dos/fdopen.cpp"
+  "${libc}/src/stdio/generic/freopen.cpp"
   "${libc}/src/stdio/sscanf.cpp"
   "${libc}/src/stdio/setbuf.cpp"
   "${libc}/src/stdio/setvbuf.cpp"
