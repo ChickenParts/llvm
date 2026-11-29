@@ -61,6 +61,13 @@ class DOS32PackageTest < Minitest::Test
                  File.binread(File.join(package, 'SDK', 'LIB', 'DOS32', 'LIBM.A'))
   end
 
+  def test_c_alias_is_packaged_even_with_an_older_resource_tree
+    package = build_package('libc')
+
+    assert_equal "INPUT ( DOS32.A )\n",
+                 File.binread(File.join(package, 'SDK', 'LIB', 'DOS32', 'LIBC.A'))
+  end
+
   def test_boot_generator_is_optional_and_staged_under_its_dos_name
     ordinary = build_package('ordinary')
     refute File.exist?(File.join(ordinary, 'IA16BOOT.EXE'))

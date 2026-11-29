@@ -78,8 +78,10 @@ ExternalProject_Add(dos32_cxx
 
 install(FILES "${dos32_builtins}" ${dos32_cxx_archives} DESTINATION lib/dos32)
 install(FILES "${dos32_builtins}" DESTINATION lib/dos32 RENAME I386.A)
-install(FILES "${CMAKE_CURRENT_LIST_DIR}/libm.ld"
-        DESTINATION lib/dos32 RENAME libm.a)
+foreach(library IN ITEMS libc libm)
+  install(FILES "${CMAKE_CURRENT_LIST_DIR}/archive-alias.ld"
+          DESTINATION lib/dos32 RENAME "${library}.a")
+endforeach()
 install(FILES "${dos32_runtime_build}/lib/libc++.a" DESTINATION lib/dos32
         RENAME LIBCXX.A)
 install(FILES "${dos32_runtime_build}/lib/libc++abi.a" DESTINATION lib/dos32

@@ -133,6 +133,9 @@ ninja -C "$DOS32_BUILD/native" install
 "$LLVM_TOOLS_DIR/clang" --target=i386-pc-msdos hello.c -o HELLO.EXE
 ```
 
+Explicit `-lc` and `-lm` use the SDK's linker-script aliases for `DOS32.A`.
+These aliases are also included in the DOS-hosted compiler package.
+
 Native DOS32 defaults to i386 code and links an MZ with a DPMI payload in one
 LLD job. The linker script addresses the payload from zero and places its bytes
 after the conventional-memory loader on disk. The runtime subset currently

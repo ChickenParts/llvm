@@ -197,6 +197,8 @@ begin
     die("SDK resource is not a regular file: #{source}") unless File.file?(source)
     copy_file(source, File.join(staging, 'SDK', 'LIB', 'DOS32', dos_name))
   end
+  copy_file(File.expand_path('../native/archive-alias.ld', __dir__),
+            File.join(staging, 'SDK', 'LIB', 'DOS32', 'LIBC.A'))
 
   threaded_dir = File.join(sdk_lib_dir, 'threaded')
   if File.directory?(threaded_dir)
