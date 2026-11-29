@@ -778,3 +778,35 @@ Validation in the private `/mnt/build/llvm/issue292` build:
   all 369 tests.
 - No guest or shared-toolchain validation was performed for this compiler
   lowering repair.
+
+## Strict binary32 fused multiply-add (2026-11-28)
+
+The Linux M68k hard-float raw path now accepts strict constrained f32 FMA when
+its three inputs fit the existing bit-preserving graph. It passes raw operand
+bits and the explicit LLVM rounding mode to `__m68k_strict_fmasf_raw`; dynamic
+rounding reads FPCR in the runtime wrapper. The helper forms the exact product
+and sum with integer arithmetic and rounds once. Existing status raisers
+preserve accrued FPSR and FPCR, and the result bridge sets condition codes.
+Unused results retain the side-effecting helper call. Strict f64 FMA and other
+unsupported graphs remain fail-closed; frontend FENV_ACCESS is unchanged.
+
+- [x] Add f32 codegen coverage for static/dynamic rounding metadata, chained
+  operations, returned/stored/unused results, and a strict f64 rejection.
+- [x] Add an independent Ruby Rational oracle for all five static modes across
+  signed zeros, subnormals, normals, infinities, qNaNs and sNaNs, plus
+  deterministic random triples. Include exact fused-versus-unfused and signed
+  halfway controls.
+- [x] Build the pure integer kernel with host UBSan and in the source-built
+  hard-float compiler-rt archive; check kernel bits/flags and guest FPSR/FPCR
+  against 39,430 exact vectors and the dynamic FPCR controls.
+- [x] Run the focused M68k CodeGen suite and the fresh headless guest; retain
+  f64 and unsupported forms on the existing fail-closed path.
+
+Private qualification on `work/issue292-strict-fma-f32` passed 194 M68k
+CodeGen tests and 39,430 UBSan-checked host oracle comparisons. The source-built
+hard-float archive linked the guest fixture; a fresh M68k guest passed all
+vectors, current/accrued FPSR checks, unchanged FPCR checks and directed
+dynamic-rounding controls. The discriminator
+`fma(0x3f800001, 0x3f7ffffe, 0xbf800000)` returns exact `0xa8800000` under all
+rounding modes; separate multiply-then-add rounds to zero or `-2^-24`. Enabled
+exception delivery and physical 68040/FPSP qualification remain open.
