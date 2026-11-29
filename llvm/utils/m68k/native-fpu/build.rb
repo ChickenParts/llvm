@@ -54,6 +54,8 @@ File.write(File.join(out, 'build.ninja'), <<~NINJA)
   build sqrt: link sqrt.o
   build convert: link convert.o
   build compare: link compare.o
+  build hardware-trap-control.o: cc #{src}/hardware-trap-control.c
+  build hardware-trap-control: link hardware-trap-control.o
   build strict: link strict.o strict-ops.o #{builtins}
   #{builtins ? "build call-result-vectors.h: gen_vectors #{src}/call-result-oracle.rb\nbuild call-result-decode.o: cc_vectors #{src}/call-result-decode.c | call-result-vectors.h\nbuild call-result-decode: link call-result-decode.o #{builtins}\nbuild strict-call-results.o: cc #{src}/strict-call-results.c\nbuild strict-call-results-ir.o: cc #{src}/strict-call-results.ll\nbuild strict-call-results-produce.o: cc #{src}/strict-call-results-produce.S\nbuild strict-call-results: link strict-call-results.o strict-call-results-ir.o strict-call-results-produce.o #{builtins}\ndefault call-result-decode strict-call-results" : ''}
 

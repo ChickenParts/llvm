@@ -395,6 +395,20 @@ runtime graph. Validate that graph and staged hard and soft consumers in a
 coordinated integration candidate before updating the shared toolchain; the
 private strict qualification rebuilt the four Linux M68k tiers separately.
 
+The native FPU `build.rb` can build the `hardware-trap-control` Ninja target
+with `M68K_NATIVE_FPU_TARGETS=hardware-trap-control`. Run the executable with
+each of `operr` and `inex`, each paired with `masked` and `enabled`. The
+control executes `FSQRT(-1)` or extended `1/3` directly and reads back FPCR
+before the operation. In masked mode, exit 0 confirms the expected accrued
+FPSR flag. In enabled mode, exit 0 means the process received SIGFPE. Exit 77
+means the instruction completed and accrued the flag without a signal. Exits
+69, 70 and 71 identify signal setup, FPCR and FPSR failures respectively.
+Keep this target out of the default masked-exception qualification suite.
+
+In QEMU 11.1.3 user mode, both 68040 and 68060 passed the masked controls and
+returned 77 for both enabled controls. The runtime and Clang gate still need
+enabled-trap qualification on a platform that passes the direct controls.
+
 ## C call argument boundaries (2026-11-14)
 
 The next raw-graph extension preserves ordinary C call arguments using the
