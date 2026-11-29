@@ -6,7 +6,11 @@
 //
 //===----------------------------------------------------------------------===//
 
+#if defined(LIBC_TARGET_OS_IS_DOS32)
+#include "include/llvm-libc-macros/dos/sys-stat-macros.h"
+#else
 #include "hdr/sys_stat_macros.h"
+#endif
 #include "src/fcntl/open.h"
 #include "src/unistd/access.h"
 #include "src/unistd/close.h"
@@ -32,10 +36,22 @@ TEST_F(LlvmLibcAccessTest, CreateAndTest) {
   ASSERT_THAT(LIBC_NAMESPACE::close(fd), Succeeds(0));
 
   ASSERT_THAT(LIBC_NAMESPACE::access(TEST_FILE, F_OK), Succeeds(0));
+#if defined(LIBC_TARGET_OS_IS_DOS32)
+  // DOS filesystems do not store an executable permission. access() follows
+  // stat()'s permission mapping, which marks ordinary files readable and
+  // writable according to the DOS read-only attribute, but not executable.
+  ASSERT_THAT(LIBC_NAMESPACE::access(TEST_FILE, R_OK), Succeeds(0));
+  ASSERT_THAT(LIBC_NAMESPACE::access(TEST_FILE, W_OK), Succeeds(0));
+  ASSERT_THAT(LIBC_NAMESPACE::access(TEST_FILE, X_OK), Fails(EACCES));
+  ASSERT_THAT(LIBC_NAMESPACE::access(".", X_OK), Succeeds(0));
+#else
   ASSERT_THAT(LIBC_NAMESPACE::access(TEST_FILE, X_OK | W_OK | R_OK),
               Succeeds(0));
+#endif
+  ASSERT_THAT(LIBC_NAMESPACE::access(TEST_FILE, F_OK | 8), Fails(EINVAL));
   ASSERT_THAT(LIBC_NAMESPACE::unlink(TEST_FILE), Succeeds(0));
 
+#if !defined(LIBC_TARGET_OS_IS_DOS32)
   fd = LIBC_NAMESPACE::open(TEST_FILE, O_WRONLY | O_CREAT, S_IXUSR);
   ASSERT_ERRNO_SUCCESS();
   ASSERT_GT(fd, 0);
@@ -45,6 +61,7 @@ TEST_F(LlvmLibcAccessTest, CreateAndTest) {
   ASSERT_THAT(LIBC_NAMESPACE::access(TEST_FILE, R_OK), Fails(EACCES));
   ASSERT_THAT(LIBC_NAMESPACE::access(TEST_FILE, W_OK), Fails(EACCES));
   ASSERT_THAT(LIBC_NAMESPACE::unlink(TEST_FILE), Succeeds(0));
+#endif
 }
 
 TEST_F(LlvmLibcAccessTest, AccessNonExistentFile) {

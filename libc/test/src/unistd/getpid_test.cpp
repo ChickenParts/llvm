@@ -10,6 +10,8 @@
 #include "test/UnitTest/Test.h"
 
 TEST(LlvmLibcGetPidTest, SmokeTest) {
-  // getpid always succeeds. So, we just call it as a smoke test.
-  LIBC_NAMESPACE::getpid();
+  // getpid always succeeds and remains stable for the process.
+  const auto pid = LIBC_NAMESPACE::getpid();
+  ASSERT_GT(pid, 0);
+  ASSERT_EQ(LIBC_NAMESPACE::getpid(), pid);
 }
