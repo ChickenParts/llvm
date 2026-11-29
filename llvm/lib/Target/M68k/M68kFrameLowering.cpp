@@ -373,11 +373,9 @@ void M68kFrameLowering::emitSPUpdate(MachineBasicBlock &MBB,
         unsigned Opc = M68k::MOV32ri;
         BuildMI(MBB, MBBI, DL, TII.get(Opc), Reg).addImm(Offset);
         Opc = IsSub ? M68k::SUB32ar : M68k::ADD32ar;
-        MachineInstr *MI = BuildMI(MBB, MBBI, DL, TII.get(Opc), StackPtr)
-                               .addReg(StackPtr)
-                               .addReg(Reg);
-        // ??? still no CCR
-        MI->getOperand(3).setIsDead(); // The CCR implicit def is dead.
+        BuildMI(MBB, MBBI, DL, TII.get(Opc), StackPtr)
+            .addReg(StackPtr)
+            .addReg(Reg);
         Offset = 0;
         continue;
       }
@@ -446,9 +444,6 @@ MachineInstrBuilder M68kFrameLowering::BuildStackAdjustment(
   MachineInstrBuilder MI = BuildMI(MBB, MBBI, DL, TII.get(Opc), StackPtr)
                                .addReg(StackPtr)
                                .addImm(AbsOffset);
-  // FIXME Update CCR as well. For now we just
-  // conservatively say CCR implicit def is dead
-  MI->getOperand(3).setIsDead();
   return MI;
 }
 
