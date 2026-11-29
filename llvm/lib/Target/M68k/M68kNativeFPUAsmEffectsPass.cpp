@@ -1552,6 +1552,240 @@ static bool promoteStrictFPLocals(Function &F, const M68kSubtarget &STI) {
   return true;
 }
 
+// Extract the exponent from raw IEEE bits. Keeping this in integer IR matters
+// for NaNs and denormals: the fallback helper must inspect the original stack
+// bits before an FPU load can raise or trap.
+static Value *getIEEEExponent(IRBuilder<> &B, Value *Bits, bool IsDouble) {
+  if (!IsDouble) {
+    Value *Shifted = B.CreateLShr(Bits, B.getInt32(23));
+    return B.CreateAnd(Shifted, B.getInt32(0xff), "m68k.fp.exponent");
+  }
+
+  Value *Shifted = B.CreateLShr(Bits, B.getInt64(52));
+  Value *Exponent = B.CreateAnd(Shifted, B.getInt64(0x7ff));
+  return B.CreateTrunc(Exponent, B.getInt32Ty(), "m68k.fp.exponent");
+}
+
+static StringRef getMulDivHelper(unsigned Opcode, Type *Ty) {
+  const bool IsDouble = Ty->isDoubleTy();
+  if (Opcode == Instruction::FMul)
+    return IsDouble ? "__muldf3" : "__mulsf3";
+  assert(Opcode == Instruction::FDiv && "expected floating multiply/divide");
+  return IsDouble ? "__divdf3" : "__divsf3";
+}
+
+static Value *getNormalMulDivGate(IRBuilder<> &B, BinaryOperator &Op,
+                                  Value *BitsA, Value *BitsB) {
+  const bool IsDouble = Op.getType()->isDoubleTy();
+  const unsigned MinNormalExponent = 1;
+  const unsigned MaxNormalExponent = IsDouble ? 2046 : 254;
+  Value *ExponentA = getIEEEExponent(B, BitsA, IsDouble);
+  Value *ExponentB = getIEEEExponent(B, BitsB, IsDouble);
+
+  Value *NormalA =
+      B.CreateAnd(B.CreateICmpUGE(ExponentA, B.getInt32(MinNormalExponent)),
+                  B.CreateICmpULE(ExponentA, B.getInt32(MaxNormalExponent)));
+  Value *NormalB =
+      B.CreateAnd(B.CreateICmpUGE(ExponentB, B.getInt32(MinNormalExponent)),
+                  B.CreateICmpULE(ExponentB, B.getInt32(MaxNormalExponent)));
+
+  Value *InRange;
+  if (Op.getOpcode() == Instruction::FMul) {
+    // For significands in [1, 2), the exact product is in
+    // [2^(ea+eb), 2^(ea+eb+2)). Requiring emin <= ea+eb <= emax-2
+    // keeps the rounded result normal and finite. In biased fields this is
+    // b+1 <= Ea+Eb <= 3b-2.
+    const unsigned MinSum = IsDouble ? 1024 : 128;
+    const unsigned MaxSum = IsDouble ? 3067 : 379;
+    Value *ExponentSum = B.CreateAdd(ExponentA, ExponentB);
+    InRange = B.CreateAnd(B.CreateICmpUGE(ExponentSum, B.getInt32(MinSum)),
+                          B.CreateICmpULE(ExponentSum, B.getInt32(MaxSum)));
+  } else {
+    // The significand ratio is in (1/2, 2), so emin+1 <= ea-eb <= emax-1
+    // keeps the rounded quotient normal and finite. Bias cancels from the
+    // exponent-field difference.
+    const int MinDifference = IsDouble ? -1021 : -125;
+    const int MaxDifference = IsDouble ? 1022 : 126;
+    Value *ExponentDifference = B.CreateSub(ExponentA, ExponentB);
+    InRange = B.CreateAnd(
+        B.CreateICmpSGE(ExponentDifference, B.getInt32(MinDifference)),
+        B.CreateICmpSLE(ExponentDifference, B.getInt32(MaxDifference)));
+  }
+  return B.CreateAnd(B.CreateAnd(NormalA, NormalB), InRange,
+                     "m68k.muldiv.normal");
+}
+
+// Ordinary Linux hard-float multiply/divide can use the 040/060's explicit
+// single/double precision operations only when both inputs and every possible
+// rounded result are normal. Other domains keep the existing compiler-rt call
+// intact: they include zeros, denormals, infinities, NaNs, overflow, and
+// underflow, for which the kernel's 040 unsupported-data handler may be
+// required.
+static bool prepareOrdinaryMulDiv(Function &F, const M68kSubtarget &STI) {
+  if (!STI.usesHardFloatABI() || !STI.atLeastM68040() ||
+      F.hasFnAttribute(Attribute::StrictFP) ||
+      F.hasFnAttribute(Attribute::OptimizeNone) || F.hasOptSize() ||
+      F.hasFnAttribute("m68k-raw-fp-bits"))
+    return false;
+
+  SmallVector<BinaryOperator *, 8> Operations;
+  for (BasicBlock &BB : F)
+    for (Instruction &I : BB) {
+      auto *Op = dyn_cast<BinaryOperator>(&I);
+      if (!Op ||
+          (Op->getOpcode() != Instruction::FMul &&
+           Op->getOpcode() != Instruction::FDiv) ||
+          !(Op->getType()->isFloatTy() || Op->getType()->isDoubleTy()))
+        continue;
+      Operations.push_back(Op);
+    }
+  if (Operations.empty())
+    return false;
+
+  // Restrict this first slice to raw-bit inputs that can be read without an
+  // FPU operation: function arguments, simple loads, and constants. In
+  // particular, do not read an intermediate FPU result back through a typed
+  // store just to classify its exponent.
+  auto IsRawInput = [](Value *Input) {
+    if (isa<Argument>(Input) || isa<ConstantFP>(Input))
+      return true;
+    auto *Load = dyn_cast<LoadInst>(Input);
+    return Load && !Load->isAtomic();
+  };
+  SmallPtrSet<BinaryOperator *, 8> DirectOperations;
+  for (BinaryOperator *Op : Operations)
+    if (llvm::all_of(Op->operands(), [&](const Use &Operand) {
+          return IsRawInput(Operand.get());
+        }))
+      DirectOperations.insert(Op);
+
+  SmallPtrSet<Value *, 16> DirectInputs;
+  for (BinaryOperator *Op : DirectOperations)
+    for (Value *Operand : Op->operands())
+      if (!isa<ConstantFP>(Operand))
+        DirectInputs.insert(Operand);
+
+  SmallPtrSet<Value *, 16> RawSources;
+  for (Value *Input : DirectInputs)
+    if (!Input->use_empty() && llvm::all_of(Input->users(), [&](User *U) {
+          return DirectOperations.contains(dyn_cast<BinaryOperator>(U));
+        }))
+      RawSources.insert(Input);
+
+  SmallVector<BinaryOperator *, 8> EligibleOperations;
+  for (BinaryOperator *Op : DirectOperations)
+    if (llvm::all_of(Op->operands(), [&](const Use &Operand) {
+          return isa<ConstantFP>(Operand.get()) ||
+                 RawSources.contains(Operand.get());
+        }))
+      EligibleOperations.push_back(Op);
+  if (EligibleOperations.empty())
+    return false;
+
+  DenseMap<Value *, Value *> RawInputBits;
+  IRBuilder<> EntryBuilder(&*F.getEntryBlock().getFirstInsertionPt());
+  auto GetRawBits = [&](Value *Input) -> Value * {
+    if (Value *Existing = RawInputBits.lookup(Input))
+      return Existing;
+    Type *IntTy = Input->getType()->isFloatTy() ? EntryBuilder.getInt32Ty()
+                                                : EntryBuilder.getInt64Ty();
+    Value *Bits;
+    if (auto *Constant = dyn_cast<ConstantFP>(Input)) {
+      Bits = ConstantExpr::getBitCast(Constant, IntTy);
+    } else if (auto *Arg = dyn_cast<Argument>(Input)) {
+      Bits = EntryBuilder.CreateBitCast(Arg, IntTy,
+                                        Arg->getName() + ".m68k.raw-bits");
+    } else {
+      auto *Load = cast<LoadInst>(Input);
+      if (Load->isVolatile()) {
+        IRBuilder<> B(Load->getNextNode());
+        B.SetCurrentDebugLocation(Load->getDebugLoc());
+        Bits = B.CreateBitCast(Load, IntTy, "m68k.fp.load-bits");
+      } else {
+        IRBuilder<> B(Load);
+        B.SetCurrentDebugLocation(Load->getDebugLoc());
+        auto *RawLoad =
+            B.CreateAlignedLoad(IntTy, Load->getPointerOperand(),
+                                Load->getAlign(), "m68k.fp.raw-load");
+        RawLoad->copyMetadata(
+            *Load, {LLVMContext::MD_tbaa, LLVMContext::MD_alias_scope,
+                    LLVMContext::MD_noalias, LLVMContext::MD_invariant_load,
+                    LLVMContext::MD_nontemporal, LLVMContext::MD_access_group});
+        Bits = RawLoad;
+      }
+    }
+    RawInputBits[Input] = Bits;
+    return Bits;
+  };
+
+  DenseMap<BinaryOperator *, std::pair<Value *, Value *>> RawOperationInputs;
+  for (BinaryOperator *Op : EligibleOperations)
+    RawOperationInputs[Op] = {GetRawBits(Op->getOperand(0)),
+                              GetRawBits(Op->getOperand(1))};
+
+  for (BinaryOperator *Op : Operations) {
+    auto RawOperands = RawOperationInputs.find(Op);
+    if (RawOperands == RawOperationInputs.end())
+      continue;
+    BasicBlock *Origin = Op->getParent();
+    BasicBlock *Continue =
+        Origin->splitBasicBlock(Op->getIterator(), "m68k.muldiv.cont");
+    Instruction *OldBranch = Origin->getTerminator();
+    IRBuilder<> GateBuilder(OldBranch);
+    GateBuilder.SetCurrentDebugLocation(Op->getDebugLoc());
+    Value *Safe =
+        getNormalMulDivGate(GateBuilder, *Op, RawOperands->second.first,
+                            RawOperands->second.second);
+
+    BasicBlock *Fast =
+        BasicBlock::Create(F.getContext(), "m68k.muldiv.fast", &F, Continue);
+    BasicBlock *Slow = BasicBlock::Create(F.getContext(),
+                                          "m68k.muldiv.fallback", &F, Continue);
+    GateBuilder.CreateCondBr(Safe, Fast, Slow);
+    OldBranch->eraseFromParent();
+
+    Type *Ty = Op->getType();
+    const bool IsDouble = Ty->isDoubleTy();
+    const char *Asm = Op->getOpcode() == Instruction::FMul
+                          ? (IsDouble ? "fdmul.x $2, $0" : "fsmul.x $2, $0")
+                          : (IsDouble ? "fddiv.x $2, $0" : "fsdiv.x $2, $0");
+    FunctionType *FastType = FunctionType::get(Ty, {Ty, Ty}, false);
+    InlineAsm *FastOperation =
+        InlineAsm::get(FastType, Asm, "=f,0,f", /*hasSideEffects=*/true);
+
+    IRBuilder<> FastBuilder(Fast);
+    FastBuilder.SetCurrentDebugLocation(Op->getDebugLoc());
+    Value *FastA = FastBuilder.CreateBitCast(RawOperands->second.first, Ty,
+                                             "m68k.muldiv.fast.a");
+    Value *FastB = FastBuilder.CreateBitCast(RawOperands->second.second, Ty,
+                                             "m68k.muldiv.fast.b");
+    Value *FastResult = FastBuilder.CreateCall(FastOperation, {FastA, FastB},
+                                               "m68k.muldiv.fast.result");
+    FastBuilder.CreateBr(Continue);
+
+    FunctionCallee Helper = F.getParent()->getOrInsertFunction(
+        getMulDivHelper(Op->getOpcode(), Ty), FastType);
+    IRBuilder<> SlowBuilder(Slow);
+    SlowBuilder.SetCurrentDebugLocation(Op->getDebugLoc());
+    Value *SlowA = SlowBuilder.CreateBitCast(RawOperands->second.first, Ty,
+                                             "m68k.muldiv.fallback.a");
+    Value *SlowB = SlowBuilder.CreateBitCast(RawOperands->second.second, Ty,
+                                             "m68k.muldiv.fallback.b");
+    Value *FallbackResult = SlowBuilder.CreateCall(
+        Helper, {SlowA, SlowB}, "m68k.muldiv.fallback.result");
+    SlowBuilder.CreateBr(Continue);
+
+    PHINode *Result = PHINode::Create(Ty, 2, Op->getName() + ".m68k.result",
+                                      Continue->begin());
+    Result->setDebugLoc(Op->getDebugLoc());
+    Result->addIncoming(FastResult, Fast);
+    Result->addIncoming(FallbackResult, Slow);
+    Op->replaceAllUsesWith(Result);
+    Op->eraseFromParent();
+  }
+  return true;
+}
+
 static bool prepareM68kFPFunction(Function &F, const M68kSubtarget &STI) {
   bool Changed = false;
   // Clang's LLVM-IR input path can supply subtarget defaults only through the
@@ -1575,6 +1809,7 @@ static bool prepareM68kFPFunction(Function &F, const M68kSubtarget &STI) {
   Changed |= promoteStrictFPLocals(F, STI);
   Changed |= prepareStrictRawOperations(F, STI);
   Changed |= prepareIntToFP(F, STI);
+  Changed |= prepareOrdinaryMulDiv(F, STI);
   if (STI.usesHardFloatABI())
     for (BasicBlock &BB : F)
       for (Instruction &I : BB)
