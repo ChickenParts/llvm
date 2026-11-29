@@ -66,6 +66,9 @@ TEST_F(LlvmLibcFILETest, UnlockedReadAndWrite) {
   ASSERT_NE(sizeof(CONTENT),
             LIBC_NAMESPACE::fread_unlocked(large_data, 1, sizeof(CONTENT), f));
   ASSERT_NE(LIBC_NAMESPACE::feof_unlocked(f), 0);
+  LIBC_NAMESPACE::clearerr_unlocked(f);
+  ASSERT_EQ(LIBC_NAMESPACE::feof_unlocked(f), 0);
+  ASSERT_EQ(LIBC_NAMESPACE::ferror_unlocked(f), 0);
 
   LIBC_NAMESPACE::funlockfile(f);
   ASSERT_STREQ(data, "1234567890");
