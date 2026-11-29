@@ -6,6 +6,10 @@ macros:
     macro_header: sys-select-macros.h
 types:
   - type_name: struct_timeval
+  - type_name: struct_timespec
+  - type_name: suseconds_t
+  - type_name: sigset_t
+  - type_name: time_t
   - type_name: fd_set
 enums: []
 objects: []
