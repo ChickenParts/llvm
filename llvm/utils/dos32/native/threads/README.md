@@ -99,7 +99,7 @@ exits with status 37 and writes `DOS32 PTHREAD PASS`.
 
 Stock CRuby 4.0.10 builds and runs on 486 MS-DOS 6.22 with CWSDPMI r5 and
 DOSLFN. The qualified profile includes pthread-backed threads, queues, fibers,
-GC, regular and positioned file I/O, `Date`, `StringIO`, and synchronous
+GC, regular and positioned file I/O, `Date`, `StringIO`, `JSON`, and synchronous
 `IO.popen` output capture. Use the staged, opt-in threaded SDK and its matching
 Clang resource headers. It provides `pthread_getattr_np`, `pthread_attr_getstack`
 and `pthread_attr_getguardsize` to report the real stack bounds to Ruby.
@@ -123,7 +123,7 @@ env CC="$LLVM_TOOLS_DIR/clang $target" CXX="$LLVM_TOOLS_DIR/clang++ $target" \
   --prefix=/ruby --with-baseruby="$HOST_RUBY" --with-thread=pthread \
   --disable-install-doc --disable-yjit --disable-zjit --without-gmp \
   --disable-shared --with-static-linked-ext \
-  --with-ext=cgi/escape,coverage,date,digest,fcntl,io/nonblock,io/wait,monitor,objspace,ripper,stringio,strscan
+  --with-ext=cgi/escape,coverage,date,digest,fcntl,io/nonblock,io/wait,json,json/parser,json/generator,monitor,objspace,ripper,stringio,strscan
 ```
 
 Run the original `main` and `install-nodoc` Make targets from Ninja:
@@ -138,6 +138,8 @@ default install
 
 After `ninja install`, copy `stage/ruby` to `/ruby` on the guest drive. Run
 `\RUBY\BIN\RUBY.EXE --disable-gems SCRIPT.RB` with DOSLFN and CWSDPMI loaded.
+The extension list includes the parent `json` directory so the stock extension
+configuration visits and statically links its parser and generator.
 Use current-drive paths such as `/ruby/lib/ruby/4.0.0` when passing library
 paths to Ruby. CRuby's DOS drive-letter normalization and RubyGems are outside
 this profile. Stock Ruby's optional GC compaction is disabled because its
