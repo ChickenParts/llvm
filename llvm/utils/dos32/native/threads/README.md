@@ -95,7 +95,7 @@ once, TSS destructor passes, deferred cancellation and cleanup, custom stacks,
 blocked `poll`, and a self-pipe write waking `poll` and `select`. The fixture
 exits with status 37 and writes `DOS32 PTHREAD PASS`.
 
-## Stock CRuby on DOS32
+## CRuby on DOS32
 
 Stock CRuby 4.0.10 builds and runs on 486 MS-DOS 6.22 with CWSDPMI r5 and
 DOSLFN. The qualified profile includes pthread-backed threads, queues, fibers,
@@ -141,14 +141,42 @@ After `ninja install`, copy `stage/ruby` to `/ruby` on the guest drive. Run
 `\RUBY\BIN\RUBY.EXE SCRIPT.RB` with DOSLFN and CWSDPMI loaded.
 The extension list includes the parent `json` directory so the stock extension
 configuration visits and statically links its parser and generator.
-Use current-drive paths such as `/ruby/lib/ruby/4.0.0` when passing library
-paths to Ruby. CRuby's drive-letter normalization still needs a DOS port.
+Stock CRuby uses current-drive paths such as `/ruby/lib/ruby/4.0.0`. The
+ChickenParts DOS port also supports drive-relative paths, both directory
+separators, semicolon-separated `PATH` and `RUBYLIB`, and DOS `NUL` as
+`IO::NULL`. [Source branch](https://github.com/ChickenParts/ruby/tree/metachicken)
 The 32 MB mmap reserve provides space for the heap pages RubyGems allocates
 when explicitly loaded with `require 'rubygems'`. The profile disables optional
 GC compaction because its protection-fault recovery needs facilities beyond
 the DOS32 mmap implementation.
 `IO.popen` reports the `COMSPEC` interpreter's status, which DOS 6.22 may return
 as zero even when the external command exits nonzero.
+
+### Offline RubyGems profile
+
+Build zlib 1.3.1, libyaml 0.2.5, and OpenSSL 3.5.9 from release sources using
+the same native target and SDK. Append `,zlib,psych,openssl` to Ruby's
+`--with-ext` list and supply the installed prefixes with `--with-zlib-dir`,
+`--with-libyaml-dir`, and `--with-openssl-dir`. The SDK needs `clearerr`,
+`gettimeofday`, `nanosleep`, and support for stat-derived modes in `chmod` and
+`fchmod`.
+
+For OpenSSL, select its generic `gcc` Configure profile with `CC`, `CXX`,
+`AR`, and `RANLIB` set to the native-target LLVM tools. Use these options
+with `--prefix` and `--libdir=lib`, then invoke `build_libs` and `install_dev`
+from the generated build through Ninja.
+
+```text
+--with-rand-seed=none -UMSDOS -DNO_SYSLOG -DRIO_POLL_METHOD=3
+no-apps no-asm no-async no-docs no-dso no-module no-posix-io
+no-shared no-sock no-threads no-ui-console
+```
+
+This profile disables network sockets, the console UI, and automatic RNG
+seeding. Use it for offline digest and package operations. Regenerate
+extension Makefiles when switching SDKs or dependency prefixes. If an
+incremental build retains the previous resource directory, move the generated
+`ext` directory aside and rerun `configure-ext`.
 
 ## Building the threaded SDK
 
