@@ -53,6 +53,8 @@ SECTIONS {
   PROVIDE(__dos32_stack_size = 0x10000);
   __llvm_libc_heap_limit = _end + __dos32_heap_size;
   __dos32_stack_top = ALIGN(__llvm_libc_heap_limit + __dos32_stack_size, 0x1000);
+  .dos32.mmap __dos32_stack_top (NOLOAD) : { KEEP(*(.dos32.mmap)) }
+  __dos32_image_end = __dos32_stack_top + SIZEOF(.dos32.mmap);
   ASSERT(__dos32_heap_size > 0 && __dos32_heap_size < 0x80000000,
          "invalid DOS32 heap size")
   ASSERT(__dos32_stack_size > 0 && __dos32_stack_size < 0x80000000,
@@ -60,6 +62,6 @@ SECTIONS {
   ASSERT(SIZEOF(.dos32.header) == 12, "expected a DOS32 payload header")
   ASSERT(__dos32_prefix_size > 0 && __dos32_prefix_size < 0x10000,
          "invalid DOS32 loader size")
-  ASSERT(__dos32_stack_top < 0x80000000, "DOS32 image is too large")
+  ASSERT(__dos32_image_end < 0x80000000, "DOS32 image is too large")
   /DISCARD/ : { *(.comment .note.GNU-stack) }
 }

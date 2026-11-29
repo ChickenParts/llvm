@@ -94,6 +94,8 @@ enter_dpmi:
   jc startup_failed
   movw %cx, image_base - load_start
   movw %bx, image_base + 2 - load_start
+  movw %di, image_handle - load_start
+  movw %si, image_handle + 2 - load_start
 
   xorw %ax, %ax
   movw $2, %cx
@@ -107,9 +109,11 @@ enter_dpmi:
   movw %ax, data_selector - load_start
 
   movw protected_entry + 4 - load_start, %bx
+  movl $__dos32_stack_top, %edi
   movw $0x409a, %cx               // 32-bit code with read permission
   callw set_descriptor
   movw data_selector - load_start, %bx
+  movl image_memory_size - load_start, %edi
   movw $0x4092, %cx               // 32-bit writable data and stack
   callw set_descriptor
 
@@ -152,13 +156,13 @@ finish_image:
   movw data_selector - load_start, %es
   xorl %eax, %eax
   movl $__dos32_payload_size, %edi
-  movl image_memory_size - load_start, %ecx
+  movl $__dos32_stack_top, %ecx
   subl %edi, %ecx
   rep stosb %al, %es:(%edi)         // clear BSS, heap and stack
 
   movl image_entry - load_start, %eax
   movl %eax, protected_entry - load_start
-  movl image_memory_size - load_start, %edi
+  movl $__dos32_stack_top, %edi
   movzwl transfer_segment - load_start, %ebx
   movl $(transfer_buffer - load_start), %ecx
   movl $(startup_info - load_start), %esi
@@ -251,7 +255,7 @@ set_descriptor:
   jc startup_failed
 
   // Service 0008 sets the granularity bit for limits of 1 MB or greater.
-  movl image_memory_size - load_start, %ecx
+  movl %edi, %ecx
   decl %ecx
   movw %cx, %dx
   shrl $16, %ecx
@@ -321,6 +325,8 @@ environment_segment:
   .word 0
 command_tail:
   .zero DOS32_PSP_TAIL_SIZE
+image_handle:
+  .long 0
 
 // DPMI 0300h real-mode register image.
 dos_registers:
@@ -353,6 +359,6 @@ overlay:
 .section .dos32.header,"a",@progbits
 .long DOS32_PAYLOAD_MAGIC
 .long _start
-.long __dos32_stack_top
+.long __dos32_image_end
 
 .section .note.GNU-stack,"",@progbits

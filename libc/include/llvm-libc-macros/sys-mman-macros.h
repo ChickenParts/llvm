@@ -9,6 +9,11 @@
 #ifndef LLVM_LIBC_MACROS_SYS_MMAN_MACROS_H
 #define LLVM_LIBC_MACROS_SYS_MMAN_MACROS_H
 
+#if defined(LIBC_TARGET_OS_IS_DOS32) ||                                       \
+    (defined(__MSDOS__) && defined(__i386__) && !defined(__ia16__) &&          \
+     !defined(__DJGPP__))
+#include "llvm-libc-macros/dos/sys-mman-macros.h"
+#else
 // Use definitions from <linux/mman.h> to dispatch arch-specific flag values.
 // For example, MCL_CURRENT/MCL_FUTURE/MCL_ONFAULT are different on different
 // architectures.
@@ -54,5 +59,7 @@
 #ifndef POSIX_MADV_DONTNEED
 #define POSIX_MADV_DONTNEED MADV_DONTNEED
 #endif
+
+#endif // Native DOS32
 
 #endif // LLVM_LIBC_MACROS_SYS_MMAN_MACROS_H

@@ -129,6 +129,17 @@ the C++ lifetime probe with
 `--target=i386-pc-msdos -fno-exceptions` and run it under DPMI. It prints
 `CTOR`, `MAIN`, `ATEXIT`, and `DTOR` in that order and exits with status 37.
 
+Native `<sys/mman.h>` provides anonymous private `mmap`, `mprotect`, and
+`munmap` on CWSDPMI hosts with page-attribute support. Programs that link
+these functions reserve a separate 16 MB arena within the DPMI image.
+The SDK reports the DPMI page size through `sysconf(_SC_PAGESIZE)`.
+Mappings support read/write access and inaccessible guard pages. Turning
+an existing page into a guard requires all bytes on the page to be zero,
+because DPMI uncommit discards contents. An unsupported protection or
+mapping mode returns `ENOTSUP`. The `dos32_mmap` Ninja target and
+`llvm/utils/dos32/native/run-mmap.rb` verify zero-fill, partial unmapping,
+and both guard read and write faults on the pinned CWSDPMI r5 guest.
+
 The default DOS32 image reserves 256 KB for the heap and 64 KB for the stack.
 To change these reserves, link an object that defines absolute
 `__dos32_heap_size` and `__dos32_stack_size` symbols in bytes. For example,
