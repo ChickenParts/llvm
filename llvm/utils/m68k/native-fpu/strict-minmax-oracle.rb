@@ -17,14 +17,16 @@ rows = []
   snan = ->(v) { nan.call(v) && (v & quiet) == 0 }
   number = ->(v) { w == 32 ? [v].pack('L>').unpack1('g') : [v].pack('Q>').unpack1('G') }
   pairs.each do |a, b|
-    2.times do |max|
+    4.times do |op|
+      max = op & 1
+      propagate = op >= 2
       invalid = snan.call(a) || snan.call(b)
       result = if invalid
                  (snan.call(a) ? a : b) | quiet
                elsif nan.call(a)
-                 nan.call(b) ? a : b
+                 (propagate || nan.call(b)) ? a : b
                elsif nan.call(b)
-                 a
+                 propagate ? b : a
                elsif (a & ~sign) == 0 && (b & ~sign) == 0
                  max == 1 ? a & b : a | b
                elsif max == 1
@@ -32,7 +34,7 @@ rows = []
                else
                  number.call(a) <= number.call(b) ? a : b
                end
-      rows << [a,b,result,w,max,invalid ? 1 : 0]
+      rows << [a,b,result,w,op,invalid ? 1 : 0]
     end
   end
 end

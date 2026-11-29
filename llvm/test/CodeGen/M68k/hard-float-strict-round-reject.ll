@@ -5,7 +5,6 @@
 ; RUN: not llc -mtriple=m68k-linux-gnu -mcpu=M68040 -mattr=+hard-float-abi < %t/mixed.ll 2>&1 | FileCheck %s
 ; RUN: not llc -mtriple=m68k-linux-gnu -mcpu=M68040 -mattr=+hard-float-abi < %t/bundle.ll 2>&1 | FileCheck %s
 ; RUN: not llc -mtriple=m68k-linux-gnu -mcpu=M68040 -mattr=+hard-float-abi < %t/invalid.ll 2>&1 | FileCheck %s --check-prefix=INVALID
-; RUN: not llc -mtriple=m68k-linux-gnu -mcpu=M68040 -mattr=+hard-float-abi < %t/minimum.ll 2>&1 | FileCheck %s
 ; RUN: not llc -mtriple=m68k-linux-gnu -mcpu=M68040 -mattr=+hard-float-abi < %t/extended.ll 2>&1 | FileCheck %s
 ; RUN: not llc -mtriple=m68k-linux-gnu -mcpu=M68040 -mattr=+hard-float-abi < %t/spill.ll 2>&1 | FileCheck %s
 ; CHECK: M68k hard-float cannot safely lower constrained operation
@@ -47,12 +46,6 @@ define float @f(float %a) strictfp {
 declare float @llvm.experimental.constrained.rint.f32(float, metadata, metadata)
 define float @f(float %a) strictfp {
   %r = call float @llvm.experimental.constrained.rint.f32(float %a, metadata !"round.invalid", metadata !"fpexcept.strict")
-  ret float %r
-}
-;--- minimum.ll
-declare float @llvm.experimental.constrained.minimum.f32(float, float, metadata)
-define float @f(float %a, float %b) strictfp {
-  %r = call float @llvm.experimental.constrained.minimum.f32(float %a, float %b, metadata !"fpexcept.strict")
   ret float %r
 }
 ;--- extended.ll

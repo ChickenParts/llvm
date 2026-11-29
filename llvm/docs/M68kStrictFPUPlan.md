@@ -1059,3 +1059,19 @@ and IR guests on QEMU 68040/68060 cover finite values, signed zeros, qNaNs,
 sNaNs, signaling comparison status and all FPCR rounding modes with traps
 disabled. This is not physical or enabled-trap qualification, and it does not
 change the public `FENV_ACCESS` gate.
+
+### Constrained minimum and maximum
+
+The strict raw-graph path also handles scalar binary32 and binary64 IEEE
+minimum and maximum. Unlike minNum/maxNum, a quiet NaN propagates when the
+other operand is numeric; a signaling NaN is quieted and raises invalid.
+Both operations order negative zero below positive zero. Other widths,
+vectors, unsupported exception behavior and unqualified raw graphs remain
+fail-closed. The integer oracle and QEMU 68040/68060 tests cover both widths,
+NaNs, signed zeros, accrued status, and O0/O2; enabled traps and physical FPSP
+remain separate gates.
+
+With this Clang frontend, ordinary C23 `fminimumf` is a libm call; scalar
+`__builtin_elementwise_minimum` emits an unconstrained intrinsic even with
+experimental `FENV_ACCESS`. Neither path is claimed to use this constrained
+lowering. The public frontend gate remains closed.

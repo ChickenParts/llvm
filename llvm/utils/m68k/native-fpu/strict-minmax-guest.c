@@ -3,6 +3,10 @@
 #include <stdio.h>
 extern uint32_t min32_bits(uint32_t, uint32_t);
 extern uint64_t max64_bits(uint64_t, uint64_t);
+extern uint32_t minimum32_bits(uint32_t, uint32_t);
+extern uint32_t maximum32_bits(uint32_t, uint32_t);
+extern uint64_t minimum64_bits(uint64_t, uint64_t);
+extern uint64_t maximum64_bits(uint64_t, uint64_t);
 extern uint32_t __m68k_strict_minmaxsf_raw(uint32_t, uint32_t, uint32_t);
 extern uint64_t __m68k_strict_minmaxdf_raw(uint32_t, uint32_t, uint32_t,
                                            uint32_t, uint32_t);
@@ -56,6 +60,20 @@ int main(void) {
   if (minf(2.0f, 1.0f) != 1.0f || maxf(2.0f, 1.0f) != 2.0f ||
       mind(-4.0, 3.0) != -4.0 || maxd(-4.0, 3.0) != 3.0)
     return 4;
+  __asm__ volatile("fmove.l %0, %%fpsr" : : "d"(0x10U) : "memory");
+  x = minimum32_bits(0x3f800000U, 0x7fc00003U);
+  __asm__ volatile("fmove.l %%fpsr, %0" : "=d"(fpsr) : : "memory");
+  if (x != 0x7fc00003U || (fpsr & 0xffff) != 0x10)
+    return 5;
+  x = maximum32_bits(0x3f800000U, 0x7f800001U);
+  __asm__ volatile("fmove.l %%fpsr, %0" : "=d"(fpsr) : : "memory");
+  if (x != 0x7fc00001U || (fpsr & 0xffff) != 0x4090)
+    return 6;
+  if (minimum64_bits(UINT64_C(0x7ff8000000000003),
+                     UINT64_C(0x3ff0000000000000)) !=
+          UINT64_C(0x7ff8000000000003) ||
+      maximum64_bits(UINT64_C(0x8000000000000000), 0) != 0)
+    return 7;
   printf("PASS %u strict minmax vectors, IR and C ABI\n", minmax_vector_count);
   return 0;
 }

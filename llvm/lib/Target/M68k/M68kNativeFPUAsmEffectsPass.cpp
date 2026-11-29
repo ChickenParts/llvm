@@ -349,7 +349,9 @@ static bool isStrictMinMax(const ConstrainedFPIntrinsic *FP) {
   Type *Input = FP->getArgOperand(0)->getType();
   Intrinsic::ID ID = FP->getIntrinsicID();
   return (ID == Intrinsic::experimental_constrained_minnum ||
-          ID == Intrinsic::experimental_constrained_maxnum) &&
+          ID == Intrinsic::experimental_constrained_maxnum ||
+          ID == Intrinsic::experimental_constrained_minimum ||
+          ID == Intrinsic::experimental_constrained_maximum) &&
          FP->getType() == Input && (Input->isFloatTy() || Input->isDoubleTy());
 }
 
@@ -1158,11 +1160,16 @@ static bool prepareStrictRawOperations(Function &F, const M68kSubtarget &STI) {
     }
     if (isStrictMinMax(FP)) {
       Value *Right = RawBits(FP->getArgOperand(1));
-      Value *Max = B.getInt32(ID == Intrinsic::experimental_constrained_maxnum);
+      unsigned Operation =
+          (ID == Intrinsic::experimental_constrained_maxnum ||
+           ID == Intrinsic::experimental_constrained_maximum ? 1 : 0) |
+          (ID == Intrinsic::experimental_constrained_minimum ||
+           ID == Intrinsic::experimental_constrained_maximum ? 2 : 0);
+      Value *Mode = B.getInt32(Operation);
       if (FP->getType()->isFloatTy()) {
         FunctionCallee Callee = F.getParent()->getOrInsertFunction(
             "__m68k_strict_minmaxsf_raw", I32, I32, I32, I32);
-        RawValues[FP] = B.CreateCall(Callee, {Left, Right, Max});
+        RawValues[FP] = B.CreateCall(Callee, {Left, Right, Mode});
       } else {
         auto High = [&](Value *V) {
           return B.CreateTrunc(B.CreateLShr(V, 32), I32);
@@ -1172,7 +1179,7 @@ static bool prepareStrictRawOperations(Function &F, const M68kSubtarget &STI) {
             I32);
         RawValues[FP] =
             B.CreateCall(Callee, {High(Left), B.CreateTrunc(Left, I32),
-                                  High(Right), B.CreateTrunc(Right, I32), Max});
+                                  High(Right), B.CreateTrunc(Right, I32), Mode});
       }
       return RawValues[FP];
     }
