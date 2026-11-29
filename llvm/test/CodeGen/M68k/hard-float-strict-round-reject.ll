@@ -1,20 +1,31 @@
 ; RUN: split-file %s %t
-; RUN: not llc -mtriple=m68k-linux-gnu -mcpu=M68040 -mattr=+hard-float-abi < %t/maytrap.ll 2>&1 | FileCheck %s
+; RUN: llc -O0 -verify-machineinstrs -mtriple=m68k-linux-gnu -mcpu=M68040 -mattr=+hard-float-abi < %t/maytrap.ll | FileCheck %s --check-prefix=MAYTRAP
+; RUN: llc -O2 -verify-machineinstrs -mtriple=m68k-linux-gnu -mcpu=M68040 -mattr=+hard-float-abi < %t/maytrap.ll | FileCheck %s --check-prefix=MAYTRAP
 ; RUN: llc -mtriple=m68k-linux-gnu -mcpu=M68040 -mattr=+hard-float-abi < %t/ignore.ll -o /dev/null
 ; RUN: not llc -mtriple=m68k-linux-gnu -mcpu=M68040 -mattr=+hard-float-abi < %t/vector.ll 2>&1 | FileCheck %s
+; RUN: not llc -mtriple=m68k-linux-gnu -mcpu=M68040 -mattr=+hard-float-abi < %t/maytrap_vector.ll 2>&1 | FileCheck %s
 ; RUN: not llc -mtriple=m68k-linux-gnu -mcpu=M68040 -mattr=+hard-float-abi < %t/mixed.ll 2>&1 | FileCheck %s
 ; RUN: not llc -mtriple=m68k-linux-gnu -mcpu=M68040 -mattr=+hard-float-abi < %t/bundle.ll 2>&1 | FileCheck %s
 ; RUN: not llc -mtriple=m68k-linux-gnu -mcpu=M68040 -mattr=+hard-float-abi < %t/invalid.ll 2>&1 | FileCheck %s --check-prefix=INVALID
 ; RUN: not llc -mtriple=m68k-linux-gnu -mcpu=M68040 -mattr=+hard-float-abi < %t/extended.ll 2>&1 | FileCheck %s
 ; RUN: not llc -mtriple=m68k-linux-gnu -mcpu=M68040 -mattr=+hard-float-abi < %t/spill.ll 2>&1 | FileCheck %s
 ; CHECK: M68k hard-float cannot safely lower constrained operation
+; MAYTRAP-LABEL: f:
+; MAYTRAP: jsr __m68k_strict_roundsf_raw
 ; INVALID: invalid rounding mode argument
 
 ;--- maytrap.ll
 declare float @llvm.experimental.constrained.rint.f32(float, metadata, metadata)
-define float @f(float %a) strictfp {
+define i32 @f(float %a) strictfp {
   %r = call float @llvm.experimental.constrained.rint.f32(float %a, metadata !"round.dynamic", metadata !"fpexcept.maytrap")
-  ret float %r
+  %bits = bitcast float %r to i32
+  ret i32 %bits
+}
+;--- maytrap_vector.ll
+declare <2 x float> @llvm.experimental.constrained.floor.v2f32(<2 x float>, metadata)
+define <2 x float> @f(<2 x float> %a) strictfp {
+  %r = call <2 x float> @llvm.experimental.constrained.floor.v2f32(<2 x float> %a, metadata !"fpexcept.maytrap")
+  ret <2 x float> %r
 }
 ;--- ignore.ll
 declare float @llvm.experimental.constrained.ceil.f32(float, metadata)
