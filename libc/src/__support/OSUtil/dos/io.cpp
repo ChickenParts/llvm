@@ -43,6 +43,7 @@ uint16_t __llvm_libc_dos_transfer_segment;
 uint32_t __llvm_libc_dos_transfer_offset;
 uint16_t __llvm_libc_dos_environment_segment;
 void __llvm_libc_dos_dispatch_pending_signal(void);
+int __llvm_libc_dos_get_psp(void);
 }
 
 namespace LIBC_NAMESPACE_DECL {
@@ -235,6 +236,7 @@ bool DOSHandleAppend[DOS_MAX_TRACKED_HANDLES] = {};
 int DOSHandleAccessFlags[DOS_MAX_TRACKED_HANDLES] = {};
 bool DOSHandleAccessFlagsInitialized[DOS_MAX_TRACKED_HANDLES] = {};
 int DOSHandleDescriptorFlags[DOS_MAX_TRACKED_HANDLES] = {};
+bool DOSHandleNonblock[DOS_MAX_TRACKED_HANDLES] = {};
 int DOSHandleMode[DOS_MAX_TRACKED_HANDLES] = {};
 bool DOSHandleModeInitialized[DOS_MAX_TRACKED_HANDLES] = {};
 
@@ -366,6 +368,7 @@ void startHandleReadBufferGroup(int fd) {
   DOSHandleReadBuffers[index] = {};
   DOSHandleReads[index] = {};
   DOSHandlePendingLFRetryCredit[index] = false;
+  DOSHandleNonblock[index] = false;
 }
 
 void duplicateHandleReadBuffer(int source_fd, int duplicate_fd) {
@@ -454,6 +457,7 @@ void duplicateHandleMetadata(int source_fd, int duplicate_fd) {
     DOSHandleAccessFlagsInitialized[duplicate_index] =
         DOSHandleAccessFlagsInitialized[source_index];
     DOSHandleDescriptorFlags[duplicate_index] = 0;
+    DOSHandleNonblock[duplicate_index] = DOSHandleNonblock[source_index];
     DOSHandleMode[duplicate_index] = handleMode(source_fd);
     DOSHandleModeInitialized[duplicate_index] =
         DOSHandleModeInitialized[source_index];
@@ -465,6 +469,7 @@ void duplicateHandleMetadata(int source_fd, int duplicate_fd) {
     DOSHandleAccessFlags[duplicate_index] = O_RDWR;
     DOSHandleAccessFlagsInitialized[duplicate_index] = false;
     DOSHandleDescriptorFlags[duplicate_index] = 0;
+    DOSHandleNonblock[duplicate_index] = false;
     DOSHandleMode[duplicate_index] = O_BINARY;
     DOSHandleModeInitialized[duplicate_index] = false;
     startHandleReadBufferGroup(duplicate_fd);
@@ -478,6 +483,7 @@ void forgetHandleMetadata(int fd) {
     DOSHandleAccessFlags[index] = O_RDWR;
     DOSHandleAccessFlagsInitialized[index] = false;
     DOSHandleDescriptorFlags[index] = 0;
+    DOSHandleNonblock[index] = false;
   }
   const unsigned owner = readBufferOwner(index);
   auto &buffer = DOSHandleReadBuffers[owner];
@@ -1070,6 +1076,214 @@ struct ExecTransfer {
 
 static_assert(sizeof(ExecTransfer) == DOS32_TRANSFER_SIZE);
 
+// DPMI descriptor operations use the same base/limit representation as the
+// loader's selectors, but map a short DOS real-mode memory range for JFT
+// access while EXEC is in progress.
+class TemporaryDosMemorySelector {
+  uint16_t selector = 0;
+
+  int setBase(uint32_t base) {
+    uint16_t ax = 0x0007;
+    uint16_t bx = selector;
+    uint16_t cx = base >> 16;
+    uint16_t dx = base;
+    unsigned char failed;
+    asm volatile("int $0x31\n\tsetc %0"
+                 : "=m"(failed), "+a"(ax), "+b"(bx), "+c"(cx),
+                   "+d"(dx)
+                 :
+                 : "cc", "memory");
+    return failed ? -EIO : 0;
+  }
+
+  int setLimit(uint32_t limit) {
+    uint16_t ax = 0x0008;
+    uint16_t bx = selector;
+    uint16_t cx = limit >> 16;
+    uint16_t dx = limit;
+    unsigned char failed;
+    asm volatile("int $0x31\n\tsetc %0"
+                 : "=m"(failed), "+a"(ax), "+b"(bx), "+c"(cx),
+                   "+d"(dx)
+                 :
+                 : "cc", "memory");
+    return failed ? -EIO : 0;
+  }
+
+  int setAccessRights() {
+    uint16_t code_selector;
+    asm volatile("movw %%cs, %0" : "=r"(code_selector));
+    uint16_t ax = 0x0009;
+    uint16_t bx = selector;
+    uint16_t cx = 0x0092 | ((code_selector & 3) << 5);
+    uint16_t dx = 0;
+    unsigned char failed;
+    asm volatile("int $0x31\n\tsetc %0"
+                 : "=m"(failed), "+a"(ax), "+b"(bx), "+c"(cx),
+                   "+d"(dx)
+                 :
+                 : "cc", "memory");
+    return failed ? -EIO : 0;
+  }
+
+public:
+  TemporaryDosMemorySelector() = default;
+  TemporaryDosMemorySelector(const TemporaryDosMemorySelector &) = delete;
+  TemporaryDosMemorySelector &
+  operator=(const TemporaryDosMemorySelector &) = delete;
+
+  ~TemporaryDosMemorySelector() { release(); }
+
+  int create(uint32_t base, uint32_t limit) {
+    uint16_t ax = 0x0000;
+    uint16_t cx = 1;
+    unsigned char failed;
+    asm volatile("int $0x31\n\tsetc %0"
+                 : "=m"(failed), "+a"(ax), "+c"(cx)
+                 :
+                 : "cc", "memory");
+    if (failed || !ax)
+      return -ENOMEM;
+    selector = ax;
+
+    const int base_result = setBase(base);
+    const int limit_result = base_result < 0 ? 0 : setLimit(limit);
+    const int rights_result =
+        base_result < 0 || limit_result < 0 ? 0 : setAccessRights();
+    if (base_result < 0 || limit_result < 0 || rights_result < 0) {
+      release();
+      return -EIO;
+    }
+    return 0;
+  }
+
+  int release() {
+    if (!selector)
+      return 0;
+    uint16_t ax = 0x0001;
+    uint16_t bx = selector;
+    uint16_t cx = 0;
+    uint16_t dx = 0;
+    unsigned char failed;
+    asm volatile("int $0x31\n\tsetc %0"
+                 : "=m"(failed), "+a"(ax), "+b"(bx), "+c"(cx),
+                   "+d"(dx)
+                 :
+                 : "cc", "memory");
+    selector = 0;
+    return failed ? -EIO : 0;
+  }
+
+  uint16_t get() const { return selector; }
+};
+
+void copyFromDosSelector(uint16_t selector, uint32_t offset, void *buffer,
+                         size_t size) {
+  asm volatile("pushl %%fs\n\t"
+               "movw %w[selector], %%fs\n\t"
+               "rep movsb %%fs:(%%esi), %%es:(%%edi)\n\t"
+               "popl %%fs"
+               : "+D"(buffer), "+S"(offset), "+c"(size)
+               : [selector] "r"(selector)
+               : "memory");
+}
+
+void copyToDosSelector(uint16_t selector, uint32_t offset,
+                       const void *buffer, size_t size) {
+  asm volatile("pushl %%es\n\t"
+               "movw %w[selector], %%es\n\t"
+               "rep movsb\n\t"
+               "popl %%es"
+               : "+D"(offset), "+S"(buffer), "+c"(size)
+               : [selector] "r"(selector)
+               : "memory");
+}
+
+struct CloexecJFTFilter {
+  TemporaryDosMemorySelector selector;
+  uint16_t table_size = 0;
+  uint8_t saved[DOS_MAX_TRACKED_HANDLES] = {};
+  bool changed[DOS_MAX_TRACKED_HANDLES] = {};
+  bool active = false;
+
+  int excludeMarkedHandles() {
+    bool any_marked = false;
+    for (unsigned fd = 0; fd < DOS_MAX_TRACKED_HANDLES; ++fd)
+      any_marked |= (DOSHandleDescriptorFlags[fd] & FD_CLOEXEC) != 0;
+    if (!any_marked)
+      return 0;
+
+    const int psp = __llvm_libc_dos_get_psp();
+    if (psp < 0)
+      return -libc_errno;
+
+    TemporaryDosMemorySelector psp_selector;
+    const int psp_map =
+        psp_selector.create(static_cast<uint32_t>(psp) << 4, 0x37);
+    if (psp_map < 0)
+      return psp_map;
+    uint16_t table_fields[3] = {};
+    copyFromDosSelector(psp_selector.get(), 0x32, table_fields,
+                        sizeof(table_fields));
+    const int psp_release = psp_selector.release();
+    if (psp_release < 0)
+      return psp_release;
+
+    const uint16_t available = table_fields[0];
+    const uint16_t table_offset = table_fields[1];
+    const uint16_t table_segment = table_fields[2];
+    // DOS 3+ stores the JFT size at PSP:32h and its far pointer at PSP:34h.
+    if (!available || !table_segment)
+      return -EIO;
+    table_size = available < DOS_MAX_TRACKED_HANDLES
+                     ? available
+                     : DOS_MAX_TRACKED_HANDLES;
+    for (unsigned fd = table_size; fd < DOS_MAX_TRACKED_HANDLES; ++fd)
+      if (DOSHandleDescriptorFlags[fd] & FD_CLOEXEC)
+        return -EIO;
+
+    const uint32_t linear_address =
+        (static_cast<uint32_t>(table_segment) << 4) + table_offset;
+    const int jft_map = selector.create(linear_address, table_size - 1);
+    if (jft_map < 0)
+      return jft_map;
+
+    uint8_t entries[DOS_MAX_TRACKED_HANDLES] = {};
+    copyFromDosSelector(selector.get(), 0, entries, table_size);
+    bool any_changed = false;
+    for (unsigned fd = 0; fd < table_size; ++fd) {
+      if (!(DOSHandleDescriptorFlags[fd] & FD_CLOEXEC))
+        continue;
+      if (entries[fd] == 0xff)
+        return -EBADF;
+      saved[fd] = entries[fd];
+      changed[fd] = true;
+      entries[fd] = 0xff;
+      any_changed = true;
+    }
+    if (!any_changed)
+      return -EIO;
+
+    // EXEC copies the current PSP's JFT; FFh entries are closed and are not
+    // inherited by the child. Keep the parent slots for restoration below.
+    for (unsigned fd = 0; fd < table_size; ++fd)
+      if (changed[fd])
+        copyToDosSelector(selector.get(), fd, &entries[fd], 1);
+    active = true;
+    return 0;
+  }
+
+  int restore() {
+    if (!active)
+      return 0;
+    for (unsigned fd = 0; fd < table_size; ++fd)
+      if (changed[fd])
+        copyToDosSelector(selector.get(), fd, &saved[fd], 1);
+    active = false;
+    return selector.release();
+  }
+};
+
 struct timespec dosDateTime(uint16_t date, uint16_t time) {
   struct timespec result{};
   const unsigned month = (date >> 5) & 0xf;
@@ -1469,7 +1683,14 @@ extern "C" int __llvm_libc_dos_exec_wait(const char *path,
   exec.edx = offsetof(ExecTransfer, path);
   exec.ds = segment;
   exec.es = segment;
+  CloexecJFTFilter cloexec_filter;
+  const int filter_result = cloexec_filter.excludeMarkedHandles();
+  if (filter_result < 0)
+    return fail(-filter_result);
   const int result = callDOS(exec);
+  const int restore_result = cloexec_filter.restore();
+  if (restore_result < 0)
+    return fail(-restore_result);
   if (result < 0)
     return fail(-result);
   invalidateHandlePathsForExec();
@@ -1959,8 +2180,6 @@ int dos::setDescriptorFlags(int fd, int flags) {
   const int result = getDescriptorFlags(fd, current);
   if (result < 0)
     return result;
-  if ((flags & FD_CLOEXEC) && !isPipeDescriptor(fd))
-    return -ENOTSUP;
   DOSHandleDescriptorFlags[fd] = flags;
   return 0;
 }
@@ -2004,6 +2223,8 @@ int dos::getHandleStatusFlags(int fd, int &flags) {
   flags = access | previousHandleMode(fd);
   if (DOSHandleAppend[index])
     flags |= O_APPEND;
+  if (DOSHandleNonblock[index])
+    flags |= O_NONBLOCK;
   return 0;
 }
 
@@ -2022,9 +2243,24 @@ int dos::setHandleStatusFlags(int fd, int flags) {
       (flags & O_ACCMODE) != (current & O_ACCMODE) ||
       (flags & (O_TEXT | O_BINARY)) != (current & (O_TEXT | O_BINARY)))
     return -EINVAL;
-  if ((flags & (O_APPEND | O_NONBLOCK)) !=
-      (current & (O_APPEND | O_NONBLOCK)))
+  if ((flags & O_APPEND) != (current & O_APPEND))
     return -ENOTSUP;
+  if ((flags & O_NONBLOCK) != (current & O_NONBLOCK)) {
+    const int info = handleDeviceInfo(fd);
+    if (info < 0)
+      return info;
+    // Disk files are always ready. The DOS character-device API has no
+    // nonblocking mode here, so do not claim one for those handles.
+    if (info & DOS_CHARACTER_DEVICE)
+      return -ENOTSUP;
+    const unsigned owner = readBufferOwner(fd);
+    for (unsigned index = 0; index < DOS_MAX_TRACKED_HANDLES; ++index)
+      if (DOSHandleReadBufferInitialized[index] &&
+          DOSHandleReadBufferOwners[index] == owner)
+        DOSHandleNonblock[index] = (flags & O_NONBLOCK) != 0;
+  }
+  // Regular DOS files are always ready, so O_NONBLOCK is an observable status
+  // flag with no I/O effect. Character-device changes remain unsupported.
   return 0;
 }
 
@@ -2115,7 +2351,7 @@ LLVM_LIBC_FUNCTION(int, open, (const char *path, int flags, ...)) {
   }
   if (access > O_RDWR ||
       (flags & ~(O_ACCMODE | O_CREAT | O_EXCL | O_TRUNC | O_APPEND |
-                 O_BINARY | O_TEXT)) ||
+                 O_BINARY | O_TEXT | O_CLOEXEC | O_NONBLOCK)) ||
       file_mode == (O_BINARY | O_TEXT) ||
       ((flags & O_TRUNC) && access == O_RDONLY))
     return fail(EINVAL);
@@ -2166,6 +2402,16 @@ LLVM_LIBC_FUNCTION(int, open, (const char *path, int flags, ...)) {
     callDOS(close_registers);
     return fail(EMFILE);
   }
+  if (flags & O_NONBLOCK) {
+    const int info = handleDeviceInfo(result);
+    if (info < 0 || (info & DOS_CHARACTER_DEVICE)) {
+      RealModeRegisters close_registers{};
+      close_registers.eax = 0x3e00;
+      close_registers.ebx = result;
+      callDOS(close_registers);
+      return fail(info < 0 ? -info : ENOTSUP);
+    }
+  }
   dos::closePipeDescriptor(result);
   DOSHandlePathIdentity[result] = pathIdentity(path);
   setHandlePath(result, path);
@@ -2173,8 +2419,9 @@ LLVM_LIBC_FUNCTION(int, open, (const char *path, int flags, ...)) {
   DOSHandleAppend[result] = false;
   DOSHandleAccessFlags[result] = access;
   DOSHandleAccessFlagsInitialized[result] = true;
-  DOSHandleDescriptorFlags[result] = 0;
+  DOSHandleDescriptorFlags[result] = flags & O_CLOEXEC ? FD_CLOEXEC : 0;
   resetHandleMode(result, file_mode == O_TEXT ? O_TEXT : O_BINARY);
+  DOSHandleNonblock[result] = (flags & O_NONBLOCK) != 0;
   if ((flags & O_APPEND) && access != O_RDONLY) {
     const int info = handleDeviceInfo(result);
     DOSHandleAppend[result] = info < 0 || !(info & DOS_CHARACTER_DEVICE);

@@ -15,6 +15,7 @@
 #define O_NDELAY O_NONBLOCK
 #define O_TEXT 0x4000
 #define O_BINARY 0x8000
+#define O_CLOEXEC 0x10000
 
 #define F_GETFD 1
 #define F_SETFD 2
