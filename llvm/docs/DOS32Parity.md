@@ -1062,3 +1062,11 @@ THROWER.O from `llvm/utils/dos32/interop/thrower.cpp`. Clang produced both C++
 objects. The C startup and C++ unwind checks passed after linking inside
 MS-DOS 6.22 with CWSDPMI r5. Compile those objects inside the guest when the
 DOS-hosted Clang bootstrap is ready.
+
+Native DOS32 `fsync` and `fdatasync` commit regular file handles with DOS
+INT 21h function 68h, including DOS directory and allocation metadata. Both
+flush pending descriptor text translation first; they do not flush separate
+stdio buffers. DOS 3.3 or later is required. Pipes and character devices are
+rejected with `EINVAL`, and invalid descriptors with `EBADF`. The
+`run-fsync.rb` probe checks the native driver, file contents and metadata,
+descriptor offsets, and error cases in the pinned DOS guests.
