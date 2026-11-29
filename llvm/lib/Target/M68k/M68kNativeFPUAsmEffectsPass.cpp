@@ -1563,7 +1563,8 @@ static bool prepareStrictRawOperations(Function &F, const M68kSubtarget &STI) {
 
 // Clang's unoptimized local variables often contain loop-carried FP state.
 // Promote nonescaping scalar FP allocas with multiple stores or a single
-// call or constrained operation result. The raw graph validates their SSA uses.
+// qualified result or raw sign/select/PHI graph. Validate the resulting SSA
+// uses before lowering any strict operation.
 static bool promoteStrictFPLocals(Function &F, const M68kSubtarget &STI) {
   if (F.isDeclaration() || !STI.usesHardFloatABI())
     return false;
@@ -1583,16 +1584,20 @@ static bool promoteStrictFPLocals(Function &F, const M68kSubtarget &STI) {
         !isAllocaPromotable(Slot))
       continue;
     unsigned Stores = 0;
-    bool HasFPResult = false;
+    bool HasRawResult = false;
     for (User *U : Slot->users()) {
       if (auto *Store = dyn_cast<StoreInst>(U)) {
         ++Stores;
         Value *Stored = Store->getValueOperand();
-        HasFPResult |=
+        HasRawResult |=
             isRawCallResult(Stored) || isa<ConstrainedFPIntrinsic>(Stored);
+        if (isa<PHINode, SelectInst>(Stored) || isRawSignOperation(Stored)) {
+          SmallPtrSet<Value *, 16> Seen;
+          HasRawResult |= collectRawFPGraph(Stored, Seen, STI.atLeastM68040());
+        }
       }
     }
-    if (Stores > 1 || (Stores == 1 && HasFPResult))
+    if (Stores > 1 || (Stores == 1 && HasRawResult))
       Slots.push_back(Slot);
   }
   if (Slots.empty())

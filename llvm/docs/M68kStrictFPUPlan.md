@@ -1031,3 +1031,15 @@ exercise original C and IR at O0/O2 and optimized IR, including retained-pointer
 mutation, intervening reloads, signaling and quiet NaNs, FP0 clobber and status.
 This does not enable public FENV_ACCESS or qualify enabled traps or physical
 FPSP behavior.
+
+### Nonescaping sign and PHI locals
+
+A nonescaping scalar f32/f64 local with one store of a validated raw sign,
+select or PHI graph can be promoted before strict graph lowering. This covers
+unchanged C such as `float a = x < 0.0f ? x : -x; return a + 1.0f;` without
+materializing the raw value through an FP instruction. An unsupported producer
+or escaped local remains rejected; volatile accesses are not promoted. Exact C
+and IR guests on QEMU 68040/68060 cover finite values, signed zeros, qNaNs,
+sNaNs, signaling comparison status and all FPCR rounding modes with traps
+disabled. This is not physical or enabled-trap qualification, and it does not
+change the public `FENV_ACCESS` gate.
