@@ -3,6 +3,7 @@
 ; RUN: llc -O2 -verify-machineinstrs -mtriple=m68k-linux-gnu -mcpu=M68060 -mattr=+hard-float-abi < %s | FileCheck %s --check-prefix=HARD
 ; RUN: llc -O2 -verify-machineinstrs -mtriple=m68k-linux-gnu -mcpu=M68040 -mattr=+native-fpu < %s | FileCheck %s --check-prefix=SOFT
 ; RUN: llc -O2 -verify-machineinstrs -mtriple=m68k-next-nextstep -mcpu=M68040 -mattr=+native-fpu < %s | FileCheck %s --check-prefix=NEXT
+; RUN: llc -O2 -verify-machineinstrs -mtriple=m68k-linux-gnu -mcpu=M68040 -mattr=+hard-float-abi < %s | FileCheck %s --check-prefix=LOCAL
 
 define float @mul_f32(float %a, float %b) {
   %r = fmul float %a, %b
@@ -45,6 +46,15 @@ define float @mul_intermediate_f32(float %a, float %b, float %c) {
   ret float %r
 }
 
+define float @mul_shared_arg_fallback(float %a, float %b, float %c) {
+  %eligible = fmul float %a, %b
+  %later_ineligible = fmul float %a, %c
+  %other = fadd float %c, %c
+  %sum = fadd float %later_ineligible, %other
+  %r = fadd float %eligible, %sum
+  ret float %r
+}
+
 define float @mul_loaded_f32(ptr %left, ptr %right) {
   %a = load float, ptr %left, align 4
   %b = load float, ptr %right, align 4
@@ -57,6 +67,14 @@ define double @mul_volatile_loaded_f64(ptr %left, ptr %right) {
   %b = load volatile double, ptr %right, align 4
   %r = fmul double %a, %b
   ret double %r
+}
+
+define float @mul_local_volatile_f32(float %a, float %b) {
+  %slot = alloca float, align 4
+  store volatile float %a, ptr %slot, align 4
+  %input = load volatile float, ptr %slot, align 4
+  %r = fmul float %input, %b
+  ret float %r
 }
 
 ; HARD-LABEL: mul_f32:
@@ -80,6 +98,13 @@ define double @mul_volatile_loaded_f64(ptr %left, ptr %right) {
 ; HARD: cmpi.l #3067
 ; HARD: fdmul.x
 ; HARD: jsr __muldf3
+
+; LOCAL-LABEL: mul_local_volatile_f32:
+; LOCAL: move.l {{.*}}, %d
+; LOCAL-NOT: fmove.s
+; LOCAL: cmpi.l #254
+; LOCAL: fsmul.x
+; LOCAL: jsr __mulsf3
 ; HARD-LABEL: div_f64:
 ; HARD-NOT: fmovem.x
 ; HARD: cmpi.l #2046
@@ -101,6 +126,11 @@ define double @mul_volatile_loaded_f64(ptr %left, ptr %right) {
 ; HARD: jsr __mulsf3
 ; HARD-LABEL: mul_intermediate_f32:
 ; HARD-NOT: cmpi.l #379
+; HARD-NOT: fsmul.x
+; HARD: jsr __mulsf3
+; HARD-LABEL: mul_shared_arg_fallback:
+; HARD-NOT: fsmul.x
+; HARD: jsr __mulsf3
 ; HARD-NOT: fsmul.x
 ; HARD: jsr __mulsf3
 ; HARD-LABEL: mul_loaded_f32:
