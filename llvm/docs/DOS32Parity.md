@@ -545,6 +545,10 @@ reported `local = 21`, and unwound through `wrapper` to `main`. The same
 workflow stopped in unchanged zlib `minigzip` after its first input read,
 reported `len = 16384`, and unwound to `main`.
 
+The native DOS32 SDK declares `clock_gettime` in `<time.h>` and supports
+`CLOCK_REALTIME` and `CLOCK_MONOTONIC`. Unsupported clock IDs return `-1` and
+set `errno` to `EINVAL`. A failure to read either clock reports `EIO`.
+
 The DOS32 `CLOCK_MONOTONIC` source reads the BIOS Data Area tick counter at
 `0040:006C` and its pending midnight flag at `0040:0070` through a DPMI data
 selector. It does not call INT 1Ah/AH=00, which would consume the flag DOS uses
@@ -560,8 +564,10 @@ that interval rather than treating an arbitrary reset as a full day. A DOS or
 BIOS time adjustment that moves the counter forward is indistinguishable from
 a long gap between samples. The clock therefore remains nondecreasing during
 ordinary runs, but cannot promise accurate elapsed time across those resets or
-long sampling gaps. `CLOCK_REALTIME` remains the separate DOS wall clock and
-continues to be interpreted as UTC by this runtime.
+long sampling gaps. `CLOCK_REALTIME` reads the DOS calendar and wall clock
+and interprets them as UTC. DOS reports a hundredths-of-a-second field, which
+the runtime converts to nanoseconds. The actual update rate depends on DOS
+and the BIOS clock.
 
 ### Native console control and signals
 

@@ -95,8 +95,8 @@ add_dos32_header(string ${dos32_string_functions})
 add_dos32_header(strings bcmp)
 add_dos32_header(sys/stat stat fstat lstat)
 add_dos32_header(sys/types)
-add_dos32_header(time gmtime gmtime_r localtime localtime_r strftime time
-                       timespec_get)
+add_dos32_header(time clock_gettime gmtime gmtime_r localtime localtime_r
+                       strftime time timespec_get)
 add_dos32_header(unistd close dup dup2 getcwd getopt isatty lseek read unlink
                        write)
 add_custom_target(dos32_headers ALL DEPENDS ${public_headers})
@@ -180,6 +180,7 @@ add_library(dos32_runtime STATIC
   "${libc}/src/time/time.cpp"
   "${libc}/src/time/time_utils.cpp"
   "${libc}/src/__support/time/dos/clock_gettime.cpp"
+  "${libc}/src/time/dos/clock_gettime.cpp"
   "${libc}/src/time/dos/timespec_get.cpp"
   "${libc}/src/unistd/environ.cpp"
   "${libc}/src/unistd/getopt.cpp"

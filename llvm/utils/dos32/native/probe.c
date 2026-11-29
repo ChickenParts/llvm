@@ -95,6 +95,32 @@ static int check_stdlib_time(void) {
   return 0;
 }
 
+static int check_clock_gettime(void) {
+  struct timespec realtime;
+  // MS-DOS supports calendar years 1980 through 2099.
+  if (clock_gettime(CLOCK_REALTIME, &realtime) != 0 ||
+      realtime.tv_sec < 315532800LL || realtime.tv_sec >= 4102444800LL ||
+      realtime.tv_nsec < 0 || realtime.tv_nsec >= 1000000000L)
+    return 122;
+
+  struct timespec previous = {0, 0};
+  for (int i = 0; i < 16; ++i) {
+    struct timespec current;
+    if (clock_gettime(CLOCK_MONOTONIC, &current) != 0 || current.tv_nsec < 0 ||
+        current.tv_nsec >= 1000000000L || current.tv_sec >= realtime.tv_sec ||
+        current.tv_sec < previous.tv_sec ||
+        (current.tv_sec == previous.tv_sec &&
+         current.tv_nsec < previous.tv_nsec))
+      return 123;
+    previous = current;
+  }
+
+  errno = 0;
+  if (clock_gettime((clockid_t)-1, &realtime) != -1 || errno != EINVAL)
+    return 124;
+  return 0;
+}
+
 static int check_setjmp(int value) {
   jmp_buf state;
   switch (setjmp(state)) {
@@ -632,6 +658,9 @@ int main(int argc, char **argv, char **envp) {
   int stdlib_time = check_stdlib_time();
   if (stdlib_time)
     return stdlib_time;
+  int clock_status = check_clock_gettime();
+  if (clock_status)
+    return clock_status;
   if (check_setjmp(0) || check_setjmp(-2))
     return 33;
   int standard_mode = check_binary_standard_streams();
