@@ -74,12 +74,13 @@ implicitly yields.
   delivered at `pthread_testcancel`, condition waits, joins, and the native
   I/O poll hook. Condition-wait cancellation reacquires the mutex before
   running cleanup handlers.
-- `pthread_kill` supports signal zero and `SIGVTALRM`. It queues the signal;
-  delivery happens when the target reaches `__dos32_pthread_poll_interrupt`.
-  The pthread facade does not install that hook into libc I/O. A native I/O
-  readiness loop must call it to receive the signal during a wait. It does not
-  interrupt arbitrary code or synchronous DOS/DPMI calls. `pthread_sigmask`
-  manages `SIGVTALRM` only and returns `ENOTSUP` for other signal numbers.
+- `pthread_kill` supports signal zero and `SIGVTALRM`. The native `poll` and
+  process-local pipe wait paths check for queued signals at cooperative
+  checkpoints. A dispatched signal interrupts the wait with `EINTR`. Arbitrary
+  code and synchronous DOS/DPMI calls run without signal interruption.
+  `pthread_sigmask` manages `SIGVTALRM` only and returns `ENOTSUP` for other
+  signal numbers.
+
 When `DOS32_ENABLE_COOPERATIVE_THREADS=ON`, the standalone native SDK also
 installs the opt-in public `<pthread.h>`, its DOS-specific ABI headers, and a
 `libpthread.a` linker alias alongside the existing `DOS32THREADS.A` archive.
@@ -90,14 +91,14 @@ single-thread SDK does not install the pthread header or alias.
 installed header and `-lpthread`, then runs it on the pinned MS-DOS 6.22 and
 CWSDPMI r5 guest. It checks lifecycle, synchronization, timed waits, rwlocks,
 once, TSS destructor passes, deferred cancellation and cleanup, custom stacks,
-`errno` isolation, and `SIGVTALRM` delivery through the explicit poll hook. The fixture exits
-with status 37 and writes `DOS32 PTHREAD PASS`.
+`errno` isolation, masked `SIGVTALRM` delivery, signal interruption of a
+blocked `poll`, and a self-pipe write waking `poll`. The fixture exits with
+status 37 and writes `DOS32 PTHREAD PASS`.
 
-The currently verified stock CRuby 4.0.10 build selects its pthread model and
-links `pthread_create` from this archive. Its subsequent build still requires
-separate native DOS SDK support for `poll` and the timer self-pipe, and CRuby's
-`ruby_posix_signal` source path needs a signal API gate resolved in the
-consumer or SDK. Those are not supplied by this pthread facade.
+Stock CRuby 4.0.10 configure selects pthreads and finds `pthread_create`,
+`pipe`, and `poll` in the native SDK. Its build still requires
+`sigaction` and `sigprocmask` for its POSIX signal path, and native file
+support such as `access` and `fchmod`.
 
 The standalone native SDK configuration `DOS32_ENABLE_COOPERATIVE_THREADS=ON`
 builds threaded libc++ and libc++abi and installs the runtime archive. In a

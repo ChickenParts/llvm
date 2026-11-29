@@ -1,9 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 #include <errno.h>
+#include <poll.h>
 #include <pthread.h>
 #include <signal.h>
 #include <stdio.h>
 #include <time.h>
+#include <unistd.h>
 
 extern int __dos32_pthread_poll_interrupt(void);
 
@@ -44,6 +46,7 @@ static pthread_key_t TSSKey;
 static volatile int TSSDestructorCalls;
 static int TSSValue;
 static volatile int SignalHandlerCalls;
+static volatile int PollEntered;
 static unsigned char CustomStack[32768];
 
 static void once_function(void) { ++OnceCalls; }
@@ -192,6 +195,24 @@ static void *signal_worker(void *argument) {
   if (__dos32_pthread_poll_interrupt() != EINTR)
     return (void *)3;
   return 0;
+}
+
+static void *interrupted_poll_worker(void *argument) {
+  struct pollfd fd = {.fd = *(const int *)argument, .events = POLLIN};
+  PollEntered = 1;
+  int ready = poll(&fd, 1, 1000);
+  return ready == -1 && errno == EINTR ? 0 : (void *)1;
+}
+
+static void *readable_poll_worker(void *argument) {
+  struct pollfd fd = {.fd = *(const int *)argument, .events = POLLIN};
+  PollEntered = 1;
+  int ready = poll(&fd, 1, 1000);
+  char byte = 0;
+  return ready == 1 && (fd.revents & POLLIN) && read(fd.fd, &byte, 1) == 1 &&
+                 byte == 'x'
+             ? 0
+             : (void *)1;
 }
 
 static int wait_until(struct timespec *deadline, clockid_t clock) {
@@ -386,6 +407,20 @@ int main(void) {
   CHECK(pthread_mutex_destroy(&RWGuard) == 0, 90);
   CHECK(pthread_mutex_destroy(&DetachedMutex) == 0, 91);
   CHECK(pthread_mutex_destroy(&ErrnoMutex) == 0, 92);
+  int endpoints[2];
+  CHECK(pipe(endpoints) == 0, 93);
+  CHECK(pthread_create(&thread, 0, interrupted_poll_worker, endpoints) == 0, 94);
+  dos32_thread_yield();
+  CHECK(PollEntered && pthread_kill(thread, SIGVTALRM) == 0, 95);
+  CHECK(pthread_join(thread, &result) == 0 && result == 0, 96);
+  CHECK(SignalHandlerCalls == 2, 97);
+
+  PollEntered = 0;
+  CHECK(pthread_create(&thread, 0, readable_poll_worker, endpoints) == 0, 98);
+  dos32_thread_yield();
+  CHECK(PollEntered && write(endpoints[1], "x", 1) == 1, 99);
+  CHECK(pthread_join(thread, &result) == 0 && result == 0, 100);
+  CHECK(close(endpoints[0]) == 0 && close(endpoints[1]) == 0, 101);
   puts("DOS32 PTHREAD PASS");
   return 37;
 }
