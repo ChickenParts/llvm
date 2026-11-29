@@ -996,8 +996,8 @@ nonescaping multi-store loop locals now reach the existing raw PHI lowering.
 Original C and IR guests on QEMU 68040/68060 check zero and multiple loop
 iterations, signaling-NaN payloads, all FPCR rounding modes, and inexact
 observations through both FPSR and `fetestexcept`. This is disabled-trap
-qualification only. Address-taken FP locals crossing calls and a mixed add/round/raw-return graph
-still reject in the inventory.
+qualification only. Some escaped FP local aliases and a mixed add/round/raw-return graph still
+reject in the inventory.
 They remain separate blockers to public `FENV_ACCESS`.
 
 ### Reusing an ordinary FP call result
@@ -1013,3 +1013,19 @@ unsupported call forms or graphs remain rejected. C and IR guest checks on
 QEMU 68040/68060 cover finite, quiet and signaling NaNs, repeated arithmetic,
 intervening FP0 clobbers, call counts and status with traps disabled. This does
 not qualify enabled traps, physical hardware, or FPSP.
+
+### Call-visible strict FP locals
+
+A scalar f32/f64 stack local may be passed by address to ordinary C calls in
+an otherwise supported strict graph. The original object and call positions
+remain intact; strict-result stores and subsequent scalar loads use same-width
+integer bits at their original sites, preserving alignment and alias metadata.
+A call may retain and mutate the pointer, including through a later call; no
+readonly or nocapture assumption is made. Eligibility requires direct
+nonvolatile, nonatomic accesses, supported strict-result stores, lifetime
+markers and ordinary C calls taking only the slot pointer. GEP aliases, pointer returns/stores, operand bundles and unsupported
+call forms or producers remain rejected. QEMU 68040/68060 disabled-trap guests
+exercise original C and IR at O0/O2 and optimized IR, including retained-pointer
+mutation, intervening reloads, signaling and quiet NaNs, FP0 clobber and status.
+This does not enable public FENV_ACCESS or qualify enabled traps or physical
+FPSP behavior.
