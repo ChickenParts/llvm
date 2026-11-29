@@ -454,6 +454,10 @@ int main(void) {
   sigset_t blocked;
   sigset_t old_mask;
   CHECK(sigemptyset(&blocked) == 0 && sigaddset(&blocked, SIGVTALRM) == 0, 73);
+  int saved_errno = errno;
+  errno = EDOM;
+  CHECK(pthread_sigmask(42, &blocked, 0) == EINVAL && errno == EDOM, 110);
+  errno = saved_errno;
   CHECK(pthread_sigmask(SIG_BLOCK, &blocked, &old_mask) == 0, 74);
   CHECK(pthread_sigmask(0, 0, &blocked) == 0, 75);
   CHECK(sigismember(&blocked, SIGVTALRM) == 1, 76);
