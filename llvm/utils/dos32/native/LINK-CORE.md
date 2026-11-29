@@ -5,6 +5,6 @@ check implementation. The generic stack guard is a fixed value: it detects
 accidental stack corruption and is not randomized or a hardened security
 boundary. Stack-check failure reports the error and terminates via `SIGABRT`.
 
-The DOS32 time profile interprets local wall time as UTC. `tzset` therefore has
-no effect and does not parse the `TZ` environment variable; timezone and DST
-conversion are not implemented.
+The DOS32 time profile interprets local wall time as UTC. `timezone` and
+`daylight` are zero, and both entries in `tzname` are `UTC`. `tzset` leaves
+these values unchanged regardless of the `TZ` environment variable.

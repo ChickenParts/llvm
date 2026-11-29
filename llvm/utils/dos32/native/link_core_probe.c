@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 #include <math.h>
 #include <stdio.h>
+#include <string.h>
 #include <time.h>
 #include <wchar.h>
 __attribute__((noinline)) static int checked_frame(const char *input) {
@@ -25,6 +26,9 @@ int main(void) {
     return 3;
   if (checked_frame("AB") != 'A' + 'B')
     return 4;
+  if (timezone != 0 || daylight != 0 || !tzname[0] || !tzname[1] ||
+      strcmp(tzname[0], "UTC") != 0 || strcmp(tzname[1], "UTC") != 0)
+    return 5;
   puts("DOS32 LINK CORE PASS");
   return 37;
 }
