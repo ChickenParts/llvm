@@ -967,6 +967,10 @@ check extended FP0 bits and FPCR/FPSR, including signaling NaNs. They do not
 qualify physical hardware, enabled traps, or operating-system FPSP behavior.
 
 Argument spills are rewritten only for a single, nonescaping entry-block store
-of a matching FP argument. Other alloca-backed graph inputs are rejected; raw
-returns outside the supported mixed select/PHI graph remain rejected. The
-frontend FENV_ACCESS gate remains unchanged.
+of a matching FP argument. Volatile locals and aligned atomic f32 locals retain
+their existing raw-load eligibility. Nonescaping slots initialized by integer
+arguments or constants also support multiple integer stores. Other ordinary
+alloca-backed inputs remain rejected: a two-FP-argument conditional store
+lowered through FMOVE.S before the branch in the former path, allowing an sNaN
+to signal before its strict consumer. Raw returns outside the supported mixed
+select/PHI graph remain rejected. The frontend FENV_ACCESS gate is unchanged.

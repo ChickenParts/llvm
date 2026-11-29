@@ -532,6 +532,33 @@ static StoreInst *getRawArgumentSpill(LoadInst *Load) {
   return Store;
 }
 
+// Multiple stores already expressed as integer argument or constant bits do
+// not create an FP spill, and promotion keeps their values in integer SSA.
+static bool isRawIntegerSlot(LoadInst *Load) {
+  auto *Slot = dyn_cast<AllocaInst>(Load->getPointerOperand());
+  if (!Slot)
+    return false;
+  Type *BitsTy = IntegerType::get(Load->getContext(),
+                                  Load->getType()->getPrimitiveSizeInBits());
+  bool HasStore = false;
+  for (User *U : Slot->users()) {
+    if (auto *S = dyn_cast<StoreInst>(U)) {
+      Value *Value = S->getValueOperand();
+      if (S->getPointerOperand() != Slot || S->isVolatile() || S->isAtomic() ||
+          Value->getType() != BitsTy || !isa<Argument, ConstantInt>(Value))
+        return false;
+      HasStore = true;
+    } else if (auto *L = dyn_cast<LoadInst>(U)) {
+      if (L->getPointerOperand() != Slot || L->getType() != Load->getType() ||
+          L->isVolatile() || L->isAtomic())
+        return false;
+    } else {
+      return false;
+    }
+  }
+  return HasStore;
+}
+
 // Collect only bit-preserving FP dataflow. A placeholder in Seen permits PHI
 // cycles; calls, arithmetic and memory accesses with observable read behavior
 // need separate treatment.
@@ -580,7 +607,8 @@ static bool collectRawFPGraph(Value *V, SmallPtrSetImpl<Value *> &Seen,
     return Input->getType()->isIntegerTy();
   }
   if (auto *Load = dyn_cast<LoadInst>(V))
-    return (!isa<AllocaInst>(Load->getPointerOperand()) ||
+    return (!isa<AllocaInst>(Load->getPointerOperand()) || Load->isVolatile() ||
+            Load->isAtomic() || isRawIntegerSlot(Load) ||
             getRawArgumentSpill(Load)) &&
            (!Load->isAtomic() ||
             (Load->getType()->isFloatTy() && Load->getAlign() >= Align(4))) &&
@@ -964,10 +992,11 @@ static bool prepareStrictRawOperations(Function &F, const M68kSubtarget &STI) {
         // but the IR-level volatile load must not change type.
         IRBuilder<> B(Load->getNextNode());
         B.SetCurrentDebugLocation(Load->getDebugLoc());
-        Raw = B.CreateBitCast(Load, IntTy);
+        Raw = KeepIntegerBits(B, B.CreateBitCast(Load, IntTy));
       } else {
         IRBuilder<> B(Load);
-        if (auto *Slot = dyn_cast<AllocaInst>(Load->getPointerOperand())) {
+        if (auto *Slot = dyn_cast<AllocaInst>(Load->getPointerOperand());
+            Slot && !Load->isAtomic() && !isRawIntegerSlot(Load)) {
           if (RewrittenSpills.insert(Slot).second) {
             StoreInst *Old = getRawArgumentSpill(Load);
             assert(Old && "raw argument spill must have been validated");
