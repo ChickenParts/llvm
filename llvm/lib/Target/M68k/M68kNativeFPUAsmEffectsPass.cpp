@@ -14,6 +14,7 @@
 #include "llvm/ADT/SmallVector.h"
 #include "llvm/ADT/StringExtras.h"
 #include "llvm/ADT/StringRef.h"
+#include "llvm/CodeGen/RuntimeLibcallUtil.h"
 #include "llvm/IR/BasicBlock.h"
 #include "llvm/IR/Dominators.h"
 #include "llvm/IR/Function.h"
@@ -355,11 +356,88 @@ static bool isStrictMinMax(const ConstrainedFPIntrinsic *FP) {
          FP->getType() == Input && (Input->isFloatTy() || Input->isDoubleTy());
 }
 
+static std::optional<RTLIB::Libcall>
+getStrictLibmCall(const ConstrainedFPIntrinsic *FP) {
+  if (!FP || FP->getExceptionBehavior() != fp::ExceptionBehavior::ebStrict ||
+      FP->hasOperandBundles() || FP->isMustTailCall() ||
+      FP->getCallingConv() != CallingConv::C)
+    return std::nullopt;
+  auto Mode = FP->getRoundingMode();
+  if (!Mode || *Mode == RoundingMode::Invalid)
+    return std::nullopt;
+  Type *Input = FP->getArgOperand(0)->getType();
+  if (FP->getType() != Input ||
+      !(Input->isFloatTy() || Input->isDoubleTy()))
+    return std::nullopt;
+  MVT VT = Input->isFloatTy() ? MVT::f32 : MVT::f64;
+  bool Binary = false;
+  RTLIB::Libcall Libcall = RTLIB::UNKNOWN_LIBCALL;
+  switch (FP->getIntrinsicID()) {
+  case Intrinsic::experimental_constrained_sin:
+    Libcall = RTLIB::getSIN(VT);
+    break;
+  case Intrinsic::experimental_constrained_cos:
+    Libcall = RTLIB::getCOS(VT);
+    break;
+  case Intrinsic::experimental_constrained_tan:
+    Libcall = RTLIB::getTAN(VT);
+    break;
+  case Intrinsic::experimental_constrained_asin:
+    Libcall = RTLIB::getASIN(VT);
+    break;
+  case Intrinsic::experimental_constrained_acos:
+    Libcall = RTLIB::getACOS(VT);
+    break;
+  case Intrinsic::experimental_constrained_atan:
+    Libcall = RTLIB::getATAN(VT);
+    break;
+  case Intrinsic::experimental_constrained_atan2:
+    Libcall = RTLIB::getATAN2(VT);
+    Binary = true;
+    break;
+  case Intrinsic::experimental_constrained_sinh:
+    Libcall = RTLIB::getSINH(VT);
+    break;
+  case Intrinsic::experimental_constrained_cosh:
+    Libcall = RTLIB::getCOSH(VT);
+    break;
+  case Intrinsic::experimental_constrained_tanh:
+    Libcall = RTLIB::getTANH(VT);
+    break;
+  case Intrinsic::experimental_constrained_exp:
+    Libcall = RTLIB::getEXP(VT);
+    break;
+  case Intrinsic::experimental_constrained_exp2:
+    Libcall = RTLIB::getEXP2(VT);
+    break;
+  case Intrinsic::experimental_constrained_log:
+    Libcall = RTLIB::getLOG(VT);
+    break;
+  case Intrinsic::experimental_constrained_log2:
+    Libcall = RTLIB::getLOG2(VT);
+    break;
+  case Intrinsic::experimental_constrained_log10:
+    Libcall = RTLIB::getLOG10(VT);
+    break;
+  case Intrinsic::experimental_constrained_pow:
+    Libcall = RTLIB::getPOW(VT);
+    Binary = true;
+    break;
+  default:
+    return std::nullopt;
+  }
+  if (Libcall == RTLIB::UNKNOWN_LIBCALL ||
+      FP->getNonMetadataArgCount() != (Binary ? 2u : 1u) ||
+      (Binary && FP->getArgOperand(1)->getType() != Input))
+    return std::nullopt;
+  return Libcall;
+}
+
 static bool isStrictRawOperation(const ConstrainedFPIntrinsic *FP) {
   if (!FP || FP->getExceptionBehavior() != fp::ExceptionBehavior::ebStrict)
     return false;
   if (isStrictIntToRawFloat(FP) || getStrictIntegralRoundOperation(FP) ||
-      isStrictMinMax(FP))
+      isStrictMinMax(FP) || getStrictLibmCall(FP))
     return true;
   Intrinsic::ID ID = FP->getIntrinsicID();
   Type *Input = FP->getArgOperand(0)->getType();
@@ -934,6 +1012,13 @@ static bool prepareStrictRawOperations(Function &F, const M68kSubtarget &STI) {
       auto *FP = dyn_cast<ConstrainedFPIntrinsic>(&I);
       if (!isStrictRawOperation(FP))
         continue;
+      if (auto Libcall = getStrictLibmCall(FP)) {
+        const M68kTargetLowering *TLI = STI.getTargetLowering();
+        RTLIB::LibcallImpl Impl = TLI->getLibcallImpl(*Libcall);
+        if (Impl == RTLIB::Unsupported ||
+            TLI->getLibcallImplCallingConv(Impl) != CallingConv::C)
+          continue;
+      }
       SmallPtrSet<Value *, 16> Graph;
       if (isStrictIntToRawFloat(FP)) {
         // Integer inputs already have the required representation. Make the
@@ -1187,6 +1272,39 @@ static bool prepareStrictRawOperations(Function &F, const M68kSubtarget &STI) {
     return Raw;
   };
 
+  std::function<CallInst *(ConstrainedFPIntrinsic *)> EmitStrictLibmCall;
+  EmitStrictLibmCall = [&](ConstrainedFPIntrinsic *FP) -> CallInst * {
+    auto Libcall = getStrictLibmCall(FP);
+    assert(Libcall && "strict libm call must have a supported mapping");
+    const M68kTargetLowering *TLI = STI.getTargetLowering();
+    RTLIB::LibcallImpl Impl = TLI->getLibcallImpl(*Libcall);
+    assert(Impl != RTLIB::Unsupported &&
+           "strict libm call must have an available implementation");
+    CallingConv::ID LibcallCC = TLI->getLibcallImplCallingConv(Impl);
+    assert(LibcallCC == CallingConv::C &&
+           "raw strict libm calls require the C calling convention");
+    StringRef Name = RTLIB::RuntimeLibcallsInfo::getLibcallImplName(Impl);
+
+    IRBuilder<> B(FP);
+    B.SetCurrentDebugLocation(FP->getDebugLoc());
+    SmallVector<Type *, 2> ArgTypes;
+    SmallVector<Value *, 2> Args;
+    for (unsigned I = 0; I != FP->getNonMetadataArgCount(); ++I) {
+      Value *Bits = RawBits(FP->getArgOperand(I));
+      Type *ArgTy = FP->getArgOperand(I)->getType();
+      ArgTypes.push_back(ArgTy);
+      Args.push_back(B.CreateBitCast(Bits, ArgTy));
+    }
+    FunctionType *FT = FunctionType::get(FP->getType(), ArgTypes, false);
+    FunctionCallee Callee = F.getParent()->getOrInsertFunction(Name, FT);
+    CallInst *Call = B.CreateCall(Callee, Args, FP->getName());
+    Call->setCallingConv(LibcallCC);
+    Call->addFnAttr(Attribute::StrictFP);
+    Call->addFnAttr(Attribute::NoBuiltin);
+    Call->setDebugLoc(FP->getDebugLoc());
+    return Call;
+  };
+
   EmitRawOperation = [&](ConstrainedFPIntrinsic *FP) -> Value * {
     if (Value *Existing = RawValues.lookup(FP))
       return Existing;
@@ -1234,6 +1352,11 @@ static bool prepareStrictRawOperations(Function &F, const M68kSubtarget &STI) {
       return RawValues[FP];
     }
     Value *Left = RawBits(FP->getArgOperand(0));
+    if (getStrictLibmCall(FP)) {
+      CallInst *Call = EmitStrictLibmCall(FP);
+      RawValues[FP] = RawBits(Call);
+      return RawValues[FP];
+    }
     if (auto Operation = getStrictIntegralRoundOperation(FP)) {
       unsigned Mode = 0;
       if (auto Rounding = FP->getRoundingMode())
@@ -1391,8 +1514,19 @@ static bool prepareStrictRawOperations(Function &F, const M68kSubtarget &STI) {
   for (ConstrainedFPIntrinsic *FP : Work) {
     IRBuilder<> B(FP);
     Type *I32 = B.getInt32Ty();
+    if (!OriginalNodes.contains(FP) && getStrictLibmCall(FP)) {
+      CallInst *Call = EmitStrictLibmCall(FP);
+      FP->replaceAllUsesWith(Call);
+      FP->eraseFromParent();
+      continue;
+    }
     if (OriginalNodes.contains(FP)) {
-      RawBits(FP);
+      if (FP->use_empty() && getStrictLibmCall(FP)) {
+        if (!RawValues.count(FP))
+          EmitStrictLibmCall(FP);
+      } else {
+        RawBits(FP);
+      }
       continue;
     }
     bool IsSigned =
