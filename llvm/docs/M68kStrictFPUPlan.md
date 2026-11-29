@@ -868,11 +868,19 @@ conversion consumed it.
 gives hard-float `fenv_t` the 12-byte layout its assembly saves for FPCR, FPSR
 and FPIAR. Soft-float retains its four-byte layout and software `fenv`
 implementation. Meson/Ninja built both Linux M68k static libraries. The
-maintained fenv regression linked against each library and passed under
-QEMU user mode on a 68040 and 68020, respectively. The hard-float test checked
-the guard words after the save and verified restored rounding and accrued
-status. The soft-float test checked nearest rounding and rejection of
+maintained fenv regression linked statically against each library and passed
+under QEMU user mode on a 68040 and 68020, respectively. The hard-float test
+checked the guard words after the save and verified restored rounding and
+accrued status. The soft-float test checked nearest rounding and rejection of
 unsupported rounding and exception requests.
+
+The shared Clang and LLD at `a98a51ea532e` also built and installed both
+profiles from source, including the startup files, shared libraries and
+dynamic loaders. All four installed static and PIE test executables passed
+under QEMU. LLVM MC accepts the original GNU address-register arithmetic,
+`%fp` and `@GOT` forms and resolves bare local jumps to PC-relative addressing.
+LLD writes the link-time `_DYNAMIC` address at GOT[0] for the single-GOT shared
+and PIE outputs, where the loader reads it before applying relocations.
 
 A direct assembly control in QEMU 11.1.3 user mode read back FPCR with the
 operand-error exception enabled, took the square root of negative one and
