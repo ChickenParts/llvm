@@ -159,7 +159,7 @@ guest_runner = paths.fetch(:guest_runner)
   abort "owned QEMU process remains after #{lane}" if ps.lines.any? do |line|
     line.include?(qemu_name)
   end
-  puts "PASS #{lane}: stack protection, math, wide strings, UTC and drive cwd"
+  puts "PASS #{lane}: stack protection, math, wide strings, wall clock and drive cwd"
 end
 
 clang_version, clang_status = Open3.capture2(paths.fetch(:clang), '--version')

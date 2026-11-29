@@ -47,7 +47,7 @@ add_entrypoint_object(
 add_entrypoint_object(
   gettimeofday
   SRCS
-    gettimeofday.cpp
+    ../gettimeofday.cpp
   HDRS
     ../gettimeofday.h
   DEPENDS

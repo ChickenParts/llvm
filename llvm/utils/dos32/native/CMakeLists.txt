@@ -132,6 +132,7 @@ add_dos32_header(sys/wait wait waitpid)
 add_dos32_header(wchar wcslen)
 add_dos32_header(time clock clock_getres clock_gettime difftime gmtime gmtime_r localtime localtime_r mktime
                        strftime time timespec_get tzset)
+add_dos32_header(sys/time gettimeofday)
 add_dos32_header(unistd _exit access chdir chown close dup dup2 execl execle execv execve fdatasync fsync
                        getcwd getegid geteuid getgid getlogin getopt getpid getppid getuid
                        isatty lseek pipe pread pwrite read rmdir sleep sysconf unlink write)
@@ -234,6 +235,7 @@ add_library(dos32_runtime STATIC
   "${libc}/src/time/dos/clock_getres.cpp"
   "${libc}/src/time/dos/clock_gettime.cpp"
   "${libc}/src/time/dos/timespec_get.cpp"
+  "${libc}/src/sys/time/gettimeofday.cpp"
   "${libc}/src/time/dos/tzset.cpp"
   "${libc}/src/wchar/wcslen.cpp"
   "${libc}/src/dirent/dos/dirent.cpp"

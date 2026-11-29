@@ -9,6 +9,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
+#include <sys/time.h>
 #include <time.h>
 #include <unistd.h>
 #include <wchar.h>
@@ -76,6 +77,20 @@ static int check_drive_cwd(void) {
          rmdir("B:\\D32CWD") == 0;
 }
 
+static int check_wall_clock(void) {
+  struct timespec before, after;
+  struct timeval now;
+  if (clock_gettime(CLOCK_REALTIME, &before) != 0 ||
+      gettimeofday(&now, NULL) != 0 ||
+      clock_gettime(CLOCK_REALTIME, &after) != 0 || now.tv_usec < 0 ||
+      now.tv_usec >= 1000000)
+    return 0;
+  return (now.tv_sec > before.tv_sec ||
+          (now.tv_sec == before.tv_sec && now.tv_usec >= before.tv_nsec / 1000)) &&
+         (now.tv_sec < after.tv_sec ||
+          (now.tv_sec == after.tv_sec && now.tv_usec <= after.tv_nsec / 1000));
+}
+
 int main(void) {
   wchar_t text[] = L"DOS32";
   if (wcslen(text) != 5 || wcslen(L"") != 0)
@@ -108,6 +123,8 @@ int main(void) {
     return 8;
   if (!check_drive_cwd())
     return 9;
+  if (!check_wall_clock())
+    return 10;
   puts("DOS32 LINK CORE PASS");
   return 37;
 }
