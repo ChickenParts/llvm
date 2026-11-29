@@ -5,8 +5,8 @@
 //===----------------------------------------------------------------------===//
 #include "hard-float-strict-minmax.h"
 
-uint64_t __m68k_strict_minmax_bits(uint64_t a, uint64_t b, unsigned width,
-                                   unsigned op, unsigned *invalid) {
+uint64_t __m68k_strict_minmax_ieee_bits(uint64_t a, uint64_t b, unsigned width,
+                                        unsigned op, unsigned *invalid) {
   const unsigned max = op & 1;
   const int propagate_nan = (op & 2) != 0;
   const uint64_t sign = UINT64_C(1) << (width - 1);
@@ -30,4 +30,9 @@ uint64_t __m68k_strict_minmax_bits(uint64_t a, uint64_t b, unsigned width,
   if ((a ^ b) & sign)
     return ((a & sign) != 0) != (max != 0) ? a : b;
   return ((a < b) != ((a & sign) != 0)) != (max != 0) ? a : b;
+}
+
+uint64_t __m68k_strict_minmax_bits(uint64_t a, uint64_t b, unsigned width,
+                                   unsigned max, unsigned *invalid) {
+  return __m68k_strict_minmax_ieee_bits(a, b, width, max != 0, invalid);
 }

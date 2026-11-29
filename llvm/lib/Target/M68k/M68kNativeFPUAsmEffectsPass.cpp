@@ -1160,26 +1160,41 @@ static bool prepareStrictRawOperations(Function &F, const M68kSubtarget &STI) {
     }
     if (isStrictMinMax(FP)) {
       Value *Right = RawBits(FP->getArgOperand(1));
-      unsigned Operation =
-          (ID == Intrinsic::experimental_constrained_maxnum ||
-           ID == Intrinsic::experimental_constrained_maximum ? 1 : 0) |
-          (ID == Intrinsic::experimental_constrained_minimum ||
-           ID == Intrinsic::experimental_constrained_maximum ? 2 : 0);
-      Value *Mode = B.getInt32(Operation);
+      bool Propagate = ID == Intrinsic::experimental_constrained_minimum ||
+                       ID == Intrinsic::experimental_constrained_maximum;
+      bool Maximum = ID == Intrinsic::experimental_constrained_maxnum ||
+                     ID == Intrinsic::experimental_constrained_maximum;
       if (FP->getType()->isFloatTy()) {
-        FunctionCallee Callee = F.getParent()->getOrInsertFunction(
-            "__m68k_strict_minmaxsf_raw", I32, I32, I32, I32);
-        RawValues[FP] = B.CreateCall(Callee, {Left, Right, Mode});
+        if (Propagate) {
+          FunctionCallee Callee = F.getParent()->getOrInsertFunction(
+              Maximum ? "__m68k_strict_maximumsf_raw"
+                      : "__m68k_strict_minimumsf_raw", I32, I32, I32);
+          RawValues[FP] = B.CreateCall(Callee, {Left, Right});
+        } else {
+          FunctionCallee Callee = F.getParent()->getOrInsertFunction(
+              "__m68k_strict_minmaxsf_raw", I32, I32, I32, I32);
+          RawValues[FP] = B.CreateCall(Callee, {Left, Right, B.getInt32(Maximum)});
+        }
       } else {
         auto High = [&](Value *V) {
           return B.CreateTrunc(B.CreateLShr(V, 32), I32);
         };
-        FunctionCallee Callee = F.getParent()->getOrInsertFunction(
-            "__m68k_strict_minmaxdf_raw", B.getInt64Ty(), I32, I32, I32, I32,
-            I32);
-        RawValues[FP] =
-            B.CreateCall(Callee, {High(Left), B.CreateTrunc(Left, I32),
-                                  High(Right), B.CreateTrunc(Right, I32), Mode});
+        if (Propagate) {
+          FunctionCallee Callee = F.getParent()->getOrInsertFunction(
+              Maximum ? "__m68k_strict_maximumdf_raw"
+                      : "__m68k_strict_minimumdf_raw",
+              B.getInt64Ty(), I32, I32, I32, I32);
+          RawValues[FP] = B.CreateCall(
+              Callee, {High(Left), B.CreateTrunc(Left, I32), High(Right),
+                       B.CreateTrunc(Right, I32)});
+        } else {
+          FunctionCallee Callee = F.getParent()->getOrInsertFunction(
+              "__m68k_strict_minmaxdf_raw", B.getInt64Ty(), I32, I32, I32,
+              I32, I32);
+          RawValues[FP] = B.CreateCall(
+              Callee, {High(Left), B.CreateTrunc(Left, I32), High(Right),
+                       B.CreateTrunc(Right, I32), B.getInt32(Maximum)});
+        }
       }
       return RawValues[FP];
     }
