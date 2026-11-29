@@ -157,6 +157,11 @@ static int check_dot_and_roots(void) {
   REQUIRE(found_current);
   REQUIRE(closedir(current) == 0);
 
+  struct stat root_stat;
+  REQUIRE(lstat("A:\\/", &root_stat) == 0 && S_ISDIR(root_stat.st_mode));
+  FILE *file = fopen("A:\\/DIRA/ONE.TXT", "rb");
+  REQUIRE(file && fclose(file) == 0);
+
   const char *roots[] = {"A:\\", "B:\\"};
   for (unsigned i = 0; i < sizeof(roots) / sizeof(roots[0]); ++i) {
     DIR *root = opendir(roots[i]);

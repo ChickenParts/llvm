@@ -496,19 +496,15 @@ struct FarPointer {
 
 int setDTA(FarPointer pointer);
 
-int copyPath(const char *path, size_t limit = DOS32_TRANSFER_SIZE) {
-  size_t length = 0;
-  while (length < limit && path[length]) {
-    if (path[length] == '*' || path[length] == '?')
-      return fail(EINVAL);
-    ++length;
-  }
-  if (length == limit)
-    return fail(EINVAL);
-  if (!length)
-    return fail(ENOENT);
-  copyToTransfer(path, length + 1);
-  return 0;
+bool isPathSeparator(char c) { return c == '\\' || c == '/'; }
+
+const char *afterDriveRootSeparators(const char *path) {
+  if (!path[0] || path[1] != ':' || !isPathSeparator(path[2]))
+    return nullptr;
+  const char *end = path + 3;
+  while (isPathSeparator(*end))
+    ++end;
+  return end;
 }
 
 int copyPathAt(const char *path, size_t offset, size_t limit,
@@ -523,10 +519,25 @@ int copyPathAt(const char *path, size_t offset, size_t limit,
     return fail(EINVAL);
   if (!length)
     return fail(ENOENT);
-  copyToTransfer(path, length + 1, offset);
+
+  // Code that joins a DOS drive root from getcwd() with a slash can pass
+  // paths such as C:\\/FILE.TXT. DOS accepts either separator but rejects
+  // a repeated separator here. Keep the drive and its first separator.
+  const char *after_root = afterDriveRootSeparators(path);
+  if (after_root && after_root != path + 3) {
+    copyToTransfer(path, 3, offset);
+    copyToTransfer(after_root, length + 1 - (after_root - path), offset + 3);
+    length -= after_root - (path + 3);
+  } else {
+    copyToTransfer(path, length + 1, offset);
+  }
   if (length_out)
     *length_out = length;
   return 0;
+}
+
+int copyPath(const char *path, size_t limit = DOS32_TRANSFER_SIZE) {
+  return copyPathAt(path, 0, limit);
 }
 
 struct __attribute__((packed)) DosFindEntry {
@@ -1170,10 +1181,10 @@ int setDOSReadOnly(const char *path, bool read_only, bool lfn) {
 }
 
 bool isRootPath(const char *path) {
-  auto is_separator = [](char c) { return c == '\\' || c == '/'; };
-  if (is_separator(path[0]))
+  if (isPathSeparator(path[0]))
     return path[1] == '\0';
-  return path[0] && path[1] == ':' && is_separator(path[2]) && path[3] == '\0';
+  const char *after_root = afterDriveRootSeparators(path);
+  return after_root && *after_root == '\0';
 }
 
 int statPathLegacy(const char *path, struct stat *statbuf) {
