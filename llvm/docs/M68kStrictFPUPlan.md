@@ -1097,3 +1097,13 @@ With this Clang frontend, ordinary C23 `fminimumf` is a libm call; scalar
 `__builtin_elementwise_minimum` emits an unconstrained intrinsic even with
 experimental `FENV_ACCESS`. Neither path is claimed to use this constrained
 lowering. The public frontend gate remains closed.
+
+### Constrained `ldexp`
+
+The hard-float raw graph lowers scalar `ldexp` with a C `int` exponent
+through the hard-float `ldexpf` and `ldexp` libm ABI. Only the floating-point
+argument is materialized from raw bits. Other exponent widths are diagnosed.
+The CodeGen checks cover both widths and a chained strict addition. QEMU
+68040 and 68060 comparisons against direct mlibc calls at `-O0` and `-O2`
+cover values, rounding modes and accrued flags, including subnormal inputs,
+overflow, underflow and NaNs with traps disabled.

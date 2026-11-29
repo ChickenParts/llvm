@@ -370,9 +370,13 @@ getStrictLibmCall(const ConstrainedFPIntrinsic *FP) {
       !(Input->isFloatTy() || Input->isDoubleTy()))
     return std::nullopt;
   MVT VT = Input->isFloatTy() ? MVT::f32 : MVT::f64;
-  bool Binary = false;
+  Type *SecondArgType = nullptr;
   RTLIB::Libcall Libcall = RTLIB::UNKNOWN_LIBCALL;
   switch (FP->getIntrinsicID()) {
+  case Intrinsic::experimental_constrained_ldexp:
+    Libcall = RTLIB::getLDEXP(VT);
+    SecondArgType = Type::getInt32Ty(FP->getContext());
+    break;
   case Intrinsic::experimental_constrained_sin:
     Libcall = RTLIB::getSIN(VT);
     break;
@@ -393,7 +397,7 @@ getStrictLibmCall(const ConstrainedFPIntrinsic *FP) {
     break;
   case Intrinsic::experimental_constrained_atan2:
     Libcall = RTLIB::getATAN2(VT);
-    Binary = true;
+    SecondArgType = Input;
     break;
   case Intrinsic::experimental_constrained_sinh:
     Libcall = RTLIB::getSINH(VT);
@@ -421,14 +425,14 @@ getStrictLibmCall(const ConstrainedFPIntrinsic *FP) {
     break;
   case Intrinsic::experimental_constrained_pow:
     Libcall = RTLIB::getPOW(VT);
-    Binary = true;
+    SecondArgType = Input;
     break;
   default:
     return std::nullopt;
   }
   if (Libcall == RTLIB::UNKNOWN_LIBCALL ||
-      FP->getNonMetadataArgCount() != (Binary ? 2u : 1u) ||
-      (Binary && FP->getArgOperand(1)->getType() != Input))
+      FP->getNonMetadataArgCount() != (SecondArgType ? 2u : 1u) ||
+      (SecondArgType && FP->getArgOperand(1)->getType() != SecondArgType))
     return std::nullopt;
   return Libcall;
 }
@@ -710,8 +714,11 @@ static bool collectRawFPGraph(Value *V, SmallPtrSetImpl<Value *> &Seen,
       return false;
     if (FP->getNonMetadataArgCount() == 1)
       return true;
-    if (FP->getNonMetadataArgCount() == 2)
-      return collectRawFPGraph(FP->getArgOperand(1), Seen, AllowUnaligned);
+    if (FP->getNonMetadataArgCount() == 2) {
+      Value *Right = FP->getArgOperand(1);
+      return (getStrictLibmCall(FP) && Right->getType()->isIntegerTy(32)) ||
+             collectRawFPGraph(Right, Seen, AllowUnaligned);
+    }
     return FP->getIntrinsicID() == Intrinsic::experimental_constrained_fma &&
            FP->getNonMetadataArgCount() == 3 &&
            collectRawFPGraph(FP->getArgOperand(1), Seen, AllowUnaligned) &&
@@ -1031,7 +1038,8 @@ static bool prepareStrictRawOperations(Function &F, const M68kSubtarget &STI) {
           continue;
         if (FP->getNonMetadataArgCount() == 2) {
           Value *Right = FP->getArgOperand(1);
-          if (!collectRawFPGraph(Right, Graph, STI.atLeastM68040()))
+          if (!(getStrictLibmCall(FP) && Right->getType()->isIntegerTy(32)) &&
+              !collectRawFPGraph(Right, Graph, STI.atLeastM68040()))
             continue;
         } else if (FP->getIntrinsicID() ==
                    Intrinsic::experimental_constrained_fma) {
@@ -1290,10 +1298,13 @@ static bool prepareStrictRawOperations(Function &F, const M68kSubtarget &STI) {
     SmallVector<Type *, 2> ArgTypes;
     SmallVector<Value *, 2> Args;
     for (unsigned I = 0; I != FP->getNonMetadataArgCount(); ++I) {
-      Value *Bits = RawBits(FP->getArgOperand(I));
-      Type *ArgTy = FP->getArgOperand(I)->getType();
+      Value *Arg = FP->getArgOperand(I);
+      Type *ArgTy = Arg->getType();
       ArgTypes.push_back(ArgTy);
-      Args.push_back(B.CreateBitCast(Bits, ArgTy));
+      if (ArgTy->isIntegerTy())
+        Args.push_back(Arg);
+      else
+        Args.push_back(B.CreateBitCast(RawBits(Arg), ArgTy));
     }
     FunctionType *FT = FunctionType::get(FP->getType(), ArgTypes, false);
     FunctionCallee Callee = F.getParent()->getOrInsertFunction(Name, FT);
