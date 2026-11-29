@@ -9,7 +9,9 @@
 #ifndef LLVM_LIBC_MACROS_SYS_WAIT_MACROS_H
 #define LLVM_LIBC_MACROS_SYS_WAIT_MACROS_H
 
-#ifdef __linux__
+#if defined(LIBC_TARGET_OS_IS_DOS32) || defined(__MSDOS__)
+#include "dos/sys-wait-macros.h"
+#elif defined(__linux__)
 #include "linux/sys-wait-macros.h"
 #endif
 

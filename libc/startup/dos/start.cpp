@@ -20,6 +20,8 @@ extern "C" uint16_t __llvm_libc_dos_environment_segment;
 extern "C" void __llvm_libc_dos_signal_initialize(void);
 extern "C" {
 uint32_t __llvm_libc_dos_image_handle;
+uint16_t __llvm_libc_dos_parent_psp;
+uint16_t __llvm_libc_dos_environment_size;
 }
 
 namespace LIBC_NAMESPACE_DECL {
@@ -34,9 +36,10 @@ struct StartupInfo {
   char tail[DOS32_PSP_TAIL_SIZE];
   uint16_t image_handle_low;
   uint16_t image_handle_high;
+  uint16_t parent_psp;
 };
 
-static_assert(sizeof(StartupInfo) == 10 + DOS32_PSP_TAIL_SIZE);
+static_assert(sizeof(StartupInfo) == 12 + DOS32_PSP_TAIL_SIZE);
 
 bool isSeparator(char c) { return c == ' ' || c == '\t'; }
 
@@ -95,6 +98,8 @@ extern "C" [[noreturn]] void __llvm_libc_dos_start(uint32_t info_offset) {
                :
                : "memory");
   __llvm_libc_dos_environment_segment = info.environment_segment;
+  __llvm_libc_dos_environment_size = info.environment_size;
+  __llvm_libc_dos_parent_psp = info.parent_psp;
   __llvm_libc_dos_image_handle =
       (uint32_t{info.image_handle_high} << 16) | info.image_handle_low;
 

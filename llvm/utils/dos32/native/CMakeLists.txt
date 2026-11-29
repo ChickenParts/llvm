@@ -109,7 +109,7 @@ add_dos32_header(setjmp longjmp setjmp)
 add_dos32_header(stdio ${dos32_stdio_functions} asprintf fdopen fileno remove
                         setbuf setvbuf snprintf sscanf vsnprintf)
 add_dos32_header(stdlib _Exit abort abs aligned_alloc atexit atof atoi calloc
-                        div exit free getenv labs ldiv llabs lldiv malloc qsort realloc
+                        div exit free getenv system labs ldiv llabs lldiv malloc qsort realloc
                         strtod strtof strtol strtold strtoll strtoul strtoull)
 add_dos32_header(string ${dos32_string_functions})
 add_dos32_header(strings bcmp)
@@ -121,10 +121,11 @@ if(DOS32_ENABLE_COOPERATIVE_THREADS)
   add_dos32_header(pthread)
 endif()
 add_dos32_header(sys/types)
+add_dos32_header(sys/wait waitpid)
 add_dos32_header(time clock_gettime gmtime gmtime_r localtime localtime_r
                        strftime time timespec_get)
 add_dos32_header(unistd access chdir close dup dup2 getcwd getopt getpid isatty
-                       lseek pipe read rmdir sysconf unlink write)
+                       lseek pipe read rmdir sysconf execl execle execv execve getppid unlink write)
 add_custom_target(dos32_headers ALL DEPENDS ${public_headers})
 include(DOS32Runtimes.cmake)
 
@@ -180,6 +181,7 @@ add_library(dos32_runtime STATIC
   "${libc}/src/stdlib/environ_internal.cpp"
   "${libc}/src/stdlib/exit.cpp"
   "${libc}/src/stdlib/getenv.cpp"
+  "${libc}/src/stdlib/dos/process.cpp"
   "${libc}/src/stdlib/labs.cpp"
   "${libc}/src/stdlib/ldiv.cpp"
   "${libc}/src/stdlib/llabs.cpp"

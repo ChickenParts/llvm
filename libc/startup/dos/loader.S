@@ -22,6 +22,7 @@ dos32_mz_header:
 
 load_start:
   movw 0x2c, %dx                 // real-mode environment segment in the PSP
+  movw 0x16, %bx                 // parent PSP segment
   pushw %cs
   popw %es
   cld
@@ -32,6 +33,7 @@ load_start:
   pushw %es
   popw %ds
   movw %dx, environment_segment - load_start
+  movw %bx, parent_psp - load_start
 
   movw $0x1687, %ax
   int $0x2f
@@ -327,6 +329,8 @@ command_tail:
   .zero DOS32_PSP_TAIL_SIZE
 image_handle:
   .long 0
+parent_psp:
+  .word 0
 
 // DPMI 0300h real-mode register image.
 dos_registers:
