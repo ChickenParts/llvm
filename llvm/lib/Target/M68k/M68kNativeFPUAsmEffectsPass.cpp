@@ -2132,8 +2132,32 @@ static bool prepareOrdinaryMulDiv(Function &F, const M68kSubtarget &STI) {
   return true;
 }
 
-static bool prepareM68kFPFunction(Function &F, const M68kSubtarget &STI) {
+// fpexcept.ignore lets target lowering assume that exceptions are masked and
+// accrued flags are unobserved. The hard-float raw helpers implement the same
+// operation's result with stronger exception fidelity, so normalize this
+// behavior at the target-lowering boundary and reuse the existing strict raw
+// lowering. Rounding metadata is unchanged; maytrap remains unsupported.
+static bool prepareIgnoredFPExceptions(Function &F,
+                                       const M68kSubtarget &STI) {
+  if (F.isDeclaration() || !STI.usesHardFloatABI())
+    return false;
+
+  LLVMContext &Context = F.getContext();
+  MetadataAsValue *Strict = MetadataAsValue::get(
+      Context, MDString::get(Context, "fpexcept.strict"));
   bool Changed = false;
+  for (BasicBlock &BB : F)
+    for (Instruction &I : BB)
+      if (auto *FP = dyn_cast<ConstrainedFPIntrinsic>(&I);
+          FP && FP->getExceptionBehavior() == fp::ExceptionBehavior::ebIgnore) {
+        FP->setArgOperand(FP->arg_size() - 1, Strict);
+        Changed = true;
+      }
+  return Changed;
+}
+
+static bool prepareM68kFPFunction(Function &F, const M68kSubtarget &STI) {
+  bool Changed = prepareIgnoredFPExceptions(F, STI);
   // Clang's LLVM-IR input path can supply subtarget defaults only through the
   // live target machine. Persist them before native-FPU preparation: its IR
   // (including explicit FP register constraints) may next be lowered by LTO
