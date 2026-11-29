@@ -46,6 +46,13 @@ static bool isSupportedStrictIntType(Type *Ty) {
   return Width <= 32 || Width == 64;
 }
 
+// A volatile binary32 raw copy can use one integer longword access when the
+// address is at least word-aligned on M68k. This does not imply bus atomicity;
+// atomic accesses retain their separate natural-alignment requirement.
+static bool isSupportedVolatileFPAccess(Type *Ty, Align Alignment) {
+  return Ty->isFloatTy() && Alignment >= Align(2);
+}
+
 static bool containsRegister(StringRef Asm, StringRef RegName) {
   for (size_t Pos = Asm.find(RegName); Pos != StringRef::npos;
        Pos = Asm.find(RegName, Pos + RegName.size())) {
@@ -497,7 +504,7 @@ static bool collectRawFPGraph(Value *V, SmallPtrSetImpl<Value *> &Seen) {
     return (!Load->isAtomic() ||
             (Load->getType()->isFloatTy() && Load->getAlign() >= Align(4))) &&
            (!Load->isVolatile() ||
-            (Load->getType()->isFloatTy() && Load->getAlign() >= Align(4)));
+            isSupportedVolatileFPAccess(Load->getType(), Load->getAlign()));
   if (auto *Select = dyn_cast<SelectInst>(V))
     return collectRawFPGraph(Select->getTrueValue(), Seen) &&
            collectRawFPGraph(Select->getFalseValue(), Seen);
@@ -588,7 +595,7 @@ static bool isRawBitCopy(Value *V, User *U) {
            (!Store->isAtomic() ||
             (V->getType()->isFloatTy() && Store->getAlign() >= Align(4))) &&
            (!Store->isVolatile() ||
-            (V->getType()->isFloatTy() && Store->getAlign() >= Align(4)));
+            isSupportedVolatileFPAccess(V->getType(), Store->getAlign()));
   return isRawCallArgument(V, U);
 }
 

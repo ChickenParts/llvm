@@ -255,6 +255,8 @@ define i32 @optnone_read_fpsr(float %a, ptr %status) noinline optnone strictfp {
 define i32 @volatile_float(ptr %p) strictfp {
 ; HARD-LABEL: volatile_float:
 ; HARD-NOT: fmove
+; HARD: move.l {{\(%a[0-7]\)}}, %d{{[0-7]}}
+; HARD-NOT: fmove
 ; HARD: jsr __m68k_strict_fixsfsi_bits
 ; MIR-LABEL: name: volatile_float
 ; MIR: volatile load (s32)
@@ -278,6 +280,8 @@ define i32 @mixed_copy(ptr %p, ptr %out, ptr %raw) noinline optnone strictfp {
 
 define i32 @mixed_volatile_store(float %x, ptr %out) strictfp {
 ; HARD-LABEL: mixed_volatile_store:
+; HARD-NOT: fmove
+; HARD: move.l %d{{[0-7]}}, {{\(%a[0-7]\)}}
 ; HARD-NOT: fmove
 ; HARD: jsr __m68k_strict_fixsfsi_bits
 ; MIR-LABEL: name: mixed_volatile_store
