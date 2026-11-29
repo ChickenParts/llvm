@@ -284,6 +284,9 @@ target_compile_features(dos32_runtime PRIVATE cxx_std_17)
 target_compile_definitions(dos32_runtime PRIVATE
   LIBC_FULL_BUILD LIBC_COPT_PUBLIC_PACKAGING LIBC_NAMESPACE=__llvm_libc
   LIBC_TARGET_OS_IS_DOS32 LIBC_COPT_SUPPORT_ENVIRON
+  # The i386 SDK uses x87. Clinger's fast path requires arithmetic at the
+  # destination precision, which x87 intermediate values need not have.
+  LIBC_COPT_STRTOFLOAT_DISABLE_CLINGER_FAST_PATH
   LIBC_ERRNO_MODE=LIBC_ERRNO_MODE_SHARED
   LIBC_THREAD_MODE=LIBC_THREAD_MODE_SINGLE)
 add_dependencies(dos32_runtime dos32_headers)

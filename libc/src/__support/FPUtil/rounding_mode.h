@@ -14,6 +14,10 @@
 #include "src/__support/macros/attributes.h" // LIBC_INLINE
 #include "src/__support/macros/config.h"
 
+#ifdef LIBC_TARGET_OS_IS_DOS32
+#include "src/__support/FPUtil/FEnvImpl.h"
+#endif
+
 namespace LIBC_NAMESPACE_DECL {
 namespace fputil {
 
@@ -26,6 +30,8 @@ namespace generic {
 LIBC_INLINE bool fenv_is_round_up() {
 #ifdef LIBC_MATH_HAS_ASSUME_ROUND_NEAREST_ONLY
   return false;
+#elif defined(LIBC_TARGET_OS_IS_DOS32)
+  return get_round() == FE_UPWARD;
 #else
   static volatile float x = 0x1.0p-25f;
   return (1.0f + x != 1.0f);
@@ -39,6 +45,8 @@ LIBC_INLINE bool fenv_is_round_up() {
 LIBC_INLINE bool fenv_is_round_down() {
 #ifdef LIBC_MATH_HAS_ASSUME_ROUND_NEAREST_ONLY
   return false;
+#elif defined(LIBC_TARGET_OS_IS_DOS32)
+  return get_round() == FE_DOWNWARD;
 #else
   static volatile float x = 0x1.0p-25f;
   return (-1.0f - x != -1.0f);
@@ -54,6 +62,8 @@ LIBC_INLINE bool fenv_is_round_down() {
 LIBC_INLINE bool fenv_is_round_to_nearest() {
 #ifdef LIBC_MATH_HAS_ASSUME_ROUND_NEAREST_ONLY
   return true;
+#elif defined(LIBC_TARGET_OS_IS_DOS32)
+  return get_round() == FE_TONEAREST;
 #else
   static volatile float x = 0x1.0p-24f;
   float y = 1.5f + x;
@@ -74,6 +84,8 @@ LIBC_INLINE bool fenv_is_round_to_nearest() {
 LIBC_INLINE bool fenv_is_round_to_zero() {
 #ifdef LIBC_MATH_HAS_ASSUME_ROUND_NEAREST_ONLY
   return false;
+#elif defined(LIBC_TARGET_OS_IS_DOS32)
+  return get_round() == FE_TOWARDZERO;
 #else
   static volatile float x = 0x1.0p-24f;
   float y = x;
@@ -85,6 +97,9 @@ LIBC_INLINE bool fenv_is_round_to_zero() {
 LIBC_INLINE int quick_get_round() {
 #ifdef LIBC_MATH_HAS_ASSUME_ROUND_NEAREST_ONLY
   return FE_TONEAREST;
+#elif defined(LIBC_TARGET_OS_IS_DOS32)
+  // x87 can retain excess precision in the arithmetic used by this probe.
+  return get_round();
 #else
   static volatile float x = 0x1.0p-24f;
   float y = x;
