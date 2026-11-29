@@ -62,11 +62,13 @@ define x86_fp80 @f(x86_fp80 %a) strictfp {
   ret x86_fp80 %r
 }
 ;--- spill.ll
+declare void @escape(ptr)
 declare float @llvm.experimental.constrained.ceil.f32(float, metadata)
 define float @f(float %a, float %b, i1 %choose) strictfp {
   %slot = alloca float, align 4
   store float %a, ptr %slot
   store float %b, ptr %slot
+  call void @escape(ptr %slot)
   %v = load float, ptr %slot
   %r = call float @llvm.experimental.constrained.ceil.f32(float %b, metadata !"fpexcept.strict")
   %out = select i1 %choose, float %r, float %v
