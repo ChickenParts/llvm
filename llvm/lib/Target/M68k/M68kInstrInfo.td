@@ -132,6 +132,22 @@ def MxWrapper   : SDNode<"M68kISD::Wrapper",   MxSDT_Wrapper>;
 // relative displacements.
 def MxWrapperPC : SDNode<"M68kISD::WrapperPC", MxSDT_Wrapper>;
 
+// A word-aligned volatile binary64 value is transferred as its two raw
+// longwords. Keep both results on one chained memory node so instruction
+// selection can use one MOVEM and retain the original eight-byte MMO.
+def SDT_MxMovemLoadPair : SDTypeProfile<2, 1,
+    [SDTCisVT<0, i32>, SDTCisSameAs<0, 1>, SDTCisPtrTy<2>]>;
+def SDT_MxMovemStorePair : SDTypeProfile<0, 3,
+    [SDTCisVT<0, i32>, SDTCisSameAs<0, 1>, SDTCisPtrTy<2>]>;
+def SDT_MxRawF64Bits : SDTypeProfile<1, 2,
+    [SDTCisVT<0, f64>, SDTCisVT<1, i32>, SDTCisVT<2, i32>]>;
+
+def MxMovemLoadPair : SDNode<"M68kISD::MOVEM_LOAD_PAIR",
+    SDT_MxMovemLoadPair, [SDNPHasChain, SDNPMayLoad, SDNPMemOperand]>;
+def MxMovemStorePair : SDNode<"M68kISD::MOVEM_STORE_PAIR",
+    SDT_MxMovemStorePair, [SDNPHasChain, SDNPMayStore, SDNPMemOperand]>;
+def MxRawF64Bits : SDNode<"M68kISD::RAW_F64_BITS", SDT_MxRawF64Bits>;
+
 // Arithmetic operations with CCR results.
 def MxAdd  : SDNode<"M68kISD::ADD",  MxSDT_BiArithCCROut, [SDNPCommutative]>;
 def MxSub  : SDNode<"M68kISD::SUB",  MxSDT_BiArithCCROut>;
@@ -373,6 +389,7 @@ foreach size = [16, 32] in {
                                    !cast<MxSize>("MxSize"#size), "a">;
 } // foreach size
 } // let ParserMatchClass
+def MxARD32_NOSP : MxRegOp<i32, AR32_NOSP, MxSize32, "a">;
 
 // FLOATING POINT DATA REGISTER.
 let ParserMatchClass = MxFPDRegClass in {

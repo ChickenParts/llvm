@@ -62,6 +62,84 @@ static SDValue getRawF32Load(SDValue Input, const SDLoc &DL,
                      Load->getMemOperand());
 }
 
+static bool isRawF64Store(const StoreSDNode *Store) {
+  return Store && ISD::isNormalStore(Store) && !Store->isAtomic() &&
+         Store->isVolatile() && Store->getMemoryVT() == MVT::f64 &&
+         Store->getAlign() >= Align(2);
+}
+
+// Restrict pair lowering to raw consumers that can stay in integer registers
+// through this DAG. Mixed ordinary FP consumers retain the original load.
+static bool hasOnlyRawF64Consumers(SDNode *N) {
+  bool HasRawConsumer = false;
+  for (SDUse &Use : N->uses()) {
+    if (Use.getResNo() != 0)
+      continue;
+    SDNode *User = Use.getUser();
+    if (User->getOpcode() == ISD::BITCAST &&
+        User->getValueType(0) == MVT::i64 &&
+        User->getOperand(0) == SDValue(N, 0)) {
+      HasRawConsumer = true;
+      continue;
+    }
+    auto *Store = dyn_cast<StoreSDNode>(User);
+    if (isRawF64Store(Store) && Store->getValue() == SDValue(N, 0)) {
+      HasRawConsumer = true;
+      continue;
+    }
+    return false;
+  }
+  return HasRawConsumer;
+}
+
+// Fold the raw integer view of a volatile binary64 load into one chained
+// target memory node. The node returns the memory's high and low longwords in
+// address order and retains the original eight-byte MMO for the MOVEM pair.
+static SDValue getRawF64Load(SDValue Input, const SDLoc &DL,
+                             SelectionDAG &DAG) {
+  auto *Load = dyn_cast<LoadSDNode>(Input);
+  if (!Load || !ISD::isNormalLoad(Input.getNode()) ||
+      Input.getValueType() != MVT::f64 || Load->isAtomic() ||
+      !Load->isVolatile() || Load->getAlign() < Align(2))
+    return SDValue();
+
+  return DAG.getMemIntrinsicNode(
+      M68kISD::MOVEM_LOAD_PAIR, DL,
+      DAG.getVTList(MVT::i32, MVT::i32, MVT::Other),
+      {Load->getChain(), Load->getBasePtr()}, MVT::f64,
+      Load->getMemOperand());
+}
+
+// A strict raw binary64 result stored to a volatile FP-typed destination is
+// represented by two GPR words only at SelectionDAG lowering. Keep the IR and
+// its single volatile operation FP-typed until this point.
+static SDValue lowerRawF64Store(SDValue Op, SelectionDAG &DAG) {
+  auto *Store = dyn_cast<StoreSDNode>(Op.getNode());
+  if (!Store || !ISD::isNormalStore(Op.getNode()) || Store->isAtomic() ||
+      !Store->isVolatile() || Store->getMemoryVT() != MVT::f64 ||
+      Store->getAlign() < Align(2))
+    return SDValue();
+
+  SDValue Bits = Store->getValue();
+  SDValue High, Low;
+  if (Bits.getOpcode() == M68kISD::RAW_F64_BITS) {
+    High = Bits.getOperand(0);
+    Low = Bits.getOperand(1);
+  } else if (Bits.getOpcode() == ISD::BITCAST &&
+             Bits.getOperand(0).getValueType() == MVT::i64) {
+    std::tie(Low, High) =
+        DAG.SplitScalar(Bits.getOperand(0), SDLoc(Op), MVT::i32, MVT::i32);
+  } else {
+    return SDValue();
+  }
+
+  SDLoc DL(Op);
+  return DAG.getMemIntrinsicNode(
+      M68kISD::MOVEM_STORE_PAIR, DL, DAG.getVTList(MVT::Other),
+      {Store->getChain(), High, Low, Store->getBasePtr()}, MVT::f64,
+      Store->getMemOperand());
+}
+
 static unsigned getFPCondition(ISD::CondCode CC) {
   switch (CC) {
   case ISD::SETOEQ: case ISD::SETEQ: return 1;
@@ -140,6 +218,10 @@ M68kTargetLowering::M68kTargetLowering(const M68kTargetMachine &TM,
       setOperationAction(ISD::BITCAST, VT, Expand);
     if (Subtarget.usesHardFloatABI())
       setOperationAction(ISD::BITCAST, MVT::i32, Custom);
+    if (Subtarget.usesHardFloatABI() && Subtarget.atLeastM68040()) {
+      setOperationAction(ISD::STORE, MVT::f64, Custom);
+      setTargetDAGCombine({ISD::LOAD, ISD::BITCAST});
+    }
     setOperationAction(ISD::FP_EXTEND, MVT::f64, LibCall);
     setOperationAction(ISD::FP_ROUND, MVT::f32, Legal);
     setTruncStoreAction(MVT::f64, MVT::f32, Expand);
@@ -1718,8 +1800,10 @@ SDValue M68kTargetLowering::LowerOperation(SDValue Op,
     MachinePointerInfo MPI =
         MachinePointerInfo::getFixedStack(DAG.getMachineFunction(), FI);
     SDValue Chain = DAG.getStore(DAG.getEntryNode(), DL, Input, Slot, MPI);
-    return DAG.getLoad(MVT::i32, DL, Chain, Slot, MPI);
+    return DAG.getLoad(Op.getValueType().getSimpleVT(), DL, Chain, Slot, MPI);
   }
+  case ISD::STORE:
+    return lowerRawF64Store(Op, DAG);
   case ISD::STRICT_SINT_TO_FP:
   case ISD::STRICT_UINT_TO_FP: {
     SDLoc DL(Op);
@@ -4125,6 +4209,65 @@ static SDValue combineADDX(SDNode *N, SelectionDAG &DAG,
 SDValue M68kTargetLowering::PerformDAGCombine(SDNode *N,
                                               DAGCombinerInfo &DCI) const {
   SelectionDAG &DAG = DCI.DAG;
+  if (DCI.isBeforeLegalize()) {
+    SDLoc DL(N);
+    switch (N->getOpcode()) {
+    case ISD::LOAD: {
+      auto *Load = dyn_cast<LoadSDNode>(N);
+      if (!Load || !hasOnlyRawF64Consumers(N))
+        return SDValue();
+      SDValue Raw = getRawF64Load(SDValue(N, 0), DL, DAG);
+      if (!Raw)
+        return SDValue();
+      SDValue Bits = DAG.getNode(ISD::BUILD_PAIR, DL, MVT::i64,
+                                 Raw.getValue(1), Raw.getValue(0));
+      SDValue FP = DAG.getBitcast(MVT::f64, Bits);
+      return DCI.CombineTo(N, FP, Raw.getValue(2));
+    }
+    case ISD::BITCAST: {
+      SDValue Input = N->getOperand(0);
+      if (N->getValueType(0) == MVT::i64 &&
+          Input.getValueType() == MVT::f64) {
+        if (Input.getOpcode() == M68kISD::RAW_F64_BITS) {
+          SDValue Bits = DAG.getNode(ISD::BUILD_PAIR, DL, MVT::i64,
+                                     Input.getOperand(1),
+                                     Input.getOperand(0));
+          return DCI.CombineTo(N, Bits);
+        }
+        if (Input.getOpcode() == ISD::BITCAST &&
+            Input.getOperand(0).getValueType() == MVT::i64)
+          return DCI.CombineTo(N, Input.getOperand(0));
+
+        if (auto *Load = dyn_cast<LoadSDNode>(Input)) {
+          if (!hasOnlyRawF64Consumers(Load))
+            return SDValue();
+          SDValue Raw = getRawF64Load(Input, DL, DAG);
+          if (!Raw)
+            return SDValue();
+          SDValue Bits = DAG.getNode(ISD::BUILD_PAIR, DL, MVT::i64,
+                                     Raw.getValue(1), Raw.getValue(0));
+          SDValue FP = DAG.getBitcast(MVT::f64, Bits);
+          DCI.CombineTo(Load, FP, Raw.getValue(2));
+          return DCI.CombineTo(N, Bits);
+        }
+      }
+
+      if (N->getValueType(0) == MVT::f64 &&
+          Input.getValueType() == MVT::i64 &&
+          hasOnlyRawF64Consumers(N)) {
+        SDValue Low, High;
+        std::tie(Low, High) = DAG.SplitScalar(Input, DL, MVT::i32, MVT::i32);
+        SDValue Raw = DAG.getNode(M68kISD::RAW_F64_BITS, DL, MVT::f64,
+                                  High, Low);
+        return DCI.CombineTo(N, Raw);
+      }
+      break;
+    }
+    default:
+      break;
+    }
+  }
+
   switch (N->getOpcode()) {
   case M68kISD::SUBX:
     return combineSUBX(N, DAG);

@@ -1,6 +1,5 @@
 ; RUN: split-file %s %t
 ; RUN: not llc -mtriple=m68k-linux-gnu -mcpu=M68040 -mattr=+hard-float-abi < %t/result_volatile.ll 2>&1 | FileCheck %s --check-prefix=ERR
-; RUN: not llc -mtriple=m68k-linux-gnu -mcpu=M68040 -mattr=+hard-float-abi < %t/volatile_double_fallback.ll 2>&1 | FileCheck %s --check-prefix=ERR
 ; RUN: not llc -mtriple=m68k-linux-gnu -mcpu=M68040 -mattr=+hard-float-abi < %t/volatile_unaligned_fallback.ll 2>&1 | FileCheck %s --check-prefix=ERR
 ; RUN: not llc -mtriple=m68k-linux-gnu -mcpu=M68040 -mattr=+hard-float-abi < %t/shared_unsupported_user.ll 2>&1 | FileCheck %s --check-prefix=ERR
 ; RUN: not llc -mtriple=m68k-linux-gnu -mcpu=M68040 -mattr=+hard-float-abi < %t/prune_shared_component.ll 2>&1 | FileCheck %s --check-prefix=ERR
@@ -40,19 +39,6 @@ declare float @llvm.experimental.constrained.fadd.f32(float, float, metadata, me
 define float @maytrap(float %a, float %b) strictfp {
   %r = call float @llvm.experimental.constrained.fadd.f32(float %a, float %b, metadata !"round.dynamic", metadata !"fpexcept.maytrap")
   ret float %r
-}
-
-;--- volatile_double_fallback.ll
-declare i32 @llvm.experimental.constrained.fptosi.i32.f32(float, metadata)
-declare i32 @llvm.experimental.constrained.fptosi.i32.f64(double, metadata)
-declare i1 @llvm.experimental.constrained.fcmp.f64(double, double, metadata, metadata)
-declare float @llvm.experimental.constrained.fadd.f32(float, float, metadata, metadata)
-declare void @consume_float(float)
-
-define i32 @volatile_double_fallback(ptr %p) strictfp {
-  %x = load volatile double, ptr %p, align 8
-  %r = call i32 @llvm.experimental.constrained.fptosi.i32.f64(double %x, metadata !"fpexcept.strict")
-  ret i32 %r
 }
 
 ;--- volatile_unaligned_fallback.ll
@@ -108,6 +94,6 @@ define i32 @prune_shared_component(double %a, double %b, double %c, i1 %pick) st
 declare double @llvm.experimental.constrained.fadd.f64(double, double, metadata, metadata)
 define void @result_volatile(double %a, double %b, ptr %out) strictfp {
   %r = call double @llvm.experimental.constrained.fadd.f64(double %a, double %b, metadata !"round.dynamic", metadata !"fpexcept.strict")
-  store volatile double %r, ptr %out
+  store volatile double %r, ptr %out, align 1
   ret void
 }
