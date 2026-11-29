@@ -230,6 +230,18 @@ foreach AM = MxMoveSrcAMs in {
                   !cast<MxEncMemOp>("MxMoveSrcOpEnc_"#AM)>;
 } // foreach AM
 
+// A full-format PC source is needed for GNU's default-width @GOT on 68020+.
+// Keep these records in MC; existing instruction selection is unchanged.
+foreach REG = ["r", "a", "d"] in
+foreach TYPE = !if(!eq(REG, "d"), [MxType8, MxType16, MxType32], [MxType16, MxType32]) in {
+  def MOV#TYPE.Size#REG#PCFull
+      : MxMove_RM<TYPE, REG, !cast<MxOpBundle>("MxOp"#TYPE.Size#"AddrMode_GNUGOTPC"),
+                  MxMoveSrcOpEnc_L> {
+    let Pattern = [];
+    let isAsmParserOnly = 1;
+  }
+}
+
 // Explicit Sun indexed-PC base-width records are needed because :w and :l
 // select a physical extension width and absolute fixup semantics. The long
 // records are assembler-only aliases of existing canonical full-long forms.

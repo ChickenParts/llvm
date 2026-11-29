@@ -534,6 +534,7 @@ def MxPCI : MxOpClass<"PCI"> {
   let RenderMethod = "addPCIScaledOperands";
 }
 let RenderMethod = "addPCIBDOperands" in {
+def MxGNUGOTPCClass : MxOpClass<"GNUGOTPC">;
 def MxPCIBD32Class : MxOpClass<"PCIBD32">;
 def MxPCIBD16Class : MxOpClass<"PCIBD16", [MxPCIBD32Class]>;
 def MxPCIBD32WClass : MxOpClass<"PCIBD32W">;
@@ -565,6 +566,8 @@ def MxPCI # size : MxMemOp<(ops i8imm:$disp, XR32:$index,
 
 // PROGRAM COUNTER WITH INDEX (BASE DISPLACEMENT)
 let MCOperandPredicate = [{ return STI.hasFeature(M68k::FeatureISA20); }] in {
+  def MxGNUGOTPC : MxMemOp<(ops i32imm:$disp, XR32:$index, scaleimm:$scale), ?,
+                            "L", "printPCIBD16Mem", MxGNUGOTPCClass>;
   def MxPCIBD32 : MxMemOp<(ops i32imm:$disp, XR32:$index, scaleimm:$scale), ?,
                           "l", "printPCIBD32Mem", MxPCIBD32Class>;
   def MxPCIBD16 : MxMemOp<(ops i32imm:$disp, XR16:$index, scaleimm:$scale), ?,
@@ -1089,6 +1092,8 @@ class MxImmOpBundle<int size, MxOperand op, PatFrag pat>
 // TODO: We can use MxOp<S>AddrMode_<AM> in more places to
 // replace MxType-based operand factoring.
 foreach size = [8, 16, 32] in {
+  def MxOp#size#AddrMode_GNUGOTPC
+    : MxOpBundle<size, MxGNUGOTPC, MxCP_PCIBD>;
   // Dn
   def MxOp#size#AddrMode_d
     : MxOpBundle<size, !cast<MxOperand>("MxDRD"#size), ?>;

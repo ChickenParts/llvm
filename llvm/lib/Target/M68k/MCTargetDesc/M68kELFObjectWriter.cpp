@@ -180,6 +180,10 @@ unsigned M68kELFObjectWriter::getRelocType(const MCFixup &Fixup,
     llvm_unreachable("Unrecognized size");
   case M68k::S_GOTOFF:
     assert(!IsPCRel);
+    [[fallthrough]];
+  case M68k::S_GNU_GOT:
+  case M68k::S_GNU_GOT_W:
+  case M68k::S_GNU_GOT_L:
     switch (Type) {
     case RT_32:
       return ELF::R_68K_GOTOFF32;
