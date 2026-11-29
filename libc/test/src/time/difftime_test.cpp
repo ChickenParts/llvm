@@ -33,3 +33,14 @@ TEST(LlvmLibcDifftime, SmokeTest) {
   EXPECT_EQ(actual_fp.get_exponent(), expected_fp.get_exponent());
   EXPECT_EQ(actual_fp.get_mantissa(), expected_fp.get_mantissa());
 }
+
+TEST(LlvmLibcDifftime, WideSignedAndAdjacentValues) {
+  if (sizeof(time_t) < 8)
+    return;
+  constexpr time_t max = static_cast<time_t>(0x7fffffffffffffffLL);
+  constexpr time_t min = -max - 1;
+  EXPECT_TRUE(LIBC_NAMESPACE::difftime(max, min) == 18446744073709551616.0);
+  EXPECT_TRUE(LIBC_NAMESPACE::difftime(min, max) == -18446744073709551616.0);
+  EXPECT_TRUE(LIBC_NAMESPACE::difftime(max, max - 1) == 1.0);
+  EXPECT_TRUE(LIBC_NAMESPACE::difftime(min, min + 1) == -1.0);
+}

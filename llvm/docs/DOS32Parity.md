@@ -1062,3 +1062,10 @@ THROWER.O from `llvm/utils/dos32/interop/thrower.cpp`. Clang produced both C++
 objects. The C startup and C++ unwind checks passed after linking inside
 MS-DOS 6.22 with CWSDPMI r5. Compile those objects inside the guest when the
 DOS-hosted Clang bootstrap is ready.
+
+Native DOS32 `mktime` follows the SDK's UTC-only local-time profile: it
+normalizes calendar fields, returns seconds since the Unix epoch, and sets
+`tm_isdst` to zero. It does not parse `TZ` or apply daylight-saving rules.
+`difftime` computes differences without signed `time_t` overflow. The
+`run-date-api.rb` probe checks these APIs with the normal Clang DOS32 driver
+under both the pinned legacy and DOSLFN guest configurations.
