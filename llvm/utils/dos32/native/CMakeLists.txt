@@ -86,7 +86,7 @@ set(dos32_ctype_functions isalnum isalpha isblank iscntrl isdigit isgraph
                          islower isprint ispunct isspace isupper isxdigit
                          tolower toupper)
 set(dos32_math_functions
-    acos asin atan atan2 ceil ceilf cos exp exp2 fabs fabsf fabsl floor frexp
+    acos asin atan atan2 ceil ceilf cos exp exp2 expm1 fabs fabsf fabsl floor fmod frexp
     ldexp log log10 log1p log2 log2f logb lround modf pow rint round sin sqrt tan)
 set(dos32_stdio_functions fclose feof ferror fflush fgetc fgets fopen fprintf
                           fputc fputs fread fseek fseeko ftell ftello fwrite
