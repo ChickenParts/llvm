@@ -1,11 +1,15 @@
 ; RUN: split-file %s %t
 ; RUN: llc -verify-machineinstrs -mtriple=m68k-linux-gnu -mcpu=M68040 -mattr=+hard-float-abi < %t/ignore.ll -o /dev/null
-; RUN: not llc -verify-machineinstrs -mtriple=m68k-linux-gnu -mcpu=M68040 -mattr=+hard-float-abi < %t/maytrap.ll 2>&1 | FileCheck %s --check-prefix=ERR
+; RUN: llc -O0 -verify-machineinstrs -mtriple=m68k-linux-gnu -mcpu=M68040 -mattr=+hard-float-abi < %t/maytrap.ll | FileCheck %s --check-prefix=MAYTRAP
+; RUN: llc -O2 -verify-machineinstrs -mtriple=m68k-linux-gnu -mcpu=M68040 -mattr=+hard-float-abi < %t/maytrap.ll | FileCheck %s --check-prefix=MAYTRAP
 ; RUN: not llc -verify-machineinstrs -mtriple=m68k-linux-gnu -mcpu=M68040 -mattr=+hard-float-abi < %t/vector.ll 2>&1 | FileCheck %s --check-prefix=ERR
 ; RUN: not llc -verify-machineinstrs -mtriple=m68k-linux-gnu -mcpu=M68040 -mattr=+hard-float-abi < %t/fp80.ll 2>&1 | FileCheck %s --check-prefix=ERR
 ; RUN: not llc -verify-machineinstrs -mtriple=m68k-linux-gnu -mcpu=M68040 -mattr=+hard-float-abi < %t/unsafe_producer.ll 2>&1 | FileCheck %s --check-prefix=ERR
 ; RUN: not llc -verify-machineinstrs -mtriple=m68k-linux-gnu -mcpu=M68040 -mattr=+hard-float-abi < %t/non_c_escape.ll 2>&1 | FileCheck %s --check-prefix=ERR
 ; ERR: M68k hard-float cannot safely lower constrained operation
+; MAYTRAP-LABEL: maytrap:
+; MAYTRAP-NOT: fmove
+; MAYTRAP: jsr {{.*}}__m68k_strict_remdf_raw
 
 ;--- ignore.ll
 declare float @llvm.experimental.constrained.frem.f32(float, float, metadata, metadata)
@@ -16,9 +20,10 @@ define float @ignore(float %a, float %b) strictfp {
 
 ;--- maytrap.ll
 declare double @llvm.experimental.constrained.frem.f64(double, double, metadata, metadata)
-define double @maytrap(double %a, double %b) strictfp {
+define i64 @maytrap(double %a, double %b) strictfp {
   %r = call double @llvm.experimental.constrained.frem.f64(double %a, double %b, metadata !"round.dynamic", metadata !"fpexcept.maytrap")
-  ret double %r
+  %bits = bitcast double %r to i64
+  ret i64 %bits
 }
 
 ;--- vector.ll

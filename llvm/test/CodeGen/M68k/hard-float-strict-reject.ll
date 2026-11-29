@@ -3,17 +3,22 @@
 ; RUN: not --crash llc -mtriple=m68k-linux-gnu -mcpu=M68020 -mattr=+hard-float-abi,+isa-68881 < %t/volatile_unaligned_fallback.ll 2>&1 | FileCheck %s --check-prefix=OLD
 ; RUN: not llc -mtriple=m68k-linux-gnu -mcpu=M68040 -mattr=+hard-float-abi < %t/shared_unsupported_user.ll 2>&1 | FileCheck %s --check-prefix=ERR
 ; RUN: not llc -mtriple=m68k-linux-gnu -mcpu=M68040 -mattr=+hard-float-abi < %t/prune_shared_component.ll 2>&1 | FileCheck %s --check-prefix=ERR
-; RUN: not llc -mtriple=m68k-linux-gnu -mcpu=M68040 -mattr=+hard-float-abi < %t/fma.ll 2>&1 | FileCheck %s --check-prefix=ERR
+; RUN: llc -O0 -verify-machineinstrs -mtriple=m68k-linux-gnu -mcpu=M68040 -mattr=+hard-float-abi < %t/fma.ll | FileCheck %s --check-prefix=FMA
+; RUN: llc -O2 -verify-machineinstrs -mtriple=m68k-linux-gnu -mcpu=M68040 -mattr=+hard-float-abi < %t/fma.ll | FileCheck %s --check-prefix=FMA
 ; RUN: not llc -mtriple=m68k-linux-gnu -mcpu=M68040 -mattr=+hard-float-abi < %t/wide_integer.ll 2>&1 | FileCheck %s --check-prefix=ERR
-; RUN: not llc -mtriple=m68k-linux-gnu -mcpu=M68040 -mattr=+hard-float-abi < %t/maytrap.ll 2>&1 | FileCheck %s --check-prefix=ERR
+; RUN: llc -O0 -verify-machineinstrs -mtriple=m68k-linux-gnu -mcpu=M68040 -mattr=+hard-float-abi < %t/maytrap.ll | FileCheck %s --check-prefix=ADD
+; RUN: llc -O2 -verify-machineinstrs -mtriple=m68k-linux-gnu -mcpu=M68040 -mattr=+hard-float-abi < %t/maytrap.ll | FileCheck %s --check-prefix=ADD
 ; OLD: M68k Linux hard-float ABI requires M68040 or later
 ; ERR: M68k hard-float cannot safely lower constrained operation
 
 ;--- fma.ll
+; FMA-LABEL: fma:
+; FMA: jsr {{.*}}__m68k_strict_fmadf_raw
 declare double @llvm.experimental.constrained.fma.f64(double, double, double, metadata, metadata)
-define double @fma(double %a, double %b, double %c) strictfp {
+define i64 @fma(double %a, double %b, double %c) strictfp {
   %r = call double @llvm.experimental.constrained.fma.f64(double %a, double %b, double %c, metadata !"round.dynamic", metadata !"fpexcept.maytrap")
-  ret double %r
+  %bits = bitcast double %r to i64
+  ret i64 %bits
 }
 
 ;--- wide_integer.ll
@@ -24,10 +29,14 @@ define double @wide_integer(i128 %a) strictfp {
 }
 
 ;--- maytrap.ll
+; ADD-LABEL: maytrap:
+; ADD-NOT: fmove
+; ADD: jsr {{.*}}__m68k_strict_addsf_raw
 declare float @llvm.experimental.constrained.fadd.f32(float, float, metadata, metadata)
-define float @maytrap(float %a, float %b) strictfp {
+define i32 @maytrap(float %a, float %b) strictfp {
   %r = call float @llvm.experimental.constrained.fadd.f32(float %a, float %b, metadata !"round.dynamic", metadata !"fpexcept.maytrap")
-  ret float %r
+  %bits = bitcast float %r to i32
+  ret i32 %bits
 }
 
 ;--- volatile_unaligned_fallback.ll
