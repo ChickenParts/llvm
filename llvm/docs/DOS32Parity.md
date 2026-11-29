@@ -103,6 +103,22 @@ LLD. The install step copies the startup object, MZ loader, linker script,
 runtime archive, and headers generated from LLVM libc's public API
 definitions. Header generation uses Python 3 and PyYAML.
 
+Native `getpid()` returns the current DOS Program Segment Prefix as the
+process ID. `access()` uses the permissions reported by DOS32 `stat()`.
+The DOS read-only attribute governs `W_OK`. The execute bit is available
+on directories for traversal, and regular files have no execute bit in
+this permission model. `fchmod()` changes the read-only attribute of a
+regular local file opened and tracked by the native SDK. Any write bit
+requests writable mode. If DOS writes back a cached attribute on close,
+the SDK reapplies the requested mode to the tracked path. A child EXEC
+invalidates those paths. Further mode changes or a required close-time
+reapply on an invalidated descriptor can report `ENOTSUP`.
+
+The native signal API includes `sigaction()`, `sigprocmask()`, and the
+signal-set helpers. Supported signals can be held pending while masked.
+The threaded profile shares a per-thread mask with `pthread_sigmask()`.
+`sigaction()` accepts zero flags or `SA_SIGINFO`.
+
 Native DOS32 pipes serve as process-local byte streams for worker wakeups. DOS
 EXEC leaves both endpoints in the parent process. Setting `FD_CLOEXEC` on an
 ordinary DOS handle returns `ENOTSUP`.

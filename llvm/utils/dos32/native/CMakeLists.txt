@@ -31,26 +31,25 @@ foreach(source IN LISTS sdk_header_sources)
   file(MAKE_DIRECTORY "${destination_dir}")
   configure_file("${source}" "${sdk_headers}/${relative}" COPYONLY)
 endforeach()
+set(dos32_type_overrides "${libc}/include/dos/llvm-libc-types/sigset_t.h")
 if(DOS32_ENABLE_COOPERATIVE_THREADS)
-  file(GLOB dos32_pthread_headers CONFIGURE_DEPENDS
+  file(GLOB dos32_pthread_types CONFIGURE_DEPENDS
        "${libc}/include/dos/llvm-libc-types/pthread*.h"
-       "${libc}/include/dos/llvm-libc-types/sigset_t.h"
-       "${libc}/include/dos/llvm-libc-types/__pthread_cleanup_buffer.h"
-       "${libc}/include/dos/llvm-libc-macros/pthread-macros.h")
-  foreach(source IN LISTS dos32_pthread_headers)
-    get_filename_component(header_name "${source}" NAME)
-    # Install each override once, even when source timestamps match.
-    list(APPEND dos32_pthread_header_exclusions PATTERN "${header_name}" EXCLUDE)
-    if(header_name STREQUAL "pthread-macros.h")
-      set(destination "${sdk_headers}/llvm-libc-macros/${header_name}")
-      set(dos32_pthread_macro_header "${destination}")
-    else()
-      set(destination "${sdk_headers}/llvm-libc-types/${header_name}")
-      list(APPEND dos32_pthread_type_headers "${destination}")
-    endif()
-    configure_file("${source}" "${destination}" COPYONLY)
-  endforeach()
+       "${libc}/include/dos/llvm-libc-types/__pthread_cleanup_buffer.h")
+  list(APPEND dos32_type_overrides ${dos32_pthread_types})
+  set(dos32_pthread_macro_header "${sdk_headers}/llvm-libc-macros/pthread-macros.h")
+  configure_file("${libc}/include/dos/llvm-libc-macros/pthread-macros.h"
+                 "${dos32_pthread_macro_header}" COPYONLY)
+  list(APPEND dos32_header_exclusions PATTERN "pthread-macros.h" EXCLUDE)
 endif()
+foreach(source IN LISTS dos32_type_overrides)
+  get_filename_component(header_name "${source}" NAME)
+  # Install each override once, even when source timestamps match.
+  list(APPEND dos32_header_exclusions PATTERN "${header_name}" EXCLUDE)
+  set(destination "${sdk_headers}/llvm-libc-types/${header_name}")
+  configure_file("${source}" "${destination}" COPYONLY)
+  list(APPEND dos32_type_headers "${destination}")
+endforeach()
 configure_file("${libc}/include/dos/signal.h" "${sdk_headers}/signal.h"
                COPYONLY)
 
@@ -113,7 +112,7 @@ add_dos32_header(stdlib _Exit abort abs aligned_alloc atexit atof atoi calloc
                         strtod strtof strtol strtold strtoll strtoul strtoull)
 add_dos32_header(string ${dos32_string_functions})
 add_dos32_header(strings bcmp)
-add_dos32_header(sys/stat stat fstat lstat)
+add_dos32_header(sys/stat stat fstat lstat fchmod)
 add_dos32_header(sys/mman mmap mprotect munmap)
 add_dos32_header(poll poll)
 add_dos32_header(sys/select select)
@@ -123,8 +122,8 @@ endif()
 add_dos32_header(sys/types)
 add_dos32_header(time clock_gettime gmtime gmtime_r localtime localtime_r
                        strftime time timespec_get)
-add_dos32_header(unistd close dup dup2 getcwd getopt isatty lseek pipe read
-                       sysconf unlink write)
+add_dos32_header(unistd access close dup dup2 getcwd getopt getpid isatty lseek
+                       pipe read sysconf unlink write)
 add_custom_target(dos32_headers ALL DEPENDS ${public_headers})
 include(DOS32Runtimes.cmake)
 
@@ -208,6 +207,7 @@ add_library(dos32_runtime STATIC
   "${libc}/src/__support/time/dos/clock_gettime.cpp"
   "${libc}/src/time/dos/clock_gettime.cpp"
   "${libc}/src/time/dos/timespec_get.cpp"
+  "${libc}/src/sys/stat/dos/fchmod.cpp"
   "${libc}/src/sys/mman/dos/mman.cpp"
   "${libc}/startup/dos/mman.S"
   "${libc}/startup/dos/page_size.S"
@@ -215,6 +215,8 @@ add_library(dos32_runtime STATIC
   "${libc}/src/poll/dos/poll.cpp"
   "${libc}/src/fcntl/dos/fcntl.cpp"
   "${libc}/src/__support/OSUtil/dos/pipe_runtime.cpp"
+  "${libc}/src/unistd/dos/access.cpp"
+  "${libc}/src/unistd/dos/getpid.cpp"
   "${libc}/src/unistd/dos/sysconf.cpp"
   "${libc}/src/unistd/environ.cpp"
   "${libc}/src/unistd/getopt.cpp"
@@ -296,6 +298,7 @@ add_dos32_image(dos32_native NATIVE.EXE probe.c malloc_header_probe.c
                 pipe_poll_probe.c)
 add_dos32_image(dos32_child CHILD.EXE child.c)
 add_dos32_image(dos32_mmap MMAP.EXE mmap_probe.c)
+add_dos32_image(dos32_cruby_sdk CRUBYSDK.EXE cruby_sdk_probe.c)
 add_dependencies(dos32_native dos32_child)
 
 if(DOS32_ENABLE_COOPERATIVE_THREADS)
@@ -339,10 +342,10 @@ install(FILES "${libc}/include/dos/signal.h"
 install(DIRECTORY "${libc}/include/llvm-libc-macros"
                   "${libc}/include/llvm-libc-types"
         DESTINATION lib/dos32/include FILES_MATCHING PATTERN "*.h"
-        ${dos32_pthread_header_exclusions})
+        ${dos32_header_exclusions})
+install(FILES ${dos32_type_headers}
+        DESTINATION lib/dos32/include/llvm-libc-types)
 if(DOS32_ENABLE_COOPERATIVE_THREADS)
-  install(FILES ${dos32_pthread_type_headers}
-          DESTINATION lib/dos32/include/llvm-libc-types)
   install(FILES "${dos32_pthread_macro_header}"
           DESTINATION lib/dos32/include/llvm-libc-macros)
 endif()

@@ -8,6 +8,11 @@
      !defined(__DJGPP__))
 #define _SC_PAGESIZE 30
 #define _SC_PAGE_SIZE _SC_PAGESIZE
+
+#define F_OK 0
+#define X_OK 1
+#define W_OK 2
+#define R_OK 4
 #endif
 
 #define STDIN_FILENO 0
