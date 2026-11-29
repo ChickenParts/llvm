@@ -5,6 +5,7 @@
 #include "hdr/errno_macros.h"
 #include "hdr/types/struct_timespec.h"
 #include "include/llvm-libc-macros/dos/fcntl-macros.h"
+#include "include/llvm-libc-macros/dos/sys-stat-macros.h"
 #include "include/llvm-libc-macros/file-seek-macros.h"
 #include "src/__support/CPP/algorithm.h"
 #include "src/__support/CPP/limits.h"
@@ -1944,6 +1945,11 @@ LLVM_LIBC_FUNCTION(int, lstat,
 LLVM_LIBC_FUNCTION(int, fstat, (int fd, struct stat *statbuf)) {
   if (!validHandle(fd))
     return fail(EBADF);
+  if (dos::isPipeDescriptor(fd)) {
+    initializeStat(statbuf, 0, false, 0, {});
+    statbuf->st_mode = (statbuf->st_mode & ~S_IFMT) | S_IFIFO;
+    return 0;
+  }
 
   const int info = handleDeviceInfo(fd);
   if (info < 0)
@@ -2009,6 +2015,8 @@ extern "C" bool __llvm_libc_timespec_get_utc(struct timespec *ts) {
 LLVM_LIBC_FUNCTION(off_t, lseek, (int fd, off_t offset, int whence)) {
   if (!validHandle(fd))
     return fail(EBADF);
+  if (dos::isPipeDescriptor(fd))
+    return fail(ESPIPE);
   if (offset < INT32_MIN || offset > INT32_MAX ||
       (whence != SEEK_SET && whence != SEEK_CUR && whence != SEEK_END) ||
       (whence == SEEK_SET && offset < 0))

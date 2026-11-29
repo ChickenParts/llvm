@@ -5,6 +5,7 @@
 #include <signal.h>
 #include <stdio.h>
 #include <sys/select.h>
+#include <sys/stat.h>
 #include <time.h>
 #include <unistd.h>
 
@@ -425,6 +426,12 @@ int main(void) {
   CHECK(pthread_mutex_destroy(&ErrnoMutex) == 0, 92);
   int endpoints[2];
   CHECK(pipe(endpoints) == 0, 93);
+  struct stat pipe_stat;
+  CHECK(fstat(endpoints[0], &pipe_stat) == 0 && S_ISFIFO(pipe_stat.st_mode),
+        105);
+  CHECK(fstat(endpoints[1], &pipe_stat) == 0 && S_ISFIFO(pipe_stat.st_mode),
+        106);
+  CHECK(lseek(endpoints[0], 0, SEEK_SET) == -1 && errno == ESPIPE, 107);
   CHECK(pthread_create(&thread, 0, interrupted_poll_worker, endpoints) == 0, 94);
   dos32_thread_yield();
   CHECK(WaitEntered && pthread_kill(thread, SIGVTALRM) == 0, 95);
