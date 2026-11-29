@@ -8,6 +8,8 @@
 #include <time.h>
 #include <unistd.h>
 
+extern int __llvm_libc_dos_exec_wait(const char *, const char *);
+
 static int elapsed(const struct timespec *start,
                    const struct timespec *finish) {
   return finish->tv_sec > start->tv_sec ||
@@ -22,8 +24,8 @@ int dos32_pipe_poll_probe(void) {
   int hold_flags = fcntl(hold, F_GETFL);
   if ((hold_flags & O_ACCMODE) != O_RDWR ||
       fcntl(hold, F_SETFL, hold_flags) != 0 || fcntl(hold, F_GETFD) != 0 ||
-      fcntl(hold, F_SETFD, FD_CLOEXEC) != 0 ||
-      fcntl(hold, F_GETFD) != FD_CLOEXEC || fcntl(hold, F_SETFD, 0) != 0 ||
+      fcntl(hold, F_SETFD, FD_CLOEXEC) != -1 || errno != ENOTSUP ||
+      fcntl(hold, F_SETFD, 0) != 0 ||
       fcntl(hold, F_GETFD) != 0)
     return 159;
   errno = 0;
@@ -37,6 +39,19 @@ int dos32_pipe_poll_probe(void) {
   if (pipe(pipefd) != 0 || pipefd[0] < 0 || pipefd[1] < 0 ||
       pipefd[0] == pipefd[1] || pipefd[0] == hold || pipefd[1] == hold)
     return 161;
+
+  char arguments[] = " \"pipe handles\" 000 000 000";
+  char *field = arguments + sizeof(" \"pipe handles\"");
+  const int handles[] = {pipefd[0], pipefd[1], hold};
+  for (unsigned i = 0; i < sizeof(handles) / sizeof(handles[0]); ++i) {
+    const unsigned fd = handles[i];
+    field[0] = '0' + fd / 100;
+    field[1] = '0' + fd / 10 % 10;
+    field[2] = '0' + fd % 10;
+    field += 4;
+  }
+  if (__llvm_libc_dos_exec_wait("A:\\CHILD.EXE", arguments) != 37)
+    return 191;
 
   if (fcntl(pipefd[0], F_GETFD) != 0 || fcntl(pipefd[1], F_GETFD) != 0 ||
       fcntl(pipefd[0], F_SETFD, FD_CLOEXEC) != 0 ||

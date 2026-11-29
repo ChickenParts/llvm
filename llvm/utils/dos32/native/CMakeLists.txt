@@ -266,9 +266,7 @@ function(add_dos32_image target name)
   target_include_directories(${target}_objects PRIVATE "${sdk_headers}"
                                                        "${libc}/include")
   target_link_libraries(${target}_objects PRIVATE dos32_flags)
-  if(target STREQUAL "dos32_native")
-    target_compile_definitions(${target}_objects PRIVATE __MSDOS__)
-  endif()
+  target_compile_definitions(${target}_objects PRIVATE __MSDOS__)
   set(image "${CMAKE_CURRENT_BINARY_DIR}/${name}")
   set(map "${CMAKE_CURRENT_BINARY_DIR}/${target}.map")
   add_custom_command(OUTPUT "${image}"

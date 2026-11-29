@@ -26,6 +26,7 @@ inline int waitForIOProgress() {
 }
 
 int createPipe(int pipefd[2]);
+int openPipeReservation(int access);
 bool isPipeDescriptor(int fd);
 ssize_t readPipe(int fd, void *buffer, size_t count);
 ssize_t writePipe(int fd, const void *buffer, size_t count);

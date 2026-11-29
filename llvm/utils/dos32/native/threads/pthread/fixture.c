@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 #include <errno.h>
+#include <fcntl.h>
 #include <poll.h>
 #include <pthread.h>
 #include <signal.h>
@@ -232,6 +233,55 @@ static void *readable_select_worker(void *argument) {
              : (void *)1;
 }
 
+struct PipeWait {
+  int fd;
+  int writing;
+};
+
+static void *stale_pipe_worker(void *argument) {
+  const struct PipeWait *wait = argument;
+  char byte = 'w';
+  WaitEntered = 1;
+  ssize_t result = wait->writing ? write(wait->fd, &byte, 1)
+                                 : read(wait->fd, &byte, 1);
+  return result == -1 && errno == EBADF ? 0 : (void *)1;
+}
+
+static int fill_pipe(int fd) {
+  const int flags = fcntl(fd, F_GETFL);
+  if (flags < 0 || fcntl(fd, F_SETFL, flags | O_NONBLOCK) != 0)
+    return 1;
+  const char data[256] = {0};
+  for (int attempt = 0; attempt < 64; ++attempt)
+    if (write(fd, data, sizeof(data)) < 0)
+      return errno != EAGAIN || fcntl(fd, F_SETFL, flags) != 0;
+  return 1;
+}
+
+static int check_pipe_reuse(int writing) {
+  int original[2], replacement[2];
+  if (pipe(original) != 0 || (writing && fill_pipe(original[1])))
+    return 1;
+  struct PipeWait wait = {original[writing], writing};
+  pthread_t thread;
+  WaitEntered = 0;
+  if (pthread_create(&thread, 0, stale_pipe_worker, &wait) != 0)
+    return 1;
+  dos32_thread_yield();
+  if (!WaitEntered || close(original[0]) != 0 || close(original[1]) != 0 ||
+      pipe(replacement) != 0 || replacement[writing] != wait.fd)
+    return 1;
+  if (!writing && write(replacement[1], "z", 1) != 1)
+    return 1;
+  void *result;
+  if (pthread_join(thread, &result) != 0 || result)
+    return 1;
+  struct pollfd fd = {.fd = replacement[0], .events = POLLIN};
+  if (poll(&fd, 1, 0) != !writing)
+    return 1;
+  return close(replacement[0]) != 0 || close(replacement[1]) != 0;
+}
+
 static int wait_until(struct timespec *deadline, clockid_t clock) {
   if (clock_gettime(clock, deadline) != 0)
     return 1;
@@ -450,6 +500,8 @@ int main(void) {
   CHECK(WaitEntered && write(endpoints[1], "y", 1) == 1, 102);
   CHECK(pthread_join(thread, &result) == 0 && result == 0, 103);
   CHECK(close(endpoints[0]) == 0 && close(endpoints[1]) == 0, 104);
+  CHECK(check_pipe_reuse(0) == 0, 108);
+  CHECK(check_pipe_reuse(1) == 0, 109);
   puts("DOS32 PTHREAD PASS");
   return 37;
 }

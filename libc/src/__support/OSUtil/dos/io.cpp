@@ -1503,8 +1503,26 @@ int dos::setDescriptorFlags(int fd, int flags) {
   const int result = getDescriptorFlags(fd, current);
   if (result < 0)
     return result;
+  if ((flags & FD_CLOEXEC) && !isPipeDescriptor(fd))
+    return -ENOTSUP;
   DOSHandleDescriptorFlags[fd] = flags;
   return 0;
+}
+
+int dos::openPipeReservation(int access) {
+  // The runtime uses the handle number, while the actual pipe lives in
+  // process memory. DOS EXEC must not inherit the backing NUL handle.
+  constexpr char device[] = "NUL";
+  copyToTransfer(device, sizeof(device));
+  RealModeRegisters registers{};
+  registers.eax = 0x3d80 | access;
+  registers.ds = __llvm_libc_dos_transfer_segment;
+  const int result = callDOS(registers);
+  if (result >= 0 && static_cast<unsigned>(result) < DOS_MAX_TRACKED_HANDLES) {
+    closePipeDescriptor(result);
+    forgetHandleMetadata(result);
+  }
+  return result;
 }
 
 int dos::getHandleStatusFlags(int fd, int &flags) {
@@ -1720,10 +1738,8 @@ LLVM_LIBC_FUNCTION(int, dup, (int fd)) {
   if (result < 0)
     return fail(-result);
 
-  const unsigned source_index = static_cast<unsigned>(fd);
-  const unsigned duplicate_index = static_cast<unsigned>(result);
-  if (source_index < DOS_MAX_TRACKED_HANDLES &&
-      duplicate_index >= DOS_MAX_TRACKED_HANDLES) {
+  if (dos::isPipeDescriptor(fd) &&
+      static_cast<unsigned>(result) >= DOS_MAX_TRACKED_HANDLES) {
     RealModeRegisters close_registers{};
     close_registers.eax = 0x3e00;
     close_registers.ebx = result;
@@ -1750,9 +1766,8 @@ LLVM_LIBC_FUNCTION(int, dup2, (int oldfd, int newfd)) {
 
   // DOS AH=46h closes newfd before it validates oldfd. Check oldfd first so
   // an invalid source cannot close an otherwise open destination.
-  const unsigned source_index = static_cast<unsigned>(oldfd);
   const unsigned destination_index = static_cast<unsigned>(newfd);
-  if (source_index < DOS_MAX_TRACKED_HANDLES &&
+  if (dos::isPipeDescriptor(oldfd) &&
       destination_index >= DOS_MAX_TRACKED_HANDLES)
     return fail(EBADF);
 

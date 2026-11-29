@@ -6,7 +6,6 @@
 #include "include/llvm-libc-macros/dos/fcntl-macros.h"
 #include "src/__support/common.h"
 #include "src/__support/libc_errno.h"
-#include "src/fcntl/open.h"
 #include "src/stdlib/free.h"
 #include "src/stdlib/malloc.h"
 #include "src/unistd/close.h"
@@ -34,6 +33,7 @@ struct PipeState {
 struct PipeDescriptor {
   uint8_t pipe_index_plus_one;
   bool is_read_end;
+  uint32_t generation;
 };
 
 PipeState Pipes[MAX_PIPES] = {};
@@ -61,6 +61,13 @@ void destroyIfUnused(PipeState &pipe) {
   pipe = {};
 }
 
+void assignDescriptor(int fd, uint8_t pipe_index_plus_one, bool is_read_end) {
+  auto &descriptor = Descriptors[fd];
+  descriptor.pipe_index_plus_one = pipe_index_plus_one;
+  descriptor.is_read_end = is_read_end;
+  ++descriptor.generation;
+}
+
 void releaseDescriptor(int fd) {
   if (static_cast<unsigned>(fd) >= DOS_MAX_TRACKED_HANDLES)
     return;
@@ -69,7 +76,7 @@ void releaseDescriptor(int fd) {
     return;
   auto &pipe = Pipes[entry - 1];
   const bool read_end = Descriptors[fd].is_read_end;
-  Descriptors[fd] = {};
+  assignDescriptor(fd, 0, false);
   if (pipe.used) {
     if (read_end) {
       if (pipe.readers)
@@ -79,16 +86,6 @@ void releaseDescriptor(int fd) {
     }
     destroyIfUnused(pipe);
   }
-}
-
-// A missing pthread runtime means there is no other cooperative task to run.
-extern "C" int __dos32_pthread_poll_interrupt(void) __attribute__((weak));
-
-int yieldForPipeProgress() {
-  if (!__dos32_pthread_poll_interrupt)
-    return 0;
-  const int result = __dos32_pthread_poll_interrupt();
-  return result > 0 ? -result : 0;
 }
 
 } // namespace
@@ -112,17 +109,16 @@ int createPipe(int pipefd[2]) {
   if (!buffer)
     return -ENOMEM;
 
-  const int read_fd = LIBC_NAMESPACE::open("NUL", O_RDONLY | O_BINARY);
+  const int read_fd = openPipeReservation(O_RDONLY);
   if (read_fd < 0) {
     LIBC_NAMESPACE::free(buffer);
-    return -libc_errno;
+    return read_fd;
   }
-  const int write_fd = LIBC_NAMESPACE::open("NUL", O_WRONLY | O_BINARY);
+  const int write_fd = openPipeReservation(O_WRONLY);
   if (write_fd < 0) {
-    const int error = libc_errno;
     LIBC_NAMESPACE::close(read_fd);
     LIBC_NAMESPACE::free(buffer);
-    return -error;
+    return write_fd;
   }
 
   if (static_cast<unsigned>(read_fd) >= DOS_MAX_TRACKED_HANDLES ||
@@ -134,8 +130,9 @@ int createPipe(int pipefd[2]) {
   }
 
   Pipes[slot] = {buffer, 0, 0, 0, 1, 1, false, false, true};
-  Descriptors[read_fd] = {static_cast<uint8_t>(slot + 1), true};
-  Descriptors[write_fd] = {static_cast<uint8_t>(slot + 1), false};
+  const auto pipe_index = static_cast<uint8_t>(slot + 1);
+  assignDescriptor(read_fd, pipe_index, true);
+  assignDescriptor(write_fd, pipe_index, false);
   pipefd[0] = read_fd;
   pipefd[1] = write_fd;
   return 0;
@@ -157,7 +154,7 @@ void duplicatePipeDescriptor(int oldfd, int newfd) {
   auto &pipe = Pipes[source.pipe_index_plus_one - 1];
   if (!pipe.used)
     return;
-  Descriptors[newfd] = source;
+  assignDescriptor(newfd, source.pipe_index_plus_one, source.is_read_end);
   if (source.is_read_end)
     ++pipe.readers;
   else
@@ -217,6 +214,7 @@ ssize_t readPipe(int fd, void *buffer, size_t count) {
     return -EBADF;
   if (!count)
     return 0;
+  const uint32_t generation = Descriptors[fd].generation;
 
   for (;;) {
     if (pipe->size) {
@@ -233,9 +231,11 @@ ssize_t readPipe(int fd, void *buffer, size_t count) {
       return 0;
     if (pipe->read_nonblocking)
       return -EAGAIN;
-    const int result = yieldForPipeProgress();
-    if (result < 0)
-      return result;
+    if (const int error = waitForIOProgress())
+      return -error;
+    // The scheduler can close and reuse both the descriptor and pipe slot.
+    if (Descriptors[fd].generation != generation)
+      return -EBADF;
   }
 }
 
@@ -245,6 +245,7 @@ ssize_t writePipe(int fd, const void *buffer, size_t count) {
     return -EBADF;
   if (!count)
     return 0;
+  const uint32_t generation = Descriptors[fd].generation;
 
   const auto *bytes = static_cast<const unsigned char *>(buffer);
   for (;;) {
@@ -262,9 +263,11 @@ ssize_t writePipe(int fd, const void *buffer, size_t count) {
     }
     if (pipe->write_nonblocking)
       return -EAGAIN;
-    const int result = yieldForPipeProgress();
-    if (result < 0)
-      return result;
+    if (const int error = waitForIOProgress())
+      return -error;
+    // The scheduler can close and reuse both the descriptor and pipe slot.
+    if (Descriptors[fd].generation != generation)
+      return -EBADF;
   }
 }
 

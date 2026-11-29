@@ -103,6 +103,10 @@ LLD. The install step copies the startup object, MZ loader, linker script,
 runtime archive, and headers generated from LLVM libc's public API
 definitions. Header generation uses Python 3 and PyYAML.
 
+Native DOS32 pipes serve as process-local byte streams for worker wakeups. DOS
+EXEC leaves both endpoints in the parent process. Setting `FD_CLOEXEC` on an
+ordinary DOS handle returns `ENOTSUP`.
+
 ```sh
 LLVM_TOOLS_DIR="$NATIVE_LLVM/bin"
 resource_dir="$("$LLVM_TOOLS_DIR/clang" --print-resource-dir)"
