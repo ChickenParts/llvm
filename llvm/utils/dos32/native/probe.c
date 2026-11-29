@@ -17,6 +17,7 @@ extern int __llvm_libc_dos_exec_wait(const char *, const char *);
 extern uint64_t __llvm_libc_dos_path_identity(const char *);
 extern uint64_t __llvm_libc_dos_get_path_identity(int);
 extern int dos32_check_malloc_header(void);
+extern int dos32_pipe_poll_probe(void);
 
 enum {
   PADDING_SIZE = 0x100000 + 17,
@@ -800,6 +801,16 @@ int main(int argc, char **argv, char **envp) {
   int select_status = check_select();
   if (select_status)
     return select_status;
+  int pipe_poll_status = dos32_pipe_poll_probe();
+  if (pipe_poll_status) {
+    int diagnostic =
+        open("PIPEFAIL.TXT", O_CREAT | O_TRUNC | O_WRONLY | O_BINARY, 0600);
+    if (diagnostic >= 0) {
+      write(diagnostic, &pipe_poll_status, sizeof(pipe_poll_status));
+      close(diagnostic);
+    }
+    return pipe_poll_status;
+  }
   if (check_setjmp(0) || check_setjmp(-2))
     return 33;
   int standard_mode = check_binary_standard_streams();
