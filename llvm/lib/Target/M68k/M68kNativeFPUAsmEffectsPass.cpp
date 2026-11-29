@@ -949,8 +949,8 @@ static bool prepareStrictRawOperations(Function &F, const M68kSubtarget &STI) {
       auto *Call = cast<CallInst>(V);
       IRBuilder<> Entry(&*F.getEntryBlock().getFirstInsertionPt());
       auto *StorageTy = ArrayType::get(Entry.getInt32Ty(), 4);
-      AllocaInst *Slot = Entry.CreateAlloca(StorageTy, nullptr,
-                                           "m68k.call.result");
+      AllocaInst *Slot =
+          Entry.CreateAlloca(StorageTy, nullptr, "m68k.call.result");
       Slot->setAlignment(Align(4));
       IRBuilder<> B(Call->getNextNode());
       B.SetCurrentDebugLocation(Call->getDebugLoc());
@@ -959,19 +959,17 @@ static bool prepareStrictRawOperations(Function &F, const M68kSubtarget &STI) {
       InlineAsm *Capture = InlineAsm::get(
           CaptureTy, "fmovem.x %fp0, ($0)\n\tfmove.l %fpcr, 12($0)",
           "a,{fp0},~{memory}", true);
+      // FMOVEM may leave its 16-bit padding untouched. Initialize it so the
+      // complete first word can be loaded without reading undef. The decoder
+      // ignores the low 16 padding bits.
+      B.CreateAlignedStore(B.getInt32(0), Slot, Align(4));
       B.CreateCall(Capture, {Slot, Call});
       SmallVector<Value *, 4> Words;
       for (unsigned I = 0; I != 4; ++I) {
-        Value *Ptr = B.CreateInBoundsGEP(
-            StorageTy, Slot, {B.getInt32(0), B.getInt32(I)});
-        if (I == 0) {
-          // Extended memory format has an unused 16-bit padding field. Do
-          // not read padding that the processor need not initialize.
-          Value *SE = B.CreateAlignedLoad(B.getInt16Ty(), Ptr, Align(4));
-          Words.push_back(B.CreateShl(B.CreateZExt(SE, B.getInt32Ty()), 16));
-        } else {
-          Words.push_back(B.CreateAlignedLoad(B.getInt32Ty(), Ptr, Align(4)));
-        }
+        Value *Ptr = B.CreateInBoundsGEP(StorageTy, Slot,
+                                         {B.getInt32(0), B.getInt32(I)});
+        Value *Word = B.CreateAlignedLoad(B.getInt32Ty(), Ptr, Align(4));
+        Words.push_back(Word);
       }
       FunctionCallee Decode = F.getParent()->getOrInsertFunction(
           V->getType()->isFloatTy() ? "__m68k_fp80_to_sf_bits"
@@ -1520,8 +1518,8 @@ static bool prepareStrictRawOperations(Function &F, const M68kSubtarget &STI) {
 }
 
 // Clang's unoptimized local variables often contain loop-carried FP state.
-// Promote only nonescaping multi-store scalar FP allocas when a strict graph
-// exists; the raw graph can then validate and rewrite the resulting PHIs.
+// Promote only nonescaping scalar FP allocas with multiple stores or a single
+// ordinary call result. The raw graph then validates their SSA uses.
 static bool promoteStrictFPLocals(Function &F, const M68kSubtarget &STI) {
   if (F.isDeclaration() || !STI.usesHardFloatABI())
     return false;
@@ -1541,9 +1539,14 @@ static bool promoteStrictFPLocals(Function &F, const M68kSubtarget &STI) {
         !isAllocaPromotable(Slot))
       continue;
     unsigned Stores = 0;
-    for (User *U : Slot->users())
-      Stores += isa<StoreInst>(U);
-    if (Stores > 1)
+    bool HasCallResult = false;
+    for (User *U : Slot->users()) {
+      if (auto *Store = dyn_cast<StoreInst>(U)) {
+        ++Stores;
+        HasCallResult |= isRawCallResult(Store->getValueOperand());
+      }
+    }
+    if (Stores > 1 || (Stores == 1 && HasCallResult))
       Slots.push_back(Slot);
   }
   if (Slots.empty())
