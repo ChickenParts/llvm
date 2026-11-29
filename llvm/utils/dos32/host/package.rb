@@ -15,10 +15,14 @@ OptionParser.new do |parser|
 
     Build a normalized DOS 8.3 SDK package directory. The directory contains
     CLANG.EXE, CLANGXX.EXE, LLD.EXE, LLVM-AR.EXE, SDK/, HDRS/, and HDRS.OVL.
+    Pass --llvm-ia16-boot PATH to include IA16BOOT.EXE.
   USAGE
   parser.on('--clang PATH', 'DOS-hosted clang.exe') { |value| options[:clang] = value }
   parser.on('--lld PATH', 'DOS-hosted lld.exe') { |value| options[:lld] = value }
   parser.on('--llvm-ar PATH', 'DOS-hosted llvm-ar.exe') { |value| options[:llvm_ar] = value }
+  parser.on('--llvm-ia16-boot PATH', 'DOS-hosted llvm-ia16-boot.exe') do |value|
+    options[:llvm_ia16_boot] = value
+  end
   parser.on('--resource-dir PATH', 'Installed DOS32 Clang resource directory') do |value|
     options[:resource_dir] = value
   end
@@ -130,6 +134,10 @@ end
   options[key] = real_file(options.fetch(key), key.to_s.tr('_', '-'))
   dos_executable(options.fetch(key), key.to_s.tr('_', '-'))
 end
+if options.key?(:llvm_ia16_boot)
+  options[:llvm_ia16_boot] = real_file(options.fetch(:llvm_ia16_boot), 'llvm-ia16-boot')
+  dos_executable(options.fetch(:llvm_ia16_boot), 'llvm-ia16-boot')
+end
 options[:resource_dir] = real_directory(options.fetch(:resource_dir), 'resource directory')
 header_input_dirs = [
   real_directory(File.join(options.fetch(:resource_dir), 'include'), 'resource include directory'),
@@ -149,6 +157,10 @@ FileUtils.mkdir_p(output_parent)
 input_hashes = %i[clang lld llvm_ar].map do |key|
   [key, options.fetch(key), Digest::SHA256.file(options.fetch(key)).hexdigest]
 end
+if options.key?(:llvm_ia16_boot)
+  input_hashes << [:llvm_ia16_boot, options.fetch(:llvm_ia16_boot),
+                   Digest::SHA256.file(options.fetch(:llvm_ia16_boot)).hexdigest]
+end
 
 sdk_lib_dir = File.join(options.fetch(:resource_dir), 'lib', 'dos32')
 die("missing DOS32 SDK directory: #{sdk_lib_dir}") unless File.directory?(sdk_lib_dir)
@@ -161,6 +173,9 @@ begin
     ['LLVM-AR.EXE', options.fetch(:llvm_ar)]
   ].each do |name, source|
     copy_file(source, File.join(staging, name))
+  end
+  if options.key?(:llvm_ia16_boot)
+    copy_file(options.fetch(:llvm_ia16_boot), File.join(staging, 'IA16BOOT.EXE'))
   end
   copy_file(options.fetch(:clang), File.join(staging, 'CLANGXX.EXE'))
 
@@ -214,3 +229,6 @@ end
 puts "Created DOS32 SDK package: #{output}"
 clang_hash = input_hashes.find { |key, _path, _hash| key == :clang }.last
 puts "CLANG.EXE SHA-256 #{clang_hash}"
+if (boot_hash = input_hashes.find { |key, _path, _hash| key == :llvm_ia16_boot }&.last)
+  puts "IA16BOOT.EXE SHA-256 #{boot_hash}"
+end

@@ -3,6 +3,7 @@
 # frozen_string_literal: true
 
 require 'fileutils'
+require 'digest'
 require 'minitest/autorun'
 require 'open3'
 require 'rbconfig'
@@ -30,6 +31,7 @@ class DOS32PackageTest < Minitest::Test
     %w[CLANG.EXE LLD.EXE LLVM-AR.EXE].each do |name|
       File.binwrite(File.join(@tools, name), "MZ\0\0#{name}\n")
     end
+    File.binwrite(File.join(@tools, 'IA16BOOT.EXE'), "MZ\0\0IA16BOOT.EXE\n")
   end
 
   def teardown
@@ -59,19 +61,53 @@ class DOS32PackageTest < Minitest::Test
                  File.binread(File.join(package, 'SDK', 'LIB', 'DOS32', 'LIBM.A'))
   end
 
+  def test_boot_generator_is_optional_and_staged_under_its_dos_name
+    ordinary = build_package('ordinary')
+    refute File.exist?(File.join(ordinary, 'IA16BOOT.EXE'))
+
+    package = build_package('boot', ia16_boot: true)
+
+    assert_equal File.binread(File.join(@tools, 'IA16BOOT.EXE')),
+                 File.binread(File.join(package, 'IA16BOOT.EXE'))
+    assert_match(/IA16BOOT\.EXE SHA-256 #{Digest::SHA256.hexdigest(File.binread(File.join(@tools, 'IA16BOOT.EXE')))}/,
+                 @last_stdout)
+  end
+
+  def test_boot_generator_must_be_an_mz_executable
+    invalid = File.join(@tools, 'NOTBOOT.EXE')
+    File.binwrite(invalid, 'not an MZ executable')
+    output = File.join(@temporary_directory, 'package-invalid-boot')
+    stdout, stderr, status = Open3.capture3(
+      RbConfig.ruby, PACKAGE_SCRIPT,
+      '--clang', File.join(@tools, 'CLANG.EXE'),
+      '--lld', File.join(@tools, 'LLD.EXE'),
+      '--llvm-ar', File.join(@tools, 'LLVM-AR.EXE'),
+      '--llvm-ia16-boot', invalid,
+      '--resource-dir', @resource,
+      '--output', output
+    )
+
+    refute status.success?
+    assert_match(/llvm-ia16-boot is not an MZ executable/, stderr)
+    refute File.exist?(output)
+  end
+
   private
 
-  def build_package(name)
+  def build_package(name, ia16_boot: false)
     output = File.join(@temporary_directory, "package-#{name}")
-    stdout, stderr, status = Open3.capture3(
+    command = [
       RbConfig.ruby, PACKAGE_SCRIPT,
       '--clang', File.join(@tools, 'CLANG.EXE'),
       '--lld', File.join(@tools, 'LLD.EXE'),
       '--llvm-ar', File.join(@tools, 'LLVM-AR.EXE'),
       '--resource-dir', @resource,
       '--output', output
-    )
+    ]
+    command.insert(command.index('--resource-dir'), '--llvm-ia16-boot', File.join(@tools, 'IA16BOOT.EXE')) if ia16_boot
+    stdout, stderr, status = Open3.capture3(*command)
     assert status.success?, "package.rb failed:\n#{stdout}\n#{stderr}"
+    @last_stdout = stdout
     output
   end
 
