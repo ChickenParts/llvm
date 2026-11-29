@@ -996,6 +996,20 @@ nonescaping multi-store loop locals now reach the existing raw PHI lowering.
 Original C and IR guests on QEMU 68040/68060 check zero and multiple loop
 iterations, signaling-NaN payloads, all FPCR rounding modes, and inexact
 observations through both FPSR and `fetestexcept`. This is disabled-trap
-qualification only. Address-taken FP locals crossing calls, some reused call
-results, and a mixed add/round/raw-return graph still reject in the inventory.
+qualification only. Address-taken FP locals crossing calls and a mixed add/round/raw-return graph
+still reject in the inventory.
 They remain separate blockers to public `FENV_ACCESS`.
+
+### Reusing an ordinary FP call result
+
+In a supported strict graph, a promotable nonescaping scalar FP local with a
+single ordinary C call-result store can be promoted before graph validation.
+The call executes once, and FP0 is captured with FMOVEM before later calls can
+clobber it. Multiple strict consumers reuse the integer shadow. The capture
+slot's padding is initialized before loading its full first word; the decoder
+uses only its sign/exponent half. This avoids an incorrect O0 halfword lowering
+and does not assume that FMOVEM initializes the padding. Escaped slots and
+unsupported call forms or graphs remain rejected. C and IR guest checks on
+QEMU 68040/68060 cover finite, quiet and signaling NaNs, repeated arithmetic,
+intervening FP0 clobbers, call counts and status with traps disabled. This does
+not qualify enabled traps, physical hardware, or FPSP.

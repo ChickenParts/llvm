@@ -9,6 +9,7 @@
 ; RUN: not llc -mtriple=m68k-linux-gnu -mcpu=M68040 -mattr=+hard-float-abi < %t/bundled_result.ll 2>&1 | FileCheck %s
 ; RUN: not llc -mtriple=m68k-linux-gnu -mcpu=M68040 -mattr=+hard-float-abi < %t/vector_result.ll 2>&1 | FileCheck %s
 ; RUN: not llc -mtriple=m68k-linux-gnu -mcpu=M68040 -mattr=+hard-float-abi < %t/double_fast_argument.ll 2>&1 | FileCheck %s
+; RUN: not llc -mtriple=m68k-linux-gnu -mcpu=M68040 -mattr=+hard-float-abi < %t/escaped_result.ll 2>&1 | FileCheck %s
 ; CHECK: M68k hard-float cannot safely lower constrained operation
 
 ;--- double_fast_argument.ll
@@ -98,4 +99,17 @@ define i32 @vector_result(<2 x float> %x) strictfp {
   %f = call float @producer(<2 x float> %x)
   %i = call i32 @llvm.experimental.constrained.fptosi.i32.f32(float %f, metadata !"fpexcept.strict")
   ret i32 %i
+}
+;--- escaped_result.ll
+declare float @producer()
+declare void @escape(ptr)
+declare float @llvm.experimental.constrained.fadd.f32(float, float, metadata, metadata)
+define float @escaped_result() strictfp {
+  %slot = alloca float, align 4
+  %a = call float @producer()
+  store float %a, ptr %slot
+  call void @escape(ptr %slot)
+  %v = load float, ptr %slot
+  %r = call float @llvm.experimental.constrained.fadd.f32(float %v, float %v, metadata !"round.dynamic", metadata !"fpexcept.strict")
+  ret float %r
 }
