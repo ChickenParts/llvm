@@ -78,6 +78,22 @@ functions:
     return_type: int
     arguments:
       - type: pthread_attr_t *
+  - name: pthread_attr_getguardsize
+    return_type: int
+    arguments:
+      - type: const pthread_attr_t *__restrict
+      - type: size_t *__restrict
+  - name: pthread_attr_getstack
+    return_type: int
+    arguments:
+      - type: const pthread_attr_t *__restrict
+      - type: void **__restrict
+      - type: size_t *__restrict
+  - name: pthread_getattr_np
+    return_type: int
+    arguments:
+      - type: pthread_t
+      - type: pthread_attr_t *
   - name: pthread_attr_init
     return_type: int
     arguments:

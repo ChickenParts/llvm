@@ -186,3 +186,10 @@ ruby llvm/utils/dos32/native/threads/emutls/run.rb \
   --boot-image "$MSDOS_BOOT_IMAGE" --cwsdpmi "$CWSDPMI_EXE" \
   --guest-runner "$MSDOS_GUEST_RUNNER" --out "$DOS32_BUILD/emutls-acceptance"
 ```
+
+`pthread_getattr_np` reports each task's actual stack allocation. For the main
+task, the stack extends from the linker-defined heap limit to the loader stack
+top; worker ranges use the scheduler's allocated or caller-supplied bounds.
+`pthread_attr_getstack` retrieves that range, and
+`pthread_attr_getguardsize` reports zero because these stacks do not have a
+guard page. A joined or otherwise released task ID returns `ESRCH`.
