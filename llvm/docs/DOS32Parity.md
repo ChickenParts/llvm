@@ -168,7 +168,14 @@ the C++ lifetime probe with
 
 Native `<sys/mman.h>` provides anonymous private `mmap`, `mprotect`, and
 `munmap` on CWSDPMI hosts with page-attribute support. Programs that link
-these functions reserve a separate 16 MB arena within the DPMI image.
+these functions reserve a separate 16 MB arena within the DPMI image. Override
+this reserve at link time with, for example,
+`-Wl,--defsym=__dos32_mmap_size=0x2000000` for 32 MB. The size must be a
+positive multiple of 4096 bytes, below 2 GB, and fit within the DOS32 image
+limit. Each 4096-byte arena page requires one byte of page-state metadata.
+Programs that do not extract the mmap runtime member reserve neither the arena
+nor its metadata, regardless of the override. The DOS host must provide
+sufficient DPMI address space and memory for the requested mappings.
 The SDK reports the DPMI page size through `sysconf(_SC_PAGESIZE)`.
 Mappings support read/write access and inaccessible guard pages. Turning
 an existing page into a guard requires all bytes on the page to be zero,

@@ -47,14 +47,26 @@ SECTIONS {
     BYTE(0)
   }
   __dos32_payload_size = ADDR(.data) + SIZEOF(.data);
-  .bss : { *(.bss .bss.* COMMON) }
+  PROVIDE(__dos32_mmap_size = 0x1000000);
+  .bss : {
+    *(.bss .bss.* COMMON)
+    __llvm_libc_dos_mmap_page_state = .;
+    . += DEFINED(__llvm_libc_dos_mmap_arena) ? __dos32_mmap_size / 4096 : 0;
+  }
   _end = ALIGN(., 16);
   PROVIDE(__dos32_heap_size = 0x40000);
   PROVIDE(__dos32_stack_size = 0x10000);
   __llvm_libc_heap_limit = _end + __dos32_heap_size;
   __dos32_stack_top = ALIGN(__llvm_libc_heap_limit + __dos32_stack_size, 0x1000);
-  .dos32.mmap __dos32_stack_top (NOLOAD) : { KEEP(*(.dos32.mmap)) }
+  .dos32.mmap __dos32_stack_top (NOLOAD) : {
+    KEEP(*(.dos32.mmap))
+    . = __dos32_stack_top +
+        (DEFINED(__llvm_libc_dos_mmap_arena) ? MAX(1, __dos32_mmap_size) : 0);
+  }
   __dos32_image_end = __dos32_stack_top + SIZEOF(.dos32.mmap);
+  ASSERT(!DEFINED(__llvm_libc_dos_mmap_arena) ||
+         (__dos32_mmap_size > 0 && __dos32_mmap_size < 0x80000000 &&
+          (__dos32_mmap_size % 4096) == 0), "invalid DOS32 mmap size")
   ASSERT(__dos32_heap_size > 0 && __dos32_heap_size < 0x80000000,
          "invalid DOS32 heap size")
   ASSERT(__dos32_stack_size > 0 && __dos32_stack_size < 0x80000000,

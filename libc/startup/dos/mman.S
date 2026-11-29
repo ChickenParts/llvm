@@ -36,6 +36,6 @@ __llvm_libc_dos_set_page_attributes:
 .balign DOS32_PAGE_SIZE
 .globl __llvm_libc_dos_mmap_arena
 __llvm_libc_dos_mmap_arena:
-  .zero DOS32_MMAP_SIZE
+  .zero 1  // Archive extraction marker; dos32.ld sizes the NOBITS arena.
 
 .section .note.GNU-stack,"",@progbits
