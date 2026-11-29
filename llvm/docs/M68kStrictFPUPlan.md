@@ -406,8 +406,10 @@ means the instruction completed and accrued the flag without a signal. Exits
 Keep this target out of the default masked-exception qualification suite.
 
 In QEMU 11.1.3 user mode, both 68040 and 68060 passed the masked controls and
-returned 77 for both enabled controls. The runtime and Clang gate still need
-enabled-trap qualification on a platform that passes the direct controls.
+returned 77 for both enabled controls. The same executable on the 68040
+system guest in QEMU 11.1.1 produced the same four outcomes. The guest
+recorded ordinary exit status 77 for both enabled cases. The runtime and
+Clang gate still need qualification on a platform that delivers both traps.
 
 ## C call argument boundaries (2026-11-14)
 
