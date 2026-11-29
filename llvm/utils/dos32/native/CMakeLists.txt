@@ -108,11 +108,12 @@ add_dos32_header(malloc aligned_alloc calloc free malloc realloc)
 add_dos32_header(setjmp longjmp setjmp)
 add_dos32_header(stdio ${dos32_stdio_functions} asprintf fdopen fileno remove
                         setbuf setvbuf snprintf sscanf vsnprintf)
-add_dos32_header(stdlib _Exit abort abs aligned_alloc atexit atof atoi calloc
-                        div exit free getenv labs ldiv llabs lldiv malloc qsort realloc
-                        strtod strtof strtol strtold strtoll strtoul strtoull)
+add_dos32_header(stdlib _Exit abort abs aligned_alloc atol atexit atof atoi
+                        bsearch calloc div exit free getenv labs ldiv llabs
+                        lldiv malloc qsort realloc strtod strtof strtol strtold
+                        strtoll strtoul strtoull)
 add_dos32_header(string ${dos32_string_functions})
-add_dos32_header(strings bcmp)
+add_dos32_header(strings bcmp strcasecmp strncasecmp)
 add_dos32_header(sys/stat mkdir stat fstat lstat fchmod)
 add_dos32_header(sys/mman mmap mprotect munmap)
 add_dos32_header(poll poll)
@@ -173,9 +174,11 @@ add_library(dos32_runtime STATIC
   "${libc}/src/stdlib/_Exit.cpp"
   "${libc}/src/stdlib/abort.cpp"
   "${libc}/src/stdlib/abs.cpp"
+  "${libc}/src/stdlib/atol.cpp"
   "${libc}/src/stdlib/atof.cpp"
   "${libc}/src/stdlib/atoi.cpp"
   "${libc}/src/stdlib/atexit.cpp"
+  "${libc}/src/stdlib/bsearch.cpp"
   "${libc}/src/stdlib/div.cpp"
   "${libc}/src/stdlib/environ_internal.cpp"
   "${libc}/src/stdlib/exit.cpp"
@@ -198,6 +201,8 @@ add_library(dos32_runtime STATIC
   "${libc}/src/stdlib/strtoul.cpp"
   "${libc}/src/stdlib/strtoull.cpp"
   "${libc}/src/strings/bcmp.cpp"
+  "${libc}/src/strings/strcasecmp.cpp"
+  "${libc}/src/strings/strncasecmp.cpp"
   "${libc}/src/time/gmtime.cpp"
   "${libc}/src/time/gmtime_r.cpp"
   "${libc}/src/time/localtime.cpp"
@@ -301,6 +306,7 @@ endfunction()
 
 add_dos32_image(dos32_native NATIVE.EXE probe.c malloc_header_probe.c
                 pipe_poll_probe.c)
+add_dos32_image(dos32_ruby_basics RUBYAPI.EXE ruby_api_probe.c)
 add_dos32_image(dos32_child CHILD.EXE child.c)
 add_dos32_image(dos32_mmap MMAP.EXE mmap_probe.c)
 add_dos32_image(dos32_cruby_sdk CRUBYSDK.EXE cruby_sdk_probe.c)

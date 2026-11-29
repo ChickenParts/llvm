@@ -8,10 +8,19 @@
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <strings.h>
 #include <sys/select.h>
 #include <sys/stat.h>
 #include <time.h>
 #include <unistd.h>
+
+#if ELOOP != 40
+#error "DOS32 ELOOP must use its stable POSIX value"
+#endif
+
+#if EINPROGRESS != 115
+#error "DOS32 EINPROGRESS must use its stable POSIX value"
+#endif
 
 extern int __llvm_libc_dos_exec_wait(const char *, const char *);
 extern uint64_t __llvm_libc_dos_path_identity(const char *);
@@ -82,6 +91,17 @@ static int check_stdlib_time(void) {
   if (values[0] != -2 || values[1] != 0 || values[2] != 1 || values[3] != 3 ||
       values[4] != 3)
     return 31;
+  const int key = 1;
+  if (bsearch(&key, values, sizeof(values) / sizeof(values[0]), sizeof(key),
+              compare_ints) != &values[2])
+    return 36;
+  if (strcasecmp("Ruby", "rUBY") != 0 || strcasecmp("a", "B") >= 0)
+    return 37;
+  if (strncasecmp("ruby!", "RUBY?", 4) != 0 ||
+      strncasecmp("ruby", "rubz", 4) >= 0)
+    return 38;
+  if (atol("-42") != -42L)
+    return 39;
 
   double parsed = atof("8.25");
   int exponent = 0;
