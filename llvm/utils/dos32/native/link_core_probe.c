@@ -91,6 +91,23 @@ static int check_wall_clock(void) {
           (now.tv_sec == after.tv_sec && now.tv_usec <= after.tv_nsec / 1000));
 }
 
+static int check_clearerr(void) {
+  const char *path = "CLEARERR.TMP";
+  FILE *f = fopen(path, "wb");
+  if (!f || fputs("X", f) == EOF || fclose(f))
+    return 0;
+  f = fopen(path, "rb");
+  if (!f || fgetc(f) != 'X' || fgetc(f) != EOF || !feof(f) ||
+      fputc('!', f) != EOF || !ferror(f))
+    return 0;
+  clearerr(f);
+  if (feof(f) || ferror(f) || fgetc(f) != EOF || !feof(f) || ferror(f))
+    return 0;
+  clearerr(f);
+  return fseek(f, 0, SEEK_SET) == 0 && fgetc(f) == 'X' && fclose(f) == 0 &&
+         remove(path) == 0;
+}
+
 int main(void) {
   wchar_t text[] = L"DOS32";
   if (wcslen(text) != 5 || wcslen(L"") != 0)
@@ -125,6 +142,8 @@ int main(void) {
     return 9;
   if (!check_wall_clock())
     return 10;
+  if (!check_clearerr())
+    return 11;
   puts("DOS32 LINK CORE PASS");
   return 37;
 }
