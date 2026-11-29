@@ -56,7 +56,7 @@ int main(void) {
             k ? capture_multi_c32 : capture_multi_ir32;
         uint32_t out[3], fpsr;
         source_calls = observe_calls = 0;
-        __asm__ volatile("fmove.l %0, %%fpcr\\n\\tfmove.l %1, %%fpsr"
+        __asm__ volatile("fmove.l %0, %%fpcr\n\tfmove.l %1, %%fpsr"
                          :
                          : "d"(fpcr), "d"(0x005a0010U)
                          : "memory");

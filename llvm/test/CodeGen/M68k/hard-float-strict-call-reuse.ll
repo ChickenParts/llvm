@@ -60,13 +60,16 @@ define float @multi32(float %x) strictfp {
 ; CHECK-NOT: jsr {{.*}}source32
 ; CHECK: rts
   %slot = alloca float, align 4
+  %result.slot = alloca float, align 4
   %a = call float @source32(float %x)
   store float %a, ptr %slot, align 4
   call void @observe()
   %v = load float, ptr %slot, align 4
   %r1 = call float @llvm.experimental.constrained.fadd.f32(float %v, float %v, metadata !"round.dynamic", metadata !"fpexcept.strict")
+  store float %r1, ptr %result.slot, align 4
   call void @observe()
   %v2 = load float, ptr %slot, align 4
-  %r2 = call float @llvm.experimental.constrained.fadd.f32(float %v2, float %r1, metadata !"round.dynamic", metadata !"fpexcept.strict")
+  %first = load float, ptr %result.slot, align 4
+  %r2 = call float @llvm.experimental.constrained.fadd.f32(float %v2, float %first, metadata !"round.dynamic", metadata !"fpexcept.strict")
   ret float %r2
 }
