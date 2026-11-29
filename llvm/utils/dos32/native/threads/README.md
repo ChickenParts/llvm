@@ -158,8 +158,8 @@ Build zlib 1.3.1, libyaml 0.2.5, and OpenSSL 3.5.9 from release sources using
 the same native target and SDK. Append `,zlib,psych,openssl` to Ruby's
 `--with-ext` list and supply the installed prefixes with `--with-zlib-dir`,
 `--with-libyaml-dir`, and `--with-openssl-dir`. The SDK needs `clearerr`,
-`gettimeofday`, `nanosleep`, and support for stat-derived modes in `chmod` and
-`fchmod`.
+`gettimeofday`, `nanosleep`, drive-aware `realpath`, and support for
+stat-derived modes in `chmod` and `fchmod`.
 
 For OpenSSL, select its generic `gcc` Configure profile with `CC`, `CXX`,
 `AR`, and `RANLIB` set to the native-target LLVM tools. Use these options
@@ -177,6 +177,10 @@ seeding. Use it for offline digest and package operations. Regenerate
 extension Makefiles when switching SDKs or dependency prefixes. If an
 incremental build retains the previous resource directory, move the generated
 `ext` directory aside and rerun `configure-ext`.
+
+The DOS 6.22 guest verified a Psych round trip and an OpenSSL SHA-256 test
+vector. RubyGems built a local gem, installed it under `/GEMS`, activated it by
+name, and loaded its library.
 
 ## Building the threaded SDK
 
