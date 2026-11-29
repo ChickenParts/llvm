@@ -10,6 +10,10 @@ extern uint64_t maximum64_bits(uint64_t, uint64_t);
 extern uint32_t __m68k_strict_minmaxsf_raw(uint32_t, uint32_t, uint32_t);
 extern uint64_t __m68k_strict_minmaxdf_raw(uint32_t, uint32_t, uint32_t,
                                            uint32_t, uint32_t);
+extern uint32_t __m68k_strict_minimumsf_raw(uint32_t, uint32_t);
+extern uint32_t __m68k_strict_maximumsf_raw(uint32_t, uint32_t);
+extern uint64_t __m68k_strict_minimumdf_raw(uint32_t, uint32_t, uint32_t, uint32_t);
+extern uint64_t __m68k_strict_maximumdf_raw(uint32_t, uint32_t, uint32_t, uint32_t);
 extern float minf(float, float), maxf(float, float);
 extern double mind(double, double), maxd(double, double);
 static unsigned condition(uint64_t bits, unsigned width) {
@@ -31,9 +35,15 @@ int main(void) {
     unsigned fpsr, fpcr;
     __asm__ volatile("fmove.l %0, %%fpcr" : : "d"(initial_fpcr) : "memory");
     __asm__ volatile("fmove.l %0, %%fpsr" : : "d"(initial_fpsr) : "memory");
-    uint64_t result =
-        width == 32 ? __m68k_strict_minmaxsf_raw(a, b, max)
-                    : __m68k_strict_minmaxdf_raw(a >> 32, a, b >> 32, b, max);
+    uint64_t result;
+    if (width == 32)
+      result = max < 2 ? __m68k_strict_minmaxsf_raw(a, b, max)
+               : max == 2 ? __m68k_strict_minimumsf_raw(a, b)
+                          : __m68k_strict_maximumsf_raw(a, b);
+    else
+      result = max < 2 ? __m68k_strict_minmaxdf_raw(a >> 32, a, b >> 32, b, max)
+               : max == 2 ? __m68k_strict_minimumdf_raw(a >> 32, a, b >> 32, b)
+                          : __m68k_strict_maximumdf_raw(a >> 32, a, b >> 32, b);
     __asm__ volatile("fmove.l %%fpsr, %0" : "=d"(fpsr) : : "memory");
     __asm__ volatile("fmove.l %%fpcr, %0" : "=d"(fpcr) : : "memory");
     unsigned invalid = minmax_vectors[i].invalid;
@@ -74,6 +84,12 @@ int main(void) {
           UINT64_C(0x7ff8000000000003) ||
       maximum64_bits(UINT64_C(0x8000000000000000), 0) != 0)
     return 7;
+  // The historical max selector treated every nonzero value as maxNum.
+  if (__m68k_strict_minmaxsf_raw(0x3f800000U, 0x40000000U, 2) !=
+          0x40000000U ||
+      __m68k_strict_minmaxdf_raw(0x3ff00000U, 0, 0x40000000U, 0, 3) !=
+          UINT64_C(0x4000000000000000))
+    return 8;
   printf("PASS %u strict minmax vectors, IR and C ABI\n", minmax_vector_count);
   return 0;
 }

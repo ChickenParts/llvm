@@ -1071,6 +1071,11 @@ fail-closed. The integer oracle and QEMU 68040/68060 tests cover both widths,
 NaNs, signed zeros, accrued status, and O0/O2; enabled traps and physical FPSP
 remain separate gates.
 
+The four new operations use distinct runtime symbols, so an older builtins
+archive cannot silently apply minNum/maxNum semantics. The
+`strict-minimum-old-runtime.rb` acceptance check requires a pinned older archive
+and verifies that linking fails on all four missing symbols.
+
 With this Clang frontend, ordinary C23 `fminimumf` is a libm call; scalar
 `__builtin_elementwise_minimum` emits an unconstrained intrinsic even with
 experimental `FENV_ACCESS`. Neither path is claimed to use this constrained

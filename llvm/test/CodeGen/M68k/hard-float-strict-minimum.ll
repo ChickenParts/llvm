@@ -5,9 +5,9 @@
 declare float @llvm.experimental.constrained.minimum.f32(float, float, metadata)
 define i32 @minimum32_bits(i32 %a, i32 %b) strictfp {
 ; CHECK-LABEL: minimum32_bits:
-; CHECK: jsr __m68k_strict_minmaxsf_raw
+; CHECK: jsr __m68k_strict_minimumsf_raw
 ; IR-LABEL: define {{.*}} @minimum32_bits(
-; IR: call {{.*}} @__m68k_strict_minmaxsf_raw(i32 {{.*}}, i32 {{.*}}, i32 2)
+; IR: call {{.*}} @__m68k_strict_minimumsf_raw(i32 {{.*}}, i32 {{.*}})
   %x = bitcast i32 %a to float
   %y = bitcast i32 %b to float
   %r = call float @llvm.experimental.constrained.minimum.f32(float %x, float %y, metadata !"fpexcept.strict")
@@ -18,9 +18,9 @@ define i32 @minimum32_bits(i32 %a, i32 %b) strictfp {
 declare double @llvm.experimental.constrained.minimum.f64(double, double, metadata)
 define i64 @minimum64_bits(i64 %a, i64 %b) strictfp {
 ; CHECK-LABEL: minimum64_bits:
-; CHECK: jsr __m68k_strict_minmaxdf_raw
+; CHECK: jsr __m68k_strict_minimumdf_raw
 ; IR-LABEL: define {{.*}} @minimum64_bits(
-; IR: call {{.*}} @__m68k_strict_minmaxdf_raw(i32 {{.*}}, i32 {{.*}}, i32 {{.*}}, i32 {{.*}}, i32 2)
+; IR: call {{.*}} @__m68k_strict_minimumdf_raw(i32 {{.*}}, i32 {{.*}}, i32 {{.*}}, i32 {{.*}})
   %x = bitcast i64 %a to double
   %y = bitcast i64 %b to double
   %r = call double @llvm.experimental.constrained.minimum.f64(double %x, double %y, metadata !"fpexcept.strict")
@@ -31,9 +31,9 @@ define i64 @minimum64_bits(i64 %a, i64 %b) strictfp {
 declare float @llvm.experimental.constrained.maximum.f32(float, float, metadata)
 define i32 @maximum32_bits(i32 %a, i32 %b) strictfp {
 ; CHECK-LABEL: maximum32_bits:
-; CHECK: jsr __m68k_strict_minmaxsf_raw
+; CHECK: jsr __m68k_strict_maximumsf_raw
 ; IR-LABEL: define {{.*}} @maximum32_bits(
-; IR: call {{.*}} @__m68k_strict_minmaxsf_raw(i32 {{.*}}, i32 {{.*}}, i32 3)
+; IR: call {{.*}} @__m68k_strict_maximumsf_raw(i32 {{.*}}, i32 {{.*}})
   %x = bitcast i32 %a to float
   %y = bitcast i32 %b to float
   %r = call float @llvm.experimental.constrained.maximum.f32(float %x, float %y, metadata !"fpexcept.strict")
@@ -44,9 +44,9 @@ define i32 @maximum32_bits(i32 %a, i32 %b) strictfp {
 declare double @llvm.experimental.constrained.maximum.f64(double, double, metadata)
 define i64 @maximum64_bits(i64 %a, i64 %b) strictfp {
 ; CHECK-LABEL: maximum64_bits:
-; CHECK: jsr __m68k_strict_minmaxdf_raw
+; CHECK: jsr __m68k_strict_maximumdf_raw
 ; IR-LABEL: define {{.*}} @maximum64_bits(
-; IR: call {{.*}} @__m68k_strict_minmaxdf_raw(i32 {{.*}}, i32 {{.*}}, i32 {{.*}}, i32 {{.*}}, i32 3)
+; IR: call {{.*}} @__m68k_strict_maximumdf_raw(i32 {{.*}}, i32 {{.*}}, i32 {{.*}}, i32 {{.*}})
   %x = bitcast i64 %a to double
   %y = bitcast i64 %b to double
   %r = call double @llvm.experimental.constrained.maximum.f64(double %x, double %y, metadata !"fpexcept.strict")

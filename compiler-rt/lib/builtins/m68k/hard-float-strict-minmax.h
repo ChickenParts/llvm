@@ -8,4 +8,6 @@
 #include <stdint.h>
 uint64_t __m68k_strict_minmax_bits(uint64_t, uint64_t, unsigned, unsigned,
                                    unsigned *);
+uint64_t __m68k_strict_minmax_ieee_bits(uint64_t, uint64_t, unsigned, unsigned,
+                                        unsigned *);
 #endif
