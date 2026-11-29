@@ -366,6 +366,7 @@ multiclass MxBiArOp_AF<string MN, SDNode NODE, bits<4> CMD> {
 //===----------------------------------------------------------------------===//
 
 defm ADD : MxBiArOp_DF<"add",  MxAdd, 1, 0xD, 0x6>;
+let Defs = []<Register> in
 defm ADD : MxBiArOp_AF<"adda", MxAdd, 0xD>;
 // Keep dedicated ADDI data-register forms distinct from ADD with an immediate
 // effective-address source. Legacy ADDI spellings select the 0000 opcode
@@ -388,6 +389,7 @@ def ADD32dbL : MxBiArOp_R_RM<"add", MxAdd, MxType32d, MxAbsAddrL, MxCP_AL,
   let isAsmParserOnly = 1;
 }
 defm SUB : MxBiArOp_DF<"sub",  MxSub, 0, 0x9, 0x4>;
+let Defs = []<Register> in
 defm SUB : MxBiArOp_AF<"suba", MxSub, 0x9>;
 foreach SZ = [8, 16] in
   def SUBI#SZ#"di" : MxBiArOp_R_RI_NoPattern<
@@ -539,6 +541,7 @@ class MxAddA16EA<MxOperand OPD, MxEncMemOp EA>
 // the tied destination remains a full 32-bit address register.
 def ADDA16d : MxAddA16EA<MxDRD16, MxEncAddrMode_d<"opd">>;
 def ADDA16a : MxAddA16EA<MxARD16, MxEncAddrMode_a<"opd">>;
+let mayLoad = 1 in {
 def ADDA16j : MxAddA16EA<MxARI16, MxEncAddrMode_j<"opd">>;
 def ADDA16o : MxAddA16EA<MxARIPI16, MxEncAddrMode_o<"opd">>;
 def ADDA16e : MxAddA16EA<MxARIPD16, MxEncAddrMode_e<"opd">>;
@@ -562,6 +565,68 @@ def ADDA16PCIBD16L
     : MxAddA16EA<MxPCIBD16L, MxEncAddrMode_Lbdl<"opd">> {
   let isAsmParserOnly = 1;
 }
+} // mayLoad
+
+class MxSubA16EA<MxOperand OPD, MxEncMemOp EA>
+    : MxInst<(outs MxARD32:$dst), (ins MxARD32:$src, OPD:$opd),
+             "suba.w\t$opd, $src", []> {
+  let Constraints = "$src = $dst";
+  let Inst = (ascend
+    (descend 0b1001, (operand "$dst", 3), 0b011, EA.EA),
+    EA.Supplement
+  );
+}
+
+// SUBA.W sign-extends its source word. Keep the source EA at word width while
+// the tied destination remains a full 32-bit address register.
+def SUBA16d : MxSubA16EA<MxDRD16, MxEncAddrMode_d<"opd">>;
+def SUBA16a : MxSubA16EA<MxARD16, MxEncAddrMode_a<"opd">>;
+let mayLoad = 1 in {
+def SUBA16j : MxSubA16EA<MxARI16, MxEncAddrMode_j<"opd">>;
+def SUBA16o : MxSubA16EA<MxARIPI16, MxEncAddrMode_o<"opd">>;
+def SUBA16e : MxSubA16EA<MxARIPD16, MxEncAddrMode_e<"opd">>;
+def SUBA16p : MxSubA16EA<MxARID16, MxEncAddrMode_p<"opd">>;
+def SUBA16f : MxSubA16EA<MxARII16, MxEncAddrMode_f<"opd">>;
+def SUBA16B : MxSubA16EA<MxAbsAddrW, MxEncAddrMode_abs<"opd">>;
+def SUBA16b : MxSubA16EA<MxAbsAddrL, MxEncAddrMode_abs<"opd", true>>;
+def SUBA16q : MxSubA16EA<MxPCD16, MxEncAddrMode_q<"opd">>;
+def SUBA16k : MxSubA16EA<MxPCI16, MxEncAddrMode_k<"opd">>;
+def SUBA16l : MxSubA16EA<MxPCIBD32, MxEncAddrMode_l<"opd">>;
+def SUBA16L : MxSubA16EA<MxPCIBD16, MxEncAddrMode_L<"opd">>;
+def SUBA16PCIBD32W
+    : MxSubA16EA<MxPCIBD32W, MxEncAddrMode_lbdw<"opd">>;
+def SUBA16PCIBD16W
+    : MxSubA16EA<MxPCIBD16W, MxEncAddrMode_Lbdw<"opd">>;
+def SUBA16PCIBD32L
+    : MxSubA16EA<MxPCIBD32L, MxEncAddrMode_lbdl<"opd">> {
+  let isAsmParserOnly = 1;
+}
+def SUBA16PCIBD16L
+    : MxSubA16EA<MxPCIBD16L, MxEncAddrMode_Lbdl<"opd">> {
+  let isAsmParserOnly = 1;
+}
+} // mayLoad
+
+// Complete the long address-operation effective addresses missing from the
+// original code-generation records. These records are MC-only and do not
+// define the condition codes.
+class MxAddressLongEA<string MN, bits<4> OPCODE, MxOperand OPD, MxEncMemOp EA>
+    : MxInst<(outs MxARD32:$dst), (ins MxARD32:$src, OPD:$opd),
+             MN#".l\t$opd, $src", []> {
+  let Constraints = "$src = $dst";
+  let mayLoad = 1;
+  let Inst = (ascend (descend OPCODE, (operand "$dst", 3), 0b111, EA.EA),
+                     EA.Supplement);
+}
+multiclass MxAddressLongExtra<string MN, bits<4> OPCODE> {
+  def NAME#"32o" : MxAddressLongEA<MN, OPCODE, MxARIPI32, MxEncAddrMode_o<"opd">>;
+  def NAME#"32e" : MxAddressLongEA<MN, OPCODE, MxARIPD32, MxEncAddrMode_e<"opd">>;
+  def NAME#"32B" : MxAddressLongEA<MN, OPCODE, MxAbsAddrW, MxEncAddrMode_abs<"opd">>;
+  def NAME#"32l" : MxAddressLongEA<MN, OPCODE, MxPCIBD32, MxEncAddrMode_l<"opd">>;
+  def NAME#"32L" : MxAddressLongEA<MN, OPCODE, MxPCIBD16, MxEncAddrMode_L<"opd">>;
+}
+defm ADDA : MxAddressLongExtra<"adda", 0b1101>;
+defm SUBA : MxAddressLongExtra<"suba", 0b1001>;
 
 // This pattern is used to enable the instruction selector to select ADD32ab
 // for global values that are allocated in thread-local storage, i.e.:
@@ -1009,6 +1074,48 @@ class MxCmpA_RR
 }
 
 def CMPA32rr : MxCmpA_RR;
+
+let Defs = [CCR] in
+class MxCmpAWordReg
+    : MxInst<(outs), (ins MxXRD16:$src, MxARD32:$dst),
+             "cmpa.w\t$src, $dst", []> {
+  let Inst = (descend 0b1011, (operand "$dst", 3), 0b011, 0b00,
+                       (operand "$src", 4));
+}
+def CMPA16rr : MxCmpAWordReg;
+
+let Defs = [CCR], mayLoad = 1 in
+class MxCmpAEA<string SIZE, bits<3> OPMODE, MxOperand OPD, MxEncMemOp EA>
+    : MxInst<(outs), (ins OPD:$src, MxARD32:$dst),
+             "cmpa."#SIZE#"\t$src, $dst", []> {
+  let Inst = (ascend
+    (descend 0b1011, (operand "$dst", 3), OPMODE, EA.EA), EA.Supplement);
+}
+
+foreach S = [16, 32] in {
+  def CMPA#S#j : MxCmpAEA<!if(!eq(S, 16), "w", "l"),
+      !if(!eq(S, 16), 0b011, 0b111), !cast<MxOperand>("MxARI"#S), MxEncAddrMode_j<"src">>;
+  def CMPA#S#o : MxCmpAEA<!if(!eq(S, 16), "w", "l"),
+      !if(!eq(S, 16), 0b011, 0b111), !cast<MxOperand>("MxARIPI"#S), MxEncAddrMode_o<"src">>;
+  def CMPA#S#e : MxCmpAEA<!if(!eq(S, 16), "w", "l"),
+      !if(!eq(S, 16), 0b011, 0b111), !cast<MxOperand>("MxARIPD"#S), MxEncAddrMode_e<"src">>;
+  def CMPA#S#p : MxCmpAEA<!if(!eq(S, 16), "w", "l"),
+      !if(!eq(S, 16), 0b011, 0b111), !cast<MxOperand>("MxARID"#S), MxEncAddrMode_p<"src">>;
+  def CMPA#S#f : MxCmpAEA<!if(!eq(S, 16), "w", "l"),
+      !if(!eq(S, 16), 0b011, 0b111), !cast<MxOperand>("MxARII"#S), MxEncAddrMode_f<"src">>;
+  def CMPA#S#q : MxCmpAEA<!if(!eq(S, 16), "w", "l"),
+      !if(!eq(S, 16), 0b011, 0b111), !cast<MxOperand>("MxPCD"#S), MxEncAddrMode_q<"src">>;
+  def CMPA#S#k : MxCmpAEA<!if(!eq(S, 16), "w", "l"),
+      !if(!eq(S, 16), 0b011, 0b111), !cast<MxOperand>("MxPCI"#S), MxEncAddrMode_k<"src">>;
+  def CMPA#S#l : MxCmpAEA<!if(!eq(S, 16), "w", "l"),
+      !if(!eq(S, 16), 0b011, 0b111), MxPCIBD32, MxEncAddrMode_l<"src">>;
+  def CMPA#S#L : MxCmpAEA<!if(!eq(S, 16), "w", "l"),
+      !if(!eq(S, 16), 0b011, 0b111), MxPCIBD16, MxEncAddrMode_L<"src">>;
+  def CMPA#S#B : MxCmpAEA<!if(!eq(S, 16), "w", "l"),
+      !if(!eq(S, 16), 0b011, 0b111), MxAbsAddrW, MxEncAddrMode_abs<"src">>;
+  def CMPA#S#b : MxCmpAEA<!if(!eq(S, 16), "w", "l"),
+      !if(!eq(S, 16), 0b011, 0b111), MxAbsAddrL, MxEncAddrMode_abs<"src", true>>;
+}
 
 class MxCmpA_Immediate<MxSize SIZE, MxOperand IMM, bits<3> OPMODE>
     : MxInst<(outs), (ins IMM:$imm, MxARD32:$dst),
