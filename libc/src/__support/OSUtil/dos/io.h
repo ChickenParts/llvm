@@ -15,6 +15,25 @@ int setmode(int fd, int mode);
 
 namespace dos {
 
+constexpr unsigned DOS_MAX_TRACKED_HANDLES = 256;
+
+int createPipe(int pipefd[2]);
+bool isPipeDescriptor(int fd);
+ssize_t readPipe(int fd, void *buffer, size_t count);
+ssize_t writePipe(int fd, const void *buffer, size_t count);
+void closePipeDescriptor(int fd);
+void duplicatePipeDescriptor(int oldfd, int newfd);
+int getPipeStatusFlags(int fd, int &flags);
+int setPipeStatusFlags(int fd, int flags);
+int queryPipeReadiness(int fd, bool want_read, bool want_write,
+                       bool &read_ready, bool &write_ready, bool &hangup,
+                       bool &error);
+
+int getDescriptorFlags(int fd, int &flags);
+int setDescriptorFlags(int fd, int flags);
+int getHandleStatusFlags(int fd, int &flags);
+int setHandleStatusFlags(int fd, int flags);
+
 // The private DOS directory-search ABI uses caller-owned opaque storage. Keep
 // this large enough for future search state while the current implementation
 // needs only the DOS search handle or the legacy DTA.
@@ -33,7 +52,8 @@ bool descriptorModeIsSet(int fd);
 // Returns zero or a negative errno value. Local disk files are always ready,
 // including at EOF; character devices use DOS IOCTL readiness status.
 int queryHandleReadiness(int fd, bool want_read, bool want_write,
-                         bool &read_ready, bool &write_ready);
+                         bool &read_ready, bool &write_ready,
+                         bool *hangup = nullptr, bool *error = nullptr);
 
 } // namespace dos
 

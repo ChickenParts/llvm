@@ -209,6 +209,9 @@ constexpr size_t DOS_MAX_TRACKED_HANDLES = 256;
 constexpr size_t DOS_TEXT_READ_BUFFER_SIZE = 256;
 uint64_t DOSHandlePathIdentity[DOS_MAX_TRACKED_HANDLES] = {};
 bool DOSHandleAppend[DOS_MAX_TRACKED_HANDLES] = {};
+int DOSHandleAccessFlags[DOS_MAX_TRACKED_HANDLES] = {};
+bool DOSHandleAccessFlagsInitialized[DOS_MAX_TRACKED_HANDLES] = {};
+int DOSHandleDescriptorFlags[DOS_MAX_TRACKED_HANDLES] = {};
 int DOSHandleMode[DOS_MAX_TRACKED_HANDLES] = {};
 bool DOSHandleModeInitialized[DOS_MAX_TRACKED_HANDLES] = {};
 
@@ -422,6 +425,11 @@ void duplicateHandleMetadata(int source_fd, int duplicate_fd) {
     DOSHandlePathIdentity[duplicate_index] =
         DOSHandlePathIdentity[source_index];
     DOSHandleAppend[duplicate_index] = DOSHandleAppend[source_index];
+    DOSHandleAccessFlags[duplicate_index] =
+        DOSHandleAccessFlags[source_index];
+    DOSHandleAccessFlagsInitialized[duplicate_index] =
+        DOSHandleAccessFlagsInitialized[source_index];
+    DOSHandleDescriptorFlags[duplicate_index] = 0;
     DOSHandleMode[duplicate_index] = handleMode(source_fd);
     DOSHandleModeInitialized[duplicate_index] =
         DOSHandleModeInitialized[source_index];
@@ -429,6 +437,9 @@ void duplicateHandleMetadata(int source_fd, int duplicate_fd) {
   } else {
     DOSHandlePathIdentity[duplicate_index] = 0;
     DOSHandleAppend[duplicate_index] = false;
+    DOSHandleAccessFlags[duplicate_index] = O_RDWR;
+    DOSHandleAccessFlagsInitialized[duplicate_index] = false;
+    DOSHandleDescriptorFlags[duplicate_index] = 0;
     DOSHandleMode[duplicate_index] = O_BINARY;
     DOSHandleModeInitialized[duplicate_index] = false;
     startHandleReadBufferGroup(duplicate_fd);
@@ -438,6 +449,11 @@ void duplicateHandleMetadata(int source_fd, int duplicate_fd) {
 
 void forgetHandleMetadata(int fd) {
   const unsigned index = static_cast<unsigned>(fd);
+  if (index < DOS_MAX_TRACKED_HANDLES) {
+    DOSHandleAccessFlags[index] = O_RDWR;
+    DOSHandleAccessFlagsInitialized[index] = false;
+    DOSHandleDescriptorFlags[index] = 0;
+  }
   const unsigned owner = readBufferOwner(index);
   auto &buffer = DOSHandleReadBuffers[owner];
   if (buffer.pending_write_lf && buffer.pending_write_fd == index)
@@ -1466,10 +1482,101 @@ bool dos::descriptorModeIsSet(int fd) {
          DOSHandleModeInitialized[index];
 }
 
+int dos::getDescriptorFlags(int fd, int &flags) {
+  if (!validHandle(fd))
+    return -EBADF;
+  const int info = handleDeviceInfo(fd);
+  if (info < 0)
+    return info;
+  const auto index = static_cast<unsigned>(fd);
+  if (index >= DOS_MAX_TRACKED_HANDLES)
+    return -EBADF;
+  flags = DOSHandleDescriptorFlags[index];
+  return 0;
+}
+
+int dos::setDescriptorFlags(int fd, int flags) {
+  if ((flags & ~FD_CLOEXEC) != 0)
+    return -EINVAL;
+  int current = 0;
+  const int result = getDescriptorFlags(fd, current);
+  if (result < 0)
+    return result;
+  DOSHandleDescriptorFlags[fd] = flags;
+  return 0;
+}
+
+int dos::getHandleStatusFlags(int fd, int &flags) {
+  if (!validHandle(fd))
+    return -EBADF;
+  const int info = handleDeviceInfo(fd);
+  if (info < 0)
+    return info;
+  const int pipe_result = getPipeStatusFlags(fd, flags);
+  if (pipe_result != 0)
+    return pipe_result > 0 ? 0 : pipe_result;
+
+  const auto index = static_cast<unsigned>(fd);
+  if (index >= DOS_MAX_TRACKED_HANDLES)
+    return -EBADF;
+  int access = O_RDWR;
+  if (DOSHandleAccessFlagsInitialized[index])
+    access = DOSHandleAccessFlags[index];
+  else if (index == 0)
+    access = O_RDONLY;
+  else if (index == 1 || index == 2)
+    access = O_WRONLY;
+  flags = access | previousHandleMode(fd);
+  if (DOSHandleAppend[index])
+    flags |= O_APPEND;
+  return 0;
+}
+
+int dos::setHandleStatusFlags(int fd, int flags) {
+  int current = 0;
+  const int result = getHandleStatusFlags(fd, current);
+  if (result < 0)
+    return result;
+  const int pipe_result = setPipeStatusFlags(fd, flags);
+  if (pipe_result != 0)
+    return pipe_result > 0 ? 0 : pipe_result;
+
+  constexpr int SUPPORTED_FLAGS = O_ACCMODE | O_APPEND | O_NONBLOCK |
+                                  O_TEXT | O_BINARY;
+  if ((flags & ~SUPPORTED_FLAGS) != 0 ||
+      (flags & O_ACCMODE) != (current & O_ACCMODE) ||
+      (flags & (O_TEXT | O_BINARY)) != (current & (O_TEXT | O_BINARY)))
+    return -EINVAL;
+  if ((flags & (O_APPEND | O_NONBLOCK)) !=
+      (current & (O_APPEND | O_NONBLOCK)))
+    return -ENOTSUP;
+  return 0;
+}
+
 int dos::queryHandleReadiness(int fd, bool want_read, bool want_write,
-                              bool &read_ready, bool &write_ready) {
+                              bool &read_ready, bool &write_ready,
+                              bool *hangup, bool *error) {
   read_ready = false;
   write_ready = false;
+  if (hangup)
+    *hangup = false;
+  if (error)
+    *error = false;
+
+  bool pipe_hangup = false;
+  bool pipe_error = false;
+  const int pipe_result = queryPipeReadiness(fd, want_read, want_write,
+                                             read_ready, write_ready,
+                                             pipe_hangup, pipe_error);
+  if (pipe_result != 0) {
+    if (pipe_result < 0)
+      return pipe_result;
+    if (hangup)
+      *hangup = pipe_hangup;
+    if (error)
+      *error = pipe_error;
+    return 0;
+  }
   if (!validHandle(fd))
     return -EBADF;
 
@@ -1571,8 +1678,12 @@ LLVM_LIBC_FUNCTION(int, open, (const char *path, int flags, ...)) {
     callDOS(close_registers);
     return fail(EMFILE);
   }
+  dos::closePipeDescriptor(result);
   DOSHandlePathIdentity[result] = pathIdentity(path);
   DOSHandleAppend[result] = false;
+  DOSHandleAccessFlags[result] = access;
+  DOSHandleAccessFlagsInitialized[result] = true;
+  DOSHandleDescriptorFlags[result] = 0;
   resetHandleMode(result, mode == O_TEXT ? O_TEXT : O_BINARY);
   if ((flags & O_APPEND) && access != O_RDONLY) {
     const int info = handleDeviceInfo(result);
@@ -1590,8 +1701,10 @@ LLVM_LIBC_FUNCTION(int, close, (int fd)) {
   const int result = callDOS(registers);
   if (result < 0)
     return fail(-result);
-  if (static_cast<unsigned>(fd) < DOS_MAX_TRACKED_HANDLES)
+  if (static_cast<unsigned>(fd) < DOS_MAX_TRACKED_HANDLES) {
+    dos::closePipeDescriptor(fd);
     forgetHandleMetadata(fd);
+  }
   return 0;
 }
 
@@ -1617,6 +1730,7 @@ LLVM_LIBC_FUNCTION(int, dup, (int fd)) {
     return fail(EMFILE);
   }
 
+  dos::duplicatePipeDescriptor(fd, result);
   duplicateHandleMetadata(fd, result);
   return result;
 }
@@ -1650,6 +1764,7 @@ LLVM_LIBC_FUNCTION(int, dup2, (int oldfd, int newfd)) {
     return fail(-result);
 
   if (destination_index < DOS_MAX_TRACKED_HANDLES) {
+    dos::duplicatePipeDescriptor(oldfd, newfd);
     forgetHandleMetadata(newfd);
     duplicateHandleMetadata(oldfd, newfd);
   }
@@ -1936,6 +2051,11 @@ LLVM_LIBC_FUNCTION(ssize_t, read, (int fd, void *buffer, size_t count)) {
   if (!count)
     return finishRead(0);
 
+  if (dos::isPipeDescriptor(fd)) {
+    const ssize_t result = dos::readPipe(fd, buffer, count);
+    return finishRead(result < 0 ? fail(-static_cast<int>(result)) : result);
+  }
+
   auto *bytes = static_cast<char *>(buffer);
   const unsigned index = static_cast<unsigned>(fd);
   const bool tracked = readBufferEnabled(fd);
@@ -2061,6 +2181,10 @@ LLVM_LIBC_FUNCTION(ssize_t, write, (int fd, const void *buffer, size_t count)) {
   if (count > INT32_MAX)
     return fail(EINVAL);
   auto *bytes = static_cast<const char *>(buffer);
+  if (dos::isPipeDescriptor(fd)) {
+    const ssize_t result = dos::writePipe(fd, buffer, count);
+    return result < 0 ? fail(-result) : result;
+  }
   const unsigned index = static_cast<unsigned>(fd);
   size_t consumed = 0;
   if (count && index < DOS_MAX_TRACKED_HANDLES) {

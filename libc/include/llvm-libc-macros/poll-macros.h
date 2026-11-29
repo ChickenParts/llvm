@@ -11,6 +11,9 @@
 
 #ifdef __linux__
 #include "linux/poll-macros.h"
+#elif defined(__MSDOS__) && defined(__i386__) && !defined(__ia16__) && \
+    !defined(__DJGPP__)
+#include "dos/poll-macros.h"
 #endif
 
 #endif // LLVM_LIBC_MACROS_POLL_MACROS_H
