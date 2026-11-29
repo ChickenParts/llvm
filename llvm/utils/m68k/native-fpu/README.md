@@ -102,8 +102,10 @@ It first checks the accrued FPSR flags with OPERR and INEX masked, then checks
 that enabled direct `fsqrt(-1)` and extended `1/3` reach vectors 52 and 49.
 It repeats the enabled checks through compiler-generated constrained f32 square
 root and division, linked to a supplied M68k hard-float compiler-rt archive.
-The four handlers must arrive in order; continuation without the corresponding
-exception fails. The ROM abandons the exception frames and does not test trap
+Direct and constrained f32 controls additionally check divide-by-zero (50),
+overflow (53), underflow (51) and signaling NaN (54). These cases also enable
+INEX, or OPERR for signaling NaN. Handlers must arrive in the expected order;
+continuation without the corresponding exception fails. The ROM abandons the exception frames and does not test trap
 restart, precise frame contents or an FPSP handler.
 
 With Ruby, Ninja, Hatari with UAE softfloat support, Clang, LLD, llvm-objcopy

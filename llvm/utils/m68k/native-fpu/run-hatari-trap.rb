@@ -28,7 +28,7 @@ end
 log_text = File.read(log)
 vectors = log_text.scan(/FPU ARITHMETIC EXCEPTION \((\d+)\)/).flatten.map(&:to_i)
 unless log_text.include?("CPU=#{cpu}, FPU=#{cpu}") && log_text.include?('JIT=0') &&
-       log_text.include?('NatFeats: exit(0)') && vectors == [52, 49, 52, 49]
+       log_text.include?('NatFeats: exit(0)') && vectors == [52, 49, 52, 49, 50, 53, 51, 54, 50, 53, 51, 54]
   abort "unexpected Hatari CPU or vector log; see #{log}"
 end
 puts "Hatari diagnostic passed; log: #{log}"
