@@ -887,3 +887,16 @@ operand-error exception enabled, took the square root of negative one and
 observed accrued invalid status. Execution continued past the instruction.
 That leaves enabled exception delivery and physical 68040/FPSP qualification
 open, along with frontend `FENV_ACCESS`.
+
+## Byte-aligned volatile binary64
+
+Linux M68040 and M68060 hard-float raw graphs may load and store a
+byte-aligned volatile binary64 using one `MOVEM.L` instruction with the
+original eight-byte volatile memory operand. This keeps the value's raw bits,
+including signaling NaNs, out of the FPU until the strict operation consumes
+them. It does not guarantee a single bus transfer or atomicity: the Motorola
+[M68040 manual, section 7.3](https://www.nxp.com/docs/en/data-sheet/M68040UM.pdf)
+and [M68060 manual, section 7.6](https://www.nxp.com/docs/en/data-sheet/MC68060UM.pdf)
+allow odd data addresses but describe splitting noncacheable misaligned accesses.
+Atomic operations retain their separate lowering. Strict byte-aligned
+volatile binary32 remains rejected; this slice does not enable FENV_ACCESS.

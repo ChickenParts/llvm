@@ -45,6 +45,13 @@ using namespace llvm;
 
 STATISTIC(NumTailCalls, "Number of tail calls");
 
+// Linux hard-float targets are M68040 or later; these CPUs support odd data
+// addresses. Misaligned operations can still require multiple bus transfers.
+static bool allowsRawUnalignedF64(const SelectionDAG &DAG) {
+  const auto &ST = DAG.getSubtarget<M68kSubtarget>();
+  return ST.usesHardFloatABI() && ST.atLeastM68040();
+}
+
 // Fold the raw integer view of a binary32 load into one load while preserving
 // its original memory operand. Volatile accesses are eligible only at M68k's
 // minimum legal word alignment; the original MMO keeps their type-independent
@@ -62,15 +69,15 @@ static SDValue getRawF32Load(SDValue Input, const SDLoc &DL,
                      Load->getMemOperand());
 }
 
-static bool isRawF64Store(const StoreSDNode *Store) {
+static bool isRawF64Store(const StoreSDNode *Store, bool AllowUnaligned) {
   return Store && ISD::isNormalStore(Store) && !Store->isAtomic() &&
          Store->isVolatile() && Store->getMemoryVT() == MVT::f64 &&
-         Store->getAlign() >= Align(2);
+         (Store->getAlign() >= Align(2) || AllowUnaligned);
 }
 
 // Restrict pair lowering to raw consumers that can stay in integer registers
 // through this DAG. Mixed ordinary FP consumers retain the original load.
-static bool hasOnlyRawF64Consumers(SDNode *N) {
+static bool hasOnlyRawF64Consumers(SDNode *N, bool AllowUnaligned) {
   bool HasRawConsumer = false;
   for (SDUse &Use : N->uses()) {
     if (Use.getResNo() != 0)
@@ -83,7 +90,8 @@ static bool hasOnlyRawF64Consumers(SDNode *N) {
       continue;
     }
     auto *Store = dyn_cast<StoreSDNode>(User);
-    if (isRawF64Store(Store) && Store->getValue() == SDValue(N, 0)) {
+    if (isRawF64Store(Store, AllowUnaligned) &&
+        Store->getValue() == SDValue(N, 0)) {
       HasRawConsumer = true;
       continue;
     }
@@ -100,7 +108,8 @@ static SDValue getRawF64Load(SDValue Input, const SDLoc &DL,
   auto *Load = dyn_cast<LoadSDNode>(Input);
   if (!Load || !ISD::isNormalLoad(Input.getNode()) ||
       Input.getValueType() != MVT::f64 || Load->isAtomic() ||
-      !Load->isVolatile() || Load->getAlign() < Align(2))
+      !Load->isVolatile() ||
+      (Load->getAlign() < Align(2) && !allowsRawUnalignedF64(DAG)))
     return SDValue();
 
   return DAG.getMemIntrinsicNode(
@@ -117,7 +126,7 @@ static SDValue lowerRawF64Store(SDValue Op, SelectionDAG &DAG) {
   auto *Store = dyn_cast<StoreSDNode>(Op.getNode());
   if (!Store || !ISD::isNormalStore(Op.getNode()) || Store->isAtomic() ||
       !Store->isVolatile() || Store->getMemoryVT() != MVT::f64 ||
-      Store->getAlign() < Align(2))
+      (Store->getAlign() < Align(2) && !allowsRawUnalignedF64(DAG)))
     return SDValue();
 
   SDValue Bits = Store->getValue();
@@ -4214,7 +4223,7 @@ SDValue M68kTargetLowering::PerformDAGCombine(SDNode *N,
     switch (N->getOpcode()) {
     case ISD::LOAD: {
       auto *Load = dyn_cast<LoadSDNode>(N);
-      if (!Load || !hasOnlyRawF64Consumers(N))
+      if (!Load || !hasOnlyRawF64Consumers(N, allowsRawUnalignedF64(DAG)))
         return SDValue();
       SDValue Raw = getRawF64Load(SDValue(N, 0), DL, DAG);
       if (!Raw)
@@ -4239,7 +4248,7 @@ SDValue M68kTargetLowering::PerformDAGCombine(SDNode *N,
           return DCI.CombineTo(N, Input.getOperand(0));
 
         if (auto *Load = dyn_cast<LoadSDNode>(Input)) {
-          if (!hasOnlyRawF64Consumers(Load))
+          if (!hasOnlyRawF64Consumers(Load, allowsRawUnalignedF64(DAG)))
             return SDValue();
           SDValue Raw = getRawF64Load(Input, DL, DAG);
           if (!Raw)
@@ -4252,9 +4261,8 @@ SDValue M68kTargetLowering::PerformDAGCombine(SDNode *N,
         }
       }
 
-      if (N->getValueType(0) == MVT::f64 &&
-          Input.getValueType() == MVT::i64 &&
-          hasOnlyRawF64Consumers(N)) {
+      if (N->getValueType(0) == MVT::f64 && Input.getValueType() == MVT::i64 &&
+          hasOnlyRawF64Consumers(N, allowsRawUnalignedF64(DAG))) {
         SDValue Low, High;
         std::tie(Low, High) = DAG.SplitScalar(Input, DL, MVT::i32, MVT::i32);
         SDValue Raw = DAG.getNode(M68kISD::RAW_F64_BITS, DL, MVT::f64,

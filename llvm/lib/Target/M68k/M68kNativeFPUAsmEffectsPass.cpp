@@ -46,12 +46,13 @@ static bool isSupportedStrictIntType(Type *Ty) {
   return Width <= 32 || Width == 64;
 }
 
-// A volatile binary32 or binary64 raw copy can use one integer MOVEM access
-// when the address is at least word-aligned on M68k. This does not imply bus
-// atomicity; atomic accesses retain their separate natural-alignment
-// requirement.
-static bool isSupportedVolatileFPAccess(Type *Ty, Align Alignment) {
-  return (Ty->isFloatTy() || Ty->isDoubleTy()) && Alignment >= Align(2);
+// Volatile raw copies use one integer instruction at word alignment.
+// On M68040 and later the binary64 MOVEM also supports odd addresses; it can
+// still require multiple bus transfers. Atomic accesses use a separate path.
+static bool isSupportedVolatileFPAccess(Type *Ty, Align Alignment,
+                                        bool AllowUnaligned) {
+  return (Ty->isFloatTy() || Ty->isDoubleTy()) &&
+         (Alignment >= Align(2) || (AllowUnaligned && Ty->isDoubleTy()));
 }
 
 static bool containsRegister(StringRef Asm, StringRef RegName) {
@@ -468,7 +469,8 @@ static bool isRawCallResult(Value *V) {
 // Collect only bit-preserving FP dataflow. A placeholder in Seen permits PHI
 // cycles; calls, arithmetic and memory accesses with observable read behavior
 // need separate treatment.
-static bool collectRawFPGraph(Value *V, SmallPtrSetImpl<Value *> &Seen) {
+static bool collectRawFPGraph(Value *V, SmallPtrSetImpl<Value *> &Seen,
+                              bool AllowUnaligned) {
   if (!Seen.insert(V).second)
     return true;
   if (isa<Argument, ConstantFP, UndefValue, PoisonValue>(V))
@@ -479,33 +481,33 @@ static bool collectRawFPGraph(Value *V, SmallPtrSetImpl<Value *> &Seen) {
       return false;
     if (isStrictIntToRawFloat(FP))
       return true;
-    if (!collectRawFPGraph(FP->getArgOperand(0), Seen))
+    if (!collectRawFPGraph(FP->getArgOperand(0), Seen, AllowUnaligned))
       return false;
     if (FP->getNonMetadataArgCount() == 1)
       return true;
     if (FP->getNonMetadataArgCount() == 2)
-      return collectRawFPGraph(FP->getArgOperand(1), Seen);
+      return collectRawFPGraph(FP->getArgOperand(1), Seen, AllowUnaligned);
     return FP->getIntrinsicID() == Intrinsic::experimental_constrained_fma &&
            FP->getNonMetadataArgCount() == 3 &&
-           collectRawFPGraph(FP->getArgOperand(1), Seen) &&
-           collectRawFPGraph(FP->getArgOperand(2), Seen);
+           collectRawFPGraph(FP->getArgOperand(1), Seen, AllowUnaligned) &&
+           collectRawFPGraph(FP->getArgOperand(2), Seen, AllowUnaligned);
   }
   if (isRawCallResult(V)) {
     auto *Call = cast<CallInst>(V);
     for (Value *Arg : Call->args())
       if (Arg->getType()->isFPOrFPVectorTy() &&
           (!(Arg->getType()->isFloatTy() || Arg->getType()->isDoubleTy()) ||
-           !collectRawFPGraph(Arg, Seen)))
+           !collectRawFPGraph(Arg, Seen, AllowUnaligned)))
         return false;
     return true;
   }
   if (isRawSignOperation(V)) {
     auto *I = cast<Instruction>(V);
-    if (!collectRawFPGraph(I->getOperand(0), Seen))
+    if (!collectRawFPGraph(I->getOperand(0), Seen, AllowUnaligned))
       return false;
     auto *II = dyn_cast<IntrinsicInst>(I);
     return !II || II->getIntrinsicID() != Intrinsic::copysign ||
-           collectRawFPGraph(II->getArgOperand(1), Seen);
+           collectRawFPGraph(II->getArgOperand(1), Seen, AllowUnaligned);
   }
   if (auto *Cast = dyn_cast<BitCastInst>(V)) {
     Value *Input = Cast->getOperand(0);
@@ -515,15 +517,16 @@ static bool collectRawFPGraph(Value *V, SmallPtrSetImpl<Value *> &Seen) {
     return (!Load->isAtomic() ||
             (Load->getType()->isFloatTy() && Load->getAlign() >= Align(4))) &&
            (!Load->isVolatile() ||
-            isSupportedVolatileFPAccess(Load->getType(), Load->getAlign()));
+            isSupportedVolatileFPAccess(Load->getType(), Load->getAlign(),
+                                        AllowUnaligned));
   if (auto *Select = dyn_cast<SelectInst>(V))
-    return collectRawFPGraph(Select->getTrueValue(), Seen) &&
-           collectRawFPGraph(Select->getFalseValue(), Seen);
+    return collectRawFPGraph(Select->getTrueValue(), Seen, AllowUnaligned) &&
+           collectRawFPGraph(Select->getFalseValue(), Seen, AllowUnaligned);
   if (auto *Freeze = dyn_cast<FreezeInst>(V))
-    return collectRawFPGraph(Freeze->getOperand(0), Seen);
+    return collectRawFPGraph(Freeze->getOperand(0), Seen, AllowUnaligned);
   if (auto *Phi = dyn_cast<PHINode>(V))
     return llvm::all_of(Phi->incoming_values(), [&](Value *Incoming) {
-      return collectRawFPGraph(Incoming, Seen);
+      return collectRawFPGraph(Incoming, Seen, AllowUnaligned);
     });
   return false;
 }
@@ -542,7 +545,7 @@ static bool isRawCallArgument(Value *V, User *U) {
 // including those unrelated to the first constrained operation, so argument
 // setup cannot accidentally materialize another signaling NaN through the FPU.
 static bool collectRawCallArguments(SmallPtrSetImpl<Value *> &Graph,
-                                    Value *Result) {
+                                    Value *Result, bool AllowUnaligned) {
   SmallVector<Value *, 16> Pending(Graph.begin(), Graph.end());
   Pending.push_back(Result);
   SmallPtrSet<CallInst *, 8> Calls;
@@ -551,7 +554,7 @@ static bool collectRawCallArguments(SmallPtrSetImpl<Value *> &Graph,
     if (Graph.contains(Root))
       return true;
     SmallPtrSet<Value *, 16> Extra;
-    if (!collectRawFPGraph(Root, Extra))
+    if (!collectRawFPGraph(Root, Extra, AllowUnaligned))
       return false;
     for (Value *Node : Extra)
       if (Graph.insert(Node).second)
@@ -597,7 +600,7 @@ static bool collectRawCallArguments(SmallPtrSetImpl<Value *> &Graph,
   return true;
 }
 
-static bool isRawBitCopy(Value *V, User *U) {
+static bool isRawBitCopy(Value *V, User *U, bool AllowUnaligned) {
   if (auto *Cast = dyn_cast<BitCastInst>(U))
     return Cast->getOperand(0) == V &&
            Cast->getType()->isIntegerTy(V->getType()->getPrimitiveSizeInBits());
@@ -606,7 +609,8 @@ static bool isRawBitCopy(Value *V, User *U) {
            (!Store->isAtomic() ||
             (V->getType()->isFloatTy() && Store->getAlign() >= Align(4))) &&
            (!Store->isVolatile() ||
-            isSupportedVolatileFPAccess(V->getType(), Store->getAlign()));
+            isSupportedVolatileFPAccess(V->getType(), Store->getAlign(),
+                                        AllowUnaligned));
   return isRawCallArgument(V, U);
 }
 
@@ -664,20 +668,22 @@ static bool prepareStrictRawOperations(Function &F, const M68kSubtarget &STI) {
         Graph.insert(FP);
       } else {
         Value *Input = FP->getArgOperand(0);
-        if (!collectRawFPGraph(Input, Graph))
+        if (!collectRawFPGraph(Input, Graph, STI.atLeastM68040()))
           continue;
         if (FP->getNonMetadataArgCount() == 2) {
           Value *Right = FP->getArgOperand(1);
-          if (!collectRawFPGraph(Right, Graph))
+          if (!collectRawFPGraph(Right, Graph, STI.atLeastM68040()))
             continue;
         } else if (FP->getIntrinsicID() ==
                    Intrinsic::experimental_constrained_fma) {
-          if (!collectRawFPGraph(FP->getArgOperand(1), Graph) ||
-              !collectRawFPGraph(FP->getArgOperand(2), Graph))
+          if (!collectRawFPGraph(FP->getArgOperand(1), Graph,
+                                 STI.atLeastM68040()) ||
+              !collectRawFPGraph(FP->getArgOperand(2), Graph,
+                                 STI.atLeastM68040()))
             continue;
         }
       }
-      if (!collectRawCallArguments(Graph, FP))
+      if (!collectRawCallArguments(Graph, FP, STI.atLeastM68040()))
         continue;
       Candidate C{FP};
       C.Graph.append(Graph.begin(), Graph.end());
@@ -705,7 +711,8 @@ static bool prepareStrictRawOperations(Function &F, const M68kSubtarget &STI) {
       Value *Result = C.Operation;
       if (Result->getType()->isFloatingPointTy() &&
           llvm::any_of(Result->users(), [&](User *U) {
-            return !Nodes.contains(U) && !isRawBitCopy(Result, U) &&
+            return !Nodes.contains(U) &&
+                   !isRawBitCopy(Result, U, STI.atLeastM68040()) &&
                    !isRawResultReturn(Result, U) &&
                    !Operations.contains(dyn_cast<Instruction>(U));
           })) {
@@ -724,7 +731,8 @@ static bool prepareStrictRawOperations(Function &F, const M68kSubtarget &STI) {
           }
         }
         bool Unsafe = llvm::any_of(V->users(), [&](User *U) {
-          return !Nodes.contains(U) && !isRawBitCopy(V, U) &&
+          return !Nodes.contains(U) &&
+                 !isRawBitCopy(V, U, STI.atLeastM68040()) &&
                  !isRawResultReturn(V, U) &&
                  !Operations.contains(dyn_cast<Instruction>(U));
         });
@@ -753,17 +761,19 @@ static bool prepareStrictRawOperations(Function &F, const M68kSubtarget &STI) {
       if (isa<Constant>(V))
         continue;
       for (User *U : V->users())
-        if (isRawBitCopy(V, U) || isRawResultReturn(V, U))
+        if (isRawBitCopy(V, U, STI.atLeastM68040()) || isRawResultReturn(V, U))
           Copies.insert(cast<Instruction>(U));
     }
     // Terminal bit-preserving consumers need the integer shadow too.
     Value *Result = C.Operation;
     if (Result->getType()->isFloatingPointTy() &&
-        llvm::any_of(Result->users(),
-                     [&](User *U) { return isRawBitCopy(Result, U); })) {
+        llvm::any_of(Result->users(), [&](User *U) {
+          return isRawBitCopy(Result, U, STI.atLeastM68040());
+        })) {
       OriginalNodes.insert(C.Operation);
       for (User *U : Result->users())
-        if (isRawBitCopy(Result, U) || isRawResultReturn(Result, U))
+        if (isRawBitCopy(Result, U, STI.atLeastM68040()) ||
+            isRawResultReturn(Result, U))
           Copies.insert(cast<Instruction>(U));
     }
     Work.push_back(C.Operation);
