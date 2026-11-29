@@ -113,7 +113,7 @@ add_dos32_header(stdlib _Exit abort abs aligned_alloc atexit atof atoi calloc
                         strtod strtof strtol strtold strtoll strtoul strtoull)
 add_dos32_header(string ${dos32_string_functions})
 add_dos32_header(strings bcmp)
-add_dos32_header(sys/stat mkdir stat fstat lstat fchmod)
+add_dos32_header(sys/stat chmod mkdir stat fstat lstat fchmod umask)
 add_dos32_header(sys/mman mmap mprotect munmap)
 add_dos32_header(poll poll)
 add_dos32_header(sys/select select)
@@ -123,8 +123,9 @@ endif()
 add_dos32_header(sys/types)
 add_dos32_header(time clock_gettime gmtime gmtime_r localtime localtime_r
                        strftime time timespec_get)
-add_dos32_header(unistd access chdir close dup dup2 getcwd getopt getpid isatty
-                       lseek pipe read rmdir sysconf unlink write)
+add_dos32_header(unistd access chdir chown close dup dup2 getcwd getopt getegid
+                       geteuid getgid getlogin getpid getuid isatty lseek pipe
+                       read rmdir sysconf unlink write)
 add_custom_target(dos32_headers ALL DEPENDS ${public_headers})
 include(DOS32Runtimes.cmake)
 
@@ -221,6 +222,12 @@ add_library(dos32_runtime STATIC
   "${libc}/src/unistd/dos/access.cpp"
   "${libc}/src/unistd/dos/chdir.cpp"
   "${libc}/src/unistd/dos/getpid.cpp"
+  "${libc}/src/unistd/dos/identity.cpp"
+  "${libc}/src/unistd/dos/getlogin.cpp"
+  "${libc}/src/unistd/dos/chown.cpp"
+  "${libc}/src/sys/stat/dos/chmod.cpp"
+  "${libc}/src/sys/stat/dos/umask.cpp"
+  "${libc}/src/signal/dos/kill.cpp"
   "${libc}/src/unistd/dos/rmdir.cpp"
   "${libc}/src/unistd/dos/sysconf.cpp"
   "${libc}/src/unistd/environ.cpp"
@@ -304,6 +311,7 @@ add_dos32_image(dos32_native NATIVE.EXE probe.c malloc_header_probe.c
 add_dos32_image(dos32_child CHILD.EXE child.c)
 add_dos32_image(dos32_mmap MMAP.EXE mmap_probe.c)
 add_dos32_image(dos32_cruby_sdk CRUBYSDK.EXE cruby_sdk_probe.c)
+add_dos32_image(dos32_identity IDENTITY.EXE ruby_identity_probe.c)
 add_dos32_image(dos32_dirent DIRENT.EXE dirent_probe.c)
 add_dependencies(dos32_native dos32_child)
 
