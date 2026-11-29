@@ -740,8 +740,11 @@ int pthread_rwlock_unlock(pthread_rwlock_t *lock) noexcept {
 
 int pthread_sigmask(int how, const sigset_t *set, sigset_t *old_set) noexcept {
   if (sigprocmask) {
+    const int saved_errno = errno;
     const int result = sigprocmask(how, set, old_set);
-    return result == 0 ? 0 : errno;
+    const int error = result == 0 ? 0 : errno;
+    errno = saved_errno;
+    return error;
   }
 
   int slot = current_slot();
