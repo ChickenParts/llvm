@@ -1,11 +1,16 @@
 // SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 
 #include <pthread.h>
+#include <signal.h>
 
 #include <dos32/thread_runtime.h>
 #include <errno.h>
 #include <stdint.h>
 #include <time.h>
+extern "C" {
+int sigprocmask(int, const sigset_t *, sigset_t *) __attribute__((weak));
+void __llvm_libc_dos_signal_clone_thread_state(int, int) __attribute__((weak));
+}
 
 namespace {
 
@@ -87,10 +92,6 @@ void run_cleanup_handlers() {
   }
 }
 
-bool valid_signal(int signal_number) {
-  return signal_number > 0 && signal_number <= 32;
-}
-
 uint32_t signal_bit(int signal_number) {
   return (uint32_t)1 << (signal_number - 1);
 }
@@ -103,8 +104,15 @@ void set_signal_set(sigset_t *set, uint32_t bits) {
   set->__signals[0] = static_cast<unsigned long>(bits);
 }
 
-uint32_t supported_thread_signal_mask() { return signal_bit(SIGVTALRM); }
-
+uint32_t supported_thread_signal_mask() {
+  uint32_t mask = signal_bit(SIGABRT) | signal_bit(SIGFPE) |
+                  signal_bit(SIGILL) | signal_bit(SIGINT) |
+                  signal_bit(SIGSEGV) | signal_bit(SIGTERM);
+#ifdef SIGVTALRM
+  mask |= signal_bit(SIGVTALRM);
+#endif
+  return mask;
+}
 struct OnceCleanup {
   pthread_once_t *once;
 };
@@ -118,6 +126,8 @@ void reset_once(void *opaque) {
 } // namespace
 
 extern "C" {
+
+int __dos32_pthread_current_signal_slot(void) { return current_slot(); }
 
 void __dos32_pthread_cleanup_push(__pthread_cleanup_buffer *buffer) {
   int slot = current_slot();
@@ -493,6 +503,8 @@ int pthread_create(pthread_t *thread, const pthread_attr_t *attribute,
   Starts[slot].argument = argument;
   CleanupTops[slot] = nullptr;
   SignalMasks[slot] = creator_slot >= 0 ? SignalMasks[creator_slot] : 0;
+  if (__llvm_libc_dos_signal_clone_thread_state)
+    __llvm_libc_dos_signal_clone_thread_state(creator_slot, slot);
   if (detach_state == PTHREAD_CREATE_DETACHED) {
     status = dos32_thread_detach(*thread);
     if (status)
@@ -727,16 +739,26 @@ int pthread_rwlock_unlock(pthread_rwlock_t *lock) noexcept {
 }
 
 int pthread_sigmask(int how, const sigset_t *set, sigset_t *old_set) noexcept {
+  if (sigprocmask) {
+    const int result = sigprocmask(how, set, old_set);
+    return result == 0 ? 0 : errno;
+  }
+
   int slot = current_slot();
   if (slot < 0)
     return EINVAL;
-  if (old_set)
-    set_signal_set(old_set, SignalMasks[slot]);
-  if (!set)
+  if (!set) {
+    if (old_set)
+      set_signal_set(old_set, SignalMasks[slot]);
     return 0;
+  }
+  if (how != SIG_BLOCK && how != SIG_UNBLOCK && how != SIG_SETMASK)
+    return EINVAL;
   uint32_t requested = get_signal_set(set);
   if (requested & ~supported_thread_signal_mask())
     return ENOTSUP;
+  if (old_set)
+    set_signal_set(old_set, SignalMasks[slot]);
   switch (how) {
   case SIG_BLOCK:
     SignalMasks[slot] |= requested;
@@ -747,45 +769,8 @@ int pthread_sigmask(int how, const sigset_t *set, sigset_t *old_set) noexcept {
   case SIG_SETMASK:
     SignalMasks[slot] = requested;
     break;
-  default:
-    return EINVAL;
   }
   return 0;
-}
-
-int sigemptyset(sigset_t *set) noexcept {
-  if (!set) {
-    errno = EINVAL;
-    return -1;
-  }
-  set_signal_set(set, 0);
-  return 0;
-}
-
-int sigaddset(sigset_t *set, int signal_number) noexcept {
-  if (!set || !valid_signal(signal_number)) {
-    errno = EINVAL;
-    return -1;
-  }
-  set_signal_set(set, get_signal_set(set) | signal_bit(signal_number));
-  return 0;
-}
-
-int sigdelset(sigset_t *set, int signal_number) noexcept {
-  if (!set || !valid_signal(signal_number)) {
-    errno = EINVAL;
-    return -1;
-  }
-  set_signal_set(set, get_signal_set(set) & ~signal_bit(signal_number));
-  return 0;
-}
-
-int sigismember(const sigset_t *set, int signal_number) noexcept {
-  if (!set || !valid_signal(signal_number)) {
-    errno = EINVAL;
-    return -1;
-  }
-  return (get_signal_set(set) & signal_bit(signal_number)) ? 1 : 0;
 }
 
 int pthread_kill(pthread_t thread, int signal_number) noexcept {
@@ -812,7 +797,13 @@ extern "C" int __dos32_pthread_poll_interrupt(void) noexcept {
   if (slot < 0)
     return EINVAL;
   uint32_t bit = signal_bit(signal_number);
-  if (SignalMasks[slot] & bit) {
+  uint32_t mask = SignalMasks[slot];
+  if (sigprocmask) {
+    sigset_t current_mask;
+    if (sigprocmask(SIG_BLOCK, nullptr, &current_mask) == 0)
+      mask = get_signal_set(&current_mask);
+  }
+  if (mask & bit) {
     (void)dos32_thread_queue_signal(dos32_thread_self(), signal_number);
     return 0;
   }

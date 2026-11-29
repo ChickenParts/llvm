@@ -13,6 +13,9 @@ extern int __llvm_libc_dos_exec_wait(const char *, const char *);
 static volatile sig_atomic_t SignalCount;
 static volatile sig_atomic_t LastSignal;
 static volatile sig_atomic_t ReplacementCount;
+static volatile sig_atomic_t MaskedSignalCount;
+static volatile sig_atomic_t MaskedSignalMaskOK;
+static volatile sig_atomic_t MaskedSignalInfoOK;
 
 static void on_signal(int Signum) {
   ++SignalCount;
@@ -27,6 +30,16 @@ static void on_replacement(int Signum) {
 static void on_abort(int Signum) {
   const char Marker = Signum == SIGABRT ? 'A' : '?';
   (void)write(STDOUT_FILENO, &Marker, 1);
+}
+
+static void on_masked_term(int Signum, siginfo_t *Info, void *Context) {
+  sigset_t CurrentMask;
+  ++MaskedSignalCount;
+  MaskedSignalInfoOK = Signum == SIGTERM && Info && Info->si_signo == SIGTERM &&
+                       Info->si_code == SI_TKILL && Context == NULL;
+  MaskedSignalMaskOK = sigprocmask(SIG_BLOCK, NULL, &CurrentMask) == 0 &&
+                       sigismember(&CurrentMask, SIGTERM) == 1 &&
+                       sigismember(&CurrentMask, SIGINT) == 1;
 }
 
 static int read_console(int Argc, char **Argv) {
@@ -101,6 +114,50 @@ static int software_signal_child(void) {
   return 89;
 }
 
+static int signal_mask_child(void) {
+  struct sigaction Action;
+  struct sigaction OldAction;
+  struct sigaction ObservedAction;
+  sigset_t ActionMask;
+  sigset_t BlockSet;
+  sigset_t OldMask;
+  sigset_t CurrentMask;
+
+  if (sigemptyset(&ActionMask) != 0 || sigaddset(&ActionMask, SIGINT) != 0)
+    return 90;
+  Action.sa_sigaction = on_masked_term;
+  Action.sa_mask = ActionMask;
+  Action.sa_flags = SA_SIGINFO;
+  if (sigaction(SIGTERM, &Action, &OldAction) != 0)
+    return 91;
+  if (sigaction(SIGTERM, NULL, &ObservedAction) != 0 ||
+      !(ObservedAction.sa_flags & SA_SIGINFO) ||
+      sigismember(&ObservedAction.sa_mask, SIGINT) != 1)
+    return 92;
+
+  if (sigemptyset(&BlockSet) != 0 || sigaddset(&BlockSet, SIGTERM) != 0 ||
+      sigprocmask(SIG_BLOCK, &BlockSet, &OldMask) != 0 ||
+      sigismember(&OldMask, SIGTERM) != 0)
+    return 93;
+  if (raise(SIGTERM) != 0 || raise(SIGTERM) != 0 || MaskedSignalCount != 0)
+    return 94;
+  if (sigprocmask(SIG_UNBLOCK, &BlockSet, NULL) != 0 ||
+      MaskedSignalCount != 1 || !MaskedSignalMaskOK || !MaskedSignalInfoOK)
+    return 95;
+  if (sigprocmask(SIG_BLOCK, NULL, &CurrentMask) != 0 ||
+      sigismember(&CurrentMask, SIGTERM) != 0 ||
+      sigismember(&CurrentMask, SIGINT) != 0)
+    return 96;
+
+  errno = 0;
+  if (sigprocmask(42, &BlockSet, NULL) != -1 || errno != EINVAL)
+    return 97;
+  errno = 0;
+  if (sigaddset(&BlockSet, 0) != -1 || errno != EINVAL)
+    return 98;
+  return 37;
+}
+
 static int run_pair(const char *Command, int ExpectedStatus) {
   const int Status = __llvm_libc_dos_exec_wait("CTLPROBE.EXE", Command);
   const int Next = __llvm_libc_dos_exec_wait("CTLPROBE.EXE", " test");
@@ -116,6 +173,8 @@ int main(int Argc, char **Argv) {
     return read_console(Argc, Argv);
   if (Argc > 1 && strcmp(Argv[1], "software-child") == 0)
     return software_signal_child();
+  if (Argc > 1 && strcmp(Argv[1], "signal-mask-child") == 0)
+    return signal_mask_child();
   if (Argc > 1 && strcmp(Argv[1], "abort-caught-child") == 0) {
     (void)signal(SIGABRT, on_abort);
     abort();
@@ -138,6 +197,8 @@ int main(int Argc, char **Argv) {
     return run_pair(" child default event", 130);
   if (strcmp(Mode, "software") == 0)
     return run_pair(" software-child", 143);
+  if (strcmp(Mode, "signal-mask") == 0)
+    return run_pair(" signal-mask-child", 37);
   if (strcmp(Mode, "abort-caught") == 0)
     return run_pair(" abort-caught-child", 134);
   if (strcmp(Mode, "abort-ignored") == 0)

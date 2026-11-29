@@ -18,6 +18,21 @@
 #define SIGFPE 8
 #define SIGSEGV 11
 #define SIGTERM 15
+// DOS32 sigset_t stores one 32-bit word of signal membership bits.
+#define NSIG 33
+#define _NSIG NSIG
+#define __NSIGSET_WORDS 1
+
+// POSIX signal-mask operations.
+#define SIG_BLOCK 0
+#define SIG_UNBLOCK 1
+#define SIG_SETMASK 2
+
+// sigaction flags and siginfo codes supported by the DOS32 signal runtime.
+#define SA_SIGINFO 0x00000004
+#define SI_USER 0
+#define SI_TKILL (-6)
+#define SI_KERNEL 128
 
 #define SIG_ERR __LLVM_LIBC_CAST(reinterpret_cast, void (*)(int), -1)
 #define SIG_DFL __LLVM_LIBC_CAST(reinterpret_cast, void (*)(int), 0)
