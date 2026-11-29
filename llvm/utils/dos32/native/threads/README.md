@@ -127,11 +127,11 @@ env CC="$LLVM_TOOLS_DIR/clang $target" CXX="$LLVM_TOOLS_DIR/clang++ $target" \
   --with-ext=cgi/escape,coverage,date,digest,fcntl,io/nonblock,io/wait,json,json/parser,json/generator,monitor,objspace,ripper,stringio,strscan
 ```
 
-Run the original `main` and `install-nodoc` Make targets from Ninja:
+Run the original extension configuration, build, and install targets from Ninja:
 
 ```ninja
 rule install_ruby
-  command = gmake -j6 main && gmake -j6 install-nodoc DESTDIR="$$PWD/stage" && touch $out
+  command = gmake -j6 configure-ext && gmake -j6 main && gmake -j6 install-nodoc DESTDIR="$$PWD/stage" && touch $out
 build installed.stamp: install_ruby Makefile
 build install: phony installed.stamp
 default install
