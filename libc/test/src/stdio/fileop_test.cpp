@@ -75,6 +75,8 @@ TEST_F(LlvmLibcFILETest, SimpleFileOperations) {
   ASSERT_NE(LIBC_NAMESPACE::ferror(file), 0);
 
   LIBC_NAMESPACE::clearerr(file);
+  ASSERT_EQ(LIBC_NAMESPACE::feof(file), 0);
+  ASSERT_EQ(LIBC_NAMESPACE::ferror(file), 0);
 
   // Should be an error to puts.
   ASSERT_THAT(LIBC_NAMESPACE::fputs(CONTENT, file),

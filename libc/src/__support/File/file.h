@@ -266,7 +266,10 @@ public:
   // for the pre-processor.
 #pragma push_macro("clearerr_unlocked")
 #undef clearerr_unlocked
-  void clearerr_unlocked() { err = false; }
+  void clearerr_unlocked() {
+    err = false;
+    eof = false;
+  }
 #pragma pop_macro("clearerr_unlocked")
 
   void clearerr() {

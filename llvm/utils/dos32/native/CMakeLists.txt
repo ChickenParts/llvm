@@ -92,7 +92,7 @@ set(dos32_math_functions
     acos asin atan atan2 ceil ceilf cos exp exp2 expm1 fabs fabsf fabsl floor
     floorf fmod frexp ldexp log log10 log1p log2 log2f logb lround modf pow
     rint round sin sqrt sqrtf tan trunc)
-set(dos32_stdio_functions fclose feof ferror fflush fgetc fgets fopen fprintf
+set(dos32_stdio_functions clearerr fclose feof ferror fflush fgetc fgets fopen fprintf
                           fputc fputs fread fseek fseeko ftell ftello fwrite
                           getc getchar perror printf putc putchar puts ungetc
                           vfprintf vprintf)
