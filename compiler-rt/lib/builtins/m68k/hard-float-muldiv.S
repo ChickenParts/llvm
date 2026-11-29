@@ -6,6 +6,7 @@
  *
  * Finite, nonzero inputs use an extended-precision operation rounded toward
  * zero. If that operation is inexact, force the low significand bit to one.
+ * FPSR is cleared immediately before the operation, so test AEXC.INEX (bit 3).
  * Restore the caller FPCR and prior FPSR, then round once to the result type.
  * This avoids double rounding for subnormal results. Special inputs use the
  * hardware operation directly so invalid and divide-by-zero are not lost.
@@ -83,7 +84,7 @@ __muldf3:
   fmul.x %fp1, %fp0
   fmove.l %fpsr, %d1
   fmove.x %fp0, 8(%sp)
-  btst #9, %d1
+  btst #3, %d1
   beq .Lexact
   ori.l #1, 16(%sp)
 .Lexact:
@@ -154,7 +155,7 @@ __divdf3:
   fdiv.x %fp1, %fp0
   fmove.l %fpsr, %d1
   fmove.x %fp0, 8(%sp)
-  btst #9, %d1
+  btst #3, %d1
   beq .Ldiv_exact
   ori.l #1, 16(%sp)
 .Ldiv_exact:
@@ -222,7 +223,7 @@ __mulsf3:
   fmul.x %fp1, %fp0
   fmove.l %fpsr, %d1
   fmove.x %fp0, 8(%sp)
-  btst #9, %d1
+  btst #3, %d1
   beq .Lmulf_exact
   ori.l #1, 16(%sp)
 .Lmulf_exact:
@@ -292,7 +293,7 @@ __divsf3:
   fdiv.x %fp1, %fp0
   fmove.l %fpsr, %d1
   fmove.x %fp0, 8(%sp)
-  btst #9, %d1
+  btst #3, %d1
   beq .Ldivf_exact
   ori.l #1, 16(%sp)
 .Ldivf_exact:

@@ -5,8 +5,10 @@ extern void call_div_precision(unsigned,unsigned,unsigned,unsigned,unsigned *,un
 typedef void (*call_fn)(unsigned,unsigned,unsigned,unsigned,unsigned *,unsigned *);
 int main(void) {
   const unsigned precisions[] = {0,0x40,0x80};
+  const unsigned rounding_modes[] = {3,0,1,2};
   call_fn calls[] = {call_mul_precision,call_div_precision};
-  for (unsigned p=0;p<3;++p) for (unsigned m=0;m<4;++m) {
+  for (unsigned p=0;p<3;++p) for (unsigned r=0;r<4;++r) {
+    unsigned m=rounding_modes[r];
     unsigned mode=precisions[p] | (m<<4);
     __asm__ volatile("fmove.l %0, %%fpcr" :: "d"(mode) : "memory");
     for (unsigned i=0;i<sizeof(f64_vectors)/sizeof(f64_vectors[0]);++i) for (unsigned op=0;op<2;++op) {
@@ -18,6 +20,26 @@ int main(void) {
       if (out[0]!=(unsigned)(expected>>32) || out[1]!=(unsigned)expected || !(status&8) || control!=mode) {
         printf("p=%u m=%u i=%u op=%u got=%08x%08x expected=%08x%08x fpsr=%08x fpcr=%08x\n",p,m,i,op,out[0],out[1],(unsigned)(expected>>32),(unsigned)expected,status,control);
         return 1;
+      }
+    }
+    {
+      unsigned out[2],status,control;
+      unsigned long long expected=m==3 ? 0x002fffffffffffffULL : 0x002ffffffffffffeULL;
+      unsigned initial=0;
+      __asm__ volatile("fmove.l %0, %%fpsr" :: "d"(initial) : "memory");
+      call_mul_precision(0x001fffff,0xffffffff,0x3fffffff,0xffffffff,out,&status);
+      __asm__ volatile("fmove.l %%fpcr, %0" : "=d"(control) :: "memory");
+      if (out[0]!=(unsigned)(expected>>32) || out[1]!=(unsigned)expected || !(status&8) || control!=mode) {
+        printf("rounding mul p=%u m=%u got=%08x%08x expected=%08x%08x fpsr=%08x fpcr=%08x\n",p,m,out[0],out[1],(unsigned)(expected>>32),(unsigned)expected,status,control);
+        return 8;
+      }
+      expected=(m==0 || m==3) ? 0x0010000000000001ULL : 0x0010000000000000ULL;
+      __asm__ volatile("fmove.l %0, %%fpsr" :: "d"(initial) : "memory");
+      call_div_precision(0x00100000,0,0x3fefffff,0xffffffff,out,&status);
+      __asm__ volatile("fmove.l %%fpcr, %0" : "=d"(control) :: "memory");
+      if (out[0]!=(unsigned)(expected>>32) || out[1]!=(unsigned)expected || !(status&8) || control!=mode) {
+        printf("rounding div p=%u m=%u got=%08x%08x expected=%08x%08x fpsr=%08x fpcr=%08x\n",p,m,out[0],out[1],(unsigned)(expected>>32),(unsigned)expected,status,control);
+        return 9;
       }
     }
     unsigned out[2],status,initial=0;
