@@ -207,6 +207,10 @@ M68kTargetLowering::M68kTargetLowering(const M68kTargetMachine &TM,
     if (Subtarget.usesHardFloatABI() && Subtarget.atLeastM68040())
       for (MVT VT : {MVT::f32, MVT::f64}) {
         setOperationAction({ISD::FADD, ISD::FSUB}, VT, Legal);
+        // M68040/60 do not implement the 68881 FSIN/FCOS operations, and
+        // M68k has no FPU instruction for FPOW. Keep these ordinary
+        // intrinsics on the ABI-matched hard-float libm path.
+        setOperationAction({ISD::FSIN, ISD::FCOS, ISD::FPOW}, VT, LibCall);
         setOperationAction({ISD::STRICT_FADD, ISD::STRICT_FSUB,
                             ISD::STRICT_FSQRT}, VT, Legal);
         setOperationAction({ISD::STRICT_FSETCC, ISD::STRICT_FSETCCS}, VT,
