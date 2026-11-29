@@ -95,10 +95,57 @@ once, TSS destructor passes, deferred cancellation and cleanup, custom stacks,
 blocked `poll`, and a self-pipe write waking `poll` and `select`. The fixture
 exits with status 37 and writes `DOS32 PTHREAD PASS`.
 
-Stock CRuby 4.0.10 configure selects pthreads and finds `pthread_create`,
-`pipe`, and `poll` in the native SDK. Its build still requires
-`sigaction` and `sigprocmask` for its POSIX signal path, and native file
-support such as `access` and `fchmod`.
+## Stock CRuby on DOS32
+
+Stock CRuby 4.0.10 builds and runs on 486 MS-DOS 6.22 with CWSDPMI r5 and
+DOSLFN. The qualified profile includes pthread-backed threads, queues, fibers,
+GC, regular and positioned file I/O, `Date`, `StringIO`, and synchronous
+`IO.popen` output capture. Use the staged, opt-in threaded SDK and its matching
+Clang resource headers. It provides `pthread_getattr_np`, `pthread_attr_getstack`
+and `pthread_attr_getguardsize` to report the real stack bounds to Ruby.
+[Threaded SDK build](../../../../docs/DOS32Parity.md#native-dos32-cooperative-threads-checkpoint)
+
+From a separate Ruby build directory, configure the original sources with the
+Linux-host Clang and LLD binaries and the threaded resource directory:
+
+```sh
+clang_resource=$("$LLVM_TOOLS_DIR/clang" -print-resource-dir)
+mkdir -p "$DOS32_THREADED_RESOURCE/include"
+cp -R "$clang_resource/include/." "$DOS32_THREADED_RESOURCE/include/"
+target="--target=i386-pc-msdos -march=i486 -femulated-tls -resource-dir $DOS32_THREADED_RESOURCE"
+env CC="$LLVM_TOOLS_DIR/clang $target" CXX="$LLVM_TOOLS_DIR/clang++ $target" \
+  AR="$LLVM_TOOLS_DIR/llvm-ar" NM="$LLVM_TOOLS_DIR/llvm-nm" \
+  LD="$LLVM_TOOLS_DIR/ld.lld" RANLIB="$LLVM_TOOLS_DIR/llvm-ar s" \
+  CPPFLAGS=-DGC_CAN_COMPILE_COMPACTION=0 \
+  LDFLAGS='-Wl,--defsym,__dos32_heap_size=0x1800000 -Wl,--defsym,__dos32_stack_size=0x80000' \
+  PKG_CONFIG_LIBDIR=/nonexistent ac_cv_c_bigendian=no \
+  "$RUBY_SOURCE/configure" --host=i386-pc-msdos --build=x86_64-pc-linux-gnu \
+  --prefix=/ruby --with-baseruby="$HOST_RUBY" --with-thread=pthread \
+  --disable-install-doc --disable-yjit --disable-zjit --without-gmp \
+  --disable-shared --with-static-linked-ext \
+  --with-ext=cgi/escape,coverage,date,digest,fcntl,io/nonblock,io/wait,monitor,objspace,ripper,stringio,strscan
+```
+
+Run the original `main` and `install-nodoc` Make targets from Ninja:
+
+```ninja
+rule install_ruby
+  command = gmake -j6 main && gmake -j6 install-nodoc DESTDIR="$$PWD/stage" && touch $out
+build installed.stamp: install_ruby Makefile
+build install: phony installed.stamp
+default install
+```
+
+After `ninja install`, copy `stage/ruby` to `/ruby` on the guest drive. Run
+`\RUBY\BIN\RUBY.EXE --disable-gems SCRIPT.RB` with DOSLFN and CWSDPMI loaded.
+Use current-drive paths such as `/ruby/lib/ruby/4.0.0` when passing library
+paths to Ruby. CRuby's DOS drive-letter normalization and RubyGems are outside
+this profile. Stock Ruby's optional GC compaction is disabled because its
+protection-fault recovery needs facilities beyond the DOS32 mmap implementation.
+`IO.popen` reports the `COMSPEC` interpreter's status, which DOS 6.22 may return
+as zero even when the external command exits nonzero.
+
+## Building the threaded SDK
 
 The standalone native SDK configuration `DOS32_ENABLE_COOPERATIVE_THREADS=ON`
 builds threaded libc++ and libc++abi and installs the runtime archive. In a
