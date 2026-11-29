@@ -33,6 +33,7 @@
 #include "src/unistd/write.h"
 #include "startup/dos/startup.h"
 
+#include <dos32/bridge.h>
 #include <stdarg.h>
 #include <stddef.h>
 #include <stdint.h>
@@ -1594,6 +1595,89 @@ int reapplyHandleFchmodTarget(const char *path, uint64_t identity,
 }
 
 } // namespace
+
+// Public DOS32 bridge; all addresses are bounded to the first megabyte.
+extern "C" int dos32_rm_interrupt(unsigned vector, dos32_rm_regs *regs) {
+  if (vector > 255 || !regs || regs->reserved || regs->ss || regs->sp)
+    return fail(EINVAL);
+  dos32_rm_regs frame = *regs;
+  auto *ptr = &frame;
+  unsigned function = 0x300;
+  unsigned char failed;
+  asm volatile("int $0x31\n\tsetc %0"
+               : "=qm"(failed), "+a"(function), "+D"(ptr)
+               : "b"(vector), "c"(0)
+               : "cc", "memory");
+  if (failed)
+    return fail(EIO);
+  *regs = frame;
+  return 0;
+}
+
+extern "C" int dos32_dos_alloc(size_t bytes, dos32_dos_memory *block) {
+  if (!block || !bytes || bytes > 0xffff0)
+    return fail(EINVAL);
+  unsigned ax = 0x100, bx = (bytes + 15) / 16, dx;
+  unsigned char failed;
+  asm volatile("int $0x31\n\tsetc %0"
+               : "=qm"(failed), "+a"(ax), "+b"(bx), "=d"(dx)
+               :
+               : "cc", "memory");
+  if (failed)
+    return fail(ENOMEM);
+  block->segment = ax;
+  block->selector = dx;
+  return 0;
+}
+
+extern "C" int dos32_dos_free(dos32_dos_memory *block) {
+  if (!block || !block->selector)
+    return fail(EINVAL);
+  unsigned ax = 0x101, dx = block->selector;
+  unsigned char failed;
+  asm volatile("int $0x31\n\tsetc %0"
+               : "=qm"(failed), "+a"(ax), "+d"(dx)
+               :
+               : "cc", "memory");
+  if (failed)
+    return fail(EIO);
+  block->segment = block->selector = 0;
+  return 0;
+}
+
+static int conventionalCopy(uint32_t address, void *buffer, size_t size,
+                            bool write) {
+  if (address > 0x100000 || size > 0x100000 - address || (!buffer && size))
+    return fail(EINVAL);
+  if (!size)
+    return 0;
+  TemporaryDosMemorySelector selector;
+  int result = selector.create(address, size - 1);
+  if (result < 0)
+    return fail(-result);
+  if (write)
+    copyToDosSelector(selector.get(), 0, buffer, size);
+  else
+    copyFromDosSelector(selector.get(), 0, buffer, size);
+  result = selector.release();
+  return result < 0 ? fail(-result) : 0;
+}
+extern "C" int dos32_conventional_read(void *dst, uint32_t address,
+                                       size_t size) {
+  return conventionalCopy(address, dst, size, false);
+}
+extern "C" int dos32_conventional_write(uint32_t address, const void *src,
+                                        size_t size) {
+  return conventionalCopy(address, const_cast<void *>(src), size, true);
+}
+extern "C" uint8_t dos32_in8(uint16_t port) {
+  uint8_t value;
+  asm volatile("inb %w1, %0" : "=a"(value) : "d"(port) : "memory");
+  return value;
+}
+extern "C" void dos32_out8(uint16_t port, uint8_t value) {
+  asm volatile("outb %0, %w1" : : "a"(value), "d"(port) : "memory");
+}
 
 int dos::setHandleReadOnly(int fd, bool read_only) {
   if (!validHandle(fd))

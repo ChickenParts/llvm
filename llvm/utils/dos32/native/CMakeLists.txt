@@ -55,6 +55,8 @@ configure_file("${libc}/include/dos/signal.h" "${sdk_headers}/signal.h"
                COPYONLY)
 configure_file("${libc}/include/dos/dos32/filesystem.h"
                "${sdk_headers}/dos32/filesystem.h" COPYONLY)
+configure_file("${libc}/include/dos/dos32/bridge.h"
+               "${sdk_headers}/dos32/bridge.h" COPYONLY)
 
 # Generate the public declarations for the entrypoints built below.
 function(add_dos32_header name)
@@ -351,6 +353,7 @@ add_dos32_image(dos32_cruby_sdk CRUBYSDK.EXE cruby_sdk_probe.c)
 add_dos32_image(dos32_identity IDENTITY.EXE ruby_identity_probe.c)
 add_dos32_image(dos32_popen POPNTEST.EXE popen_probe.c)
 add_dos32_image(dos32_dirent DIRENT.EXE dirent_probe.c)
+add_dos32_image(dos32_bridge BRIDGE.EXE bridge_probe.c)
 add_dependencies(dos32_native dos32_child)
 
 if(DOS32_ENABLE_COOPERATIVE_THREADS)
@@ -393,6 +396,8 @@ install(FILES "${libc}/include/dos/utime.h" DESTINATION lib/dos32/include)
 install(FILES "${libc}/include/dos/signal.h"
         DESTINATION lib/dos32/include)
 install(FILES "${libc}/include/dos/dos32/filesystem.h"
+        DESTINATION lib/dos32/include/dos32)
+install(FILES "${libc}/include/dos/dos32/bridge.h"
         DESTINATION lib/dos32/include/dos32)
 install(DIRECTORY "${libc}/include/llvm-libc-macros"
                   "${libc}/include/llvm-libc-types"
