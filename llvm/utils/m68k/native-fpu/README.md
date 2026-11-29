@@ -50,6 +50,13 @@ calls into libc startup only with integer/pointer ABI
 values, so it
 cannot establish a complete hard-float libc or compiler-rt build.
 
+The `strict-fma-bits` fixture uses the exact Rational oracle for all five
+static rounding modes across signed zeros, subnormals, normals, infinities,
+quiet and signaling NaNs, plus deterministic random triples. It also selects
+each dynamic FPCR rounding mode for tie and fused-versus-unfused controls. The
+fixture checks returned bits, current and accrued FPSR status, and unchanged
+FPCR; it does not qualify enabled-trap delivery or physical 68040 FPSP.
+
 To verify the Linux hard-float compiler-rt unwind data, run:
 
 ```

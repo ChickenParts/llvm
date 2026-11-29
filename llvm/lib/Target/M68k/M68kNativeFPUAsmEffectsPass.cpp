@@ -321,10 +321,14 @@ static bool isStrictRawOperation(const ConstrainedFPIntrinsic *FP) {
   if (ID == Intrinsic::experimental_constrained_fadd ||
       ID == Intrinsic::experimental_constrained_fsub ||
       ID == Intrinsic::experimental_constrained_fmul ||
-      ID == Intrinsic::experimental_constrained_fdiv) {
+      ID == Intrinsic::experimental_constrained_fdiv ||
+      ID == Intrinsic::experimental_constrained_fma) {
     auto Mode = FP->getRoundingMode();
-    return (Input->isFloatTy() || Input->isDoubleTy()) && Mode &&
-           *Mode != RoundingMode::Invalid;
+    if (!Mode || *Mode == RoundingMode::Invalid)
+      return false;
+    if (ID == Intrinsic::experimental_constrained_fma)
+      return FP->getType()->isFloatTy() && Input->isFloatTy();
+    return Input->isFloatTy() || Input->isDoubleTy();
   }
   if (ID == Intrinsic::experimental_constrained_sqrt) {
     auto Mode = FP->getRoundingMode();
@@ -475,9 +479,14 @@ static bool collectRawFPGraph(Value *V, SmallPtrSetImpl<Value *> &Seen) {
       return true;
     if (!collectRawFPGraph(FP->getArgOperand(0), Seen))
       return false;
-    return FP->getNonMetadataArgCount() == 1 ||
-           (FP->getNonMetadataArgCount() == 2 &&
-            collectRawFPGraph(FP->getArgOperand(1), Seen));
+    if (FP->getNonMetadataArgCount() == 1)
+      return true;
+    if (FP->getNonMetadataArgCount() == 2)
+      return collectRawFPGraph(FP->getArgOperand(1), Seen);
+    return FP->getIntrinsicID() == Intrinsic::experimental_constrained_fma &&
+           FP->getNonMetadataArgCount() == 3 &&
+           collectRawFPGraph(FP->getArgOperand(1), Seen) &&
+           collectRawFPGraph(FP->getArgOperand(2), Seen);
   }
   if (isRawCallResult(V)) {
     auto *Call = cast<CallInst>(V);
@@ -658,6 +667,11 @@ static bool prepareStrictRawOperations(Function &F, const M68kSubtarget &STI) {
         if (FP->getNonMetadataArgCount() == 2) {
           Value *Right = FP->getArgOperand(1);
           if (!collectRawFPGraph(Right, Graph))
+            continue;
+        } else if (FP->getIntrinsicID() ==
+                   Intrinsic::experimental_constrained_fma) {
+          if (!collectRawFPGraph(FP->getArgOperand(1), Graph) ||
+              !collectRawFPGraph(FP->getArgOperand(2), Graph))
             continue;
         }
       }
@@ -934,6 +948,17 @@ static bool prepareStrictRawOperations(Function &F, const M68kSubtarget &STI) {
       return RawValues[FP];
     }
     Value *Left = RawBits(FP->getArgOperand(0));
+    if (ID == Intrinsic::experimental_constrained_fma) {
+      Value *Right = RawBits(FP->getArgOperand(1));
+      Value *Addend = RawBits(FP->getArgOperand(2));
+      RoundingMode Mode = *FP->getRoundingMode();
+      Value *ModeValue = B.getInt32(
+          Mode == RoundingMode::Dynamic ? 5 : static_cast<unsigned>(Mode));
+      FunctionCallee Callee = F.getParent()->getOrInsertFunction(
+          "__m68k_strict_fmasf_raw", I32, I32, I32, I32, I32);
+      RawValues[FP] = B.CreateCall(Callee, {Left, Right, Addend, ModeValue});
+      return RawValues[FP];
+    }
     if (ID == Intrinsic::experimental_constrained_fpext) {
       FunctionCallee Callee = F.getParent()->getOrInsertFunction(
           "__m68k_strict_extsfdf_raw", B.getInt64Ty(), I32);
@@ -1050,6 +1075,18 @@ static bool prepareStrictRawOperations(Function &F, const M68kSubtarget &STI) {
                                            8, 10, 12, 14, 9, 11, 13, 15};
       Value *Match = B.CreateAnd(Call, B.getInt32(Masks[Cmp->getPredicate()]));
       Replacement = B.CreateICmpNE(Match, B.getInt32(0));
+    } else if (FP->getIntrinsicID() ==
+               Intrinsic::experimental_constrained_fma) {
+      Value *Bits = EmitRawOperation(FP);
+      if (FP->use_empty()) {
+        // The raw helper carries the strict exception effect without needing
+        // an FP0 result when the intrinsic's value is unused.
+        FP->eraseFromParent();
+        continue;
+      }
+      FunctionCallee Callee = F.getParent()->getOrInsertFunction(
+          "__m68k_strict_rawsf_to_fp", B.getFloatTy(), I32);
+      Replacement = B.CreateCall(Callee, {Bits});
     } else if (FP->getIntrinsicID() == Intrinsic::experimental_constrained_fadd ||
                FP->getIntrinsicID() == Intrinsic::experimental_constrained_fsub ||
                FP->getIntrinsicID() == Intrinsic::experimental_constrained_fmul ||
