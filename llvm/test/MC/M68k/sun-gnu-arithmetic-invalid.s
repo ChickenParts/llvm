@@ -12,6 +12,6 @@ subl d0,#1
 # ERR: error:
 cmpw #1,#2
 
-# An address-register ADD destination requires ADDA.
+# Byte-sized address-register operations are not defined.
 # ERR: error:
-add.l %d0,%a0
+add.b %d0,%a0

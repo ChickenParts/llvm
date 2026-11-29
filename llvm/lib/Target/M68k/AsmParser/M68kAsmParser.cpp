@@ -1468,6 +1468,12 @@ bool M68kAsmParser::parseRegisterName(MCRegister &RegNo, SMLoc Loc,
   if (RegisterNameLower.size() == 2) {
 
     switch (RegisterNameLower[0]) {
+    case 'f':
+      if (RegisterNameLower[1] == 'p') {
+        RegNo = M68k::A6;
+        return true;
+      }
+      break;
     case 'd':
     case 'a': {
       if (isdigit(RegisterNameLower[1])) {
@@ -2859,7 +2865,8 @@ ParseStatus M68kAsmParser::parseMemOp(OperandVector &Operands) {
 }
 
 static bool isSunAddressRegisterName(StringRef Name) {
-  return Name.equals_insensitive("sp") || Name.equals_insensitive("pc") ||
+  return Name.equals_insensitive("sp") || Name.equals_insensitive("fp") ||
+         Name.equals_insensitive("pc") ||
          (Name.size() == 2 && toLower(Name[0]) == 'a' && Name[1] >= '0' &&
           Name[1] <= '7');
 }
@@ -3665,8 +3672,12 @@ bool M68kAsmParser::parseInstruction(ParseInstructionInfo &Info, StringRef Name,
   }
   const bool IsLegacyJump =
       Name.equals_insensitive("jra") || Name.equals_insensitive("jbsr");
-  const char LegacyAddSize = getLegacySizeSuffix(Name, "add");
-  const char LegacySubSize = getLegacySizeSuffix(Name, "sub");
+  const char LegacyAddSize = Name.equals_insensitive("add.l") ? 'l'
+                           : Name.equals_insensitive("add.w") ? 'w'
+                           : getLegacySizeSuffix(Name, "add");
+  const char LegacySubSize = Name.equals_insensitive("sub.l") ? 'l'
+                           : Name.equals_insensitive("sub.w") ? 'w'
+                           : getLegacySizeSuffix(Name, "sub");
   const char LegacyCmpSize = Name.equals_insensitive("cmp.l") ? 'l'
                            : Name.equals_insensitive("cmp.w") ? 'w'
                            : Name.equals_insensitive("cmp.b") ? 'b'
@@ -3770,7 +3781,6 @@ bool M68kAsmParser::parseInstruction(ParseInstructionInfo &Info, StringRef Name,
   }
 
   if (Operands.size() == 3) {
-    const auto *Source = static_cast<M68kOperand *>(Operands[1].get());
     const auto *Destination = static_cast<M68kOperand *>(Operands[2].get());
     const bool IsAddressRegister =
         Destination->isReg() &&
@@ -3779,11 +3789,9 @@ bool M68kAsmParser::parseInstruction(ParseInstructionInfo &Info, StringRef Name,
     if (IsAddressRegister) {
       if (LegacyAddSize && LegacyAddSize != 'b')
         ReplacementStem = "adda";
-      else if (LegacySubSize == 'l' ||
-               (LegacySubSize == 'w' && Source->isImm()))
+      else if (LegacySubSize && LegacySubSize != 'b')
         ReplacementStem = "suba";
-      else if ((LegacyCmpSize == 'w' && Source->isImm()) ||
-               (LegacyCmpSize == 'l' && (Source->isImm() || Source->isReg())))
+      else if (LegacyCmpSize && LegacyCmpSize != 'b')
         ReplacementStem = "cmpa";
     }
 
