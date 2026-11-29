@@ -21,6 +21,8 @@
 #include "src/unistd/close.h"
 #include "src/unistd/dup.h"
 #include "src/unistd/dup2.h"
+#include "src/unistd/fdatasync.h"
+#include "src/unistd/fsync.h"
 #include "src/unistd/getcwd.h"
 #include "src/unistd/isatty.h"
 #include "src/unistd/lseek.h"
@@ -2311,6 +2313,42 @@ LLVM_LIBC_FUNCTION(int, dup2, (int oldfd, int newfd)) {
   }
   return newfd;
 }
+
+// Commit translated bytes and DOS's file buffers without changing the open
+// handle's logical offset. DOS 3.3 introduced AH=68h; older providers must not
+// appear to have completed a commit merely because they ignored the function.
+static int syncFileHandle(int fd) {
+  if (!validHandle(fd))
+    return fail(EBADF);
+  if (dos::isPipeDescriptor(fd))
+    return fail(EINVAL);
+  const int info = handleDeviceInfo(fd);
+  if (info < 0)
+    return fail(-info);
+  if (info & DOS_CHARACTER_DEVICE)
+    return fail(EINVAL);
+
+  RealModeRegisters version{};
+  version.eax = 0x3000;
+  const int result = callDOS(version);
+  if (result < 0)
+    return fail(-result);
+  const unsigned major = version.eax & 0xff;
+  const unsigned minor = (version.eax >> 8) & 0xff;
+  if (major < 3 || (major == 3 && minor < 30))
+    return fail(ENOTSUP);
+  if (flushPendingWriteLF(fd) < 0)
+    return -1;
+
+  RealModeRegisters commit{};
+  commit.eax = 0x6800;
+  commit.ebx = fd;
+  const int committed = callDOS(commit);
+  return committed < 0 ? fail(-committed) : 0;
+}
+
+LLVM_LIBC_FUNCTION(int, fsync, (int fd)) { return syncFileHandle(fd); }
+LLVM_LIBC_FUNCTION(int, fdatasync, (int fd)) { return syncFileHandle(fd); }
 
 LLVM_LIBC_FUNCTION(int, setmode, (int fd, int mode)) {
   if (mode != O_BINARY && mode != O_TEXT)

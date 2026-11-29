@@ -128,7 +128,7 @@ add_dos32_header(sys/wait wait waitpid)
 add_dos32_header(wchar wcslen)
 add_dos32_header(time clock clock_getres clock_gettime difftime gmtime gmtime_r localtime localtime_r mktime
                        strftime time timespec_get tzset)
-add_dos32_header(unistd _exit access chdir chown close dup dup2 execl execle execv execve
+add_dos32_header(unistd _exit access chdir chown close dup dup2 execl execle execv execve fdatasync fsync
                        getcwd getegid geteuid getgid getlogin getopt getpid getppid getuid
                        isatty lseek pipe pread pwrite read rmdir sleep sysconf unlink write)
 add_custom_target(dos32_headers ALL DEPENDS ${public_headers})

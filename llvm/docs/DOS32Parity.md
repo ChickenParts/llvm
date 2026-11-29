@@ -1063,9 +1063,17 @@ objects. The C startup and C++ unwind checks passed after linking inside
 MS-DOS 6.22 with CWSDPMI r5. Compile those objects inside the guest when the
 DOS-hosted Clang bootstrap is ready.
 
-Native DOS32 `mktime` follows the SDK's UTC-only local-time profile: it
-normalizes calendar fields, returns seconds since the Unix epoch, and sets
-`tm_isdst` to zero. It does not parse `TZ` or apply daylight-saving rules.
+Native DOS32 `mktime` interprets calendar times as UTC, normalizes
+calendar fields, returns seconds since the Unix epoch and sets `tm_isdst` to
+zero. This UTC-only profile ignores `TZ`.
 `difftime` computes differences without signed `time_t` overflow. The
 `run-date-api.rb` probe checks these APIs with the normal Clang DOS32 driver
 under both the pinned legacy and DOSLFN guest configurations.
+
+Native DOS32 `fsync` and `fdatasync` commit regular file handles with DOS
+INT 21h function 68h, including DOS directory and allocation metadata. Both
+flush pending descriptor text translation first. Stdio buffering is managed
+separately by `fflush`. DOS 3.3 or later is required. Pipes and character devices are
+rejected with `EINVAL`, and invalid descriptors with `EBADF`. The
+`run-fsync.rb` probe checks the native driver, file contents and metadata,
+descriptor offsets, and error cases in the pinned DOS guests.
