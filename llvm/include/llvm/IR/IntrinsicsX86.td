@@ -33,6 +33,9 @@ let TargetPrefix = "x86" in {
 let TargetPrefix = "x86" in {
   // Software interrupt: INT n
   def int_x86_int : Intrinsic<[], [llvm_i8_ty], [ImmArg<ArgIndex<0>>]>;
+  // Same-CPL protected interrupt with input/output GPR and arithmetic flags.
+  def int_x86_intcall32 : Intrinsic<[], [llvm_i8_ty, llvm_ptr_ty],
+      [IntrHasSideEffects, ImmArg<ArgIndex<0>>, NoCapture<ArgIndex<1>>]>;
   // CLI, STI, HLT — side-effecting system instructions (empty props = has side effects)
   def int_x86_cli : Intrinsic<[], [], []>;
   def int_x86_sti : Intrinsic<[], [], []>;

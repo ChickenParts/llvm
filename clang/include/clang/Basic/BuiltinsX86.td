@@ -5178,3 +5178,10 @@ let Attributes = [NoThrow] in {
   def __builtin_ia16_cmpxchg8b : X86NoPrefixBuiltin<
       "unsigned char(unsigned long long int volatile *, unsigned long long int *, unsigned long long int)">;
 }
+
+// Same-CPL protected-mode software interrupt with an editable 32-bit register
+// image. This is only available on the i386 target.
+let Attributes = [NoThrow] in {
+  def __builtin_x86_intcall32 :
+      X86NoPrefixBuiltin<"void(_Constant unsigned int, void *)">;
+}

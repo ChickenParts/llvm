@@ -3981,6 +3981,11 @@ Value *CodeGenFunction::EmitX86BuiltinExpr(unsigned BuiltinID,
     return EmitIA16IntCallAXFlags(*this, Ops);
   case X86::BI__builtin_ia16_intcall32:
     return EmitIA16IntCall32(*this, Ops);
+  case X86::BI__builtin_x86_intcall32: {
+    Value *Vector = Builder.CreateTrunc(Ops[0], Int8Ty);
+    return Builder.CreateCall(
+        CGM.getIntrinsic(Intrinsic::x86_intcall32), {Vector, Ops[1]});
+  }
   case X86::BI__builtin_ia16_intcall_push:
     return EmitIA16IntCall(*this, Ops, /*PushWord=*/true);
   case X86::BI__builtin_ia16_intcall:

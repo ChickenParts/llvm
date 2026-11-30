@@ -754,6 +754,10 @@ static bool isX86_32Builtin(unsigned BuiltinID) {
 
 bool SemaX86::CheckBuiltinFunctionCall(const TargetInfo &TI, unsigned BuiltinID,
                                        CallExpr *TheCall) {
+  const bool X86IntCall32 = BuiltinID == X86::BI__builtin_x86_intcall32;
+  if (X86IntCall32 && TI.getTriple().getArch() != llvm::Triple::x86)
+    return Diag(TheCall->getBeginLoc(), diag::err_builtin_target_unsupported);
+
   const bool IA16ModeBuiltin =
       BuiltinID == X86::BI__builtin_ia16_sgdt ||
       BuiltinID == X86::BI__builtin_ia16_sidt ||
@@ -1009,6 +1013,7 @@ bool SemaX86::CheckBuiltinFunctionCall(const TargetInfo &TI, unsigned BuiltinID,
   case X86::BI__builtin_ia16_intcall_ax:
   case X86::BI__builtin_ia16_intcall_ax_flags:
   case X86::BI__builtin_ia16_intcall32:
+  case X86::BI__builtin_x86_intcall32:
     i = 0;
     l = 0;
     u = 255;
