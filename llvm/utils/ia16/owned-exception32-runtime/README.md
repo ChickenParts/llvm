@@ -18,14 +18,16 @@ ruby llvm/utils/ia16/owned-exception32-runtime/run.rb --negative --opt=O2 TOOLCH
 source tree. `DOS_IMAGE` is a bootable DOS floppy image; the runner copies it
 before installing the probe and completion program. Each output directory must
 be new. The runner builds with Ninja and uses Ruby, mtools, GDB, QEMU, and
-`llvm-objdump` alongside Clang and LLD. QEMU uses `-display none` and a local
-GDB socket. Set `OWNED375_TRACE=1` to retain the QEMU interrupt trace.
+`llvm-objdump` alongside Clang and LLD. QEMU uses `-display none`, a local GDB
+socket, and retains the interrupt trace used to verify the CPU error codes.
 
 The client first makes two real LLDT operations that raise #GP. The first
 repairs its GDT descriptor and retries at the unchanged EIP. The second edits
-the saved EIP to an explicit client landing point. The monitor checks both
-error codes, saved and resumed EIPs, client GPR/selector/stack state, provider
-stack use, and guard bytes.
+the saved EIP to an explicit client landing point. Before the first landing
+instruction, the host GDB oracle checks the edited EDI sentinel and confirms
+that IRETD applies a C-requested CF toggle while preserving the other EFLAGS
+bits. The monitor checks both error codes, saved and resumed EIPs, client
+selectors and stack state, provider stack use, and guard bytes.
 
 For #SS, a C context transfer enters a compiler-generated `MOV SS` with a
 valid target stack selector preloaded in ES. GDB stops at that instruction and

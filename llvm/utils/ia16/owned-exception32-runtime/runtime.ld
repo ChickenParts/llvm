@@ -65,6 +65,7 @@ SECTIONS {
   provider_exception_return_eips_low = provider_exception_return_eips - 0x10000;
   provider_exception_esps_low = provider_exception_esps - 0x10000;
   provider_exception_sses_low = provider_exception_sses - 0x10000;
+  provider_redirect_flags_low = provider_redirect_flags - 0x10000;
   provider_stack_offsets_low = provider_stack_offsets - 0x10000;
   provider_stack_values_low = provider_stack_values - 0x10000;
   provider_cookie_low = provider_cookie - 0x10000;

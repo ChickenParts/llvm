@@ -38,6 +38,7 @@ volatile unsigned long provider_exception_eips[EXPECTED_EXCEPTION_ENTRIES];
 volatile unsigned long provider_exception_return_eips[EXPECTED_EXCEPTION_ENTRIES];
 volatile unsigned long provider_exception_esps[EXPECTED_EXCEPTION_ENTRIES];
 volatile unsigned provider_exception_sses[EXPECTED_EXCEPTION_ENTRIES];
+volatile unsigned provider_redirect_flags[2];
 volatile unsigned long provider_stack_offsets[EXPECTED_PROVIDER_PROBES];
 volatile unsigned long provider_stack_values[EXPECTED_PROVIDER_PROBES];
 
@@ -104,9 +105,13 @@ void owned_gp(x86_owned_exception32_state_t *state, unsigned error_code) {
    * base and limit already name provider_ldt; repair only its type/present. */
   if (error_code == 0x60)
     provider_gdt[12 * 8 + 5] = 0x82;
-  else if (error_code == 0x68 && index == 1)
+  else if (error_code == 0x68 && index == 1) {
+    state->edi = 0x375c375c;
+    provider_redirect_flags[0] = state->eflags;
+    state->eflags ^= 1u;
+    provider_redirect_flags[1] = state->eflags;
     state->eip = 0x10000UL + (unsigned long)client_redirect_low;
-  else
+  } else
   {
     provider_exception_bad++;
     /* A repeated unexpected #GP must leave the faulting instruction so the

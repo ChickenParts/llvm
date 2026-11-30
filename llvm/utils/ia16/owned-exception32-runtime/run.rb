@@ -191,7 +191,7 @@ command = [tools.fetch('qemu'), '-name', "llvm-owned375-#{Process.pid}",
            '-debugcon', "file:#{debugcon}", '-global', 'isa-debugcon.iobase=0xe9',
            '-chardev', "socket,id=gdb0,path=#{socket},server=on,wait=off",
            '-gdb', 'chardev:gdb0']
-command.concat(['-d', 'int', '-D', trace]) if ENV['OWNED375_TRACE'] == '1'
+command.concat(['-d', 'int', '-D', trace])
 pid = Process.spawn(*command, out: qemu_log, err: [:child, :out])
 guest = { pid: pid, reaped: false, exit_status: nil }
 receipt = { state: 'running', opt: opt, negative: !!negative, pid: pid,
@@ -203,7 +203,7 @@ begin
   loop do
     if File.file?(debugcon)
       ready = File.read(debugcon).match(
-        /^OWNED375_READY ([0-9a-f]{4}) ([0-9a-f]{4}) ([0-9a-f]{4}) ([0-9a-f]{4}) ([0-9a-f]{4}) ([0-9a-f]{4}) ([0-9a-f]{4}) ([0-9a-f]{4}) ([0-9a-f]{4}) ([0-9a-f]{4})\r?$/i
+        /^OWNED375_READY ([0-9a-f]{4}) ([0-9a-f]{4}) ([0-9a-f]{4}) ([0-9a-f]{4}) ([0-9a-f]{4}) ([0-9a-f]{4}) ([0-9a-f]{4}) ([0-9a-f]{4}) ([0-9a-f]{4}) ([0-9a-f]{4}) ([0-9a-f]{4})\r?$/i
       )
       break if ready
     end
@@ -217,17 +217,23 @@ begin
   end
 
   cs, ds, probe_low, release_low, client_stack_low, provider_stack_low,
-    provider_stack_top_low, provider_gdt_low, transfer_low, redirect_low =
+    provider_stack_top_low, provider_gdt_low, transfer_low, redirect_low,
+      redirect_flags_low =
     ready.captures.map { |value| value.to_i(16) }
   probe_linear = (ds << 4) + probe_low
   release_linear = (ds << 4) + release_low
   gdt_linear = (ds << 4) + provider_gdt_low
   descriptor_access_linear = gdt_linear + 14 * 8 + 5
   transfer_linear = (cs << 4) + 0x1000 + transfer_low + ss_delta
+  redirect_linear = (cs << 4) + 0x1000 + redirect_low
+  redirect_offset = 0x10000 + redirect_low
+  redirect_flags_linear = (ds << 4) + redirect_flags_low
   expected_ss_eip = 0x10000 + transfer_low + ss_delta
   client_stack_base = ((ds << 4) + 0x1000 - 0x10000 + 0x1000) & 0xffffffff
   provider_rows = OwnedException32Debugger.capture(
-    tools.fetch('gdb'), socket, transfer_linear, probe_linear, release_linear,
+    tools.fetch('gdb'), socket, transfer_linear, redirect_linear,
+    redirect_offset,
+    redirect_flags_linear, probe_linear, release_linear,
     descriptor_access_linear, expected_ss_eip,
     0x10000 + provider_stack_low, 0x10000 + provider_stack_top_low,
     client_stack_base, 4, out
@@ -302,12 +308,16 @@ receipt[:exception_events] = { gp: gp_events.size, gp_errors: [0x60, 0x68],
 receipt[:state] = negative ? 'negative-control-passed' : 'passed'
 receipt[:assertions] = [
   'C LLDT generates #GP with error 60h, provider repair retries at the unchanged EIP, and SLDT confirms the loaded selector',
-  'C LLDT generates a second #GP with error 68h, and the handler redirects the client-CS-relative EIP',
+  'C LLDT generates a second #GP with error 68h, and the handler redirects EIP while IRETD applies edited EDI and arithmetic flags',
   'QEMU GDB clears P after context-transfer ES load and before its real MOV SS; the #SS handler restores P and IRETD retries',
   'exception states preserve client selectors, CS, ESP, non-arithmetic flags, and record each CPU error code',
-  'provider C runs with provider selectors, null FS/GS, and its private stack on all four entries',
-  'terminal INT21 context transfer restores DOS state and reaches the batch sentinel'
+  'provider C runs with provider selectors, null FS/GS, and its private stack on all four entries'
 ]
-receipt[:assertions] << 'wrong expected #GP error code was rejected' if negative
+if negative
+  receipt[:assertions] << 'terminal INT21 context transfer reached the expected wrong-error rejection oracle'
+  receipt[:assertions] << 'wrong expected #GP error code was rejected'
+else
+  receipt[:assertions] << 'terminal INT21 context transfer restores DOS state and reaches the batch sentinel'
+end
 File.write(File.join(out, 'receipt.json'), JSON.pretty_generate(receipt))
 puts(negative ? 'PASS expected wrong-error rejection' : "PASS owned exception32 at -#{opt}")

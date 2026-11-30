@@ -20,7 +20,9 @@ module OwnedException32Debugger
     commands
   end
 
-  def self.capture(gdb, socket, mov_linear, probe_linear, release_linear,
+  def self.capture(gdb, socket, mov_linear, redirect_linear,
+                   redirect_offset,
+                   redirect_flags_linear, probe_linear, release_linear,
                    descriptor_access_linear, expected_ss_eip, provider_low,
                    provider_top, client_stack_base, count, output)
     raise 'Unsupported debugger socket path' if socket.match?(/\s/)
@@ -35,12 +37,17 @@ module OwnedException32Debugger
       Kernel.format('hbreak *0x%x', mov_linear),
       Kernel.format('hbreak *0x%x', probe_linear),
       Kernel.format('hbreak *0x%x', mov_linear + 5),
+      Kernel.format('hbreak *0x%x', redirect_linear),
       Kernel.format('set {unsigned char}0x%x = 1', release_linear),
       'continue'
     ]
     commands.concat(provider_commands(0, count))
     commands.concat(provider_commands(1, count))
     commands.concat([
+      'info registers',
+      %(printf "OWNED375_REDIRECT %08x %08x %08x %08x %08x\\n", $eip, $edi, $eflags, *(unsigned int *)0x#{redirect_flags_linear.to_s(16)}, *(unsigned int *)0x#{(redirect_flags_linear + 4).to_s(16)}),
+      'disable 4',
+      'continue',
       'info registers',
       %(printf "OWNED375_SS_STOP #{format}\\n", #{fields.join(', ')}, $edx),
       Kernel.format('set {unsigned char}0x%x = 0x13', descriptor_access_linear),
@@ -66,10 +73,14 @@ module OwnedException32Debugger
     ss_stops = text.lines.grep(/^OWNED375_SS_STOP /).map do |line|
       line.split.drop(1).map { |value| Integer(value, 16) }
     end
+    redirects = text.lines.grep(/^OWNED375_REDIRECT /).map do |line|
+      line.split.drop(1).map { |value| Integer(value, 16) }
+    end
     raise "Expected #{count} provider observations, got #{rows.length}" unless
       rows.length == count
     raise "Expected one #SS breakpoint observation, got #{ss_stops.length}" unless
       ss_stops.length == 1
+    raise 'Expected one redirected client observation' unless redirects.length == 1
     expected_disconnect = text.match?(/Remote communication error.*(?:closed|Broken pipe|Connection reset)/m)
     raise 'Provider debugger oracle failed' unless status.success? || expected_disconnect
 
@@ -94,6 +105,22 @@ module OwnedException32Debugger
       esp >= 0x11000 && esp < 0x11400
     raise '#SS trigger unexpectedly had IF or DF set' unless (eflags & 0x600).zero?
     raise 'MOV SS source register did not hold the target selector' unless edx == 0x70
+
+    redirect_eip, redirect_edi, redirect_eflags, incoming_flags, target_flags =
+      redirects.fetch(0)
+    raise 'IRETD did not resume at the edited client EIP' unless
+      redirect_eip == redirect_offset
+    raise 'IRETD did not restore the edited client EDI' unless
+      redirect_edi == 0x375c375c
+    arithmetic_mask = 0x8d5
+    non_arithmetic_mask = 0xffffffff ^ arithmetic_mask
+    raise 'C did not toggle CF in the client EFLAGS image' unless
+      (target_flags & 1) == ((incoming_flags & 1) ^ 1)
+    raise 'IRETD did not apply the edited arithmetic EFLAGS bits' unless
+      (redirect_eflags & arithmetic_mask) == (target_flags & arithmetic_mask)
+    raise 'IRETD changed non-arithmetic EFLAGS bits' unless
+      (redirect_eflags & non_arithmetic_mask) ==
+        (incoming_flags & non_arithmetic_mask)
 
     File.write(File.join(output, 'provider-observations.json'),
                JSON.pretty_generate(rows.map do |row|
