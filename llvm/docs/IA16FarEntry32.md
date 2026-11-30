@@ -24,6 +24,9 @@ on the owned stack for the snapshot and synthetic near frame, before the
 ordinary C frame is allocated. Those ranges and the foreign return frame
 must stay disjoint. The caller owns NMI policy. The initial ABI assumes
 an exclusive owned stack for the duration of the call.
+The bridge preserves integer and segment state. Keep the C body and its
+callees free of floating-point work when the foreign caller's x87 state
+must survive.
 
 The read-only SS-qualified snapshot is valid during the C invocation. It
 contains EAX through EBP, full ESP, DS, ES, FS, GS, SS, CS, the entry IP, the
