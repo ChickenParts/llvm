@@ -7,11 +7,11 @@ extern unsigned char monitor_resume_offset[], monitor_fail_offset[],
 
 static volatile unsigned descriptor = 0x80000000;
 
-[[gnu::noinline]] void dispatch(x86_interrupt32_frame_t *frame,
-                                x86_interrupt32_gprs_t *regs) {
+[[gnu::noinline]] unsigned dispatch(unsigned ip, unsigned cs,
+                                    x86_interrupt32_gprs_t *regs) {
   unsigned result = 0x8021;
   unsigned operation = regs->eax & 0xffff;
-  if (frame->eip >= 0x10000 && (frame->cs & 0xffff) == 40 &&
+  if (ip >= 0x10000 && (cs & 0xffff) == 40 &&
       !(__builtin_ia32_readeflags_u32() & 0x600)) {
     if (operation == 0 && (regs->ecx & 0xffff) == 1 &&
         descriptor == 0x80000000) {
@@ -30,14 +30,15 @@ static volatile unsigned descriptor = 0x80000000;
     }
   }
   regs->eax = (regs->eax & 0xffff0000) | result;
-  // Return DF set so the foreground test can distinguish returned flags
-  // from the caller's restored live flags.
-  frame->eflags = (frame->eflags & ~1u) | 0x400u | (result == 0x8021);
+  return result == 0x8021;
 }
 
 [[gnu::interrupt, clang::x86_interrupt_gprs]]
 void client_handler(x86_interrupt32_frame_t *frame) {
-  dispatch(frame, x86_interrupt_gprs());
+  unsigned carry = dispatch(frame->eip, frame->cs, x86_interrupt_gprs());
+  // Write the return flags directly without exposing the hardware-frame
+  // pointer to another function, so dead-store elimination is exercised.
+  frame->eflags = (frame->eflags & ~1u) | 0x400u | carry;
 }
 
 static unsigned invoke(unsigned operation, unsigned count, unsigned selector,
