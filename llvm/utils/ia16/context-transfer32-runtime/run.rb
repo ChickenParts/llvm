@@ -29,6 +29,7 @@ finish_script = File.join(__dir__, 'finish.ld')
 inputs = [clang, ld, image, monitor, client, script, finish, finish_script, File.join(headerdir, 'ia16intrin.h'),
           File.join(headerdir, 'x86contextintrin.h'), __FILE__]
 client_headers = "-I#{headerdir}"
+client_verifier = ''
 if int31
   resource, status = Open3.capture2(clang, '-print-resource-dir')
   abort 'Cannot locate Clang resource directory' unless status.success?
@@ -39,6 +40,7 @@ if int31
     File.file?(shipped_header) && FileUtils.compare_file(shipped_header, source_header)
   inputs.concat([source_header, shipped_header])
   client_headers = "-I#{Shellwords.escape(include_dir)} #{client_headers}"
+  client_verifier = '-mllvm -verify-machineinstrs'
 end
 monitor_define = int31 ? '-DIA16_TRANSFER_INT31' : (negative ? '-DIA16_TRANSFER_NEGATIVE' : '')
 hashes = inputs.to_h { |p| [p, Digest::SHA256.file(p).hexdigest] }
@@ -47,7 +49,7 @@ File.write(File.join(out, 'build.ninja'), <<~NINJA)
   rule monitor
     command = #{clang} --target=ia16-pc-msdos -march=i386 -mmemory-model=tiny -std=gnu23 -ffreestanding -fno-builtin -fno-stack-protector -Oz #{monitor_define} -I#{headerdir} -c #{monitor} -o $out
   rule client
-    command = #{clang} --target=i386-unknown-none-elf -march=i486 -std=gnu23 -ffreestanding -fno-builtin -fno-stack-protector -fno-pic -fno-pie -fomit-frame-pointer -mgeneral-regs-only -Werror=excessive-regsave -#{optimization} #{client_headers} -c #{client} -o $out
+    command = #{clang} --target=i386-unknown-none-elf -march=i486 -std=gnu23 -ffreestanding -fno-builtin -fno-stack-protector -fno-pic -fno-pie -fomit-frame-pointer -mgeneral-regs-only -Werror=excessive-regsave #{client_verifier} -#{optimization} #{client_headers} -c #{client} -o $out
   rule monitor_ir
     command = #{clang} --target=ia16-pc-msdos -march=i386 -mmemory-model=tiny -std=gnu23 -ffreestanding -fno-builtin -Oz #{monitor_define} -I#{headerdir} -S -emit-llvm #{monitor} -o $out
   rule client_ir

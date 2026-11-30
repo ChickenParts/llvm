@@ -7,8 +7,8 @@ extern unsigned char monitor_resume_offset[], monitor_fail_offset[],
 
 static volatile unsigned descriptor = 0x80000000;
 
-[[gnu::noinline]] static void dispatch(x86_interrupt32_frame_t *frame,
-                                       x86_interrupt32_gprs_t *regs) {
+[[gnu::noinline]] void dispatch(x86_interrupt32_frame_t *frame,
+                                x86_interrupt32_gprs_t *regs) {
   unsigned result = 0x8021;
   unsigned operation = regs->eax & 0xffff;
   if (frame->eip >= 0x10000 && (frame->cs & 0xffff) == 40 &&
