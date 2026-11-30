@@ -40,7 +40,7 @@ The client then issues INT21 with AX=4C01. The terminal provider gate transfers
 to the 16-bit monitor, which restores DOS state and terminates the COM program;
 the next AUTOEXEC program emits the batch completion sentinel. The negative
 lane changes one expected client register result and requires the monitor to
-reject it after the same interrupt and cleanup checks.
+reject it after the same interrupt, provider-state, and guard checks.
 
 `receipt.json`, `provider-oracle.log`, `provider-observations.json`, the QEMU
 interrupt trace, generated Ninja file, linker map, and guest image are retained

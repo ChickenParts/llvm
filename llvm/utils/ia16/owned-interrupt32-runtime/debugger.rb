@@ -7,7 +7,7 @@ require 'open3'
 module OwnedInterrupt32Debugger
   REGISTER_FIELDS = %w[eip cs ds es ss fs gs esp eflags].freeze
 
-  def self.capture(socket, probe_linear, release_linear, count, stack_low,
+  def self.capture(gdb, socket, probe_linear, release_linear, count, stack_low,
                    stack_top, output, allow_terminal_disconnect: false)
     raise 'Unsupported debugger socket path' if socket.match?(/\s/)
     script = File.join(output, 'provider-oracle.gdb')
@@ -31,7 +31,7 @@ module OwnedInterrupt32Debugger
     end
     commands.concat(['detach', 'quit'])
     File.write(script, commands.join("\n") + "\n")
-    text, status = Open3.capture2e('gdb', '--batch', '-nx', '-x', script)
+    text, status = Open3.capture2e(gdb, '--batch', '-nx', '-x', script)
     File.write(File.join(output, 'provider-oracle.log'), text)
     rows = text.lines.grep(/^OWNED374_PROVIDER /).map do |line|
       line.split.drop(1).map { |value| Integer(value, 16) }

@@ -30,6 +30,23 @@ objdump = File.join(toolchain, 'bin/llvm-objdump')
 %w[clang ld.lld llvm-objdump].zip([clang, ld, objdump]).each do |name, path|
   abort "Missing #{name}: #{path}" unless File.executable?(path)
 end
+resolve_executable = lambda do |program|
+  path = if program.include?(File::SEPARATOR)
+           File.expand_path(program)
+         else
+           found, found_status = Open3.capture2('which', program)
+           abort "Missing required program: #{program}" unless found_status.success?
+           File.expand_path(found.strip)
+         end
+  abort "Missing executable: #{path}" unless File.executable?(path)
+  # Preserve command-specific symlink names (mtools dispatches by argv[0]).
+  File.expand_path(path)
+end
+qemu_request = ENV.fetch('QEMU_BIN', 'qemu-system-i386')
+tools = %w[ninja mcopy gdb ps].to_h do |name|
+  [name, resolve_executable.call(name)]
+end
+tools['qemu'] = resolve_executable.call(qemu_request)
 resource, status = Open3.capture2(clang, '-print-resource-dir')
 abort 'Cannot locate Clang resource directory' unless status.success?
 include_dir = File.join(resource.strip, 'include')
@@ -43,7 +60,9 @@ source_headers = File.join(root, 'clang/lib/Headers')
 end
 
 files = %w[monitor.c client.c gate.c finish.c runtime.ld finish.ld debugger.rb run.rb]
-inputs = [clang, ld, objdump, image] + files.map { |name| File.join(__dir__, name) }
+inputs = [clang, ld, objdump, image, *tools.values] + files.map do |name|
+  File.join(__dir__, name)
+end
 inputs += %w[ia16intrin.h x86contextintrin.h x86interruptintrin.h].map do |name|
   [File.join(source_headers, name), File.join(include_dir, name)]
 end.flatten
@@ -112,13 +131,8 @@ File.write(File.join(out, 'build.ninja'), <<~NINJA)
   default acceptance
 NINJA
 
-%w[ninja mcopy gdb].each do |program|
-  abort "Missing required program: #{program}" unless
-    system('which', program, out: File::NULL)
-end
-qemu = ENV.fetch('QEMU_BIN', 'qemu-system-i386')
-abort "Missing QEMU executable: #{qemu}" unless system('which', qemu, out: File::NULL)
-abort 'Ninja build failed' unless system('ninja', '-C', out, 'acceptance')
+qemu = tools.fetch('qemu')
+abort 'Ninja build failed' unless system(tools.fetch('ninja'), '-C', out, 'acceptance')
 
 %w[monitor.ll client.ll gate.ll].each do |name|
   ir = File.read(File.join(out, name))
@@ -150,7 +164,8 @@ File.binwrite(autoexec, "@ECHO OFF\r\nPROBE.COM\r\nPASS.COM\r\n")
 [['PROBE.COM', File.join(out, 'PROBE.COM')],
  ['PASS.COM', File.join(out, 'PASS.COM')],
  ['AUTOEXEC.BAT', autoexec], ['FDAUTO.BAT', autoexec]].each do |name, path|
-  abort "mcopy #{name} failed" unless system('mcopy', '-o', '-i', disk, path, "::#{name}")
+  abort "mcopy #{name} failed" unless
+    system(tools.fetch('mcopy'), '-o', '-i', disk, path, "::#{name}")
 end
 
 socket = File.join(out, 'qemu-gdb.sock')
@@ -192,7 +207,7 @@ begin
   cs, ds, probe_low, release_low, stack_low, stack_top_low =
     ready.captures.map { |value| value.to_i(16) }
   provider_rows = OwnedInterrupt32Debugger.capture(
-    socket, (cs << 4) + probe_low, (ds << 4) + release_low,
+    tools.fetch('gdb'), socket, (cs << 4) + probe_low, (ds << 4) + release_low,
     5, stack_low, stack_top_low, out,
     allow_terminal_disconnect: !!negative
   )
@@ -211,14 +226,14 @@ ensure
       guest[:reaped] = true
     end
   end
+  processes, ps_status = Open3.capture2(tools.fetch('ps'), '-eo', 'pid,args')
+  abort 'Could not inspect host-visible QEMU process list' unless ps_status.success?
+  abort 'Owned QEMU guest remains after acceptance' if
+    processes.lines.any? { |line| line.include?(disk) && line.include?(qemu) }
   receipt[:exit_status] = guest[:exit_status]
   File.write(File.join(out, 'receipt.json'), JSON.pretty_generate(receipt))
 end
 
-processes, ps_status = Open3.capture2('ps', '-eo', 'pid,args')
-abort 'Could not inspect host-visible QEMU process list' unless ps_status.success?
-abort 'Owned QEMU guest remains after acceptance' if
-  processes.lines.any? { |line| line.include?(disk) && line.include?(qemu) }
 expected_exit = negative ? 7 : 1
 abort "Guest exited #{guest[:exit_status]}, expected #{expected_exit}" unless
   guest[:exit_status] == expected_exit
