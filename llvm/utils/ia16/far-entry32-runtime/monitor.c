@@ -133,6 +133,38 @@ static int guards_match(void) {
   return 1;
 }
 
+static int descriptor_matches(unsigned index, unsigned long base,
+                              unsigned long limit, unsigned access,
+                              unsigned flags) {
+  unsigned char expected[8];
+  unsigned char *actual = &gdt_storage.entries[index * 8];
+  expected[0] = (unsigned char)limit;
+  expected[1] = (unsigned char)(limit >> 8);
+  expected[2] = (unsigned char)base;
+  expected[3] = (unsigned char)(base >> 8);
+  expected[4] = (unsigned char)(base >> 16);
+  expected[5] = (unsigned char)access;
+  expected[6] = (unsigned char)(flags | ((limit >> 16) & 15));
+  expected[7] = (unsigned char)(base >> 24);
+  for (unsigned i = 0; i < sizeof(expected); ++i)
+    if (actual[i] != expected[i])
+      return 0;
+  return 1;
+}
+
+static int protected_gdt_matches(void) {
+  ia16_descriptor_table_t current;
+  __ia16_sgdt(&current);
+  return current.base == active_gdt.base &&
+         current.limit == active_gdt.limit &&
+         descriptor_matches(1, (unsigned long)success_state.return_cs << 4,
+                            0xffff, 0x9b, 0) &&
+         descriptor_matches(2, (unsigned long)success_state.ds << 4, 0xffff,
+                            0x93, 0x40) &&
+         descriptor_matches(3, (unsigned long)success_state.cs << 4, 0xffff,
+                            0x93, 0x40);
+}
+
 static __attribute__((noreturn)) void transfer_to_original_continuation(
     ia16_far_entry32_state_ptr_t state) {
   save_state(&success_state, state);
@@ -197,7 +229,8 @@ static __attribute__((noreturn)) void finish_success(void) {
       protected_segments.ds != 16 || protected_segments.es != 24 ||
       protected_segments.ss != 16 || !failure_returns_match() ||
       success_state.return_ip != failed_state[0].return_ip ||
-      success_state.return_cs != failed_state[0].return_cs || !guards_match())
+      success_state.return_cs != failed_state[0].return_cs ||
+      !protected_gdt_matches() || !guards_match())
     fail(0x23);
 
   __ia16_leave_protected_mode(original_segments);
