@@ -3265,10 +3265,10 @@ void Verifier::visitFunction(const Function &F) {
                 Frame->isSized() &&
                 DL.getTypeAllocSize(Frame) == TypeSize::getFixed(6),
             "IA16 interrupt frame requires one six-byte byref SS pointer", &F);
-    } else if (TT.getArch() == Triple::x86 &&
-               F.hasFnAttribute("x86-interrupt-gprs")) {
+    } else if (F.hasFnAttribute("x86-interrupt-gprs")) {
       bool HasOneByRefArg =
-          F.arg_size() == 1 && Attrs.hasParamAttr(0, Attribute::ByRef);
+          TT.getArch() == Triple::x86 && F.arg_size() == 1 &&
+          Attrs.hasParamAttr(0, Attribute::ByRef);
       Type *Frame = HasOneByRefArg ? Attrs.getParamByRefType(0) : nullptr;
       Check(HasOneByRefArg && !F.isVarArg() &&
                 F.getReturnType()->isVoidTy() &&
