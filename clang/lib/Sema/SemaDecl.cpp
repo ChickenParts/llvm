@@ -4142,7 +4142,8 @@ bool Sema::MergeFunctionDecl(FunctionDecl *New, NamedDecl *&OldD, Scope *S,
     FunctionType::ExtInfo FI = FT->getExtInfo();
     bool NewCCExplicit = getCallingConvAttributedType(New->getType()) ||
                          NewTypeInfo.getCC() == CC_IA16FarCallback ||
-                         NewTypeInfo.getCC() == CC_IA16InterruptService32;
+                         NewTypeInfo.getCC() == CC_IA16InterruptService32 ||
+                         NewTypeInfo.getCC() == CC_X86OwnedInterrupt32;
     if (!NewCCExplicit) {
       // Inherit the CC from the previous declaration if it was specified
       // there but not here.
@@ -4164,7 +4165,8 @@ bool Sema::MergeFunctionDecl(FunctionDecl *New, NamedDecl *&OldD, Scope *S,
       // Calling conventions aren't compatible, so complain.
       bool FirstCCExplicit = getCallingConvAttributedType(First->getType()) ||
                              FI.getCC() == CC_IA16FarCallback ||
-                             FI.getCC() == CC_IA16InterruptService32;
+                             FI.getCC() == CC_IA16InterruptService32 ||
+                             FI.getCC() == CC_X86OwnedInterrupt32;
       Diag(New->getLocation(), diag::err_cconv_change)
         << FunctionType::getNameForCallConv(NewTypeInfo.getCC())
         << !FirstCCExplicit
@@ -11308,6 +11310,7 @@ Sema::ActOnFunctionDeclarator(Scope *S, Declarator &D, DeclContext *DC,
   if (!Previous.empty())
     PreviousFD = dyn_cast<FunctionDecl>(Previous.getRepresentativeDecl());
   X86().checkIA16FunctionAttributes(NewFD, PreviousFD);
+  X86().checkX86OwnedInterrupt32Attributes(NewFD, PreviousFD);
   addImplicitCallingConvAbiTag(NewFD);
   const auto *NewTVA = NewFD->getAttr<TargetVersionAttr>();
   if (Context.getTargetInfo().getTriple().isAArch64() && NewTVA &&

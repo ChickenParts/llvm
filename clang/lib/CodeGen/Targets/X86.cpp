@@ -8,9 +8,14 @@
 
 #include "ABIInfoImpl.h"
 #include "TargetInfo.h"
+#include "CodeGenModule.h"
+#include "clang/AST/Decl.h"
+#include "clang/AST/Expr.h"
+#include "clang/AST/GlobalDecl.h"
 #include "clang/Basic/DiagnosticFrontend.h"
 #include "clang/Basic/SourceLocation.h"
 #include "llvm/ADT/SmallBitVector.h"
+#include "llvm/ADT/StringExtras.h"
 
 using namespace clang;
 using namespace clang::CodeGen;
@@ -1149,11 +1154,47 @@ static void addX86InterruptAttrs(const FunctionDecl *FD, llvm::GlobalValue *GV,
   Fn->addParamAttr(0, NewAttr);
 }
 
+static std::string getX86OwnedInterrupt32OperandName(
+    CodeGen::CodeGenModule &CGM, const Expr *Expression) {
+  const Expr *E = Expression ? Expression->IgnoreParens() : nullptr;
+  if (const auto *DRE = dyn_cast_or_null<DeclRefExpr>(E))
+    if (const auto *VD = dyn_cast<VarDecl>(DRE->getDecl()))
+      return CGM.getMangledName(GlobalDecl(VD)).str();
+
+  Expr::EvalResult Result;
+  if (E && E->EvaluateAsInt(Result, CGM.getContext()))
+    return llvm::utostr(Result.Val.getInt().getZExtValue());
+  return {};
+}
+
 void X86_32TargetCodeGenInfo::setTargetAttributes(
     const Decl *D, llvm::GlobalValue *GV, CodeGen::CodeGenModule &CGM) const {
   if (GV->isDeclaration())
     return;
   if (const FunctionDecl *FD = dyn_cast_or_null<FunctionDecl>(D)) {
+    if (const auto *Owned = FD->getAttr<X86OwnedInterrupt32Attr>()) {
+      if (CGM.getCodeGenOpts().NumRegisterParameters != 0)
+        CGM.Error(FD->getLocation(),
+                  "x86 owned interrupt entry does not support -mregparm");
+      if (CGM.getCodeGenOpts().UnwindTables != 0)
+        CGM.Error(FD->getLocation(),
+                  "x86 owned interrupt entry requires unwind tables disabled");
+
+      llvm::Function *Fn = cast<llvm::Function>(GV);
+      Fn->addFnAttr("x86-owned-interrupt32-stack-top",
+                    getX86OwnedInterrupt32OperandName(CGM,
+                                                       Owned->getStackTop()));
+      Fn->addFnAttr("x86-owned-interrupt32-data-selector",
+                    getX86OwnedInterrupt32OperandName(
+                        CGM, Owned->getDataSelector()));
+      Fn->addFnAttr("x86-owned-interrupt32-stack-selector",
+                    getX86OwnedInterrupt32OperandName(
+                        CGM, Owned->getStackSelector()));
+      Fn->addFnAttr("disable-tail-calls", "true");
+      Fn->addFnAttr(llvm::Attribute::NoInline);
+      Fn->addFnAttr(llvm::Attribute::NoIPA);
+    }
+
     if (FD->hasAttr<X86ForceAlignArgPointerAttr>()) {
       llvm::Function *Fn = cast<llvm::Function>(GV);
       Fn->addFnAttr("stackrealign");

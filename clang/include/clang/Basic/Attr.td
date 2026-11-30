@@ -4201,6 +4201,19 @@ def IA16FarEntry32 : InheritableAttr, TargetSpecificAttr<TargetIA16> {
   let Documentation = [Undocumented];
 }
 
+// An i386 protected-mode interrupt gate may transfer execution to a provider
+// stack and compatible data segments before calling the ordinary C body. The
+// interrupt entry is compiler-owned and cannot be called as a C function.
+def X86OwnedInterrupt32 : InheritableAttr,
+    TargetSpecificAttr<TargetAnyX86> {
+  let Spellings = [Clang<"x86_owned_interrupt32">];
+  let Args = [ExprArgument<"StackTop">, ExprArgument<"DataSelector">,
+              ExprArgument<"StackSelector">];
+  let Subjects = SubjectList<[HasFunctionProto], ErrorDiag>;
+  let HasCustomParsing = 1;
+  let Documentation = [Undocumented];
+}
+
 def IA16PrivateStack : InheritableAttr, TargetSpecificAttr<TargetIA16> {
   let Spellings = [Clang<"ia16_private_stack">];
   let Args = [ExprArgument<"StackBottom">, ExprArgument<"StackTop">,

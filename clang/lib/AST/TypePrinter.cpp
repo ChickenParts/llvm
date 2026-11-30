@@ -1217,6 +1217,9 @@ void TypePrinter::printFunctionAfter(const FunctionType::ExtInfo &Info,
       // keeps AST dumps and diagnostics unambiguous.
       OS << " __attribute__((ia16_foreign))";
       break;
+    case CC_X86OwnedInterrupt32:
+      OS << " __attribute__((x86_owned_interrupt32_foreign))";
+      break;
     case CC_RISCVVectorCall:
       OS << "__attribute__((riscv_vector_cc))";
       break;

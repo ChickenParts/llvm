@@ -7811,6 +7811,11 @@ ExprResult Sema::BuildResolvedCallExpr(Expr *Fn, NamedDecl *NDecl,
     return ExprError();
   }
 
+  if (FuncT && FuncT->getCallConv() == CC_X86OwnedInterrupt32) {
+    Diag(Fn->getExprLoc(), diag::err_x86_owned_interrupt32_ordinary_call);
+    return ExprError();
+  }
+
   if (FuncT && FuncT->getCallConv() == CC_IA16FarCallback) {
     Diag(Fn->getExprLoc(), diag::err_ia16_far_callback_called);
     return ExprError();
@@ -18775,6 +18780,24 @@ bool Sema::DiagnoseAssignmentResult(AssignConvertType ConvTy,
                                     bool *Complained) {
   if (Complained)
     *Complained = false;
+
+  if ((ConvTy == AssignConvertType::IncompatibleFunctionPointer ||
+       ConvTy == AssignConvertType::IncompatibleFunctionPointerStrict) &&
+      DstType->isFunctionPointerType()) {
+    QualType Source = SrcType->isFunctionPointerType()
+                          ? SrcType->getPointeeType()
+                          : SrcType;
+    const auto *SrcFn = Source->getAs<FunctionType>();
+    const auto *DstFn = DstType->getPointeeType()->castAs<FunctionType>();
+    if (SrcFn && SrcFn->getCallConv() != DstFn->getCallConv() &&
+        (SrcFn->getCallConv() == CC_X86OwnedInterrupt32 ||
+         DstFn->getCallConv() == CC_X86OwnedInterrupt32)) {
+      Diag(Loc, diag::err_x86_owned_interrupt32_ordinary_call);
+      if (Complained)
+        *Complained = true;
+      return true;
+    }
+  }
 
   // Decode the result (notice that AST's are still created for extensions).
   bool CheckInferredResultType = false;

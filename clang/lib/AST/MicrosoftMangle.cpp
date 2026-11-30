@@ -3395,6 +3395,7 @@ void MicrosoftCXXNameMangler::mangleCallingConvention(CallingConv CC,
     case CC_IA16Foreign:
     case CC_IA16FarCallback:
     case CC_IA16InterruptService32:
+    case CC_X86OwnedInterrupt32:
       Out << 'A';
       return;
     case CC_X86Pascal:

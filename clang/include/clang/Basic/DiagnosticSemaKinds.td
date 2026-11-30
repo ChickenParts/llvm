@@ -562,6 +562,26 @@ def err_ia16_far_entry32_calling_convention : Error<
   "IA16 foreign far entry cannot use a non-C calling convention">;
 def err_ia16_far_entry32_stack_top_redecl : Error<
   "IA16 foreign far entry redeclaration has a different stack-top symbol">;
+def err_x86_owned_interrupt32_target : Error<
+  "x86 owned interrupt entry requires a freestanding i386 ELF target">;
+def err_x86_owned_interrupt32_signature : Error<
+  "x86 owned interrupt entry requires a void function with one pointer to a complete 64-byte register state">;
+def err_x86_owned_interrupt32_function : Error<
+  "x86 owned interrupt entry cannot be variadic, an instance method, noreturn, naked, always_inline, returns_twice, or another interrupt entry function">;
+def err_x86_owned_interrupt32_calling_convention : Error<
+  "x86 owned interrupt entry requires the default C calling convention without regparm">;
+def err_x86_owned_interrupt32_linker_symbol : Error<
+  "x86 owned interrupt entry stack-top operand must name an external linker declaration">;
+def err_x86_owned_interrupt32_linker_width : Error<
+  "x86 owned interrupt entry stack-top declaration must describe an 8-bit object or a 32-bit word address">;
+def err_x86_owned_interrupt32_stack_alignment : Error<
+  "x86 owned interrupt entry stack-top linker declaration must be 16-byte aligned">;
+def err_x86_owned_interrupt32_selector : Error<
+  "x86 owned interrupt entry %0 selector must be a nonzero 16-bit ring-0 GDT selector constant">;
+def err_x86_owned_interrupt32_redecl : Error<
+  "x86 owned interrupt entry redeclaration does not match its previous entry declaration">;
+def err_x86_owned_interrupt32_ordinary_call : Error<
+  "x86 owned interrupt entry function cannot be called as an ordinary C function">;
 def err_ia16_raw_entry_calling_convention : Error<
   "IA16 raw entry function cannot use an ordinary calling convention">;
 def err_anyx86_interrupt_called : Error<

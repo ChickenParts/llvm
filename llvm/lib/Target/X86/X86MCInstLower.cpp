@@ -379,6 +379,174 @@ public:
   }
 };
 
+/// Emit a protected-mode interrupt entry which saves its client image on the
+/// client stack, switches to provider-owned data and stack segments, and calls
+/// the ordinary C body on a private stack. The C body receives a staged,
+/// provider-addressable copy of the interrupt state. On normal return, only
+/// its documented GPR and arithmetic-flag edits are copied to the original
+/// client frame before IRETD.
+class X86OwnedInterrupt32Emitter {
+  function_ref<void(const MCInst &)> Emit;
+  MCStreamer &OS;
+  MCContext &Ctx;
+  const MCExpr *StackTop;
+  MCSymbol *Body;
+  unsigned DataSelector;
+  unsigned StackSelector;
+
+  void op(unsigned Opcode) { Emit(MCInstBuilder(Opcode)); }
+
+  void reg(unsigned Opcode, MCRegister Reg) {
+    Emit(MCInstBuilder(Opcode).addReg(Reg));
+  }
+
+  void regs(unsigned Opcode, MCRegister Dst, MCRegister Src) {
+    Emit(MCInstBuilder(Opcode).addReg(Dst).addReg(Src));
+  }
+
+  void imm(unsigned Opcode, MCRegister Dst, MCRegister Src, int64_t Value) {
+    Emit(MCInstBuilder(Opcode).addReg(Dst).addReg(Src).addImm(Value));
+  }
+
+  static MCInstBuilder mem(MCInstBuilder Insn, MCRegister Base, int Offset,
+                           MCRegister Segment) {
+    return Insn.addReg(Base)
+        .addImm(1)
+        .addReg(X86::NoRegister)
+        .addImm(Offset)
+        .addReg(Segment);
+  }
+
+  void load32(MCRegister Dst, MCRegister Base, int Offset,
+              MCRegister Segment) {
+    Emit(mem(MCInstBuilder(X86::MOV32rm).addReg(Dst), Base, Offset, Segment));
+  }
+
+  void loadWordZeroExtend(MCRegister Dst, MCRegister Base, int Offset,
+                          MCRegister Segment) {
+    Emit(mem(MCInstBuilder(X86::MOVZX32rm16).addReg(Dst), Base, Offset,
+             Segment));
+  }
+
+  void store32(MCRegister Base, int Offset, MCRegister Src,
+               MCRegister Segment) {
+    Emit(mem(MCInstBuilder(X86::MOV32mr), Base, Offset, Segment).addReg(Src));
+  }
+
+  void saveSelector(MCRegister Selector) {
+    Emit(MCInstBuilder(X86::MOV32ri).addReg(X86::EAX).addImm(0));
+    regs(X86::MOV16rs, X86::AX, Selector);
+    reg(X86::PUSH32r, X86::EAX);
+  }
+
+  void loadAndSetSelector(MCRegister Base, int Offset,
+                          MCRegister SegmentBase, MCRegister Segment) {
+    loadWordZeroExtend(X86::EAX, Base, Offset, SegmentBase);
+    regs(X86::MOV16sr, Segment, X86::AX);
+  }
+
+public:
+  X86OwnedInterrupt32Emitter(function_ref<void(const MCInst &)> Emit,
+                             MCStreamer &OS, MCContext &Ctx,
+                             const MCExpr *StackTop, MCSymbol *Body,
+                             unsigned DataSelector,
+                             unsigned StackSelector)
+      : Emit(Emit), OS(OS), Ctx(Ctx), StackTop(StackTop), Body(Body),
+        DataSelector(DataSelector), StackSelector(StackSelector) {}
+
+  void emit() {
+    // This scratch layout is relative to the client's incoming SS. Segment
+    // selectors are explicitly zero-extended so the public state has stable
+    // 32-bit words even though the saved selectors themselves are 16-bit.
+    op(X86::PUSHA32);
+    saveSelector(X86::DS);
+    saveSelector(X86::ES);
+    saveSelector(X86::FS);
+    saveSelector(X86::GS);
+    saveSelector(X86::SS);
+    regs(X86::MOV32rr, X86::EBX, X86::ESP);
+    loadWordZeroExtend(X86::EBP, X86::EBX, 0, X86::SS);
+    regs(X86::MOV16sr, X86::FS, X86::BP);
+
+    // FS keeps the original client SS base available while DS, ES, and SS
+    // become provider-owned. MOV SS and MOV ESP must remain adjacent.
+    Emit(MCInstBuilder(X86::MOV32ri).addReg(X86::EAX).addImm(DataSelector));
+    regs(X86::MOV16sr, X86::DS, X86::AX);
+    regs(X86::MOV16sr, X86::ES, X86::AX);
+    Emit(MCInstBuilder(X86::MOV32ri).addReg(X86::EAX).addImm(StackSelector));
+    regs(X86::MOV16sr, X86::SS, X86::AX);
+    Emit(MCInstBuilder(X86::MOV32ri).addReg(X86::ESP).addExpr(StackTop));
+
+    // The state record occupies 64 bytes at the top of the provider stack. A
+    // separate 16-byte outgoing area keeps the pre-CALL stack aligned while
+    // passing the record pointer as the first C argument.
+    imm(X86::SUB32ri8, X86::ESP, X86::ESP, 64);
+    regs(X86::MOV32rr, X86::EDI, X86::ESP);
+    for (int Offset = 0; Offset <= 52; Offset += 4) {
+      load32(X86::EAX, X86::EBX, Offset, X86::FS);
+      store32(X86::EDI, Offset, X86::EAX, X86::DS);
+    }
+    loadWordZeroExtend(X86::EAX, X86::EBX, 56, X86::FS);
+    store32(X86::EDI, 56, X86::EAX, X86::DS);
+    load32(X86::EAX, X86::EBX, 60, X86::FS);
+    store32(X86::EDI, 60, X86::EAX, X86::DS);
+
+    // The C body uses provider DS/ES/SS only. Null FS/GS and clear DF before
+    // entering compiler-generated code.
+    Emit(MCInstBuilder(X86::MOV32ri).addReg(X86::EAX).addImm(0));
+    regs(X86::MOV16sr, X86::FS, X86::AX);
+    regs(X86::MOV16sr, X86::GS, X86::AX);
+    op(X86::CLD);
+
+    imm(X86::SUB32ri8, X86::ESP, X86::ESP, 16);
+    store32(X86::ESP, 0, X86::EDI, X86::SS);
+    Emit(MCInstBuilder(X86::CALLpcrel32)
+             .addExpr(MCSymbolRefExpr::create(Body, Ctx)));
+
+    // EBX, EBP, and EDI are callee-saved by the ordinary i386 C ABI. EDI is
+    // still the provider record; EBX and EBP identify the original client
+    // scratch area and SS selector.
+    imm(X86::ADD32ri8, X86::ESP, X86::ESP, 16);
+    regs(X86::MOV16sr, X86::FS, X86::BP);
+    for (int Offset : {20, 24, 28, 36, 40, 44, 48}) {
+      load32(X86::EAX, X86::EDI, Offset, X86::DS);
+      store32(X86::EBX, Offset, X86::EAX, X86::FS);
+    }
+
+    // Merge the editable arithmetic flags into the original hardware frame;
+    // all control and reserved bits remain exactly as captured.
+    load32(X86::EAX, X86::EDI, 60, X86::DS);
+    imm(X86::AND32ri, X86::EAX, X86::EAX, 0x8d5);
+    load32(X86::EDX, X86::EBX, 60, X86::FS);
+    imm(X86::AND32ri, X86::EDX, X86::EDX,
+        static_cast<int32_t>(~0x8d5u));
+    Emit(MCInstBuilder(X86::OR32rr)
+             .addReg(X86::EDX)
+             .addReg(X86::EDX)
+             .addReg(X86::EAX));
+    store32(X86::EBX, 60, X86::EDX, X86::FS);
+
+    // Restore the client selectors only from the guarded original scratch.
+    // FS remains the client SS base until it is restored last. MOV SS and
+    // MOV ESP are adjacent; skip the five selector words before POPAD.
+    loadAndSetSelector(X86::EBX, 16, X86::FS, X86::DS);
+    loadAndSetSelector(X86::EBX, 12, X86::FS, X86::ES);
+    loadAndSetSelector(X86::EBX, 4, X86::FS, X86::GS);
+    loadWordZeroExtend(X86::EDX, X86::EBX, 8, X86::FS);
+    loadWordZeroExtend(X86::EAX, X86::EBX, 0, X86::FS);
+    regs(X86::MOV16sr, X86::SS, X86::AX);
+    regs(X86::MOV32rr, X86::ESP, X86::EBX);
+    regs(X86::MOV16sr, X86::FS, X86::DX);
+    imm(X86::ADD32ri8, X86::ESP, X86::ESP, 20);
+    op(X86::POPA32);
+    op(X86::IRET32);
+
+    // The ordinary compiler-generated C function is emitted immediately
+    // after this private entry/return sequence.
+    OS.emitLabel(Body);
+  }
+};
+
 } // end anonymous namespace
 
 /// A RAII helper which defines a region of instructions which can't have
@@ -401,6 +569,108 @@ struct NoAutoPaddingScope {
       OS.emitRawComment("noautopadding");
   }
 };
+
+void X86AsmPrinter::emitOwnedInterrupt32Entry() {
+  const Function &F = MF->getFunction();
+  auto fail = [&](const Twine &Message) {
+    OutContext.reportError(
+        {}, Twine("invalid x86-owned-interrupt32 function '") + F.getName() +
+                 "': " + Message);
+  };
+
+  Attribute StackTopAttr =
+      F.getFnAttribute("x86-owned-interrupt32-stack-top");
+  Attribute DataSelectorAttr =
+      F.getFnAttribute("x86-owned-interrupt32-data-selector");
+  Attribute StackSelectorAttr =
+      F.getFnAttribute("x86-owned-interrupt32-stack-selector");
+  if (!StackTopAttr.isStringAttribute() ||
+      !DataSelectorAttr.isStringAttribute() ||
+      !StackSelectorAttr.isStringAttribute()) {
+    fail("requires stack-top, data-selector, and stack-selector attributes");
+    return;
+  }
+
+  const Triple &TT = TM.getTargetTriple();
+  if (TT.getArch() != Triple::x86 || !TT.isOSBinFormatELF() ||
+      !Subtarget->is32Bit() || Subtarget->is16Bit() || Subtarget->is64Bit() ||
+      Subtarget->isIA16()) {
+    fail("is supported only for 32-bit x86 ELF targets");
+    return;
+  }
+  if (Subtarget->getStackAlignment() > Align(16)) {
+    fail("requires a stack alignment no greater than 16 bytes");
+    return;
+  }
+  if (TM.isPositionIndependent()) {
+    fail("requires a static, non-PIC code model");
+    return;
+  }
+  if (F.getCallingConv() != CallingConv::C ||
+      !F.getFunctionType()->getReturnType()->isVoidTy() ||
+      F.getFunctionType()->isVarArg() || F.arg_size() != 1 ||
+      !F.getArg(0)->getType()->isPointerTy() ||
+      cast<PointerType>(F.getArg(0)->getType())->getAddressSpace() != 0 ||
+      F.getParent()->getDataLayout().getPointerSizeInBits(0) != 32) {
+    fail("requires the C ABI signature void (ptr addrspace(0))");
+    return;
+  }
+
+  if (F.hasStackProtectorFnAttr()) {
+    fail("does not support stack-protector instrumentation");
+    return;
+  }
+  if (!F.doesNotThrow() || F.hasUWTable() || F.hasPersonalityFn()) {
+    fail("does not support exceptions or unwind tables");
+    return;
+  }
+
+  if (F.hasFnAttribute(Attribute::Naked) || F.hasFnAttribute("interrupt") ||
+      F.hasFnAttribute("x86-interrupt-gprs") ||
+      F.hasParamAttribute(0, Attribute::ByVal) ||
+      F.hasParamAttribute(0, Attribute::InAlloca) ||
+      F.hasParamAttribute(0, Attribute::InReg) ||
+      F.hasParamAttribute(0, Attribute::Nest) ||
+      F.hasParamAttribute(0, Attribute::Preallocated) ||
+      F.hasParamAttribute(0, Attribute::StructRet) ||
+      F.hasParamAttribute(0, Attribute::SwiftAsync) ||
+      F.hasParamAttribute(0, Attribute::SwiftSelf)) {
+    fail("has an unsupported interrupt or non-default parameter ABI attribute");
+    return;
+  }
+
+  StringRef StackTopName = StackTopAttr.getValueAsString();
+  auto parseSelector = [](StringRef Text, unsigned &Value) {
+    if (Text.empty() ||
+        !llvm::all_of(Text, [](char C) { return C >= '0' && C <= '9'; }) ||
+        Text.getAsInteger(10, Value))
+      return false;
+    // Only non-null, ring-0 GDT selectors are supported by this entry.
+    return Value != 0 && Value <= 0xffff && (Value & 7) == 0;
+  };
+  unsigned DataSelector = 0;
+  unsigned StackSelector = 0;
+  if (StackTopName.empty() ||
+      !parseSelector(DataSelectorAttr.getValueAsString(), DataSelector) ||
+      !parseSelector(StackSelectorAttr.getValueAsString(), StackSelector)) {
+    fail("requires a raw stack symbol and nonzero ring-0 GDT selectors in unsigned decimal");
+    return;
+  }
+
+  MCSymbol *StackTop = OutContext.getOrCreateSymbol(StackTopName);
+  const MCExpr *StackTopExpr =
+      MCSymbolRefExpr::create(StackTop, OutContext);
+  MCSymbol *Body = OutContext.createTempSymbol();
+  NoAutoPaddingScope NoPadding(*OutStreamer);
+  auto Emit = [&](const MCInst &Inst) {
+    MCInst Copy = Inst;
+    EmitAndCountInstruction(Copy);
+  };
+  X86OwnedInterrupt32Emitter Emitter(Emit, *OutStreamer, OutContext,
+                                     StackTopExpr, Body, DataSelector,
+                                     StackSelector);
+  Emitter.emit();
+}
 
 // Emit a minimal sequence of nops spanning NumBytes bytes.
 static void emitX86Nops(MCStreamer &OS, unsigned NumBytes,

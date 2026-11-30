@@ -3600,6 +3600,7 @@ StringRef CXXNameMangler::getCallingConvQualifierName(CallingConv CC) {
   case CC_IA16Foreign:
   case CC_IA16FarCallback:
   case CC_IA16InterruptService32:
+  case CC_X86OwnedInterrupt32:
   case CC_RISCVVectorCall:
 #define CC_VLS_CASE(ABI_VLEN) case CC_RISCVVLSCall_##ABI_VLEN:
     CC_VLS_CASE(32)

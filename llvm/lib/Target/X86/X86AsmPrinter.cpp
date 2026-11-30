@@ -189,6 +189,12 @@ bool X86AsmPrinter::runOnMachineFunction(MachineFunction &MF) {
 }
 
 void X86AsmPrinter::emitFunctionBodyStart() {
+  const Function &F = MF->getFunction();
+  if (F.hasFnAttribute("x86-owned-interrupt32-stack-top") ||
+      F.hasFnAttribute("x86-owned-interrupt32-data-selector") ||
+      F.hasFnAttribute("x86-owned-interrupt32-stack-selector"))
+    emitOwnedInterrupt32Entry();
+
   if (EmitFPOData) {
     auto *XTS =
         static_cast<X86TargetStreamer *>(OutStreamer->getTargetStreamer());

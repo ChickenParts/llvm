@@ -2233,6 +2233,9 @@ static unsigned getDwarfCC(CallingConv CC, const llvm::Triple &T) {
   case CC_IA16Foreign:
     // There is no DWARF calling-convention code for a no-caller entry.
     return 0;
+  case CC_X86OwnedInterrupt32:
+    // There is no DWARF calling-convention code for a hardware entry gate.
+    return 0;
   case CC_RISCVVectorCall:
     return llvm::dwarf::DW_CC_LLVM_RISCVVectorCall;
 #define CC_VLS_CASE(ABI_VLEN) case CC_RISCVVLSCall_##ABI_VLEN:

@@ -94,7 +94,8 @@ the handler and its callees with `-mgeneral-regs-only`, and keep them free of
 TLS, stack-protector, or other instrumentation that relies on FS or GS. The
 provider owns the descriptors and NMI and fault policy. Enter the function
 through the hardware gate. Ordinary C calls and unwinding through the boundary
-are unsupported.
+are unsupported. Build the gate translation unit as freestanding static ELF
+with the ordinary i386 stack-argument ABI and unwind tables disabled.
 
 ## Local descriptor table register
 

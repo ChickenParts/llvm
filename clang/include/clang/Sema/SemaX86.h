@@ -45,6 +45,9 @@ public:
 
   void handleAnyInterruptAttr(Decl *D, const ParsedAttr &AL);
   bool checkX86InterruptGPRs(const FunctionDecl *FD);
+  void handleX86OwnedInterrupt32Attr(Decl *D, const ParsedAttr &AL);
+  bool checkX86OwnedInterrupt32Attributes(
+      FunctionDecl *FD, const FunctionDecl *Previous = nullptr);
   void handleIA16RawEntryAttr(Decl *D, const ParsedAttr &AL);
   void handleIA16FarEntry32Attr(Decl *D, const ParsedAttr &AL);
   bool checkIA16FarEntry32Attributes(FunctionDecl *FD,
