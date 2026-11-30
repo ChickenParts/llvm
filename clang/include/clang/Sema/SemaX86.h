@@ -44,6 +44,7 @@ public:
   bool isIA16FarCallback(const FunctionDecl *FD) const;
 
   void handleAnyInterruptAttr(Decl *D, const ParsedAttr &AL);
+  bool checkX86InterruptGPRs(const FunctionDecl *FD);
   void handleIA16RawEntryAttr(Decl *D, const ParsedAttr &AL);
   void handleIA16LoadDSAttr(Decl *D, const ParsedAttr &AL);
   void handleIA16PrivateStackAttr(Decl *D, const ParsedAttr &AL);

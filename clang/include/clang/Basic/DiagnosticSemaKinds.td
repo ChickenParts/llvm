@@ -447,6 +447,14 @@ def err_anyx86_interrupt_attribute : Error<
   "have %select{a 'void' return type|"
   "only a pointer parameter optionally followed by an integer parameter|"
   "a pointer as the first parameter|a %2 type as the second parameter}1">;
+def err_x86_interrupt_gprs_target : Error<
+  "'x86_interrupt_gprs' requires a 32-bit x86 target">;
+def err_x86_interrupt_gprs_signature : Error<
+  "'x86_interrupt_gprs' requires a non-naked, single-parameter x86 interrupt handler">;
+def err_x86_interrupt_gprs_builtin_target : Error<
+  "builtin is only available on a 32-bit x86 target">;
+def err_x86_interrupt_gprs_builtin_context : Error<
+  "builtin is only available in an x86_interrupt_gprs handler">;
 def err_ia16_interrupt_context : Error<
   "saved interrupt registers are only available in an IA16 interrupt handler">;
 def err_ia16_interrupt_registers32_cpu : Error<

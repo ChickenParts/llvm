@@ -746,6 +746,7 @@ static bool isX86_32Builtin(unsigned BuiltinID) {
   switch (BuiltinID) {
   case X86::BI__builtin_ia32_readeflags_u32:
   case X86::BI__builtin_ia32_writeeflags_u32:
+  case X86::BI__builtin_x86_interrupt_gprs:
     return true;
   }
 
@@ -754,6 +755,17 @@ static bool isX86_32Builtin(unsigned BuiltinID) {
 
 bool SemaX86::CheckBuiltinFunctionCall(const TargetInfo &TI, unsigned BuiltinID,
                                        CallExpr *TheCall) {
+  if (BuiltinID == X86::BI__builtin_x86_interrupt_gprs) {
+    if (TI.getTriple().getArch() != llvm::Triple::x86)
+      return Diag(TheCall->getBeginLoc(),
+                  diag::err_x86_interrupt_gprs_builtin_target);
+    const FunctionDecl *FD = SemaRef.getCurFunctionDecl();
+    if (!FD || !FD->hasAttr<X86InterruptGPRsAttr>())
+      return Diag(TheCall->getBeginLoc(),
+                  diag::err_x86_interrupt_gprs_builtin_context);
+    return false;
+  }
+
   const bool IA16ModeBuiltin =
       BuiltinID == X86::BI__builtin_ia16_sgdt ||
       BuiltinID == X86::BI__builtin_ia16_sidt ||
@@ -1505,6 +1517,26 @@ void SemaX86::handleAnyInterruptAttr(Decl *D, const ParsedAttr &AL) {
   }
   D->addAttr(::new (Context) AnyX86InterruptAttr(Context, AL));
   D->addAttr(UsedAttr::CreateImplicit(Context));
+}
+
+bool SemaX86::checkX86InterruptGPRs(const FunctionDecl *FD) {
+  if (!FD || !FD->hasAttr<X86InterruptGPRsAttr>())
+    return true;
+
+  const TargetInfo &TI = getASTContext().getTargetInfo();
+  if (TI.getTriple().getArch() != llvm::Triple::x86) {
+    Diag(FD->getLocation(), diag::err_x86_interrupt_gprs_target);
+    return false;
+  }
+
+  if (!FD->hasAttr<AnyX86InterruptAttr>() || FD->getNumParams() != 1 ||
+      FD->isVariadic() || !FD->getReturnType()->isVoidType() ||
+      FD->hasAttr<NakedAttr>() || FD->hasAttr<AlwaysInlineAttr>() ||
+      FD->hasAttr<ReturnsTwiceAttr>() || FD->isNoReturn()) {
+    Diag(FD->getLocation(), diag::err_x86_interrupt_gprs_signature);
+    return false;
+  }
+  return true;
 }
 
 namespace {
