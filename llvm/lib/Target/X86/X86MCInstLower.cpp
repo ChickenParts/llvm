@@ -26,6 +26,7 @@
 #include "X86ShuffleDecodeConstantPool.h"
 #include "X86Subtarget.h"
 #include "llvm/ADT/STLExtras.h"
+#include "llvm/ADT/STLFunctionalExtras.h"
 #include "llvm/ADT/SmallString.h"
 #include "llvm/ADT/StringExtras.h"
 #include "llvm/CodeGen/MachineBranchProbabilityInfo.h"
@@ -88,6 +89,129 @@ public:
 
 private:
   MachineModuleInfoMachO &getMachOMMI() const;
+};
+
+/// Emit the protected-mode INT caller as one opaque MC sequence. The register
+/// image and EFLAGS are saved and restored entirely inside this emitter, so
+/// the machine pseudo is an identity on the compiler-visible register state.
+class X86IntCall32Emitter {
+  function_ref<void(const MCInst &)> Emit;
+
+  void op(unsigned Opcode) { Emit(MCInstBuilder(Opcode)); }
+
+  void reg(unsigned Opcode, MCRegister Reg) {
+    Emit(MCInstBuilder(Opcode).addReg(Reg));
+  }
+
+  void regs(unsigned Opcode, MCRegister Dst, MCRegister Src) {
+    Emit(MCInstBuilder(Opcode).addReg(Dst).addReg(Src));
+  }
+
+  void imm(unsigned Opcode, MCRegister Dst, MCRegister Src, int64_t Value) {
+    Emit(MCInstBuilder(Opcode).addReg(Dst).addReg(Src).addImm(Value));
+  }
+
+  static MCInstBuilder mem(MCInstBuilder Insn, MCRegister Base, int Offset,
+                           MCRegister Segment) {
+    return Insn.addReg(Base)
+        .addImm(1)
+        .addReg(0)
+        .addImm(Offset)
+        .addReg(Segment);
+  }
+
+  void load(MCRegister Dst, MCRegister Base, int Offset, MCRegister Segment) {
+    Emit(mem(MCInstBuilder(X86::MOV32rm).addReg(Dst), Base, Offset, Segment));
+  }
+
+  void store(MCRegister Base, int Offset, MCRegister Src, MCRegister Segment) {
+    Emit(mem(MCInstBuilder(X86::MOV32mr), Base, Offset, Segment).addReg(Src));
+  }
+
+  void saveSelector(MCRegister Selector) {
+    Emit(MCInstBuilder(X86::MOV32ri).addReg(X86::EAX).addImm(0));
+    regs(X86::MOV16rs, X86::AX, Selector);
+    reg(X86::PUSH32r, X86::EAX);
+  }
+
+  void restoreSelector(MCRegister Selector) {
+    reg(X86::POP32r, X86::EAX);
+    regs(X86::MOV16sr, Selector, X86::AX);
+  }
+
+public:
+  explicit X86IntCall32Emitter(function_ref<void(const MCInst &)> Emit)
+      : Emit(Emit) {}
+
+  void emit(unsigned Vector, MCRegister Record) {
+    // The entry snapshot uses 56 bytes: full EFLAGS, PUSHA, the record pointer,
+    // and four selector slots. The output snapshot is 36 bytes. No call occurs
+    // in the sequence, and the final POPA/POPF restore ESP and full EFLAGS.
+    op(X86::PUSHF32);
+    op(X86::PUSHA32);
+    reg(X86::PUSH32r, Record);
+    saveSelector(X86::DS);
+    saveSelector(X86::ES);
+    saveSelector(X86::FS);
+    saveSelector(X86::GS);
+
+    // Merge arithmetic flags from the image over the original control flags.
+    load(X86::EDI, X86::ESP, 16, X86::SS);
+    load(X86::EAX, X86::EDI, 28, X86::DS);
+    load(X86::EDX, X86::ESP, 52, X86::SS);
+    imm(X86::AND32ri, X86::EAX, X86::EAX, 0x8d5);
+    imm(X86::AND32ri, X86::EDX, X86::EDX,
+        static_cast<int32_t>(~0x8d5u));
+    Emit(MCInstBuilder(X86::OR32rr)
+             .addReg(X86::EDX)
+             .addReg(X86::EDX)
+             .addReg(X86::EAX));
+    reg(X86::PUSH32r, X86::EDX);
+    op(X86::POPF32);
+
+    // Load the full input GPR image, using EDI as the base until its own load.
+    load(X86::EAX, X86::EDI, 0, X86::DS);
+    load(X86::EBX, X86::EDI, 4, X86::DS);
+    load(X86::ECX, X86::EDI, 8, X86::DS);
+    load(X86::EDX, X86::EDI, 12, X86::DS);
+    load(X86::ESI, X86::EDI, 16, X86::DS);
+    load(X86::EBP, X86::EDI, 24, X86::DS);
+    load(X86::EDI, X86::EDI, 20, X86::DS);
+    Emit(MCInstBuilder(X86::INT).addImm(Vector));
+
+    // Snapshot every output immediately after IRET returns from the gate.
+    op(X86::PUSHF32);
+    op(X86::PUSHA32);
+    load(X86::EAX, X86::ESP, 48, X86::SS);
+    regs(X86::MOV16sr, X86::DS, X86::AX);
+    load(X86::EDI, X86::ESP, 52, X86::SS);
+    load(X86::EAX, X86::ESP, 28, X86::SS);
+    store(X86::EDI, 0, X86::EAX, X86::DS);
+    load(X86::EAX, X86::ESP, 16, X86::SS);
+    store(X86::EDI, 4, X86::EAX, X86::DS);
+    load(X86::EAX, X86::ESP, 24, X86::SS);
+    store(X86::EDI, 8, X86::EAX, X86::DS);
+    load(X86::EAX, X86::ESP, 20, X86::SS);
+    store(X86::EDI, 12, X86::EAX, X86::DS);
+    load(X86::EAX, X86::ESP, 4, X86::SS);
+    store(X86::EDI, 16, X86::EAX, X86::DS);
+    load(X86::EAX, X86::ESP, 0, X86::SS);
+    store(X86::EDI, 20, X86::EAX, X86::DS);
+    load(X86::EAX, X86::ESP, 8, X86::SS);
+    store(X86::EDI, 24, X86::EAX, X86::DS);
+    load(X86::EAX, X86::ESP, 32, X86::SS);
+    store(X86::EDI, 28, X86::EAX, X86::DS);
+
+    // Drop the result snapshot, restore selectors, and put back caller state.
+    imm(X86::ADD32ri8, X86::ESP, X86::ESP, 36);
+    restoreSelector(X86::GS);
+    restoreSelector(X86::FS);
+    restoreSelector(X86::ES);
+    restoreSelector(X86::DS);
+    imm(X86::ADD32ri8, X86::ESP, X86::ESP, 4);
+    op(X86::POPA32);
+    op(X86::POPF32);
+  }
 };
 
 } // end anonymous namespace
@@ -2393,6 +2517,17 @@ void X86AsmPrinter::emitInstruction(const MachineInstr *MI) {
   bool IsTailJump = false;
 
   switch (MI->getOpcode()) {
+  case X86::X86_INTCALL32: {
+    NoAutoPaddingScope NoPadding(*OutStreamer);
+    auto Emit = [&](const MCInst &Inst) {
+      MCInst Copy = Inst;
+      EmitAndCountInstruction(Copy);
+    };
+    X86IntCall32Emitter Emitter(Emit);
+    Emitter.emit(MI->getOperand(0).getImm(),
+                 MI->getOperand(1).getReg().asMCReg());
+    return;
+  }
   case X86::IA16_READ_EFLAGS32:
   case X86::IA16_WRITE_EFLAGS32:
   case X86::IA16_READ_CR4:
