@@ -5,8 +5,6 @@
 
 target triple = "ia16-pc-msdos"
 
-@__far_entry_stack_top = external global i8, align 2
-
 define void @far_entry(ptr addrspace(2) %state) #0 {
 entry:
   %flags = getelementptr i8, ptr addrspace(2) %state, i16 50
