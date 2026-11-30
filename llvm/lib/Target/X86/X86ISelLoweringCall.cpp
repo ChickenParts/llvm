@@ -1802,6 +1802,17 @@ X86TargetLowering::LowerMemArgument(SDValue Chain, CallingConv::ID CallConv,
     return DAG.getFrameIndex(FI, PtrVT);
   }
 
+  if (Subtarget.is32Bit() && CallConv == CallingConv::X86_INTR && i == 0 &&
+      DAG.getMachineFunction().getFunction().hasFnAttribute(
+          "x86-interrupt-gprs") &&
+      Flags.isByRef()) {
+    // With the opt-in GPR image ABI, the C parameter aliases the hardware
+    // EIP, CS and EFLAGS frame at entry SS:SP. Keep it mutable and aliased so
+    // stores update the frame consumed by IRETD.
+    int FI = MFI.CreateFixedObject(12, 0, false, /*isAliased=*/true);
+    return DAG.getFrameIndex(FI, PtrVT);
+  }
+
   // If value is passed by pointer we have address passed instead of the value
   // itself. No need to extend if the mask value and location share the same
   // absolute size.

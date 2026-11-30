@@ -1528,7 +1528,8 @@ bool SemaX86::checkX86InterruptGPRs(const FunctionDecl *FD) {
   if (!FD || !FD->hasAttr<X86InterruptGPRsAttr>())
     return true;
 
-  const TargetInfo &TI = getASTContext().getTargetInfo();
+  ASTContext &Context = getASTContext();
+  const TargetInfo &TI = Context.getTargetInfo();
   if (TI.getTriple().getArch() != llvm::Triple::x86) {
     Diag(FD->getLocation(), diag::err_x86_interrupt_gprs_target);
     return false;
@@ -1539,6 +1540,21 @@ bool SemaX86::checkX86InterruptGPRs(const FunctionDecl *FD) {
       FD->hasAttr<NakedAttr>() || FD->hasAttr<AlwaysInlineAttr>() ||
       FD->hasAttr<ReturnsTwiceAttr>() || FD->isNoReturn()) {
     Diag(FD->getLocation(), diag::err_x86_interrupt_gprs_signature);
+    return false;
+  }
+
+  QualType ParamTy = FD->getParamDecl(0)->getType();
+  bool ValidFrame = ParamTy->isPointerType();
+  if (ValidFrame) {
+    QualType FrameTy = ParamTy->getPointeeType();
+    ValidFrame =
+        Context.getTargetAddressSpace(FrameTy.getAddressSpace()) == 0 &&
+        FrameTy->isRecordType() && !FrameTy->isIncompleteType() &&
+        FrameTy->isConstantSizeType() &&
+        Context.getTypeSizeInChars(FrameTy).getQuantity() == 12;
+  }
+  if (!ValidFrame) {
+    Diag(FD->getLocation(), diag::err_x86_interrupt_gprs_frame);
     return false;
   }
   return true;
