@@ -325,6 +325,8 @@ static void validateIA16FarEntry32(const MachineFunction &MF) {
     report_fatal_error("IA16 far entry32 requires an 80386-or-later target");
   if (!STI.hasISA386())
     report_fatal_error("IA16 far entry32 requires ISA 386 support");
+  if (!STI.is16Bit() || STI.is32Bit() || STI.is64Bit())
+    report_fatal_error("IA16 far entry32 requires 16-bit code mode");
 
   StringRef ABI = MF.getTarget().getTargetABIName(*Fn.getParent());
   if (!ABI.empty() && ABI != "tiny" && ABI != "small")
