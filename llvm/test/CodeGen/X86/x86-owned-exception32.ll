@@ -34,8 +34,9 @@
 ; CHECK: movl %edx, %fs:64(%ebx)
 ; CHECK: movw %ax, %ss
 ; CHECK-NEXT: movl %ebx, %esp
-; CHECK: addl $24, %esp
+; CHECK: addl $20, %esp
 ; CHECK-NEXT: popal
+; CHECK-NEXT: addl $4, %esp
 ; CHECK: iretl
 ; CHECK: [[BODY]]:
 ; CHECK: retl
