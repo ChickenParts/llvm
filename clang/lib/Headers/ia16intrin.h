@@ -120,6 +120,40 @@ typedef struct ia16_context32 {
   unsigned long eflags, esp;
   unsigned short ss;
 } ia16_context32_t;
+
+/* Read-only state captured at a foreign 386+ real-mode CALL FAR boundary.
+ * The snapshot lives on the compiler-owned entry stack. return_ip and
+ * return_cs describe the original far-return frame still present in the
+ * caller's stack segment. */
+typedef struct __attribute__((packed)) ia16_far_entry32_state {
+  unsigned long eax, ebx, ecx, edx, esi, edi, ebp, esp;
+  unsigned short ds, es, fs, gs, ss, cs, ip, return_ip, return_cs, flags;
+} ia16_far_entry32_state_t;
+typedef const ia16_far_entry32_state_t __attribute__((address_space(2))) *
+    ia16_far_entry32_state_ptr_t;
+
+_Static_assert(sizeof(ia16_far_entry32_state_t) == 52,
+               "IA16 foreign far-entry state must be 52 bytes");
+_Static_assert(__builtin_offsetof(ia16_far_entry32_state_t, eax) == 0 &&
+                   __builtin_offsetof(ia16_far_entry32_state_t, ebx) == 4 &&
+                   __builtin_offsetof(ia16_far_entry32_state_t, ecx) == 8 &&
+                   __builtin_offsetof(ia16_far_entry32_state_t, edx) == 12 &&
+                   __builtin_offsetof(ia16_far_entry32_state_t, esi) == 16 &&
+                   __builtin_offsetof(ia16_far_entry32_state_t, edi) == 20 &&
+                   __builtin_offsetof(ia16_far_entry32_state_t, ebp) == 24 &&
+                   __builtin_offsetof(ia16_far_entry32_state_t, esp) == 28 &&
+                   __builtin_offsetof(ia16_far_entry32_state_t, ds) == 32 &&
+                   __builtin_offsetof(ia16_far_entry32_state_t, es) == 34 &&
+                   __builtin_offsetof(ia16_far_entry32_state_t, fs) == 36 &&
+                   __builtin_offsetof(ia16_far_entry32_state_t, gs) == 38 &&
+                   __builtin_offsetof(ia16_far_entry32_state_t, ss) == 40 &&
+                   __builtin_offsetof(ia16_far_entry32_state_t, cs) == 42 &&
+                   __builtin_offsetof(ia16_far_entry32_state_t, ip) == 44 &&
+                   __builtin_offsetof(ia16_far_entry32_state_t, return_ip) == 46 &&
+                   __builtin_offsetof(ia16_far_entry32_state_t, return_cs) == 48 &&
+                   __builtin_offsetof(ia16_far_entry32_state_t, flags) == 50,
+               "bad IA16 foreign far-entry state layout");
+
 #define ia16_context_transfer32(...)                                           \
   do {                                                                         \
     const ia16_context32_t __ia16_context32_value__ = (__VA_ARGS__);           \

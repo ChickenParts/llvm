@@ -48,6 +48,8 @@ bool SemaX86::checkIA16FunctionAttributes(FunctionDecl *FD,
                  llvm::Triple::ia16)
     return false;
 
+  bool FarEntry32Invalid = checkIA16FarEntry32Attributes(FD, Previous);
+
   // The full attribute list and previous declaration are both available here.
   // Resolve inheritance before checking handler-only attributes such as loadds.
   bool PrivateInvalid = checkIA16PrivateStackAttributes(FD, Previous);
@@ -91,7 +93,7 @@ bool SemaX86::checkIA16FunctionAttributes(FunctionDecl *FD,
   // into a callback merely because it also carries ia16_far.
   const bool IsCallback = !IsInterrupt && HasFar && HasSaveRegs;
 
-  bool Invalid = PrivateInvalid;
+  bool Invalid = PrivateInvalid || FarEntry32Invalid;
   if (HasService32) {
     ASTContext &Context = getASTContext();
     const TargetInfo &TI = Context.getTargetInfo();
@@ -1637,6 +1639,35 @@ static bool isIA16RawEntrySnapshotType(ASTContext &Context, QualType Type) {
   return FieldCount == 14;
 }
 
+static bool isIA16FarEntry32StateType(ASTContext &Context, QualType Type) {
+  if (!Type->isPointerType())
+    return false;
+  QualType Pointee = Type->getPointeeType();
+  if (!Pointee.isConstQualified() || Pointee.isVolatileQualified() ||
+      Context.getTargetAddressSpace(Pointee.getAddressSpace()) != 2)
+    return false;
+
+  const auto *Record = Pointee->getAs<RecordType>();
+  if (!Record || !Record->getDecl()->getDefinition() ||
+      Context.getTypeSize(Pointee) != 52 * 8)
+    return false;
+
+  const RecordDecl *RD = Record->getDecl()->getDefinition();
+  SmallVector<QualType, 18> FieldTypes(8, Context.UnsignedLongTy);
+  FieldTypes.append(10, Context.UnsignedShortTy);
+  uint64_t ExpectedOffset = 0;
+  unsigned Index = 0;
+  for (const FieldDecl *Field : RD->fields()) {
+    if (Index == FieldTypes.size() || Field->isBitField() ||
+        !Context.hasSameType(Field->getType(), FieldTypes[Index]) ||
+        Context.getFieldOffset(Field) != ExpectedOffset)
+      return false;
+    ExpectedOffset += Context.getTypeSize(Field->getType());
+    ++Index;
+  }
+  return Index == FieldTypes.size() && ExpectedOffset == 52 * 8;
+}
+
 static bool isIA16EntryScratch(ASTContext &Context, const VarDecl *VD,
                                 unsigned MinimumBytes) {
   if (!VD)
@@ -1822,6 +1853,143 @@ void SemaX86::handleIA16RawEntryAttr(Decl *D, const ParsedAttr &AL) {
         FT, FT->getExtInfo().withCallingConv(CC_IA16Foreign));
     FD->setType(QualType(FT, 0));
   }
+}
+
+void SemaX86::handleIA16FarEntry32Attr(Decl *D, const ParsedAttr &AL) {
+  ASTContext &Context = getASTContext();
+  if (!isFuncOrMethodForAttrSubject(D) || !hasFunctionProto(D) ||
+      isInstanceMethod(D) ||
+      CXXMethodDecl::isStaticOverloadedOperator(
+          cast<NamedDecl>(D)->getDeclName().getCXXOverloadedOperator())) {
+    Diag(AL.getLoc(), diag::warn_attribute_wrong_decl_type)
+        << AL << AL.isRegularKeywordAttribute()
+        << ExpectedFunctionWithProtoType;
+    return;
+  }
+  if (!AL.checkExactlyNumArgs(SemaRef, 1))
+    return;
+
+  const VarDecl *StackTop = getIA16RawEntryLinkerDecl(AL.getArgAsExpr(0));
+  if (!StackTop) {
+    Diag(AL.getArgAsExpr(0)->getExprLoc(),
+         diag::err_ia16_far_entry32_linker_symbol);
+    return;
+  }
+  if (!isIA16RawEntryLinkerAddress(Context, StackTop)) {
+    Diag(AL.getArgAsExpr(0)->getExprLoc(),
+         diag::err_ia16_far_entry32_linker_width);
+    return;
+  }
+  if (Context.getDeclAlign(StackTop).getQuantity() < 2) {
+    Diag(AL.getArgAsExpr(0)->getExprLoc(),
+         diag::err_ia16_far_entry32_stack_alignment);
+    return;
+  }
+
+  D->addAttr(::new (Context)
+                 IA16FarEntry32Attr(Context, AL, AL.getArgAsExpr(0)));
+}
+
+bool SemaX86::checkIA16FarEntry32Attributes(FunctionDecl *FD,
+                                             const FunctionDecl *Previous) {
+  ASTContext &Context = getASTContext();
+  const auto *PreviousAttr =
+      Previous ? Previous->getAttr<IA16FarEntry32Attr>() : nullptr;
+  auto *FarEntry = FD->getAttr<IA16FarEntry32Attr>();
+  if (!FarEntry && PreviousAttr) {
+    FarEntry = PreviousAttr->clone(Context);
+    FarEntry->setInherited(true);
+    FD->addAttr(FarEntry);
+  } else if (FarEntry && PreviousAttr) {
+    const VarDecl *OldStackTop =
+        getIA16RawEntryLinkerDecl(PreviousAttr->getStackTop());
+    const VarDecl *NewStackTop =
+        getIA16RawEntryLinkerDecl(FarEntry->getStackTop());
+    if (!OldStackTop || !NewStackTop ||
+        OldStackTop->getCanonicalDecl() != NewStackTop->getCanonicalDecl()) {
+      Diag(FD->getLocation(), diag::err_ia16_far_entry32_stack_top_redecl);
+      FD->setInvalidDecl();
+      return true;
+    }
+  }
+  if (!FarEntry)
+    return false;
+
+  const TargetInfo &TI = Context.getTargetInfo();
+  bool Invalid = false;
+  if (TI.getABI() != "tiny" && TI.getABI() != "small") {
+    Diag(FD->getLocation(), diag::err_ia16_far_entry32_model);
+    Invalid = true;
+  }
+
+  std::string CPU = TI.getTargetOpts().CPU;
+  if (const auto *TA = FD->getAttr<TargetAttr>()) {
+    ParsedTargetAttr Parsed = TI.parseTargetAttr(TA->getFeaturesStr());
+    if (!Parsed.CPU.empty() && TI.isValidCPUName(Parsed.CPU))
+      CPU = Parsed.CPU;
+  }
+  bool HasGPR32 = llvm::X86::parseArchX86(
+                      llvm::X86::canonicalizeIA16CPUName(CPU)) >=
+                  llvm::X86::CK_i386;
+  auto ApplyFeature = [&](StringRef Feature) {
+    if (Feature == "+isa-386")
+      HasGPR32 = true;
+    else if (Feature == "-isa-386")
+      HasGPR32 = false;
+  };
+  for (const std::string &Feature : TI.getTargetOpts().Features)
+    ApplyFeature(Feature);
+  if (const auto *TA = FD->getAttr<TargetAttr>()) {
+    ParsedTargetAttr Parsed = TI.parseTargetAttr(TA->getFeaturesStr());
+    for (StringRef Feature : Parsed.Features)
+      ApplyFeature(Feature);
+  }
+  if (!HasGPR32) {
+    Diag(FD->getLocation(), diag::err_ia16_far_entry32_cpu);
+    Invalid = true;
+  }
+
+  if (!FD->getReturnType()->isVoidType()) {
+    Diag(FD->getLocation(), diag::err_ia16_far_entry32_return);
+    Invalid = true;
+  }
+  if (FD->isVariadic() || FD->isCXXInstanceMember() || FD->isNoReturn() ||
+      FD->hasAttr<ReturnsTwiceAttr>() || FD->hasAttr<NakedAttr>() ||
+      FD->hasAttr<AlwaysInlineAttr>() || FD->hasAttr<IA16RawEntryAttr>() ||
+      FD->hasAttr<AnyX86InterruptAttr>() ||
+      FD->hasAttr<IA16PrivateStackAttr>() ||
+      FD->hasAttr<IA16InterruptService32Attr>() || isIA16FarCallback(FD)) {
+    Diag(FD->getLocation(), diag::err_ia16_far_entry32_function);
+    Invalid = true;
+  }
+
+  const FunctionType *FT = FD->getType()->getAs<FunctionType>();
+  if (!FT || (FT->getCallConv() != CC_C &&
+              FT->getCallConv() != CC_IA16Foreign)) {
+    Diag(FD->getLocation(), diag::err_ia16_far_entry32_calling_convention);
+    Invalid = true;
+  }
+  if (!FD->getType()->getAs<FunctionProtoType>() || FD->getNumParams() != 1 ||
+      !isIA16FarEntry32StateType(Context, FD->getParamDecl(0)->getType())) {
+    Diag(FD->getLocation(), diag::err_ia16_far_entry32_signature);
+    Invalid = true;
+  }
+
+  if (Invalid) {
+    FD->setInvalidDecl();
+    return true;
+  }
+
+  // Preserve the foreign-only function identity through function pointers,
+  // while lowering the body with the ordinary near C calling convention.
+  if (FT->getCallConv() == CC_C) {
+    FT = Context.adjustFunctionType(
+        FT, FT->getExtInfo().withCallingConv(CC_IA16Foreign));
+    FD->setType(QualType(FT, 0));
+  }
+  if (!FD->hasAttr<UsedAttr>())
+    FD->addAttr(UsedAttr::CreateImplicit(Context));
+  return false;
 }
 
 void SemaX86::handleIA16LoadDSAttr(Decl *D, const ParsedAttr &AL) {
