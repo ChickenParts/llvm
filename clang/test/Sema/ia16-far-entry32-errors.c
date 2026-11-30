@@ -27,7 +27,7 @@ void missing_state(void); // expected-error {{requires one const SS-qualified po
 
 [[clang::ia16_far_entry32(__stack_top)]]
 void wrong_state_address_space(
-    const ia16_far_entry32_state_t __attribute__((address_space(1))) *state);
+    const ia16_far_entry32_state_t *state);
 // expected-error@-2 {{requires one const SS-qualified pointer to a complete 52-byte state record}}
 
 [[clang::ia16_far_entry32(__stack_top)]]
@@ -70,11 +70,11 @@ extern unsigned long __wide_stack_top;
 void wide_stack_top(ia16_far_entry32_state_ptr_t state);
 // expected-error@-2 {{stack-top declaration must describe an 8-bit object or a 16-bit word address}}
 
-static unsigned char __local_stack_top[] __attribute__((aligned(2)));
+static unsigned char __local_stack_top[2] __attribute__((aligned(2)));
 [[clang::ia16_far_entry32(__local_stack_top)]]
 void local_stack_top(ia16_far_entry32_state_ptr_t state);
 // expected-error@-2 {{stack-top operand must name an external linker declaration}}
 
-[[clang::ia16_far_entry32(__stack_top)]] __attribute__((fastcall))
-void fastcall_entry(ia16_far_entry32_state_ptr_t state);
+[[clang::ia16_far_entry32(__stack_top)]] __attribute__((stdcall))
+void stdcall_entry(ia16_far_entry32_state_ptr_t state);
 // expected-error@-1 {{cannot use a non-C calling convention}}

@@ -10,7 +10,7 @@ extern unsigned char __far_entry_stack_top[] __attribute__((aligned(2)));
 // IR-SAME: #[[ENTRY_ATTR:[0-9]+]]
 // IR-LABEL: define internal void @local_entry(ptr addrspace(2) noundef %state)
 // IR-SAME: #[[ENTRY_ATTR]]
-// IR-DAG: attributes #[[ENTRY_ATTR]] = {{.*}}noinline{{.*}}noipa{{.*}}"disable-tail-calls"="true"{{.*}}"ia16-far-entry32-stack-top"="__far_entry_stack_top"
+// IR-DAG: attributes #[[ENTRY_ATTR]] = {{.*}}noipa{{.*}}noinline{{.*}}"disable-tail-calls"="true"{{.*}}"ia16-far-entry32-stack-top"="__far_entry_stack_top"
 
 [[clang::ia16_far_entry32(__far_entry_stack_top)]]
 void foreign_entry(ia16_far_entry32_state_ptr_t state) {
