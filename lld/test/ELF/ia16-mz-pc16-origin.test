@@ -1,0 +1,60 @@
+# REQUIRES: x86
+# RUN: split-file %s %t
+# RUN: llvm-mc -triple=ia16-none-elf -filetype=obj %t/near-call.s -o %t/near-call.o
+# RUN: llvm-mc -triple=ia16-none-elf -filetype=obj %t/near-helper.s -o %t/near-helper.o
+# RUN: ld.lld -m elf_ia16 --oformat=mz -T %t/same-origin.ld %t/near-call.o %t/near-helper.o -o %t/same-origin.exe
+# RUN: not ld.lld -m elf_ia16 --oformat=mz -T %t/cross-origin.ld %t/near-call.o %t/near-helper.o -o %t/cross-origin.exe 2>&1 | FileCheck %s --check-prefix=CROSS-ORIGIN
+# RUN: test ! -e %t/cross-origin.exe
+# RUN: llvm-mc -triple=ia16-none-elf -filetype=obj %t/far-call.s -o %t/far-call.o
+# RUN: ld.lld -m elf_ia16 --oformat=mz -T %t/cross-origin.ld %t/far-call.o -o %t/far-call.exe
+# RUN: llvm-readobj --file-headers %t/far-call.exe | FileCheck %s --check-prefix=FAR-CALL
+
+# A near PC16 call is valid when both functions share a segment origin. The
+# same relocation cannot reach a helper in CORE from a service section placed
+# at a distinct LMA, even when both linked VMAs are zero. An explicit far call
+# remains valid across those origins and keeps its DOS loader relocation.
+# CROSS-ORIGIN: error: MZ R_386_PC16 relocation from section .service to symbol __lshrsi3 in section .core crosses executable segment origins
+# FAR-CALL: Relocations: 1
+
+#--- near-call.s
+.section .text.kernel.service.entry,"ax",@progbits
+.globl _start
+_start:
+  callw __lshrsi3
+  retw
+
+#--- near-helper.s
+.section .text.kernel.core.helper,"ax",@progbits
+.globl __lshrsi3
+__lshrsi3:
+  retw
+
+#--- far-call.s
+.section .text.kernel.service.entry,"ax",@progbits
+.globl _start
+_start:
+  lcallw $"far_target!"@SEG16, $far_target
+  retw
+
+.section .text.kernel.core.target,"ax",@progbits
+.globl far_target
+far_target:
+  retw
+
+.section ".text.kernel.core.target!","ax",@progbits
+.globl "far_target!"
+"far_target!":
+
+#--- same-origin.ld
+ENTRY(_start)
+SECTIONS {
+  .flat 0 : AT(0) { *(.text .text.*) }
+}
+
+#--- cross-origin.ld
+ENTRY(_start)
+SECTIONS {
+  .companions 0 (NOLOAD) : { KEEP(*(".*!" ".*&")) }
+  .service 0 : AT(0x1000) { *(.text.kernel.service.*) }
+  .core 0 : AT(0) { *(.text .text.kernel.core.*) }
+}

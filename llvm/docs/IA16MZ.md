@@ -41,6 +41,14 @@ Code and DGROUP can both start at VMA zero with different physical LMAs;
 ordinary section checking remains enabled. LLD checks VMAs within each
 segment and physical overlaps across segments, including NOBITS sections.
 
+An executable `R_386_PC16` near reference must target code with the same
+physical segment origin as its source. Matching VMAs do not make a near
+reference valid across distinct origins. Small-model compiler helpers use
+near calls, so keep those helpers with their callers in one segment origin.
+For a function in another segment, use Clang's `ia16_far` calling convention
+([IA16 calling conventions](IA16CallingConventions.md)) instead of a near
+reference.
+
 MZ far pointers keep a section-backed target's VMA as its near offset. A GNU
 `foo!` companion that is undefined or defined in a section identifies the
 segment containing `foo`: `R_386_SUB16` does not subtract a VMA base, and
