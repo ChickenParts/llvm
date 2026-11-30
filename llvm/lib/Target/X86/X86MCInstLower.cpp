@@ -2774,9 +2774,15 @@ void X86AsmPrinter::emitInstruction(const MachineInstr *MI) {
     };
     auto LowerSymbol = [&](unsigned OperandIndex) {
       const MachineOperand &MO = MI->getOperand(OperandIndex);
+      if (!MO.isGlobal() && !MO.isSymbol())
+        report_fatal_error("malformed IA16 far entry32 symbol operand");
       return MCInstLowering.LowerSymbolOperand(
           MO, MCInstLowering.GetSymbolFromOperand(MO));
     };
+    const unsigned ExpectedOperands =
+        MI->getOpcode() == X86::IA16_FAR_ENTRY32_PROLOGUE ? 2 : 1;
+    if (MI->getNumExplicitOperands() != ExpectedOperands)
+      report_fatal_error("malformed IA16 far entry32 pseudo operands");
     X86IA16FarEntry32Emitter Emitter(
         Emit, LowerSymbol(0),
         MI->getOpcode() == X86::IA16_FAR_ENTRY32_PROLOGUE

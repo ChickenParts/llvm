@@ -21,7 +21,7 @@ return.nonzero:
   ret void
 }
 
-attributes #0 = { noinline noipa "disable-tail-calls"="true"
+attributes #0 = { noinline noipa nounwind "disable-tail-calls"="true"
                    "ia16-far-entry32-stack-top"="__far_entry_stack_top"
                    "target-cpu"="i386"
                    "target-features"="+16bit-mode,+isa-386,-32bit-mode,-64bit-mode,-x87" }

@@ -2193,16 +2193,22 @@ void X86FrameLowering::emitPrologue(MachineFunction &MF,
     const StringRef StackTop =
         Fn.getFnAttribute("ia16-far-entry32-stack-top").getValueAsString();
     const GlobalValue *StackTopGV = Fn.getParent()->getNamedValue(StackTop);
-    if (!StackTopGV)
-      report_fatal_error("IA16 far entry32 stack-top symbol is not declared");
+    auto AddStackTop = [&](MachineInstrBuilder &MIB) {
+      if (StackTopGV)
+        MIB.addGlobalAddress(StackTopGV, 0, X86II::MO_NO_FLAG);
+      else
+        MIB.addExternalSymbol(MF.createExternalSymbolName(StackTop),
+                              X86II::MO_NO_FLAG);
+    };
     for (Register Reg : {X86::EAX, X86::ECX, X86::EDX, X86::EBX, X86::ESP,
                          X86::EBP, X86::ESI, X86::EDI, X86::CS, X86::DS,
                          X86::ES, X86::SS, X86::FS, X86::GS, X86::EFLAGS,
                          X86::DF})
       MBB.addLiveIn(Reg);
-    BuildMI(MBB, MBBI, DL, TII.get(X86::IA16_FAR_ENTRY32_PROLOGUE))
-        .addGlobalAddress(StackTopGV, 0, X86II::MO_NO_FLAG)
-        .addGlobalAddress(&Fn, 0, X86II::MO_NO_FLAG)
+    MachineInstrBuilder Prologue =
+        BuildMI(MBB, MBBI, DL, TII.get(X86::IA16_FAR_ENTRY32_PROLOGUE));
+    AddStackTop(Prologue);
+    Prologue.addGlobalAddress(&Fn, 0, X86II::MO_NO_FLAG)
         .setMIFlag(MachineInstr::FrameSetup);
   }
 
@@ -3543,11 +3549,14 @@ void X86FrameLowering::emitEpilogue(MachineFunction &MF,
     const StringRef StackTop =
         Fn.getFnAttribute("ia16-far-entry32-stack-top").getValueAsString();
     const GlobalValue *StackTopGV = Fn.getParent()->getNamedValue(StackTop);
-    if (!StackTopGV)
-      report_fatal_error("IA16 far entry32 stack-top symbol is not declared");
-    BuildMI(MBB, Terminator, DL, TII.get(X86::IA16_FAR_ENTRY32_EPILOGUE))
-        .addGlobalAddress(StackTopGV, 0, X86II::MO_NO_FLAG)
-        .setMIFlag(MachineInstr::FrameDestroy);
+    MachineInstrBuilder Epilogue =
+        BuildMI(MBB, Terminator, DL, TII.get(X86::IA16_FAR_ENTRY32_EPILOGUE));
+    if (StackTopGV)
+      Epilogue.addGlobalAddress(StackTopGV, 0, X86II::MO_NO_FLAG);
+    else
+      Epilogue.addExternalSymbol(MF.createExternalSymbolName(StackTop),
+                                 X86II::MO_NO_FLAG);
+    Epilogue.setMIFlag(MachineInstr::FrameDestroy);
     MBB.erase(Terminator);
     return;
   }
