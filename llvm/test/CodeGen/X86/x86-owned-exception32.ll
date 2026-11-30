@@ -24,9 +24,9 @@
 ; CHECK: movw %ax, %gs
 ; CHECK: cld
 ; CHECK: calll [[BODY:.Ltmp[0-9]+]]
-; CHECK: movl 52(%edi), %eax
+; CHECK: movl {{%ds:}}52(%edi), %eax
 ; CHECK: movl %eax, %fs:56(%ebx)
-; CHECK: movl 60(%edi), %eax
+; CHECK: movl {{%ds:}}60(%edi), %eax
 ; CHECK: andl $2261, %eax
 ; CHECK: movl %fs:64(%ebx), %edx
 ; CHECK: andl $-2262, %edx
