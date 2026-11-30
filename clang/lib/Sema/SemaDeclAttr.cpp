@@ -8993,7 +8993,14 @@ void Sema::ProcessDeclAttributes(Scope *S, Decl *D, const Declarator &PD) {
     } else if (FD->hasAttr<IA16RawEntryAttr>() &&
         (!FD->isNoReturn() || FD->hasAttr<ReturnsTwiceAttr>() ||
          FD->hasAttr<NakedAttr>())) {
-      Diag(FD->getLocation(), diag::err_ia16_raw_entry_signature);
+      const unsigned SignatureMode = FD->getAttr<IA16RawEntryAttr>()
+                                             ->getSnapshotPolicy()
+                                             ->EvaluateKnownConstInt(Context)
+                                             .isZero()
+                                         ? 1
+                                         : 0;
+      Diag(FD->getLocation(), diag::err_ia16_raw_entry_signature)
+          << SignatureMode;
       FD->setInvalidDecl();
     }
   }

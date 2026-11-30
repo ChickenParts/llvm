@@ -511,7 +511,7 @@ def err_ia16_raw_entry_model : Error<
 def err_ia16_raw_entry_cpu : Error<
   "IA16 raw entry currently requires an 8086 target">;
 def err_ia16_raw_entry_signature : Error<
-  "IA16 raw entry requires a void, noreturn function with one complete 28-byte snapshot parameter and no variadic arguments">;
+  "IA16 raw entry %select{requires a void, noreturn function with one complete 28-byte snapshot parameter and no variadic arguments|without snapshot capture requires a void, noreturn function with no parameters and no variadic arguments}0">;
 def err_ia16_raw_entry_linker_symbol : Error<
   "IA16 raw entry %0 operand must name an external linker declaration">;
 def err_ia16_raw_entry_linker_width : Error<
@@ -525,7 +525,7 @@ def err_ia16_raw_entry_policy : Error<
 def err_ia16_raw_entry_snapshot_scratch : Error<
   "IA16 raw entry snapshot scratch must be an external, two-byte-aligned declaration of at least 28 bytes in the declared data segment">;
 def err_ia16_raw_entry_missing_snapshot_scratch : Error<
-  "IA16 raw entry requires a snapshot scratch declaration when snapshot capture is enabled">;
+  "IA16 raw entry %select{requires a snapshot scratch declaration when snapshot capture is enabled|snapshot scratch must be absent when snapshot capture is disabled}0">;
 def err_ia16_raw_entry_snapshot_required : Error<
   "IA16 raw entry snapshot policy must enable incoming-state capture">;
 def err_ia16_raw_entry_return : Error<

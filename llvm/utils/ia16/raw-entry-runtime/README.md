@@ -52,3 +52,21 @@ and stack boundary canaries. A ninth lane deliberately expects the wrong
 incoming carry flag and must fail. QEMU exits 33 for success and 35 for that
 negative control. Logs, image hashes, and results are retained in the output.
 The compiler and assembler target the 8086; QEMU supplies the execution oracle.
+
+## Compact no-capture entry
+
+The focused no-capture acceptance exercises both BIOS CS:IP forms, verifies
+that the previous stack canaries survive, checks new SS:SP and DS:ES, tests
+DF/IF policies, and runs a C local plus a helper call on the new stack. The
+NASM sources provide a synthetic BIOS loader, far-jump harness, and test-only
+register-state observer called as an ordinary C helper; the raw entry under
+test is compiled from C. It uses Ruby, Ninja, NASM, and headless QEMU; each
+owned guest is recorded and checked against the host process list after exit.
+The separate
+`llvm/test/tools/llvm-ia16-boot/compact-entry.test` check builds a minimal
+FAT12 VBR and enforces its 448-byte code budget.
+
+```sh
+ruby llvm/utils/ia16/raw-entry-runtime/no-capture.rb \
+  /path/to/llvm-build /path/to/new-results
+```

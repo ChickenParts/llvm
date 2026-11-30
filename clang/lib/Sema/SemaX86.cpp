@@ -1622,23 +1622,19 @@ void SemaX86::handleIA16RawEntryAttr(Decl *D, const ParsedAttr &AL) {
     return;
   }
   auto *FD = dyn_cast<FunctionDecl>(D);
-  if (!FD || !FD->getReturnType()->isVoidType() || FD->getNumParams() != 1 ||
-      FD->isVariadic() || FD->hasAttr<ReturnsTwiceAttr>() ||
-      FD->hasAttr<NakedAttr>() ||
-      !isIA16RawEntrySnapshotType(Context, FD->getParamDecl(0)->getType())) {
+  if (!FD) {
     // The noreturn part is checked after the complete declaration attribute
     // list has been processed, so [[noreturn]] may follow this attribute.
-    Diag(AL.getLoc(), diag::err_ia16_raw_entry_signature);
+    Diag(AL.getLoc(), diag::err_ia16_raw_entry_signature) << 0;
     return;
   }
 
   if (AL.getNumArgs() < 6 || AL.getNumArgs() > 7) {
-    Diag(AL.getLoc(), diag::err_ia16_raw_entry_signature);
+    Diag(AL.getLoc(), diag::err_ia16_raw_entry_signature) << 0;
     return;
   }
 
-  const VarDecl *StackEnd =
-      getIA16RawEntryLinkerDecl(AL.getArgAsExpr(0));
+  const VarDecl *StackEnd = getIA16RawEntryLinkerDecl(AL.getArgAsExpr(0));
   if (!StackEnd) {
     Diag(AL.getArgAsExpr(0)->getExprLoc(),
          diag::err_ia16_raw_entry_linker_symbol)
@@ -1686,23 +1682,41 @@ void SemaX86::handleIA16RawEntryAttr(Decl *D, const ParsedAttr &AL) {
       !CheckPolicy(4, "interrupt", InterruptPolicy) ||
       !CheckPolicy(5, "snapshot", SnapshotPolicy))
     return;
-  if (SnapshotPolicy != 1) {
-    Diag(AL.getArgAsExpr(5)->getExprLoc(),
-         diag::err_ia16_raw_entry_snapshot_required);
+  const unsigned SignatureMode = SnapshotPolicy == 1 ? 0 : 1;
+  if (!FD->getReturnType()->isVoidType() || FD->isVariadic() ||
+      FD->hasAttr<ReturnsTwiceAttr>() || FD->hasAttr<NakedAttr>()) {
+    Diag(AL.getLoc(), diag::err_ia16_raw_entry_signature) << SignatureMode;
+    return;
+  }
+  if (SnapshotPolicy == 1 &&
+      (FD->getNumParams() != 1 ||
+       !isIA16RawEntrySnapshotType(Context, FD->getParamDecl(0)->getType()))) {
+    Diag(AL.getLoc(), diag::err_ia16_raw_entry_signature) << 0;
+    return;
+  }
+  if (SnapshotPolicy == 0 && FD->getNumParams() != 0) {
+    Diag(AL.getLoc(), diag::err_ia16_raw_entry_signature) << 1;
     return;
   }
 
-  if (AL.getNumArgs() < 7) {
-    Diag(AL.getArgAsExpr(5)->getExprLoc(),
-         diag::err_ia16_raw_entry_missing_snapshot_scratch);
-    return;
-  }
-  const VarDecl *Scratch =
-      getIA16RawEntryLinkerDecl(AL.getArgAsExpr(6));
-  if (!Scratch || Scratch == StackEnd ||
-      !isIA16EntryScratch(Context, Scratch, 28)) {
+  if (SnapshotPolicy == 1) {
+    if (AL.getNumArgs() < 7) {
+      Diag(AL.getArgAsExpr(5)->getExprLoc(),
+           diag::err_ia16_raw_entry_missing_snapshot_scratch)
+          << 0;
+      return;
+    }
+    const VarDecl *Scratch = getIA16RawEntryLinkerDecl(AL.getArgAsExpr(6));
+    if (!Scratch || Scratch == StackEnd ||
+        !isIA16EntryScratch(Context, Scratch, 28)) {
+      Diag(AL.getArgAsExpr(6)->getExprLoc(),
+           diag::err_ia16_raw_entry_snapshot_scratch);
+      return;
+    }
+  } else if (AL.getNumArgs() == 7) {
     Diag(AL.getArgAsExpr(6)->getExprLoc(),
-         diag::err_ia16_raw_entry_snapshot_scratch);
+         diag::err_ia16_raw_entry_missing_snapshot_scratch)
+        << 1;
     return;
   }
 
@@ -1722,7 +1736,9 @@ void SemaX86::handleIA16RawEntryAttr(Decl *D, const ParsedAttr &AL) {
                  IA16RawEntryAttr(Context, AL, AL.getArgAsExpr(0),
                                   AL.getArgAsExpr(1), AL.getArgAsExpr(2),
                                   AL.getArgAsExpr(3), AL.getArgAsExpr(4),
-                                  AL.getArgAsExpr(5), AL.getArgAsExpr(6)));
+                                  AL.getArgAsExpr(5),
+                                  SnapshotPolicy == 1 ? AL.getArgAsExpr(6)
+                                                     : nullptr));
   D->addAttr(UsedAttr::CreateImplicit(Context));
 
   if (FT->getCallConv() == CC_C) {

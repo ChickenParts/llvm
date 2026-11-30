@@ -1,9 +1,11 @@
-# IA16 raw entry with an incoming register snapshot
+# IA16 raw entry with optional register capture
 
 `clang::ia16_raw_entry` supplies a foreign entry point with no incoming C
 return address. The initial contract supports the effective 8086 CPU with
-the tiny or small memory model. The function returns `void`, accepts one
-`ia16_entry_snapshot_t` value, and must be declared `noreturn`.
+the tiny or small memory model. Every entry must be declared `noreturn`. Its
+snapshot policy selects one of two signatures: policy zero accepts no C
+parameters and captures no incoming registers; policy one accepts one
+`ia16_entry_snapshot_t` value with the complete incoming register snapshot.
 
 ```c
 #include <ia16intrin.h>
@@ -22,17 +24,31 @@ void entry(ia16_entry_snapshot_t incoming) {
 }
 ```
 
-The seven operands are stack end, stack segment, data segment, direction
-policy, interrupt policy, snapshot policy, and snapshot scratch. Stack end
-is an external linker declaration with at least two-byte alignment. Stack end
-and scratch symbols supply near 16-bit offsets within the separately declared
-segments; they do not use far-pointer segment-auxiliary subtraction. Segment
-operands accept `IA16_ENTRY_SEGMENT_CS`, `IA16_ENTRY_SEGMENT_ZERO`, or an
-external linker declaration whose segment relocation names the segment.
-They are not ordinary C pointer values. Scratch is a separate external byte
-array of at least 28 bytes, aligned to two bytes and not const-qualified.
-The linker supplies these objects and must place scratch in writable storage
-within the declared data segment.
+The no-capture form omits the seventh operand and has no C parameter:
+
+```c
+[[noreturn]]
+[[clang::ia16_raw_entry(__stack_end, IA16_ENTRY_SEGMENT_ZERO,
+                       IA16_ENTRY_SEGMENT_ZERO, IA16_ENTRY_CLEAR_DF,
+                       IA16_ENTRY_ENABLE_IF_AFTER_SETUP,
+                       IA16_ENTRY_NO_CAPTURE)]]
+void compact_entry(void) {
+  for (;;) __builtin_ia16_hlt();
+}
+```
+
+The first six operands are stack end, stack segment, data segment, direction
+policy, interrupt policy, and snapshot policy. Snapshot scratch is the
+optional seventh operand and is required only for
+`IA16_ENTRY_CAPTURE_INCOMING`. Stack end is an external linker declaration
+with at least two-byte alignment. Stack end and scratch symbols supply near
+16-bit offsets within the separately declared segments; they do not use
+far-pointer segment-auxiliary subtraction. Segment operands accept
+`IA16_ENTRY_SEGMENT_CS`, `IA16_ENTRY_SEGMENT_ZERO`, or an external linker
+declaration whose segment relocation names the segment. They are not ordinary
+C pointer values. Capture scratch is a separate external byte array of at
+least 28 bytes, aligned to two bytes and not const-qualified. The linker
+supplies it in writable storage within the declared data segment.
 
 For an ELF named segment operand, LLVM emits an `R_386_SEG16` relocation for
 the GNU SEGELF `name!` companion. In ordinary ELF links the companion is a
@@ -49,7 +65,8 @@ named segment base remains tied to its link-time address.
 Direction policy `1` clears DF; `0` preserves it. A C body using operations
 that require clear DF must select the clearing policy or establish that DF
 was already clear on entry. Interrupt policy `1` enables IF after setup;
-`0` leaves it disabled. Snapshot policy must be `1` in this implementation.
+`0` leaves it disabled. Snapshot policy `0` is
+`IA16_ENTRY_NO_CAPTURE`; policy `1` is `IA16_ENTRY_CAPTURE_INCOMING`.
 
 The snapshot has the same fourteen-word layout as `ia16_context_t`: AX, BX,
 CX, DX, SI, DI, BP, DS, ES, SS, SP, CS, IP, and FLAGS. SP is the original
@@ -57,23 +74,24 @@ CX, DX, SI, DI, BP, DS, ES, SS, SP, CS, IP, and FLAGS. SP is the original
 symbol. FLAGS captures the incoming architectural value before setup changes
 it. The C parameter is a private by-value copy on the new stack.
 
-The incoming stack must provide 22 writable bytes immediately below SP,
+Capture mode requires 22 writable bytes immediately below the incoming SP,
 with 16-bit offset wrap. This is only the compiler's temporary save area;
-interrupts recognized during entry require additional stack capacity. The
+interrupts recognized during capture require additional stack capacity. The
 compiler captures state before disabling maskable interrupts. The caller
 owns interrupt availability, handler preservation, and any NMI headroom.
 Scratch must not overlap the temporary save area or the destination stack,
-and must not be shared by a reentrant invocation.
+and must not be shared by a reentrant invocation. No-capture mode does not
+read or write the incoming SS:SP; it begins with `CLI` before changing any
+segments or installing the linker-supplied stack.
 
-The new stack must accommodate the 28-byte parameter, a synthetic two-byte
-return slot, the ordinary compiler frame, locals, calls, and interrupts.
-The compiler switches SS and SP with adjacent instructions and establishes
-DS and ES from the data-segment operand before executing the C body. With the
-clear-DF policy, it copies the captured image to the new stack with REP MOVSW
-after the full input state has been saved. With the preserve-DF policy, it
-uses the non-string copy sequence and leaves DF unchanged. The synthetic slot
-exists for normal parameter addressing; it is never a valid return
-destination.
+The new stack must accommodate the ordinary compiler frame, locals, calls,
+and interrupts. Capture mode also needs the 28-byte parameter and a synthetic
+two-byte return slot for normal parameter addressing; that slot is never a
+valid return destination. No-capture mode has no parameter and needs no
+synthetic slot. Both modes switch SS and SP with adjacent instructions and
+establish DS and ES from the data-segment operand before executing the C body.
+Capture mode copies the incoming image to the new stack with REP MOVSW when DF
+is cleared, or with a non-string sequence when DF is preserved.
 
 Direct and indirect ordinary calls, casts to an ordinary function calling
 convention, returning bodies, incompatible calling conventions, and
@@ -83,5 +101,8 @@ handoff from C; it is a separate interface.
 
 Compiler tests cover diagnostics, IR, machine code, and prologue metadata.
 `llvm/utils/ia16/raw-entry-runtime` checks snapshots, scratch placement, stack
-bounds, and entry policy in QEMU real mode, including negative controls.
-These checks do not establish physical 8086 or full-system release acceptance.
+bounds, and entry policy in QEMU real mode, including negative controls. The
+`no-capture.rb` lane also checks both BIOS CS:IP representations, old-stack
+canaries, local variables, and calls. `llvm-ia16-boot` builds a minimal FAT12
+entry and checks its 448-byte code budget. These checks do not establish
+physical 8086 or full-system release acceptance.

@@ -110,7 +110,7 @@ typedef struct ia16_context {
 typedef ia16_context_t __attribute__((address_space(2))) *
     ia16_context_ss_ptr_t;
 
-/* Raw COM entry contracts use this stable by-value snapshot spelling.  The
+/* Raw entry contracts use this stable by-value snapshot spelling. The
  * policy values are positional operands of clang::ia16_raw_entry(). */
 typedef ia16_context_t ia16_entry_snapshot_t;
 enum {
@@ -118,6 +118,7 @@ enum {
   IA16_ENTRY_SEGMENT_ZERO = 2,
   IA16_ENTRY_CLEAR_DF = 1,
   IA16_ENTRY_ENABLE_IF_AFTER_SETUP = 1,
+  IA16_ENTRY_NO_CAPTURE = 0,
   IA16_ENTRY_CAPTURE_INCOMING = 1,
 };
 

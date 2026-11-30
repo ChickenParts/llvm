@@ -4164,10 +4164,10 @@ def AnyX86Interrupt : InheritableAttr,
   let Documentation = [AnyX86InterruptDocs];
 }
 
-// A raw IA-16 entry point has no incoming C return address.  Keep this
+// A raw IA-16 entry point has no incoming C return address. Keep this
 // separate from the hardware-interrupt calling convention: the entry setup
-// owns the stack and segment transition, and the C body receives a snapshot
-// of the state that was present on entry.
+// owns the stack and segment transition, and may pass an incoming snapshot to
+// the C body.
 def IA16RawEntry : InheritableAttr, TargetSpecificAttr<TargetIA16> {
   let Spellings = [Clang<"ia16_raw_entry">];
   let Args = [ExprArgument<"StackEnd">, ExprArgument<"StackSegment">,
