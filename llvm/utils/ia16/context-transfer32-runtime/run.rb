@@ -8,11 +8,13 @@ require 'open3'
 require 'shellwords'
 
 negative = ARGV.delete('--negative')
+ldt = ARGV.delete('--ldt')
 int31 = ARGV.find { |arg| arg.start_with?('--int31=') }
 ARGV.delete(int31) if int31
 optimization = int31 ? int31.delete_prefix('--int31=') : 'O2'
-unless ARGV.size == 3 && %w[O0 O2 Oz].include?(optimization) && !(int31 && negative)
-  abort 'Usage: run.rb [--negative | --int31=O0|O2|Oz] TOOLCHAIN DOS_IMAGE NEW_OUTPUT'
+unless ARGV.size == 3 && %w[O0 O2 Oz].include?(optimization) &&
+       !(int31 && negative) && !(ldt && (int31 || negative))
+  abort 'Usage: run.rb [--negative | --int31=O0|O2|Oz | --ldt] TOOLCHAIN DOS_IMAGE NEW_OUTPUT'
 end
 toolchain, image, out = ARGV.map { |p| File.expand_path(p) }
 root = File.realpath(File.join(__dir__, '../../../..'))
@@ -22,13 +24,14 @@ clang = File.join(toolchain, 'bin/clang')
 ld = File.join(toolchain, 'bin/ld.lld')
 headerdir = File.join(root, 'clang/lib/Headers')
 monitor = File.join(__dir__, 'monitor.c')
-client = File.join(__dir__, int31 ? 'int31-client.c' : 'client.c')
-script = File.join(__dir__, 'runtime.ld')
+client = File.join(__dir__, ldt ? 'ldt-client.c' : (int31 ? 'int31-client.c' : 'client.c'))
+script = File.join(__dir__, ldt ? 'ldt-runtime.ld' : 'runtime.ld')
 finish = File.join(__dir__, 'finish.c')
 finish_script = File.join(__dir__, 'finish.ld')
 inputs = [clang, ld, image, monitor, client, script, finish, finish_script, File.join(headerdir, 'ia16intrin.h'),
           File.join(headerdir, 'x86contextintrin.h'), __FILE__]
 client_headers = "-I#{headerdir}"
+monitor_headers = "-I#{headerdir}"
 if int31
   resource, status = Open3.capture2(clang, '-print-resource-dir')
   abort 'Cannot locate Clang resource directory' unless status.success?
@@ -40,16 +43,39 @@ if int31
   inputs.concat([source_header, shipped_header])
   client_headers = "-I#{Shellwords.escape(include_dir)} #{client_headers}"
 end
-monitor_define = int31 ? '-DIA16_TRANSFER_INT31' : (negative ? '-DIA16_TRANSFER_NEGATIVE' : '')
+if ldt
+  resource, status = Open3.capture2(clang, '-print-resource-dir')
+  abort 'Cannot locate Clang resource directory' unless status.success?
+  include_dir = File.join(resource.strip, 'include')
+  shipped_headers = %w[ia16intrin.h x86contextintrin.h x86interruptintrin.h].map do |name|
+    File.join(include_dir, name)
+  end
+  abort 'Compiler must ship IA16, X86 context and interrupt headers' unless
+    shipped_headers.all? { |path| File.file?(path) }
+  inputs.concat(shipped_headers)
+  # Suppress Clang's default header search order so source-tree headers cannot
+  # shadow the installed candidate resource headers in this acceptance lane.
+  client_headers = "-nostdinc -I#{Shellwords.escape(include_dir)}"
+  monitor_headers = "-nostdinc -I#{Shellwords.escape(include_dir)}"
+end
+monitor_define = if int31
+                   '-DIA16_TRANSFER_INT31'
+                 elsif ldt
+                   '-DIA16_TRANSFER_LDT'
+                 elsif negative
+                   '-DIA16_TRANSFER_NEGATIVE'
+                 else
+                   ''
+                 end
 hashes = inputs.to_h { |p| [p, Digest::SHA256.file(p).hexdigest] }
 abort 'Paths with spaces are unsupported' if [toolchain, image, out, root].any? { |p| p.match?(/\s/) }
 File.write(File.join(out, 'build.ninja'), <<~NINJA)
   rule monitor
-    command = #{clang} --target=ia16-pc-msdos -march=i386 -mmemory-model=tiny -std=gnu23 -ffreestanding -fno-builtin -fno-stack-protector -Oz #{monitor_define} -I#{headerdir} -c #{monitor} -o $out
+    command = #{clang} --target=ia16-pc-msdos -march=i386 -mmemory-model=tiny -std=gnu23 -ffreestanding -fno-builtin -fno-stack-protector -Oz #{monitor_define} #{monitor_headers} -c #{monitor} -o $out
   rule client
     command = #{clang} --target=i386-unknown-none-elf -march=i486 -std=gnu23 -ffreestanding -fno-builtin -fno-stack-protector -fno-pic -fno-pie -fomit-frame-pointer -mgeneral-regs-only -Werror=excessive-regsave -#{optimization} #{client_headers} -c #{client} -o $out
   rule monitor_ir
-    command = #{clang} --target=ia16-pc-msdos -march=i386 -mmemory-model=tiny -std=gnu23 -ffreestanding -fno-builtin -Oz #{monitor_define} -I#{headerdir} -S -emit-llvm #{monitor} -o $out
+    command = #{clang} --target=ia16-pc-msdos -march=i386 -mmemory-model=tiny -std=gnu23 -ffreestanding -fno-builtin -Oz #{monitor_define} #{monitor_headers} -S -emit-llvm #{monitor} -o $out
   rule client_ir
     command = #{clang} --target=i386-unknown-none-elf -march=i486 -std=gnu23 -ffreestanding -fno-builtin -fno-pic -fno-pie -fomit-frame-pointer -mgeneral-regs-only -#{optimization} #{client_headers} -S -emit-llvm #{client} -o $out
   rule finish
@@ -80,6 +106,15 @@ if int31
     File.read(File.join(out, 'client.ll')).match?(/\bcall\b[^\n]*@dispatch\(/)
   abort 'Client did not emit INT31 and IRETD' unless
     disassembly.match?(/\bcd 31\s+int\b/i) && disassembly.match?(/\biret[ld]?\b/i)
+elsif ldt
+  monitor_disassembly, monitor_status = Open3.capture2(objdump, '-d', File.join(out, 'monitor.o'))
+  abort 'Monitor disassembly failed' unless monitor_status.success?
+  [monitor_disassembly, disassembly].each do |dump|
+    abort 'LLDT/SLDT did not lower to instructions' unless
+      dump.match?(/\blldt(?:w|l)?\b/i) && dump.match?(/\bsldt(?:w|l)?\b/i)
+  end
+  abort 'LDT client did not emit INT3 and IRETD' unless
+    disassembly.match?(/\bint3\b/i) && disassembly.match?(/\biret[ld]?\b/i)
 else
   abort 'Client entry is not a first-instruction INT3' unless
     disassembly.match?(/<client_entry>:\s*\n\s*[0-9a-f]+:\s+cc\s+int3\b/i)
@@ -92,7 +127,7 @@ File.binwrite(bat, "@ECHO OFF\r\nPROBE.COM\r\nPASS.COM\r\n")
   abort "mcopy #{name} failed" unless system('mcopy', '-o', '-i', disk, path, "::#{name}")
 end
 trace = File.join(out, 'qemu-int.log')
-command = ['qemu-system-i386', '-name', "llvm-issue#{int31 ? 371 : 358}-#{Process.pid}", '-machine', 'pc',
+command = ['qemu-system-i386', '-name', "llvm-issue#{ldt ? 372 : (int31 ? 371 : 358)}-#{Process.pid}", '-machine', 'pc',
            '-cpu', '486', '-m', '16', '-display', 'none', '-serial', 'none', '-monitor', 'none',
            '-no-reboot', '-boot', 'a', '-nic', 'none', '-drive', "file=#{disk},format=raw,if=floppy",
            '-device', 'isa-debug-exit,iobase=0xf4,iosize=0x04', '-d', 'int', '-D', trace]
@@ -133,19 +168,33 @@ int31_inputs = [%w[12340000 23450000 34560001], %w[12340001 23450027 34560000],
 events.each_with_index do |event, index|
   if int31
     regs = expected.merge(%w[EAX EBX ECX].zip(int31_inputs.fetch(index % 3)).to_h)
-  else
+  elsif !ldt
     regs = expected.merge('EAX' => negative ? '12345679' : '12345678',
                           'EBX' => '23456789', 'ECX' => '3456789a')
+  else
+    regs = {}
   end
   regs.each { |reg, value| abort "Bad #{reg}" unless event.match?(/\b#{reg}=#{value}\b/i) }
-  abort 'ESP did not retain its high word' unless event.match?(/\bESP=0001[0-9a-f]{4}\b/i)
+  if ldt
+    abort 'LDT alias stack pointer lost its high word' unless
+      event.match?(/\bESP=0001[0-9a-f]{4}\b/i)
+  else
+    abort 'ESP did not retain its high word' unless event.match?(/\bESP=0001[0-9a-f]{4}\b/i)
+  end
   flags = event[/\bEFL=([0-9a-f]+)\b/i, 1]
   abort 'EFLAGS mismatch' unless flags && (int31 ? (flags.to_i(16) & 0x641) == 0x41 : flags == '00000047')
 end
 abort 'Input changed during acceptance' unless inputs.all? { |p| Digest::SHA256.file(p).hexdigest == hashes[p] }
 receipt[:negative_control] = !!negative
 receipt[:int31_optimization] = optimization if int31
+receipt[:ldt_roundtrip] = true if ldt
 receipt[:state] = 'passed'
 File.write(File.join(out, 'receipt.json'), JSON.pretty_generate(receipt))
-puts(int31 ? "PASS C-only INT31 register dispatch at -#{optimization}" :
-     (negative ? 'PASS negative register control rejected' : 'PASS IA16/i386 context transfer and protected interrupt'))
+if ldt
+  puts 'PASS C-only live LDT selector and aliased data access'
+elsif int31
+  puts "PASS C-only INT31 register dispatch at -#{optimization}"
+else
+  puts(negative ? 'PASS negative register control rejected' :
+       'PASS IA16/i386 context transfer and protected interrupt')
+end
