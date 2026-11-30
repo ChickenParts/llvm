@@ -57,9 +57,14 @@ static void debug_string(const char *string) {
 }
 
 static void debug_hex(unsigned long value, unsigned digits) {
+  unsigned short upper = (unsigned short)(value >> 16);
+  unsigned short lower = (unsigned short)value;
   while (digits) {
     unsigned shift = --digits * 4;
-    unsigned digit = (value >> shift) & 15;
+    unsigned short word = shift >= 16 ? upper : lower;
+    unsigned short word_shift =
+        (unsigned short)(shift >= 16 ? shift - 16 : shift);
+    unsigned digit = (word >> word_shift) & 15;
     debug_byte((unsigned char)(digit < 10 ? '0' + digit : 'a' + digit - 10));
   }
 }
