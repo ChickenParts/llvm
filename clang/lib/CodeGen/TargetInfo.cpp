@@ -339,6 +339,15 @@ public:
       return;
     }
 
+    if (const auto *FarEntry = FD->getAttr<IA16FarEntry32Attr>()) {
+      Fn->addFnAttr("ia16-far-entry32-stack-top",
+                    getIA16RawEntryOperandName(CGM, FarEntry->getStackTop()));
+      Fn->addFnAttr("disable-tail-calls", "true");
+      Fn->addFnAttr(llvm::Attribute::NoInline);
+      Fn->addFnAttr(llvm::Attribute::NoIPA);
+      return;
+    }
+
     if (FD->hasAttr<AnyX86InterruptAttr>()) {
       Fn->setCallingConv(llvm::CallingConv::X86_INTR);
       if (const auto *Private = FD->getAttr<IA16PrivateStackAttr>()) {

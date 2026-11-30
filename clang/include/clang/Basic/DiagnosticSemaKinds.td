@@ -540,8 +540,28 @@ def err_ia16_raw_entry_snapshot_required : Error<
   "IA16 raw entry snapshot policy must enable incoming-state capture">;
 def err_ia16_raw_entry_return : Error<
   "IA16 raw entry function cannot contain a return statement">;
-def err_ia16_raw_entry_called : Error<
-  "IA16 raw entry function cannot be called as an ordinary C function">;
+def err_ia16_foreign_entry_called : Error<
+  "IA16 foreign entry function cannot be called as an ordinary C function">;
+def err_ia16_far_entry32_model : Error<
+  "IA16 foreign far entry currently requires the tiny or small memory model">;
+def err_ia16_far_entry32_cpu : Error<
+  "IA16 foreign far entry requires an effective 80386 or later target">;
+def err_ia16_far_entry32_signature : Error<
+  "IA16 foreign far entry requires one const SS-qualified pointer to a complete 52-byte state record">;
+def err_ia16_far_entry32_return : Error<
+  "IA16 foreign far entry requires a void function">;
+def err_ia16_far_entry32_function : Error<
+  "IA16 foreign far entry cannot be variadic, an instance method, noreturn, naked, always_inline, returns_twice, or another IA16 entry function">;
+def err_ia16_far_entry32_linker_symbol : Error<
+  "IA16 foreign far entry stack-top operand must name an external linker declaration">;
+def err_ia16_far_entry32_linker_width : Error<
+  "IA16 foreign far entry stack-top declaration must describe an 8-bit object or a 16-bit word address">;
+def err_ia16_far_entry32_stack_alignment : Error<
+  "IA16 foreign far entry stack-top linker declaration must be two-byte aligned">;
+def err_ia16_far_entry32_calling_convention : Error<
+  "IA16 foreign far entry cannot use a non-C calling convention">;
+def err_ia16_far_entry32_stack_top_redecl : Error<
+  "IA16 foreign far entry redeclaration has a different stack-top symbol">;
 def err_ia16_raw_entry_calling_convention : Error<
   "IA16 raw entry function cannot use an ordinary calling convention">;
 def err_anyx86_interrupt_called : Error<

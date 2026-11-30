@@ -7687,7 +7687,7 @@ ExprResult Sema::BuildResolvedCallExpr(Expr *Fn, NamedDecl *NDecl,
   // Functions with 'interrupt' attribute cannot be called directly.
   if (FDecl) {
     if (FDecl->hasAttr<IA16RawEntryAttr>()) {
-      Diag(Fn->getExprLoc(), diag::err_ia16_raw_entry_called);
+      Diag(Fn->getExprLoc(), diag::err_ia16_foreign_entry_called);
       return ExprError();
     }
     if (FDecl->hasAttr<AnyX86InterruptAttr>()) {
@@ -7803,11 +7803,11 @@ ExprResult Sema::BuildResolvedCallExpr(Expr *Fn, NamedDecl *NDecl,
     }
   }
 
-  // IA-16 raw entries carry a foreign-only identity in their function type.
+  // IA-16 foreign entries carry a foreign-only identity in their function type.
   // Check the type after function-to-pointer conversion so the restriction
   // also applies to calls through typedefs and other indirect expressions.
   if (FuncT && FuncT->getCallConv() == CC_IA16Foreign) {
-    Diag(Fn->getExprLoc(), diag::err_ia16_raw_entry_called);
+    Diag(Fn->getExprLoc(), diag::err_ia16_foreign_entry_called);
     return ExprError();
   }
 

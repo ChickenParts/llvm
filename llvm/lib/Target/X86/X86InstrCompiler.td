@@ -1519,6 +1519,31 @@ def X86_INTCALL32 : PseudoI<(outs), (ins i8imm:$vector, GR32:$regs),
     [(int_x86_intcall32 timm:$vector, GR32:$regs)]>, Requires<[In32BitMode]>;
 }
 
+// A C-only 386+ entry reached through a foreign real-mode CALL FAR. Keep its
+// architectural register snapshot and return transition opaque until MC
+// emission; ordinary IA16 register classes intentionally do not expose these
+// 32-bit physical-register operations in 16-bit mode.
+let isPseudo = 1, isCodeGenOnly = 1, hasSideEffects = 1, mayLoad = 1,
+    mayStore = 1, hasNoSchedulingInfo = 1,
+    Uses = [EAX, EBX, ECX, EDX, ESI, EDI, EBP, ESP, CS, DS, ES, SS, FS, GS,
+            EFLAGS, DF],
+    Defs = [EAX, EBX, ECX, EDX, ESI, EDI, EBP, ESP, DS, ES, SS, EFLAGS, DF] in {
+def IA16_FAR_ENTRY32_PROLOGUE :
+    PseudoI<(outs), (ins variable_ops), []>,
+    Requires<[IsIA16Target, Has386]>;
+}
+
+let isPseudo = 1, isCodeGenOnly = 1, isTerminator = 1, isBarrier = 1,
+    hasSideEffects = 1, mayLoad = 1, mayStore = 1,
+    hasNoSchedulingInfo = 1,
+    Uses = [ESP, SS, CS],
+    Defs = [EAX, EBX, ECX, EDX, ESI, EDI, EBP, ESP, CS, DS, ES, SS, FS, GS,
+            EFLAGS, DF] in {
+def IA16_FAR_ENTRY32_EPILOGUE :
+    PseudoI<(outs), (ins variable_ops), []>,
+    Requires<[IsIA16Target, Has386]>;
+}
+
 // Ordered IA16 mode-control operations. The mode switch pseudo remains opaque
 // until the assembler printer emits one uninterrupted instruction sequence.
 let isPseudo = 1, isCodeGenOnly = 1, hasSideEffects = 1, mayLoad = 1,
