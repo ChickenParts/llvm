@@ -47,7 +47,7 @@ typedef struct x86_owned_exception32_state {
 - [ ] Emit `pushad` and selector snapshots before clobbering registers, retaining original client SS in FS while switching DS/ES/SS to provider values. Read the error code at scratch offset 52; read exception EIP/CS/EFLAGS at offsets 56/60/64.
 - [ ] Stage the 64-byte exception state with EIP at state offset 52, CS at 56 and EFLAGS at 60. Pass the state pointer and error code via ordinary i386 stack arguments: state pointer at outgoing `[esp]`, error code at `[esp+4]` before `call`.
 - [ ] After C returns, apply seven GPR edits, EIP to hardware-frame offset 56, and arithmetic EFLAGS bits to offset 64. Preserve original selectors, ESP, CS, non-arithmetic flags and error code.
-- [ ] Restore client SS and ESP adjacently. Add 24 bytes before `popad` so `iretd` begins at EIP after exactly one error-word discard. Preserve the final `iretd` and nonreturning terminal-transfer path.
+- [ ] Restore client SS and ESP adjacently. Skip the 20-byte selector save area, then run `popad` on the saved GPRs. Skip the four-byte hardware error word after `popad` so `iretd` begins at EIP. Preserve the nonreturning terminal-transfer path.
 - [ ] Add LLVM IR/FileCheck coverage for both exception-frame capture and return, plus malformed-marker/signature rejection and safety checks for FS/GS, DF, IF assumptions and stack switching.
 - [ ] Build focused Ninja targets and run the new X86 tests plus the unchanged `x86-owned-interrupt32` Clang and LLVM tests.
 
