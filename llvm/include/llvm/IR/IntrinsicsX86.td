@@ -86,6 +86,11 @@ let TargetPrefix = "x86" in {
   // the IA-16 SS address space before this intrinsic is formed. The second
   // form carries a constant IP/CS/FLAGS triple and expands to the direct
   // far-jump sequence when FLAGS does not request single-step tracing.
+  def int_x86_context_transfer32 :
+      Intrinsic<[], [llvm_ptr_ty], [IntrNoReturn, IntrHasSideEffects]>;
+  def int_x86_ia16_context_transfer32 :
+      Intrinsic<[], [LLVMQualPointerType<2>],
+                [IntrNoReturn, IntrHasSideEffects]>;
   def int_x86_ia16_context_transfer :
       Intrinsic<[], [LLVMQualPointerType<2>],
                 [IntrNoReturn, IntrHasSideEffects]>;

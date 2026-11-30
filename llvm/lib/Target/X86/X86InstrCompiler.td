@@ -1492,6 +1492,23 @@ def IA16_CONTEXT_TRANSFER_IMMEDIATE : PseudoI<(outs),
     Requires<[IsIA16Target]>;
 }
 
+let isPseudo = 1, isCodeGenOnly = 1, isTerminator = 1, isBarrier = 1,
+    hasSideEffects = 1, mayLoad = 1, mayStore = 1, hasNoSchedulingInfo = 1,
+    Defs = [EAX, EBX, ECX, EDX, ESI, EDI, EBP, ESP, SS, DS, ES, FS, GS, CS, EFLAGS, DF],
+    Uses = [ESP, SS] in {
+def IA16_CONTEXT_TRANSFER32 : PseudoI<(outs), (ins GR16_ADDR:$ctx),
+    [(int_x86_ia16_context_transfer32 GR16_ADDR:$ctx)]>,
+    Requires<[IsIA16Target, Has386]>;
+}
+
+let isPseudo = 1, isCodeGenOnly = 1, isTerminator = 1, isBarrier = 1,
+    hasSideEffects = 1, mayLoad = 1, mayStore = 1, hasNoSchedulingInfo = 1,
+    Defs = [EAX, EBX, ECX, EDX, ESI, EDI, EBP, ESP, SS, DS, ES, FS, GS, CS, EFLAGS, DF],
+    Uses = [ESP, SS] in {
+def CONTEXT_TRANSFER32 : PseudoI<(outs), (ins GR32:$ctx),
+    [(int_x86_context_transfer32 GR32:$ctx)]>, Requires<[In32BitMode]>;
+}
+
 // Ordered IA16 mode-control operations. The mode switch pseudo remains opaque
 // until the assembler printer emits one uninterrupted instruction sequence.
 let isPseudo = 1, isCodeGenOnly = 1, hasSideEffects = 1, mayLoad = 1,

@@ -44,3 +44,41 @@ Execution regression instructions and the deliberately incorrect guest control
 are in ``llvm/utils/ia16/context-transfer-runtime/README.md``. Compiler tests
 also check target/model diagnostics, both lowering forms, and the adjacent
 stack-switch instructions.
+
+386 same-privilege protected-mode contexts
+----------------------------------------
+
+``ia16_context32_t`` and ``ia16_context_transfer32(value)`` provide the
+386-or-later protected-mode counterpart in tiny and small models. A 32-bit
+client or interrupt handler can use ``x86_context32_t`` and
+``x86_context_transfer32(value)`` from ``<x86contextintrin.h>`` to return to
+an IA16 monitor. Both evaluate the source once, stage it privately and never
+return. The fields supply EAX, EBX, ECX, EDX, ESI, EDI, EBP, EIP, ESP,
+EFLAGS and CS, SS, DS, ES, FS and GS selectors. The saved image does not
+capture machine state automatically: the caller owns monitor continuation,
+stack and register values.
+
+The transfer is for protected mode, equal privilege and a 386 or later. It
+requires privilege to execute CLI and load the selected segments; initial
+qualification is ring 0. EFLAGS is normalized to ``(eflags & 0x0fd5) | 2``,
+so arithmetic flags, TF, IF and DF can be requested, while IOPL, NT, RF, VM
+and other control bits are cleared. The caller must arrange IDT, exception,
+NMI and interrupt policy; any fault before completion requires a suitable
+handler. A pending NMI is not masked. The caller owns paging, mapping, segment
+descriptors and device policy. This is not a DPMI host or a privilege switch.
+
+CS must be a present executable same-privilege selector, SS a present writable
+same-privilege data selector, and each data selector valid for loading or null.
+The destination stack must provide 56 writable bytes below ESP and must not
+alias the source frame or executing compiler stack. For a 16-bit stack
+segment the stack offset must fit in 16 bits and the record must not wrap;
+for a 16-bit code segment EIP must fit its limit. For a 32-bit stack segment,
+ESP is a full 32-bit offset. The caller must supply further stack capacity for
+interrupts and destination code. The compiler disables maskable interrupts,
+stages the restore frame through the selected SS descriptor, uses adjacent
+``MOV SS`` and ``MOV ESP``, restores general and data registers, and executes
+32-bit IRET. Same-privilege IRET consumes EIP, CS and EFLAGS only; it does not
+load SS or ESP. The destination receives the requested stack pointer after the
+frame is consumed. The i386 caller must use compatible DS and SS bases for its
+ordinary C stack objects. The operation does not restore FPU, SIMD, debug,
+control or descriptor-table state.

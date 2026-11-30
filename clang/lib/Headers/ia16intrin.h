@@ -110,6 +110,30 @@ typedef struct ia16_context {
 typedef ia16_context_t __attribute__((address_space(2))) *
     ia16_context_ss_ptr_t;
 
+/* Same-privilege 386 context. Segment selectors and the supplied stack must
+ * satisfy the protected-mode transfer contract in IA16ContextTransfer.rst. */
+typedef struct ia16_context32 {
+  unsigned long eax, ebx, ecx, edx, esi, edi, ebp;
+  unsigned short ds, es, fs, gs;
+  unsigned long eip;
+  unsigned short cs;
+  unsigned long eflags, esp;
+  unsigned short ss;
+} ia16_context32_t;
+#define ia16_context_transfer32(...)                                           \
+  do {                                                                         \
+    const ia16_context32_t __ia16_context32_value__ = (__VA_ARGS__);           \
+    __builtin_x86_context_transfer32(                                          \
+        __ia16_context32_value__.eax, __ia16_context32_value__.ebx,            \
+        __ia16_context32_value__.ecx, __ia16_context32_value__.edx,            \
+        __ia16_context32_value__.esi, __ia16_context32_value__.edi,            \
+        __ia16_context32_value__.ebp, __ia16_context32_value__.ds,             \
+        __ia16_context32_value__.es, __ia16_context32_value__.fs,              \
+        __ia16_context32_value__.gs, __ia16_context32_value__.eip,             \
+        __ia16_context32_value__.cs, __ia16_context32_value__.eflags,          \
+        __ia16_context32_value__.esp, __ia16_context32_value__.ss);            \
+  } while (0)
+
 /* Raw COM entry contracts use this stable by-value snapshot spelling.  The
  * policy values are positional operands of clang::ia16_raw_entry(). */
 typedef ia16_context_t ia16_entry_snapshot_t;

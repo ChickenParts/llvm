@@ -242,6 +242,7 @@ set(x86_files
   gfniintrin.h
   hresetintrin.h
   ia16intrin.h
+  x86contextintrin.h
   ia16mmintrin.h
   ia32intrin.h
   immintrin.h

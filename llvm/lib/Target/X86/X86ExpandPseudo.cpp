@@ -1353,6 +1353,66 @@ bool X86ExpandPseudoImpl::expandMI(MachineBasicBlock &MBB,
     MBB.erase(MBBI);
     return true;
   }
+  case X86::IA16_CONTEXT_TRANSFER32:
+  case X86::CONTEXT_TRANSFER32: {
+    const bool IsIA16 = Opcode == X86::IA16_CONTEXT_TRANSFER32;
+    Register Context = MBBI->getOperand(0).getReg();
+    Register Source = IsIA16 ? X86::SI : X86::ESI;
+    Register Segment = IsIA16 ? X86::SS : X86::DS;
+    if (Context != Source)
+      BuildMI(MBB, MBBI, DL, TII->get(IsIA16 ? X86::MOV16rr : X86::MOV32rr),
+              Source)
+          .addReg(Context);
+    auto Load32 = [&](unsigned Dst, unsigned Offset) {
+      BuildMI(MBB, MBBI, DL, TII->get(X86::MOV32rm), Dst)
+          .addReg(Source)
+          .addImm(1)
+          .addReg(0)
+          .addImm(Offset)
+          .addReg(Segment);
+    };
+    auto Store32 = [&](unsigned Src, unsigned Offset) {
+      BuildMI(MBB, MBBI, DL, TII->get(X86::MOV32mr))
+          .addReg(X86::EDI)
+          .addImm(1)
+          .addReg(0)
+          .addImm(Offset)
+          .addReg(X86::ES)
+          .addReg(Src);
+    };
+    BuildMI(MBB, MBBI, DL, TII->get(X86::CLI));
+    BuildMI(MBB, MBBI, DL, TII->get(X86::MOV16rm), X86::DX)
+        .addReg(Source)
+        .addImm(1)
+        .addReg(0)
+        .addImm(60)
+        .addReg(Segment);
+    Load32(X86::EBX, 56);
+    BuildMI(MBB, MBBI, DL, TII->get(X86::MOV16sr), X86::ES).addReg(X86::DX);
+    BuildMI(MBB, MBBI, DL, TII->get(X86::MOV32rr), X86::EDI).addReg(X86::EBX);
+    BuildMI(MBB, MBBI, DL, TII->get(X86::SUB32ri8), X86::EDI)
+        .addReg(X86::EDI)
+        .addImm(56);
+    for (unsigned I = 0; I != 14; ++I) {
+      Load32(X86::EAX, I * 4);
+      Store32(X86::EAX, I * 4);
+    }
+    BuildMI(MBB, MBBI, DL, TII->get(X86::SUB32ri8), X86::EBX)
+        .addReg(X86::EBX)
+        .addImm(56);
+    BuildMI(MBB, MBBI, DL, TII->get(X86::MOV16sr), X86::SS).addReg(X86::DX);
+    BuildMI(MBB, MBBI, DL, TII->get(X86::MOV32rr), X86::ESP).addReg(X86::EBX);
+    for (unsigned Reg :
+         {X86::EAX, X86::EBX, X86::ECX, X86::EDX, X86::ESI, X86::EDI, X86::EBP})
+      BuildMI(MBB, MBBI, DL, TII->get(X86::POP32r), Reg);
+    BuildMI(MBB, MBBI, DL, TII->get(X86::POPDS32));
+    BuildMI(MBB, MBBI, DL, TII->get(X86::POPES32));
+    BuildMI(MBB, MBBI, DL, TII->get(X86::POPFS32));
+    BuildMI(MBB, MBBI, DL, TII->get(X86::POPGS32));
+    BuildMI(MBB, MBBI, DL, TII->get(X86::IRET32));
+    MBB.erase(MBBI);
+    return true;
+  }
   case X86::IA16_CONTEXT_TRANSFER_IMMEDIATE: {
     auto Word = [&](unsigned Index) {
       return static_cast<uint16_t>(MBBI->getOperand(Index).getImm());
