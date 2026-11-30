@@ -4,6 +4,9 @@
 // RUN: %clang --target=ia16-pc-msdos -march=i386 -mmemory-model=tiny -std=c23 \
 // RUN:   -ffreestanding -fno-stack-protector -fno-asynchronous-unwind-tables \
 // RUN:   -O2 -mllvm -verify-machineinstrs -S -o - %s | FileCheck %s --check-prefix=ASM
+// RUN: %clang_cc1 -triple ia16-pc-msdos -target-cpu 8086 -target-feature +isa-386 \
+// RUN:   -mmemory-model=tiny -std=c23 -O2 -mllvm -verify-machineinstrs \
+// RUN:   -S -o - %s | FileCheck %s --check-prefix=ASM
 
 #include <ia16intrin.h>
 

@@ -320,9 +320,6 @@ static void validateIA16FarEntry32(const MachineFunction &MF) {
   const X86Subtarget &STI = MF.getSubtarget<X86Subtarget>();
   if (!STI.isIA16())
     report_fatal_error("IA16 far entry32 requires an IA16 target");
-  if (X86::parseArchX86(X86::canonicalizeIA16CPUName(STI.getCPU())) <
-      X86::CK_i386)
-    report_fatal_error("IA16 far entry32 requires an 80386-or-later target");
   if (!STI.hasISA386())
     report_fatal_error("IA16 far entry32 requires ISA 386 support");
   if (!STI.is16Bit() || STI.is32Bit() || STI.is64Bit())
