@@ -7,9 +7,8 @@ extern unsigned char monitor_resume_offset[], monitor_fail_offset[],
 
 static volatile unsigned descriptor = 0x80000000;
 
-[[gnu::interrupt, clang::x86_interrupt_gprs]]
-void client_handler(x86_interrupt32_frame_t *frame) {
-  x86_interrupt32_gprs_t *regs = x86_interrupt_gprs();
+[[gnu::noinline]] static void dispatch(x86_interrupt32_frame_t *frame,
+                                       x86_interrupt32_gprs_t *regs) {
   unsigned result = 0x8021;
   unsigned operation = regs->eax & 0xffff;
   if (frame->eip >= 0x10000 && (frame->cs & 0xffff) == 40 &&
@@ -34,6 +33,11 @@ void client_handler(x86_interrupt32_frame_t *frame) {
   // Return DF set so the foreground test can distinguish returned flags
   // from the caller's restored live flags.
   frame->eflags = (frame->eflags & ~1u) | 0x400u | (result == 0x8021);
+}
+
+[[gnu::interrupt, clang::x86_interrupt_gprs]]
+void client_handler(x86_interrupt32_frame_t *frame) {
+  dispatch(frame, x86_interrupt_gprs());
 }
 
 static unsigned invoke(unsigned operation, unsigned count, unsigned selector,

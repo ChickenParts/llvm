@@ -47,7 +47,7 @@ File.write(File.join(out, 'build.ninja'), <<~NINJA)
   rule monitor
     command = #{clang} --target=ia16-pc-msdos -march=i386 -mmemory-model=tiny -std=gnu23 -ffreestanding -fno-builtin -fno-stack-protector -Oz #{monitor_define} -I#{headerdir} -c #{monitor} -o $out
   rule client
-    command = #{clang} --target=i386-unknown-none-elf -march=i486 -std=gnu23 -ffreestanding -fno-builtin -fno-stack-protector -fno-pic -fno-pie -fomit-frame-pointer -mgeneral-regs-only -#{optimization} #{client_headers} -c #{client} -o $out
+    command = #{clang} --target=i386-unknown-none-elf -march=i486 -std=gnu23 -ffreestanding -fno-builtin -fno-stack-protector -fno-pic -fno-pie -fomit-frame-pointer -mgeneral-regs-only -Werror=excessive-regsave -#{optimization} #{client_headers} -c #{client} -o $out
   rule monitor_ir
     command = #{clang} --target=ia16-pc-msdos -march=i386 -mmemory-model=tiny -std=gnu23 -ffreestanding -fno-builtin -Oz #{monitor_define} -I#{headerdir} -S -emit-llvm #{monitor} -o $out
   rule client_ir
@@ -76,6 +76,8 @@ objdump = File.join(toolchain, 'bin/llvm-objdump')
 disassembly, status = Open3.capture2(objdump, '-d', File.join(out, 'client.o'))
 abort 'Client disassembly failed' unless status.success?
 if int31
+  abort 'Interrupt handler did not call the ordinary C dispatcher' unless
+    File.read(File.join(out, 'client.ll')).match?(/\bcall\b[^\n]*@dispatch\(/)
   abort 'Client did not emit INT31 and IRETD' unless
     disassembly.match?(/\bcd 31\s+int\b/i) && disassembly.match?(/\biret[ld]?\b/i)
 else
