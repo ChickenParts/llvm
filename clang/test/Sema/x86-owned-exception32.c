@@ -18,4 +18,3 @@ exception_entry_type *exception_entry_pointer;
 void indirect_call(x86_owned_exception32_state_t *state) {
   exception_entry_pointer(state, 0); // expected-error {{x86 owned interrupt entry function cannot be called as an ordinary C function}}
 }
-

@@ -45,4 +45,3 @@ void mismatched_redeclaration(x86_owned_exception32_state_t *state,
 void mismatched_redeclaration(x86_owned_exception32_state_t *state,
                               unsigned int error_code);
 // expected-error@-2 {{x86 owned exception entry redeclaration does not match its previous entry declaration}}
-
