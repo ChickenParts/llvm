@@ -3,7 +3,12 @@
 
 extern unsigned char client_entry_low[], client_handler_low[],
     monitor_stack_top[];
-static unsigned char gdt[56], idt[32];
+#ifdef IA16_TRANSFER_INT31
+#define CLIENT_VECTOR 0x31
+#else
+#define CLIENT_VECTOR 3
+#endif
+static unsigned char gdt[56], idt[(CLIENT_VECTOR + 1) * 8];
 static unsigned char client_stack[1024] __attribute__((aligned(16)));
 unsigned char monitor_stack[2048] __attribute__((aligned(16)));
 static volatile unsigned visits;
@@ -118,7 +123,7 @@ static void gate(unsigned n, unsigned long offset, unsigned cs) {
              0x40);
   descriptor(6, ((unsigned long)original.ds << 4) - 0x10000UL, 0x1ffff, 0x93,
              0x40);
-  gate(3, 0x10000UL + (unsigned short)client_handler_low, 40);
+  gate(CLIENT_VECTOR, 0x10000UL + (unsigned short)client_handler_low, 40);
   g.limit = sizeof(gdt) - 1;
   g.base = ((unsigned long)original.ds << 4) + (unsigned short)gdt;
   i.limit = sizeof(idt) - 1;

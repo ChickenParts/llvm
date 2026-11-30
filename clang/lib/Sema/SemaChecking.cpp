@@ -2334,6 +2334,7 @@ bool Sema::CheckTSBuiltinFunctionCall(const TargetInfo &TI, unsigned BuiltinID,
         BuiltinID == clang::X86::BI__builtin_ia16_interrupt_registers ||
         BuiltinID == clang::X86::BI__builtin_ia16_context_transfer ||
         BuiltinID == clang::X86::BI__builtin_x86_context_transfer32 ||
+        BuiltinID == clang::X86::BI__builtin_x86_intcall32 ||
         BuiltinID == clang::X86::BI__builtin_ia16_sgdt ||
         BuiltinID == clang::X86::BI__builtin_ia16_sidt ||
         BuiltinID == clang::X86::BI__builtin_ia16_lgdt ||
@@ -2356,6 +2357,7 @@ bool Sema::CheckTSBuiltinFunctionCall(const TargetInfo &TI, unsigned BuiltinID,
         BuiltinID == clang::X86::BI__builtin_ia16_read_cr4 ||
         BuiltinID == clang::X86::BI__builtin_ia16_write_cr4 ||
         BuiltinID == clang::X86::BI__builtin_ia16_cmpxchg8b ||
+        BuiltinID == clang::X86::BI__builtin_x86_interrupt_gprs ||
         BuiltinID == clang::X86::BI__builtin_ia32_readeflags_u32 ||
         BuiltinID == clang::X86::BI__builtin_ia32_writeeflags_u32)
       return X86().CheckBuiltinFunctionCall(TI, BuiltinID, TheCall);

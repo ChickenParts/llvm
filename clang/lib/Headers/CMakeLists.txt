@@ -243,6 +243,7 @@ set(x86_files
   hresetintrin.h
   ia16intrin.h
   x86contextintrin.h
+  x86interruptintrin.h
   ia16mmintrin.h
   ia32intrin.h
   immintrin.h

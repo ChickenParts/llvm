@@ -9003,6 +9003,9 @@ void Sema::ProcessDeclAttributes(Scope *S, Decl *D, const Declarator &PD) {
           << SignatureMode;
       FD->setInvalidDecl();
     }
+    if (FD->hasAttr<X86InterruptGPRsAttr>() &&
+        !X86().checkX86InterruptGPRs(FD))
+      FD->setInvalidDecl();
   }
 }
 

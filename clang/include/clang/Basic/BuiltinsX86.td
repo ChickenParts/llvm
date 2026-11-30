@@ -5178,3 +5178,10 @@ let Attributes = [NoThrow] in {
   def __builtin_ia16_cmpxchg8b : X86NoPrefixBuiltin<
       "unsigned char(unsigned long long int volatile *, unsigned long long int *, unsigned long long int)">;
 }
+
+// Protected-mode i386 software interrupt and handler register image.
+let Attributes = [NoThrow] in {
+  def __builtin_x86_intcall32 :
+      X86NoPrefixBuiltin<"void(_Constant unsigned int, void *)">;
+  def __builtin_x86_interrupt_gprs : X86NoPrefixBuiltin<"void *()">;
+}

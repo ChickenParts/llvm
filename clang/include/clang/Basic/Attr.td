@@ -4164,6 +4164,17 @@ def AnyX86Interrupt : InheritableAttr,
   let Documentation = [AnyX86InterruptDocs];
 }
 
+// Opt in to a contiguous PUSHAD-order snapshot of all 32-bit GPRs in an
+// i386 x86-interrupt handler. The complete handler contract is checked after
+// the declaration's attribute list has been processed.
+def X86InterruptGPRs : InheritableAttr,
+    TargetSpecificAttr<TargetArch<!listconcat(TargetAnyX86.Arches, TargetIA16.Arches)>> {
+  let Spellings = [Clang<"x86_interrupt_gprs">];
+  let Subjects = SubjectList<[HasFunctionProto], ErrorDiag>;
+  let SimpleHandler = 1;
+  let Documentation = [Undocumented];
+}
+
 // A raw IA-16 entry point has no incoming C return address. Keep this
 // separate from the hardware-interrupt calling convention: the entry setup
 // owns the stack and segment transition, and may pass an incoming snapshot to

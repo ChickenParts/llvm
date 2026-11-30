@@ -3965,6 +3965,12 @@ Value *CodeGenFunction::EmitX86BuiltinExpr(unsigned BuiltinID,
     // contiguously below the hardware frame, before allocating locals.
     return Builder.CreateGEP(Int8Ty, BP, Builder.getInt16(-16));
   }
+  case X86::BI__builtin_x86_interrupt_gprs: {
+    Value *BP = Builder.CreateCall(
+        CGM.getIntrinsic(Intrinsic::frameaddress, AllocaInt8PtrTy),
+        Builder.getInt32(0));
+    return Builder.CreateGEP(Int8Ty, BP, Builder.getInt32(4));
+  }
   case X86::BI__builtin_ia16_intrchain32:
     return EmitIA16RegisterCall32(*this, Ops);
   case X86::BI__builtin_ia16_intcall_on_stack:
@@ -3981,6 +3987,11 @@ Value *CodeGenFunction::EmitX86BuiltinExpr(unsigned BuiltinID,
     return EmitIA16IntCallAXFlags(*this, Ops);
   case X86::BI__builtin_ia16_intcall32:
     return EmitIA16IntCall32(*this, Ops);
+  case X86::BI__builtin_x86_intcall32: {
+    Value *Vector = Builder.CreateTrunc(Ops[0], Int8Ty);
+    return Builder.CreateCall(
+        CGM.getIntrinsic(Intrinsic::x86_intcall32), {Vector, Ops[1]});
+  }
   case X86::BI__builtin_ia16_intcall_push:
     return EmitIA16IntCall(*this, Ops, /*PushWord=*/true);
   case X86::BI__builtin_ia16_intcall:

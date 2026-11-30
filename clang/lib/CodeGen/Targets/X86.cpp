@@ -1134,6 +1134,8 @@ static void addX86InterruptAttrs(const FunctionDecl *FD, llvm::GlobalValue *GV,
 
   llvm::Function *Fn = cast<llvm::Function>(GV);
   Fn->setCallingConv(llvm::CallingConv::X86_INTR);
+  if (FD->hasAttr<X86InterruptGPRsAttr>())
+    Fn->addFnAttr("x86-interrupt-gprs", "1");
   if (FD->getNumParams() == 0)
     return;
 
