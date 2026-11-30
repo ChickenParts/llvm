@@ -984,8 +984,29 @@ respectively, independent of FPCR. A separate unchanged C inventory found that
 `lrint`, `lround`, their long-long forms, `fmod`, `remainder`, `sin`, `log`,
 `exp`, `pow`, and `sqrt` are ordinary library calls in this configuration,
 even after the O2 pipeline. This inventory does not qualify those libraries'
-flags, NaN handling, or ABI. Integer-result constrained rounding remains
-unsupported and rejected by the strict lowering guard.
+flags, NaN handling, or ABI.
+
+## Strict integer-result rounding
+
+Linux M68040/M68060 hard-float raw graphs support f32/f64 constrained
+`lrint`, `llrint`, `lround`, and `llround` returning i32 or i64 with strict
+exception behavior. The first two use their valid static rounding mode or
+FPCR for `round.dynamic`; the latter use ties away from zero. The exact
+integer-only implementation rounds first and checks the rounded value against
+the signed destination range. It raises invalid for NaNs, infinities, and
+out-of-range results and inexact for fractional valid inputs, as specified by
+the constrained intrinsic overview. An invalid integer result is
+unspecified. Current status is replaced and accrued status is retained;
+invalid takes precedence over inexact on overflow.
+
+Other formats, result widths, call forms, and unsupported raw graphs remain
+outside this path. This does not enable frontend `FENV_ACCESS` or qualify
+trap-enabled, asynchronous-signal, or physical 68040/FPSP behavior.
+The independent Rational oracle covers 24,720 signed source/result/mode
+cases. The compiler-generated O0 and O2 calls and runtime status bridge
+passed those vectors on QEMU M68040 and M68060 with traps disabled, including
+FPCR and seeded accrued exception state. The runtime CFI checker verifies the
+new helper functions along with the existing hard-float runtime.
 
 ### Constrained minNum and maxNum
 
