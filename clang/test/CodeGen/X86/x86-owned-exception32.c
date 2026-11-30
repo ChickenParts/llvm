@@ -1,7 +1,7 @@
 // RUN: %clang_cc1 -triple i386-unknown-linux-gnu -std=c23 -ffreestanding \
 // RUN:   -O2 -emit-llvm -o - %s | FileCheck %s
 // RUN: %clang_cc1 -triple i386-unknown-linux-gnu -std=c23 -ffreestanding \
-// RUN:   -finstrument-functions -fstack-protector 2 -O2 -emit-llvm -o - %s \
+// RUN:   -finstrument-functions -stack-protector 2 -O2 -emit-llvm -o - %s \
 // RUN:   | FileCheck %s --check-prefix=SAFE
 
 #include <x86interruptintrin.h>
