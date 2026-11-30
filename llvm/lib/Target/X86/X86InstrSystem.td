@@ -414,8 +414,11 @@ def SIDT32m : I<0x01, MRM1m, (outs), (ins opaquemem:$dst),
                 "sidt{l|d}\t$dst", []>, OpSize32, TB, Requires <[Not64BitMode]>;
 def SIDT64m : I<0x01, MRM1m, (outs), (ins opaquemem:$dst),
                 "sidt{q}\t$dst", []>, TB, Requires <[In64BitMode]>;
+let hasSideEffects = 1, mayLoad = 1, mayStore = 1 in {
 def SLDT16r : I<0x00, MRM0r, (outs GR16:$dst), (ins),
-                "sldt{w}\t$dst", []>, TB, OpSize16;
+                "sldt{w}\t$dst", [(set GR16:$dst, (int_x86_sldt))]>,
+                TB, OpSize16;
+}
 let mayStore = 1 in
 def SLDT16m : I<0x00, MRM0m, (outs), (ins i16mem:$dst),
                 "sldt{w}\t$dst", []>, TB;
@@ -441,8 +444,9 @@ def LIDT32m : I<0x01, MRM3m, (outs), (ins opaquemem:$src),
                 "lidt{l|d}\t$src", []>, OpSize32, TB, Requires<[Not64BitMode]>;
 def LIDT64m : I<0x01, MRM3m, (outs), (ins opaquemem:$src),
                 "lidt{q}\t$src", []>, TB, Requires<[In64BitMode]>;
+let hasSideEffects = 1, mayLoad = 1, mayStore = 1 in
 def LLDT16r : I<0x00, MRM2r, (outs), (ins GR16:$src),
-                "lldt{w}\t$src", []>, TB;
+                "lldt{w}\t$src", [(int_x86_lldt GR16:$src)]>, TB;
 let mayLoad = 1 in
 def LLDT16m : I<0x00, MRM2m, (outs), (ins i16mem:$src),
                 "lldt{w}\t$src", []>, TB;

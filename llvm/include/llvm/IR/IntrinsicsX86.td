@@ -46,6 +46,13 @@ let TargetPrefix = "x86" in {
   def int_x86_outb : Intrinsic<[], [llvm_i16_ty, llvm_i8_ty], []>;
   def int_x86_outw : Intrinsic<[], [llvm_i16_ty, llvm_i16_ty], []>;
 
+  // LLDT and SLDT operate on the architectural 16-bit task-register selector.
+  // They are ordered against arbitrary memory and each other because LLDT
+  // reads a descriptor and changes hidden processor state, while SLDT reads
+  // that state.
+  def int_x86_lldt : Intrinsic<[], [llvm_i16_ty], [IntrHasSideEffects]>;
+  def int_x86_sldt : Intrinsic<[llvm_i16_ty], [], [IntrHasSideEffects]>;
+
   // All mode operations are ordered against arbitrary memory and each other.
   def int_x86_ia16_sgdt : Intrinsic<[], [llvm_ptr_ty], [IntrHasSideEffects]>;
   def int_x86_ia16_sidt : Intrinsic<[], [llvm_ptr_ty], [IntrHasSideEffects]>;

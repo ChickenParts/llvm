@@ -5185,3 +5185,12 @@ let Attributes = [NoThrow] in {
       X86NoPrefixBuiltin<"void(_Constant unsigned int, void *)">;
   def __builtin_x86_interrupt_gprs : X86NoPrefixBuiltin<"void *()">;
 }
+
+// Keep new IA16 builtins after the existing x86 definitions so generated
+// builtin IDs already in use remain stable.
+let Attributes = [NoThrow] in {
+  def __builtin_x86_lldt : X86NoPrefixBuiltin<"void(unsigned short)">;
+  def __builtin_x86_sldt : X86NoPrefixBuiltin<"unsigned short()">;
+  def __builtin_ia16_lldt : X86NoPrefixBuiltin<"void(unsigned short)">;
+  def __builtin_ia16_sldt : X86NoPrefixBuiltin<"unsigned short()">;
+}
