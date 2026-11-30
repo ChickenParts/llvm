@@ -1,0 +1,3 @@
+# REQUIRES: x86-registered-target, clang, ld.lld, llvm-ia16-boot, ruby
+# RUN: llvm-ia16-boot fat-vbr --layout %S/../../../tools/llvm-ia16-boot/examples/fat12.json %S/Inputs/compact-entry.c -o %t.vbr
+# RUN: ruby %S/Inputs/check-compact.rb %t.vbr

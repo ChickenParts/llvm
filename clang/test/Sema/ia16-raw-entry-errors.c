@@ -33,6 +33,9 @@ void redeclared(snapshot_t incoming) {
 [[clang::ia16_raw_entry(RAW_ARGS)]]
 void missing_noreturn(snapshot_t incoming); // expected-error {{requires a void, noreturn function}}
 
+[[clang::ia16_raw_entry(__stack_end, 1, 1, 1, 1, 0)]]
+void compact_missing_noreturn(void); // expected-error {{without snapshot capture requires a void, noreturn function with no parameters}}
+
 [[noreturn]] [[clang::ia16_raw_entry(RAW_ARGS)]]
 int nonvoid(snapshot_t incoming); // expected-error@-1 {{requires a void, noreturn function}}
 
@@ -44,7 +47,14 @@ void missing_scratch(snapshot_t incoming); // expected-error@-1 {{requires a sna
 
 [[noreturn]] [[clang::ia16_raw_entry(__stack_end, 1, 1, 1, 1, 0,
                                       __entry_snapshot_scratch)]]
-void no_snapshot(snapshot_t incoming); // expected-error@-2 {{snapshot policy must enable incoming-state capture}}
+void no_snapshot(snapshot_t incoming); // expected-error@-2 {{without snapshot capture requires a void, noreturn function with no parameters}}
+
+[[noreturn]] [[clang::ia16_raw_entry(__stack_end, 1, 1, 1, 0, 0)]]
+void compact_with_argument(unsigned short incoming); // expected-error@-1 {{without snapshot capture requires a void, noreturn function with no parameters}}
+
+[[noreturn]] [[clang::ia16_raw_entry(__stack_end, 1, 1, 1, 0, 0,
+                                      __entry_snapshot_scratch)]]
+void compact_with_scratch(void); // expected-error@-1 {{snapshot scratch must be absent when snapshot capture is disabled}}
 
 [[noreturn]] [[clang::ia16_raw_entry(__wide_stack_end, 1, 1, 1, 1, 1,
                                       __entry_snapshot_scratch)]]

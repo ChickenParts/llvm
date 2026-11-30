@@ -14,14 +14,10 @@ typedef ia16_context_t snapshot_t;
 // IR-LABEL: define{{.*}} void @com_entry(
 // IR-SAME: ptr addrspace(2) noundef byval({{.*}}) align 2 %incoming
 // IR-SAME: #[[RAWATTR:[0-9]+]]
-// IR: attributes #[[RAWATTR]] = {{.*}}"disable-tail-calls"="true"{{.*}}"ia16-raw-entry"
-// IR-SAME: "ia16-raw-entry-data-segment"="1"
-// IR-SAME: "ia16-raw-entry-direction"="1"
-// IR-SAME: "ia16-raw-entry-interrupt"="1"
-// IR-SAME: "ia16-raw-entry-snapshot"="1"
-// IR-SAME: "ia16-raw-entry-snapshot-scratch"="__entry_snapshot_scratch"
-// IR-SAME: "ia16-raw-entry-stack-end"="__stack_end"
-// IR-SAME: "ia16-raw-entry-stack-segment"="1"
+// IR-LABEL: define{{.*}} void @no_capture_entry()
+// IR-SAME: #[[COMPACTATTR:[0-9]+]]
+// IR-DAG: attributes #[[RAWATTR]] = {{.*}}"disable-tail-calls"="true"{{.*}}"ia16-raw-entry"{{.*}}"ia16-raw-entry-data-segment"="1"{{.*}}"ia16-raw-entry-direction"="1"{{.*}}"ia16-raw-entry-interrupt"="1"{{.*}}"ia16-raw-entry-snapshot"="1"{{.*}}"ia16-raw-entry-snapshot-scratch"="__entry_snapshot_scratch"{{.*}}"ia16-raw-entry-stack-end"="__stack_end"{{.*}}"ia16-raw-entry-stack-segment"="1"
+// IR-DAG: attributes #[[COMPACTATTR]] = { noinline noreturn nounwind optnone "disable-tail-calls"="true" "ia16-raw-entry" "ia16-raw-entry-data-segment"="1" "ia16-raw-entry-direction"="1" "ia16-raw-entry-interrupt"="0" "ia16-raw-entry-snapshot"="0" "ia16-raw-entry-stack-end"="__stack_end" "ia16-raw-entry-stack-segment"="1"{{.*}}
 [[noreturn]] [[clang::ia16_raw_entry(__stack_end, 1, 1, 1, 1, 1,
                                       __entry_snapshot_scratch)]]
 void com_entry(snapshot_t incoming) {
@@ -34,6 +30,19 @@ void com_entry(snapshot_t incoming) {
                                       __entry_snapshot_scratch)]]
 void preserve_entry(snapshot_t incoming) {
   (void)incoming.ax;
+  for (;;) {
+  }
+}
+
+static __attribute__((noinline)) void use_local(volatile unsigned short *p) {
+  *p = 0x2468;
+}
+
+[[noreturn]] [[clang::ia16_raw_entry(__stack_end, 1, 1, 1, 0,
+                                      IA16_ENTRY_NO_CAPTURE)]]
+void no_capture_entry(void) {
+  volatile unsigned short local;
+  use_local(&local);
   for (;;) {
   }
 }
@@ -56,25 +65,25 @@ void preserve_entry(snapshot_t incoming) {
 // ASM: movw $__entry_snapshot_scratch, %di
 // ASM: movw %cs, %ax
 // ASM: movw %ax, %es
-// ASM: movw %ss:-4(%bp), %ax
+// ASM: movw {{(%ss:)?}}-4(%bp), %ax
 // ASM-NEXT: movw %ax, %es:(%di)
-// ASM: movw %ss:-6(%bp), %ax
+// ASM: movw {{(%ss:)?}}-6(%bp), %ax
 // ASM-NEXT: movw %ax, %es:2(%di)
-// ASM: movw %ss:-8(%bp), %ax
+// ASM: movw {{(%ss:)?}}-8(%bp), %ax
 // ASM-NEXT: movw %ax, %es:4(%di)
-// ASM: movw %ss:-10(%bp), %ax
+// ASM: movw {{(%ss:)?}}-10(%bp), %ax
 // ASM-NEXT: movw %ax, %es:6(%di)
-// ASM: movw %ss:-2(%bp), %ax
+// ASM: movw {{(%ss:)?}}-2(%bp), %ax
 // ASM-NEXT: movw %ax, %es:8(%di)
-// ASM: movw %ss:-12(%bp), %ax
+// ASM: movw {{(%ss:)?}}-12(%bp), %ax
 // ASM-NEXT: movw %ax, %es:10(%di)
-// ASM: movw %ss:(%bp), %ax
+// ASM: movw {{(%ss:)?}}(%bp), %ax
 // ASM-NEXT: movw %ax, %es:12(%di)
-// ASM: movw %ss:-14(%bp), %ax
+// ASM: movw {{(%ss:)?}}-14(%bp), %ax
 // ASM-NEXT: movw %ax, %es:14(%di)
-// ASM: movw %ss:-16(%bp), %ax
+// ASM: movw {{(%ss:)?}}-16(%bp), %ax
 // ASM-NEXT: movw %ax, %es:16(%di)
-// ASM: movw %ss:-18(%bp), %ax
+// ASM: movw {{(%ss:)?}}-18(%bp), %ax
 // ASM-NEXT: movw %ax, %es:18(%di)
 // ASM: leaw 2(%bp), %ax
 // ASM-NEXT: movw %ax, %es:20(%di)
@@ -82,7 +91,7 @@ void preserve_entry(snapshot_t incoming) {
 // ASM-NEXT: movw %ax, %es:22(%di)
 // ASM: movw $com_entry, %ax
 // ASM-NEXT: movw %ax, %es:24(%di)
-// ASM: movw %ss:-20(%bp), %ax
+// ASM: movw {{(%ss:)?}}-20(%bp), %ax
 // ASM-NEXT: movw %ax, %es:26(%di)
 // ASM: cli
 // ASM: movw %cs, %dx
@@ -106,3 +115,19 @@ void preserve_entry(snapshot_t incoming) {
 // ASM: movw %es:{{.*}}, %ax
 // ASM: st
 // ASM-NOT: retw
+// The compact entry changes to its linker stack before the ordinary C frame.
+// It has no incoming argument and does not need a synthetic return word.
+// ASM-LABEL: no_capture_entry:
+// ASM-NOT: pushw
+// ASM-NOT: movw {{.*}}, %ss:(
+// ASM: cli
+// ASM-NOT: pushw
+// ASM-NOT: movw {{.*}}, %ss:(
+// ASM: movw $__stack_end, %ax
+// ASM: movw %dx, %ss
+// ASM-NEXT: movw %ax, %sp
+// ASM: cld
+// ASM-NOT: sti
+// ASM-NOT: pushw $0
+// ASM: pushw %bp
+// ASM: callw {{.*}}use_local

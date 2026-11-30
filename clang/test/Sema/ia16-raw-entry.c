@@ -30,3 +30,12 @@ extern unsigned char __entry_snapshot_scratch[28] __attribute__((aligned(2)));
   for (;;) {
   }
 }
+
+[[clang::ia16_raw_entry(__stack_end, IA16_ENTRY_SEGMENT_ZERO,
+                        IA16_ENTRY_SEGMENT_ZERO, IA16_ENTRY_CLEAR_DF,
+                        IA16_ENTRY_ENABLE_IF_AFTER_SETUP,
+                        IA16_ENTRY_NO_CAPTURE)]]
+[[noreturn]] void compact_entry(void) {
+  for (;;) {
+  }
+}
