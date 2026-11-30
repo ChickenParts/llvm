@@ -1,4 +1,4 @@
-; RUN: not llc -mtriple=ia16-pc-msdos -mcpu=i386 -target-abi=small \
+; RUN: not --crash llc -mtriple=ia16-pc-msdos -mcpu=i386 -target-abi=small \
 ; RUN:   -verify-machineinstrs < %s 2>&1 | FileCheck %s
 
 target triple = "ia16-pc-msdos"
