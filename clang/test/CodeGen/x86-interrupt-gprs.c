@@ -1,5 +1,6 @@
 // RUN: %clang_cc1 -triple i386-unknown-none-elf -target-feature -x87 -target-feature -mmx -target-feature -sse -std=c2x -emit-llvm -o - %s | FileCheck %s
 // RUN: %clang_cc1 -triple i386-unknown-none-elf -target-feature -x87 -target-feature -mmx -target-feature -sse -O2 -std=c2x -emit-llvm -o - %s | FileCheck %s --check-prefix=OPT
+// RUN: %clang_cc1 -triple i386-unknown-none-elf -target-feature -x87 -target-feature -mmx -target-feature -sse -std=c2x -emit-llvm -o - %s | FileCheck %s --check-prefix=ORDINARY
 
 typedef unsigned int u32;
 
@@ -33,3 +34,4 @@ void ordinary(struct interrupt_frame *frame) {
 // OPT: load i32, ptr
 // OPT: and i32 {{.*}}, -2
 // OPT: store i32 {{.*}}, ptr {{.*}}, align 4
+// ORDINARY: define dso_local x86_intrcc void @ordinary(ptr noundef byval(%struct.interrupt_frame) %frame)
