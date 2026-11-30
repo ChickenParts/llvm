@@ -1547,7 +1547,7 @@ bool X86ExpandPseudoImpl::expandMI(MachineBasicBlock &MBB,
 
     // The interrupt boundary and its stack scratch state form one indivisible
     // compiler sequence; no post-RA scheduler may move instructions through it.
-    finalizeBundle(MBB, First->getIterator(), MBBI);
+    finalizeBundle(MBB, First->getIterator(), MBBI->getIterator());
     MBB.erase(MBBI);
     return true;
   }
