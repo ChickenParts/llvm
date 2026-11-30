@@ -1,5 +1,5 @@
-; RUN: llc -mtriple=i686-unknown-unknown -O0 < %s | FileCheck %s --check-prefix=O0
-; RUN: llc -mtriple=i686-unknown-unknown -O2 < %s | FileCheck %s --check-prefix=O2
+; RUN: llc -mtriple=i686-unknown-unknown -O0 -verify-machineinstrs < %s | FileCheck %s --check-prefix=O0
+; RUN: llc -mtriple=i686-unknown-unknown -O2 -verify-machineinstrs < %s | FileCheck %s --check-prefix=O2
 
 %interrupt_frame = type { i32, i32, i32 }
 

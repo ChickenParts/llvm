@@ -931,10 +931,9 @@ void X86FrameLowering::emitCalleeSavedFrameMovesFullCFA(
   unsigned DwarfReg = MRI->getDwarfRegNum(MachineFramePtr, true);
   // Offset = space for return address + size of the frame pointer itself.
   int64_t Offset = (Is64Bit ? 8 : 4) + (Uses64BitFramePtr ? 8 : 4);
-  if (hasX86InterruptGPRImage(MF.getFunction()))
-    Offset += X86InterruptGPRImageSize;
-  BuildCFI(MBB, MBBI, DebugLoc{},
-           MCCFIInstruction::createOffset(nullptr, DwarfReg, -Offset));
+  if (!hasX86InterruptGPRImage(MF.getFunction()))
+    BuildCFI(MBB, MBBI, DebugLoc{},
+             MCCFIInstruction::createOffset(nullptr, DwarfReg, -Offset));
   emitCalleeSavedFrameMoves(MBB, MBBI, DebugLoc{}, true);
 }
 
@@ -956,6 +955,11 @@ void X86FrameLowering::emitCalleeSavedFrameMoves(
     unsigned DwarfReg = MRI->getDwarfRegNum(Reg, true);
 
     if (IsPrologue) {
+      if (hasX86InterruptGPRImage(MF.getFunction()) &&
+          (Reg == X86::EAX || Reg == X86::ECX || Reg == X86::EDX ||
+           Reg == X86::EBX || Reg == X86::EBP || Reg == X86::ESI ||
+           Reg == X86::EDI))
+        continue;
       if (hasX86InterruptGPRImage(MF.getFunction()))
         Offset -= X86InterruptGPRImageSize;
       if (X86FI->getStackPtrSaveMI()) {
@@ -2362,6 +2366,23 @@ void X86FrameLowering::emitPrologue(MachineFunction &MF,
                MCCFIInstruction::createAdjustCfaOffset(
                    nullptr, X86InterruptGPRImageSize),
                MachineInstr::FrameSetup);
+    if (NeedsDwarfCFI) {
+      // This image is the unique unwind location for each saved GPR. Emit its
+      // rules before the ordinary frame setup can introduce duplicate saves.
+      auto AddImageOffset = [&](Register Reg, int64_t Offset) {
+        BuildCFI(MBB, MBBI, DL,
+                 MCCFIInstruction::createOffset(
+                     nullptr, TRI->getDwarfRegNum(Reg, true), Offset),
+                 MachineInstr::FrameSetup);
+      };
+      AddImageOffset(X86::EAX, -8);
+      AddImageOffset(X86::ECX, -12);
+      AddImageOffset(X86::EDX, -16);
+      AddImageOffset(X86::EBX, -20);
+      AddImageOffset(X86::EBP, -28);
+      AddImageOffset(X86::ESI, -32);
+      AddImageOffset(X86::EDI, -36);
+    }
   }
 
   // A private-stack interrupt still uses the ordinary X86_INTR frame and
@@ -2603,14 +2624,12 @@ void X86FrameLowering::emitPrologue(MachineFunction &MF,
 
       // Change the rule for the FramePtr to be an "offset" rule.
       unsigned DwarfFramePtr = TRI->getDwarfRegNum(MachineFramePtr, true);
-      BuildCFI(MBB, MBBI, DL,
-               MCCFIInstruction::createOffset(nullptr, DwarfFramePtr,
-                                              2 * stackGrowth -
-                                                  (int)TailCallArgReserveSize -
-                                                  (hasX86InterruptGPRImage(Fn)
-                                                       ? X86InterruptGPRImageSize
-                                                       : 0)),
-               MachineInstr::FrameSetup);
+      if (!hasX86InterruptGPRImage(Fn))
+        BuildCFI(MBB, MBBI, DL,
+                 MCCFIInstruction::createOffset(
+                     nullptr, DwarfFramePtr,
+                     2 * stackGrowth - (int)TailCallArgReserveSize),
+                 MachineInstr::FrameSetup);
     }
 
     if (!IsFunclet) {
@@ -3222,24 +3241,6 @@ void X86FrameLowering::emitPrologue(MachineFunction &MF,
       BuildMI(MBB, MBBI, DL, TII.get(X86::CLD))
           .setMIFlag(MachineInstr::FrameSetup);
     }
-  }
-
-  if (hasX86InterruptGPRImage(Fn) && NeedsDwarfCFI) {
-    // The register image is writable by the handler, so make it the unwind
-    // source even if ordinary callee-save pushes produced duplicate copies.
-    auto AddImageOffset = [&](Register Reg, int64_t Offset) {
-      BuildCFI(MBB, MBBI, DL,
-               MCCFIInstruction::createOffset(
-                   nullptr, TRI->getDwarfRegNum(Reg, true), Offset),
-               MachineInstr::FrameSetup);
-    };
-    AddImageOffset(X86::EAX, -8);
-    AddImageOffset(X86::ECX, -12);
-    AddImageOffset(X86::EDX, -16);
-    AddImageOffset(X86::EBX, -20);
-    AddImageOffset(X86::EBP, -28);
-    AddImageOffset(X86::ESI, -32);
-    AddImageOffset(X86::EDI, -36);
   }
 
   if (IsIA16 && isIA16InterruptService32(Fn)) {
