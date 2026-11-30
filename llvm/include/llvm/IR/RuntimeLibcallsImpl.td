@@ -78,6 +78,7 @@ class RuntimeLibcallImpl<RuntimeLibcall P, string Name = NAME> {
   RuntimeLibcall Provides = P;
   string LibCallFuncName = Name;
   bit IsDefault = false;
+  bit IsCompilerRT = false;
 }
 
 /// A family of runtime libcalls implementing one floating-point operation, used

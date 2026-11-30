@@ -32,6 +32,7 @@ namespace llvm {
 class CallLowering;
 class GlobalValue;
 class InstructionSelector;
+class LibcallLoweringInfo;
 class LegalizerInfo;
 class RegisterBankInfo;
 class StringRef;
@@ -157,6 +158,7 @@ public:
 
   /// Methods used by Global ISel
   const CallLowering *getCallLowering() const override;
+  void initLibcallLoweringInfo(LibcallLoweringInfo &Info) const override;
   InstructionSelector *getInstructionSelector() const override;
   const LegalizerInfo *getLegalizerInfo() const override;
   const RegisterBankInfo *getRegBankInfo() const override;

@@ -2629,11 +2629,51 @@ static void AddLibgcc(const ToolChain &TC, const Driver &D,
 }
 
 bool tools::checkIA16CompilerRTABI(const ToolChain &TC, const ArgList &Args) {
+  // The far-runtime option performs its own ABI validation, including the
+  // object format check.
+  if (Args.hasArg(options::OPT_mia16_far_runtime))
+    return true;
+
   const llvm::Triple &Triple = TC.getTriple();
   if (Triple.getArch() != llvm::Triple::ia16 ||
       (!TC.isBareMetal() && Triple.getOS() != llvm::Triple::MSDOS) ||
       TC.GetRuntimeLibType(Args) != ToolChain::RLT_CompilerRT)
     return true;
+
+  if (Triple.isOSBinFormatOMF()) {
+    TC.getDriver().Diag(diag::err_drv_ia16_compiler_rt_requires_elf);
+    return false;
+  }
+
+  return true;
+}
+
+bool tools::checkIA16FarRuntimeABI(const ToolChain &TC, const ArgList &Args) {
+  const Arg *FarRuntimeArg =
+      Args.getLastArgNoClaim(options::OPT_mia16_far_runtime);
+  if (!FarRuntimeArg)
+    return true;
+  if (FarRuntimeArg->isClaimed())
+    return true;
+  FarRuntimeArg->claim();
+
+  const llvm::Triple &Triple = TC.getTriple();
+  if (Triple.getArch() != llvm::Triple::ia16) {
+    TC.getDriver().Diag(diag::err_drv_ia16_far_runtime_requires_ia16);
+    return false;
+  }
+
+  const Arg *ModelArg = Args.getLastArg(options::OPT_mmemory_model_EQ);
+  StringRef Model = ModelArg ? ModelArg->getValue() : StringRef("small");
+  if (Model != "small" && Model != "compact") {
+    TC.getDriver().Diag(diag::err_drv_ia16_far_runtime_requires_near_code);
+    return false;
+  }
+
+  if (TC.GetRuntimeLibType(Args) != ToolChain::RLT_CompilerRT) {
+    TC.getDriver().Diag(diag::err_drv_ia16_far_runtime_requires_compiler_rt);
+    return false;
+  }
 
   if (Triple.isOSBinFormatOMF()) {
     TC.getDriver().Diag(diag::err_drv_ia16_compiler_rt_requires_elf);
@@ -2657,6 +2697,16 @@ std::string tools::adjustIA16CompilerRTPath(const ToolChain &TC,
 
   const Arg *ModelArg = Args.getLastArg(options::OPT_mmemory_model_EQ);
   StringRef Model = ModelArg ? ModelArg->getValue() : StringRef();
+  if (Args.hasArg(options::OPT_mia16_far_runtime)) {
+    if (Model.empty())
+      Model = "small";
+    if (Model == "small")
+      Model = "medium";
+    else if (Model == "compact")
+      Model = "large";
+    else
+      return ResolvedPath.str();
+  }
   if (Model.empty() && TC.getVFS().exists(ResolvedPath))
     return ResolvedPath.str();
 
@@ -2669,6 +2719,9 @@ std::string tools::adjustIA16CompilerRTPath(const ToolChain &TC,
 
 void tools::AddRunTimeLibs(const ToolChain &TC, const Driver &D,
                            ArgStringList &CmdArgs, const ArgList &Args) {
+  if (!checkIA16FarRuntimeABI(TC, Args))
+    return;
+
   // Make use of compiler-rt if --rtlib option is used
   ToolChain::RuntimeLibType RLT = TC.GetRuntimeLibType(Args);
 

@@ -5743,6 +5743,10 @@ def mmemory_model_EQ : Joined<["-"], "mmemory-model=">, Group<m_Group>,
   HelpText<"Select IA-16 segmented memory model (tiny, small, medium, compact, large)">,
   Values<"tiny,small,medium,compact,large">,
   MarshallingInfoString<TargetOpts<"IA16MemoryModel">, [{"small"}]>;
+def mia16_far_runtime : Flag<["-"], "mia16-far-runtime">, Group<m_Group>,
+  Visibility<[ClangOption, CC1Option]>,
+  HelpText<"Use far-code compiler-rt helpers with near-code IA-16 memory models">,
+  MarshallingInfoFlag<TargetOpts<"IA16FarRuntime">>;
 def msim : Flag<["-"], "msim">, Group<m_Group>;
 def mfix_and_continue : Flag<["-"], "mfix-and-continue">, Group<clang_ignored_m_Group>;
 def mieee_fp : Flag<["-"], "mieee-fp">, Group<clang_ignored_m_Group>;

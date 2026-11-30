@@ -31,6 +31,8 @@ private:
   /// Stores the implementation choice for each libcall.
   RTLIB::LibcallImpl LibcallImpls[RTLIB::UNKNOWN_LIBCALL + 1] = {
       RTLIB::Unsupported};
+  /// Context-specific overrides for implementation calling conventions.
+  DenseMap<RTLIB::LibcallImpl, CallingConv::ID> CallingConvOverrides;
 
 public:
   /// Callback applying the caller's context-specific (e.g. subtarget) libcall
@@ -69,12 +71,21 @@ public:
   // FIXME: Remove this wrapper in favor of directly using
   // getLibcallImplCallingConv
   CallingConv::ID getLibcallCallingConv(RTLIB::Libcall Call) const {
-    return RTLCI.LibcallImplCallingConvs[LibcallImpls[Call]];
+    return getLibcallImplCallingConv(LibcallImpls[Call]);
   }
 
   /// Get the CallingConv that should be used for the specified libcall.
   CallingConv::ID getLibcallImplCallingConv(RTLIB::LibcallImpl Call) const {
-    return RTLCI.LibcallImplCallingConvs[Call];
+    auto It = CallingConvOverrides.find(Call);
+    return It == CallingConvOverrides.end()
+               ? RTLCI.getLibcallImplCallingConv(Call)
+               : It->second;
+  }
+
+  /// Override the CallingConv for an implementation in this lowering context.
+  void setLibcallImplCallingConv(RTLIB::LibcallImpl Call,
+                                 CallingConv::ID CC) {
+    CallingConvOverrides[Call] = CC;
   }
 
   /// Return a function impl compatible with RTLIB::MEMCPY, or

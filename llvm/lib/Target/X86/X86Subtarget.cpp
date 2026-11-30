@@ -70,6 +70,21 @@ bool X86Subtarget::isIA16() const {
   return TargetTriple.getArch() == Triple::ia16;
 }
 
+void X86Subtarget::initLibcallLoweringInfo(
+    LibcallLoweringInfo &Info) const {
+  if (!isIA16() || !hasIA16FarRuntime())
+    return;
+
+  const RTLIB::RuntimeLibcallsInfo &RuntimeLibcalls =
+      Info.getRuntimeLibcallsInfo();
+  for (unsigned Id = 1; Id < RTLIB::NumLibcallImpls; ++Id) {
+    auto Impl = static_cast<RTLIB::LibcallImpl>(Id);
+    if (RuntimeLibcalls.isAvailable(Impl) &&
+        RTLIB::RuntimeLibcallsInfo::isCompilerRTBuiltin(Impl))
+      Info.setLibcallImplCallingConv(Impl, CallingConv::X86_Far16);
+  }
+}
+
 /// Classify a blockaddress reference for the current subtarget according to how
 /// we should reference it in a non-pcrel context.
 unsigned char X86Subtarget::classifyBlockAddressReference() const {

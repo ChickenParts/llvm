@@ -112,6 +112,13 @@ public:
                      RuntimeLibcallNameSizeTable[CallImpl]);
   }
 
+  /// Return whether p CallImpl is a compiler-rt builtin implementation.
+  /// This classification does not imply that it is available for the current
+  /// target.
+  static bool isCompilerRTBuiltin(RTLIB::LibcallImpl CallImpl) {
+    return CompilerRTBuiltinImpls[CallImpl];
+  }
+
   /// Set the CallingConv that should be used for the specified libcall
   /// implementation
   void setLibcallImplCallingConv(RTLIB::LibcallImpl Call, CallingConv::ID CC) {
@@ -210,6 +217,9 @@ private:
   LLVM_ABI static const StringTable RuntimeLibcallImplNameTable;
   LLVM_ABI static const uint16_t RuntimeLibcallNameOffsetTable[];
   LLVM_ABI static const uint8_t RuntimeLibcallNameSizeTable[];
+
+  /// Identifies compiler-rt helpers separately from libc and libm calls.
+  LLVM_ABI static const bool CompilerRTBuiltinImpls[RTLIB::NumLibcallImpls];
 
   /// Map from a concrete LibcallImpl implementation to its RTLIB::Libcall kind.
   LLVM_ABI static const RTLIB::Libcall ImplToLibcall[RTLIB::NumLibcallImpls];

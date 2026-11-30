@@ -2854,6 +2854,8 @@ bool Driver::HandleImmediateArgs(Compilation &C) {
     const llvm::Triple Triple(TC.ComputeEffectiveClangTriple(C.getArgs()));
     if (!tools::m68k::validateM68kHardFloatABI(*this, Triple, C.getArgs()))
       return false;
+    if (!tools::checkIA16FarRuntimeABI(TC, C.getArgs()))
+      return false;
     if (RLT == ToolChain::RLT_CompilerRT &&
         !tools::m68k::validateM68kRuntimeCPU(*this, Triple, C.getArgs()))
       return false;

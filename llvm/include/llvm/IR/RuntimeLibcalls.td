@@ -1120,7 +1120,7 @@ def STACK_CHECK_GUARD : RuntimeLibcall;
 // Define implementation default libcalls
 //--------------------------------------------------------------------
 
-let IsDefault = true in {
+let IsDefault = true, IsCompilerRT = true in {
 
 //--------------------------------------------------------------------
 // compiler-rt / libgcc
@@ -1350,6 +1350,9 @@ def __unorddf2 : RuntimeLibcallImpl<UO_F64>;
 def __unordtf2 : RuntimeLibcallImpl<UO_F128>;
 def __gcc_qunord : RuntimeLibcallImpl<UO_PPCF128>;
 
+} // End default compiler-rt builtins
+
+let IsDefault = true in {
 // Element-wise unordered-atomic memory of different sizes
 foreach MemSize = [ 1, 2, 4, 8, 16 ] in {
   def __llvm_memcpy_element_unordered_atomic_#MemSize : RuntimeLibcallImpl<
@@ -1376,7 +1379,13 @@ foreach lc = LibCalls__atomic in {
 def __llvm_deoptimize : RuntimeLibcallImpl<DEOPTIMIZE>;
 
 // Clear cache
+}
+
+let IsDefault = true, IsCompilerRT = true in {
 def __clear_cache : RuntimeLibcallImpl<CLEAR_CACHE>;
+}
+
+let IsDefault = true in {
 
 //--------------------------------------------------------------------
 // libm
@@ -1838,10 +1847,12 @@ def write : RuntimeLibcallImpl<WRITE>;
 // Exist in libgcc and compiler-rt for 64-bit targets, or if
 // COMPILER_RT_ENABLE_SOFTWARE_INT128.
 defset list<RuntimeLibcallImpl> Int128RTLibcalls = {
+  let IsCompilerRT = true in {
   def __ashlti3 : RuntimeLibcallImpl<SHL_I128>;
   def __lshrti3 : RuntimeLibcallImpl<SRL_I128>;
   def __ashrti3 : RuntimeLibcallImpl<SRA_I128>;
   def __multi3 : RuntimeLibcallImpl<MUL_I128>;
+  }
 }
 
 //--------------------------------------------------------------------
@@ -1849,11 +1860,15 @@ defset list<RuntimeLibcallImpl> Int128RTLibcalls = {
 //--------------------------------------------------------------------
 
 defset list<RuntimeLibcallImpl> CompilerRTOnlyInt64Libcalls = {
+  let IsCompilerRT = true in {
   def __mulodi4 : RuntimeLibcallImpl<MULO_I64>;
+  }
 }
 
 defset list<RuntimeLibcallImpl> CompilerRTOnlyInt128Libcalls = {
+  let IsCompilerRT = true in {
   def __muloti4 : RuntimeLibcallImpl<MULO_I128>;
+  }
 }
 
 //--------------------------------------------------------------------

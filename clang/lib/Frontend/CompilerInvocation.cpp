@@ -5175,6 +5175,17 @@ static bool ParseTargetArgs(TargetOptions &Opts, ArgList &Args,
     }
   }
 
+  if (Opts.IA16FarRuntime) {
+    const llvm::Triple Triple(Opts.Triple);
+    if (Triple.getArch() != llvm::Triple::ia16)
+      Diags.Report(diag::err_drv_ia16_far_runtime_requires_ia16);
+    else if (Opts.IA16MemoryModel != "small" &&
+             Opts.IA16MemoryModel != "compact")
+      Diags.Report(diag::err_drv_ia16_far_runtime_requires_near_code);
+    else if (Triple.isOSBinFormatOMF())
+      Diags.Report(diag::err_drv_ia16_compiler_rt_requires_elf);
+  }
+
   if (Arg *A = Args.getLastArg(options::OPT_target_sdk_version_EQ)) {
     llvm::VersionTuple Version;
     if (Version.tryParse(A->getValue()))
