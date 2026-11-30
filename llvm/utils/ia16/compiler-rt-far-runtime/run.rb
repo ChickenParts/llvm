@@ -78,6 +78,12 @@ def verify_relocation_contract!(text, symbol, far:)
   end
 end
 
+def relocation_section(text, section)
+  body = text[/^\s*Section \(\d+\) #{Regexp.escape(section)} \{\n(.*?)^\s*\}/m, 1]
+  fail_with("relocation dump has no #{section}") unless body
+  body
+end
+
 def map_section(path, name)
   line = File.readlines(path).find do |candidate|
     fields = candidate.split
@@ -95,10 +101,13 @@ end
 def boot_guest(output, qemu, disk)
   debug_log = File.join(output, 'guest-debug.log')
   qemu_log = File.join(output, 'guest-qemu.log')
-  command = [qemu, '-machine', 'pc', '-m', '16', '-display', 'none', '-monitor', 'none',
-             '-serial', 'none', '-no-reboot', '-device', 'isa-debug-exit,iobase=0xf4,iosize=0x04',
-             '-debugcon', "file:#{debug_log}", '-global', 'isa-debugcon.iobase=0xe9',
-             '-drive', "file=#{disk},format=raw,if=floppy", '-boot', 'order=a']
+  command = [
+    qemu, '-machine', 'pc', '-cpu', '486', '-m', '16', '-display', 'none',
+    '-monitor', 'none', '-serial', 'none', '-no-reboot', '-device',
+    'isa-debug-exit,iobase=0xf4,iosize=0x04', '-debugcon', "file:#{debug_log}",
+    '-global', 'isa-debugcon.iobase=0xe9', '-drive', "file=#{disk},format=raw,if=floppy",
+    '-boot', 'order=a'
+  ]
   stdout, stderr, status = Open3.capture3(*command)
   code = status.exitstatus
   File.write(qemu_log, "$ #{command.join(' ')}\n#{stdout}#{stderr}\n[exit #{code.inspect}]\n")
@@ -131,17 +140,29 @@ run_command('compile-near-payload', output, clang, *flags, '-c',
 
 far_relocs, = run_command('inspect-far-relocations', output, readobj, '--relocations', far_object)
 near_relocs, = run_command('inspect-near-relocations', output, readobj, '--relocations', near_object)
-helpers = %w[__lshrdi3 __ashldi3 __ashrdi3 __muldi3 __divdi3 __moddi3 __udivdi3 __umoddi3]
+helpers = %w[__lshrsi3 __ashlsi3 __ashrsi3 __lshrdi3 __ashldi3 __ashrdi3
+            __muldi3 __divdi3 __moddi3 __udivdi3 __umoddi3]
 helpers.each { |helper| verify_relocation_contract!(far_relocs, helper, far: true) }
 helpers.each { |helper| verify_relocation_contract!(near_relocs, helper, far: false) }
+%w[__lshrsi3 __ashlsi3 __ashrsi3].each do |helper|
+  %w[.rel.text.core.payload .rel.text.service.payload].each do |section|
+    verify_relocation_contract!(relocation_section(far_relocs, section), helper, far: true)
+  end
+end
+verify_relocation_contract!(relocation_section(far_relocs, '.rel.text.service.entry'),
+                            '__lshrsi3', far: true)
 
 disassembly, = run_command('inspect-far-disassembly', output, objdump,
                            '--triple=ia16-unknown-elf', '-dr', far_object)
 service_block = disassembly[/<service_payload>:[\s\S]*?(?=\n[0-9a-f]+ <|\z)/i]
 service_entry_block = disassembly[/<mz_service_far_entry>:[\s\S]*?(?=\n[0-9a-f]+ <|\z)/i]
+service_shift_block = disassembly[/<mz_service_shift>:[\s\S]*?(?=\n[0-9a-f]+ <|\z)/i]
 fail_with('service payload is not a decodable near C function') unless service_block
 fail_with('service payload lacks immediate far compiler-rt calls') unless
   service_block.scan(/^\s*[0-9a-f]+:\s+9a\b/im).size >= 5
+fail_with('far uint32 service shift lacks a far helper call/return') unless
+  service_shift_block&.scan(/^\s*[0-9a-f]+:\s+9a\b/im)&.size == 1 &&
+  service_shift_block.match?(/\blretw\b/i)
 fail_with('far service entry lacks a near call and RETF') unless
   service_entry_block&.match?(/\bcallw\s+/i) &&
   service_entry_block.match?(/\blretw\b/i)
@@ -181,7 +202,9 @@ near_stdout, near_stderr, near_status = run_command(
   start_object, near_object, small_archive, '-o', near_exe, expected: :failure
 )
 near_error = near_stdout + near_stderr
-unless near_error.match?(/MZ R_386_PC16 relocation from section \.service to symbol __lshrdi3 in section \.core crosses executable segment origins/)
+unless near_error.match?(
+  /MZ R_386_PC16 relocation from section \.service to symbol __lshr(?:si|di)3 in section \.core crosses executable segment origins/
+)
   fail_with("near control did not fail with the #360 origin diagnostic; see #{File.join(output, 'link-near-cross-origin.log')}")
 end
 fail_with('LLD left an executable after rejecting the near cross-origin link') if File.exist?(near_exe)
@@ -316,4 +339,4 @@ results = {
   lto_guests: lto_guest_results,
 }
 File.write(File.join(output, 'results.json'), JSON.pretty_generate(results) + "\n")
-puts 'MZ compiler-rt far runtime PASS: CORE and SERVICE near callers reached separate far runtime providers'
+puts 'MZ compiler-rt far runtime PASS: CORE, near SERVICE, and far SERVICE reached far runtime providers'
