@@ -248,10 +248,22 @@ compatibility symlinks keep those paths working without forcing a full rebuild.
 Do not remove those aliases while the build still uses them. New consumers and
 commands should use the canonical paths above.
 
-Retired material is preserved under `/mnt/build/llvm/crap/`; it includes source
-and Git dependencies that require individual review before removal. See
-[the restoration and triage report](ToolchainRecovery-20261117.md). These
-historical trees are not the shared toolchain.
+Cold LLVM material is archived under `/mnt/e/archives/llvm/`. The retirement
+bundles preserve the original relative paths and include SHA-256 sidecars.
+See [the restoration and triage report](ToolchainRecovery-20261117.md) for
+the historical inventory. To recover an entry from the old `crap` directory:
+
+```sh
+cd /mnt/e/archives/llvm
+sha256sum -c llvm-crap-20261129.tar.zst.sha256
+tar -I zstd -tf llvm-crap-20261129.tar.zst
+tar --acls --xattrs -I zstd -xf llvm-crap-20261129.tar.zst \
+  -C /path/to/existing/recovery-directory -- crap/path/to/entry
+```
+
+Use a recovery directory outside `/mnt/build` for source and Git data.
+Build products can be extracted into their original build path when a replay
+requires it.
 
 ## M68k Linux compiler-rt builtins
 
