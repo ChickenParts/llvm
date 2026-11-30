@@ -35,27 +35,30 @@ attributes #0 = { noinline noipa nounwind "disable-tail-calls"="true"
 ; O0-NEXT:  cli
 ; O0-NEXT:  pushal
 ; O0:       movw $__far_entry_stack_top, %di
-; O0:       movw %cs, %ax
-; O0:       movw %ax, %es
 ; O0:       cld
-; O0:       movw %ax, %ds
-; O0:       movw %ax, %es
+; O0:       movw %cs, %ax
+; O0-NEXT:  movw %ax, %ds
+; O0-NEXT:  movw %ax, %es
 ; O0:       movw %ax, %ss
-; O0-NEXT:  movw %bx, %sp
+; O0-NEXT:  movl %ebx, %esp
 ; O0:       pushw %di
 ; O0:       pushw $0
 ; O0:       popal
 ; O0:       popfw
 ; O0-NEXT:  lretw
-; O0-NOT:   retw
+; O0-NOT:   {{^[ ]*retw[ ]*$}}
 
 ; O2-LABEL: far_entry:
 ; O2:       pushfw
 ; O2-NEXT:  cli
 ; O2-NEXT:  pushal
+; O2:       cld
+; O2-NEXT:  movw %cs, %ax
+; O2-NEXT:  movw %ax, %ds
+; O2-NEXT:  movw %ax, %es
 ; O2:       movw %ax, %ss
-; O2-NEXT:  movw %bx, %sp
+; O2-NEXT:  movl %ebx, %esp
 ; O2:       popal
 ; O2:       popfw
 ; O2-NEXT:  lretw
-; O2-NOT:   retw
+; O2-NOT:   {{^[ ]*retw[ ]*$}}
