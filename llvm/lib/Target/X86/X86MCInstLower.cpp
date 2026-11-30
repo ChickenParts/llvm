@@ -214,6 +214,171 @@ public:
   }
 };
 
+/// Keep the mixed-width real-mode foreign entry and return sequence opaque to
+/// IA16 register allocation. The C body executes with an ordinary near frame
+/// on the linker-owned stack; this emitter captures and restores the foreign
+/// 386 GPR image around that body.
+class X86IA16FarEntry32Emitter {
+  function_ref<void(const MCInst &)> Emit;
+  MCOperand StackTop;
+  MCOperand Entry;
+
+  void op(unsigned Opcode) { Emit(MCInstBuilder(Opcode)); }
+
+  void reg(unsigned Opcode, MCRegister Reg) {
+    Emit(MCInstBuilder(Opcode).addReg(Reg));
+  }
+
+  void regs(unsigned Opcode, MCRegister Dst, MCRegister Src) {
+    Emit(MCInstBuilder(Opcode).addReg(Dst).addReg(Src));
+  }
+
+  void imm(unsigned Opcode, MCRegister Dst, MCRegister Src, int64_t Value) {
+    Emit(MCInstBuilder(Opcode).addReg(Dst).addReg(Src).addImm(Value));
+  }
+
+  static MCInstBuilder mem(MCInstBuilder Insn, MCRegister Base, int Offset,
+                           MCRegister Segment) {
+    return Insn.addReg(Base)
+        .addImm(1)
+        .addReg(X86::NoRegister)
+        .addImm(Offset)
+        .addReg(Segment);
+  }
+
+  void load16(MCRegister Dst, MCRegister Base, int Offset,
+              MCRegister Segment) {
+    Emit(mem(MCInstBuilder(X86::MOV16rm).addReg(Dst), Base, Offset, Segment));
+  }
+
+  void load32(MCRegister Dst, MCRegister Base, int Offset,
+              MCRegister Segment) {
+    Emit(mem(MCInstBuilder(X86::MOV32rm).addReg(Dst), Base, Offset, Segment));
+  }
+
+  void store16(MCRegister Base, int Offset, MCRegister Src,
+               MCRegister Segment) {
+    Emit(mem(MCInstBuilder(X86::MOV16mr), Base, Offset, Segment).addReg(Src));
+  }
+
+  void store32(MCRegister Base, int Offset, MCRegister Src,
+               MCRegister Segment) {
+    Emit(mem(MCInstBuilder(X86::MOV32mr), Base, Offset, Segment).addReg(Src));
+  }
+
+  void mov16Imm(MCRegister Dst, const MCOperand &Value) {
+    Emit(MCInstBuilder(X86::MOV16ri).addReg(Dst).addOperand(Value));
+  }
+
+  void saveSelector(MCRegister Selector, int Offset) {
+    regs(X86::MOV16rs, X86::AX, Selector);
+    store16(X86::DI, Offset, X86::AX, X86::CS);
+  }
+
+public:
+  X86IA16FarEntry32Emitter(function_ref<void(const MCInst &)> Emit,
+                           MCOperand StackTop, MCOperand Entry)
+      : Emit(Emit), StackTop(StackTop), Entry(Entry) {}
+
+  void emitPrologue() {
+    // PUSHF16 followed by PUSHA32 leaves a contiguous 34-byte image. BP
+    // addresses it with SS while DI addresses the public snapshot through CS.
+    op(X86::PUSHF16);
+    op(X86::CLI);
+    op(X86::PUSHA32);
+    regs(X86::MOV16rr, X86::BP, X86::SP);
+    mov16Imm(X86::DI, StackTop);
+    imm(X86::SUB16ri, X86::DI, X86::DI, 52);
+
+    // PUSHA32 order at BP is EDI, ESI, EBP, saved ESP, EBX, EDX, ECX, EAX.
+    for (auto [SourceOffset, DestOffset] :
+         {std::pair{28, 0}, std::pair{16, 4}, std::pair{24, 8},
+          std::pair{20, 12}, std::pair{4, 16}, std::pair{0, 20},
+          std::pair{8, 24}}) {
+      load32(X86::EAX, X86::BP, SourceOffset, X86::SS);
+      store32(X86::DI, DestOffset, X86::EAX, X86::CS);
+    }
+    load32(X86::EAX, X86::BP, 12, X86::SS);
+    store32(X86::DI, 28, X86::EAX, X86::CS);
+    load16(X86::AX, X86::BP, 12, X86::SS);
+    imm(X86::ADD16ri, X86::AX, X86::AX, 2);
+    store16(X86::DI, 28, X86::AX, X86::CS);
+
+    saveSelector(X86::DS, 32);
+    saveSelector(X86::ES, 34);
+    saveSelector(X86::FS, 36);
+    saveSelector(X86::GS, 38);
+    saveSelector(X86::SS, 40);
+    saveSelector(X86::CS, 42);
+    mov16Imm(X86::AX, Entry);
+    store16(X86::DI, 44, X86::AX, X86::CS);
+    load16(X86::AX, X86::BP, 34, X86::SS);
+    store16(X86::DI, 46, X86::AX, X86::CS);
+    load16(X86::AX, X86::BP, 36, X86::SS);
+    store16(X86::DI, 48, X86::AX, X86::CS);
+    load16(X86::AX, X86::BP, 32, X86::SS);
+    store16(X86::DI, 50, X86::AX, X86::CS);
+
+    // The state lives immediately below stack_top. Zero-extend its offset to
+    // ESP before loading SS so a later protected-mode SS with B=1 is safe.
+    op(X86::CLD);
+    regs(X86::MOV16rs, X86::AX, X86::CS);
+    regs(X86::MOV16sr, X86::DS, X86::AX);
+    regs(X86::MOV16sr, X86::ES, X86::AX);
+    Emit(MCInstBuilder(X86::MOVZX32rr16).addReg(X86::EBX).addReg(X86::DI));
+    regs(X86::MOV16sr, X86::SS, X86::AX);
+    regs(X86::MOV32rr, X86::ESP, X86::EBX);
+    reg(X86::PUSH16r, X86::DI);
+    Emit(MCInstBuilder(X86::PUSH16i8).addImm(0));
+  }
+
+  void emitEpilogue() {
+    // Reconstruct the caller's full ESP, then use only 16-bit arithmetic for
+    // the real-mode stack offset. The original far return words are untouched.
+    op(X86::CLI);
+    mov16Imm(X86::BX, StackTop);
+    imm(X86::SUB16ri, X86::BX, X86::BX, 52);
+    load32(X86::ESP, X86::BX, 28, X86::CS);
+    imm(X86::SUB16ri, X86::SP, X86::SP, 34);
+    regs(X86::MOV16rr, X86::DX, X86::SP);
+
+    load16(X86::AX, X86::BX, 40, X86::CS);
+    regs(X86::MOV16sr, X86::ES, X86::AX);
+    regs(X86::MOV16sr, X86::SS, X86::AX);
+    regs(X86::MOV16rr, X86::SP, X86::DX);
+    regs(X86::MOV16rr, X86::DI, X86::SP);
+
+    // Rebuild the PUSHA32/POPF16 frame on the original stack. POPA ignores
+    // its saved ESP slot, so preserve the captured dword there for diagnostics.
+    for (auto [SourceOffset, DestOffset] :
+         {std::pair{20, 0}, std::pair{16, 4}, std::pair{24, 8},
+          std::pair{28, 12}, std::pair{4, 16}, std::pair{12, 20},
+          std::pair{8, 24}, std::pair{0, 28}}) {
+      load32(X86::EAX, X86::BX, SourceOffset, X86::CS);
+      store32(X86::DI, DestOffset, X86::EAX, X86::ES);
+    }
+    load16(X86::AX, X86::BX, 50, X86::CS);
+    imm(X86::OR16ri, X86::AX, X86::AX, 1);
+    store16(X86::DI, 32, X86::AX, X86::ES);
+    load16(X86::AX, X86::BX, 46, X86::CS);
+    store16(X86::DI, 34, X86::AX, X86::ES);
+    load16(X86::AX, X86::BX, 48, X86::CS);
+    store16(X86::DI, 36, X86::AX, X86::ES);
+
+    // All remaining snapshot reads use CS explicitly, including after DS/ES
+    // have been restored to potentially unrelated caller selectors.
+    for (auto [SourceOffset, Selector] :
+         {std::pair{32, X86::DS}, std::pair{34, X86::ES},
+          std::pair{36, X86::FS}, std::pair{38, X86::GS}}) {
+      load16(X86::AX, X86::BX, SourceOffset, X86::CS);
+      regs(X86::MOV16sr, Selector, X86::AX);
+    }
+    op(X86::POPA32);
+    op(X86::POPF16);
+    op(X86::LRET16);
+  }
+};
+
 } // end anonymous namespace
 
 /// A RAII helper which defines a region of instructions which can't have
@@ -2598,6 +2763,29 @@ void X86AsmPrinter::emitInstruction(const MachineInstr *MI) {
       Emitter.emitRegisterFrame(Imm(0), Imm(1), Imm(2));
       break;
     }
+    return;
+  }
+  case X86::IA16_FAR_ENTRY32_PROLOGUE:
+  case X86::IA16_FAR_ENTRY32_EPILOGUE: {
+    NoAutoPaddingScope NoPadding(*OutStreamer);
+    auto Emit = [&](const MCInst &Inst) {
+      MCInst Copy = Inst;
+      EmitAndCountInstruction(Copy);
+    };
+    auto LowerSymbol = [&](unsigned OperandIndex) {
+      const MachineOperand &MO = MI->getOperand(OperandIndex);
+      return MCInstLowering.LowerSymbolOperand(
+          MO, MCInstLowering.GetSymbolFromOperand(MO));
+    };
+    X86IA16FarEntry32Emitter Emitter(
+        Emit, LowerSymbol(0),
+        MI->getOpcode() == X86::IA16_FAR_ENTRY32_PROLOGUE
+            ? LowerSymbol(1)
+            : MCOperand());
+    if (MI->getOpcode() == X86::IA16_FAR_ENTRY32_PROLOGUE)
+      Emitter.emitPrologue();
+    else
+      Emitter.emitEpilogue();
     return;
   }
   case X86::IA16_MODE_SWITCH: {
