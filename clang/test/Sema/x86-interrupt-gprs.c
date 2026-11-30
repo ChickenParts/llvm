@@ -32,3 +32,19 @@ void naked_handler(struct interrupt_frame *frame); // expected-error {{'x86_inte
 void missing_interrupt(struct interrupt_frame *frame) { // expected-error {{'x86_interrupt_gprs' requires a non-naked, single-parameter x86 interrupt handler}}
   (void)frame;
 }
+
+struct short_frame {
+  u32 eip;
+  u32 eflags;
+};
+
+struct incomplete_frame;
+
+[[gnu::interrupt, clang::x86_interrupt_gprs]]
+void short_frame_handler(struct short_frame *frame); // expected-error {{'x86_interrupt_gprs' requires a pointer to a complete 12-byte record in the data address space}}
+
+[[gnu::interrupt, clang::x86_interrupt_gprs]]
+void incomplete_frame_handler(struct incomplete_frame *frame); // expected-error {{'x86_interrupt_gprs' requires a pointer to a complete 12-byte record in the data address space}}
+
+[[gnu::interrupt, clang::x86_interrupt_gprs]]
+void scalar_frame_handler(u32 *frame); // expected-error {{'x86_interrupt_gprs' requires a pointer to a complete 12-byte record in the data address space}}

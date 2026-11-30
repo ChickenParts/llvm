@@ -25,6 +25,15 @@ define x86_intrcc void @ordinary(ptr byval(%interrupt_frame) %frame) nounwind {
   ret void
 }
 
+define x86_intrcc void @mutable_frame(ptr byref(%interrupt_frame) %frame) nounwind #0 {
+entry:
+  %flags.ptr = getelementptr inbounds %interrupt_frame, ptr %frame, i32 0, i32 2
+  %flags = load i32, ptr %flags.ptr, align 4
+  %clear_cf = and i32 %flags, -2
+  store i32 %clear_cf, ptr %flags.ptr, align 4
+  ret void
+}
+
 attributes #0 = { "x86-interrupt-gprs"="1" uwtable }
 
 ; O0-LABEL: handler:
@@ -66,3 +75,7 @@ attributes #0 = { "x86-interrupt-gprs"="1" uwtable }
 ; O2-NOT:   pushal
 ; O2:       iretl
 ; O2-NOT:   popal
+; O2-LABEL: mutable_frame:
+; O2:       andl $-2, 44(%ebp)
+; O2:       popal
+; O2:       iretl

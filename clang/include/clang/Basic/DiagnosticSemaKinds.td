@@ -451,6 +451,8 @@ def err_x86_interrupt_gprs_target : Error<
   "'x86_interrupt_gprs' requires a 32-bit x86 target">;
 def err_x86_interrupt_gprs_signature : Error<
   "'x86_interrupt_gprs' requires a non-naked, single-parameter x86 interrupt handler">;
+def err_x86_interrupt_gprs_frame : Error<
+  "'x86_interrupt_gprs' requires a pointer to a complete 12-byte record in the data address space">;
 def err_x86_interrupt_gprs_builtin_target : Error<
   "builtin is only available on a 32-bit x86 target">;
 def err_x86_interrupt_gprs_builtin_context : Error<

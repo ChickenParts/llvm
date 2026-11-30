@@ -1140,9 +1140,12 @@ static void addX86InterruptAttrs(const FunctionDecl *FD, llvm::GlobalValue *GV,
     return;
 
   auto PtrTy = cast<PointerType>(FD->getParamDecl(0)->getType());
-  llvm::Type *ByValTy = CGM.getTypes().ConvertType(PtrTy->getPointeeType());
-  llvm::Attribute NewAttr = llvm::Attribute::getWithByValType(
-    Fn->getContext(), ByValTy);
+  llvm::Type *FrameTy = CGM.getTypes().ConvertType(PtrTy->getPointeeType());
+  llvm::Attribute NewAttr = FD->hasAttr<X86InterruptGPRsAttr>()
+                                ? llvm::Attribute::getWithByRefType(
+                                      Fn->getContext(), FrameTy)
+                                : llvm::Attribute::getWithByValType(
+                                      Fn->getContext(), FrameTy);
   Fn->addParamAttr(0, NewAttr);
 }
 
