@@ -1529,7 +1529,7 @@ let isPseudo = 1, isCodeGenOnly = 1, hasSideEffects = 1, mayLoad = 1,
             EFLAGS, DF],
     Defs = [EAX, EBX, ECX, EDX, ESI, EDI, EBP, ESP, DS, ES, SS, EFLAGS, DF] in {
 def IA16_FAR_ENTRY32_PROLOGUE :
-    PseudoI<(outs), (ins tglobaladdr:$stack_top, tglobaladdr:$entry), []>,
+    PseudoI<(outs), (ins variable_ops), []>,
     Requires<[IsIA16Target, Has386]>;
 }
 
@@ -1540,7 +1540,7 @@ let isPseudo = 1, isCodeGenOnly = 1, isTerminator = 1, isBarrier = 1,
     Defs = [EAX, EBX, ECX, EDX, ESI, EDI, EBP, ESP, CS, DS, ES, SS, FS, GS,
             EFLAGS, DF] in {
 def IA16_FAR_ENTRY32_EPILOGUE :
-    PseudoI<(outs), (ins tglobaladdr:$stack_top), []>,
+    PseudoI<(outs), (ins variable_ops), []>,
     Requires<[IsIA16Target, Has386]>;
 }
 
