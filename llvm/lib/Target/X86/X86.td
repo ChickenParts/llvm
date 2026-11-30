@@ -39,6 +39,9 @@ def Feature386 : SubtargetFeature<"isa-386", "HasISA386", "true",
                                   [Feature286]>;
 def FeatureNECV20 : SubtargetFeature<"nec-v20", "HasNECV20", "true",
                                      "NEC V20/V30 bit manipulation">;
+def FeatureIA16FarRuntime : SubtargetFeature<
+    "ia16-far-runtime", "HasIA16FarRuntime", "true",
+    "Use far calls for compiler-rt helpers in near-code IA-16 models">;
 
 //===----------------------------------------------------------------------===//
 // X86 Subtarget ISA features

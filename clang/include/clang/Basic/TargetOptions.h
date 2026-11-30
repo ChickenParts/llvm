@@ -114,6 +114,10 @@ public:
   /// compact, large).
   std::string IA16MemoryModel;
 
+  /// Use the far-code compiler-rt builtin archive from a near-code IA-16
+  /// memory model.
+  bool IA16FarRuntime = false;
+
   // The large data threshold used for certain code models on certain
   // architectures.
   uint64_t LargeDataThreshold;

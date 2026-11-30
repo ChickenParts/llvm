@@ -26,6 +26,12 @@ def err_drv_unsupported_option_argument_for_target : Error<
   "unsupported argument '%1' to option '%0' for target '%2'">;
 def err_drv_ia16_compiler_rt_requires_elf : Error<
   "IA-16 compiler-rt builtins require ELF objects; OMF is unsupported">;
+def err_drv_ia16_far_runtime_requires_ia16 : Error<
+  "-mia16-far-runtime requires an IA-16 target">;
+def err_drv_ia16_far_runtime_requires_near_code : Error<
+  "-mia16-far-runtime supports only near-code small or compact memory models">;
+def err_drv_ia16_far_runtime_requires_compiler_rt : Error<
+  "-mia16-far-runtime requires --rtlib=compiler-rt">;
 def err_drv_unknown_stdin_type : Error<
   "-E or -x required when input is from standard input">;
 def err_drv_unknown_stdin_type_clang_cl : Error<

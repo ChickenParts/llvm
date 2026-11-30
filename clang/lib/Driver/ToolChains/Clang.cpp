@@ -1547,6 +1547,9 @@ void Clang::RenderTargetOptions(const llvm::Triple &EffectiveTriple,
                                 ArgStringList &CmdArgs) const {
   const ToolChain &TC = getToolChain();
 
+  if (Args.hasArgNoClaim(options::OPT_mia16_far_runtime))
+    checkIA16FarRuntimeABI(TC, Args);
+
   // Add the target features
   getTargetFeatures(TC.getDriver(), EffectiveTriple, Args, CmdArgs, false);
 
@@ -1614,6 +1617,7 @@ void Clang::RenderTargetOptions(const llvm::Triple &EffectiveTriple,
     // Forward -mmemory-model= to cc1 for IA-16 targets.
     if (const Arg *A = Args.getLastArg(options::OPT_mmemory_model_EQ))
       A->render(Args, CmdArgs);
+    Args.AddLastArg(CmdArgs, options::OPT_mia16_far_runtime);
     break;
 
   case llvm::Triple::m68k:

@@ -36,8 +36,10 @@
 #include "llvm/CodeGen/Passes.h"
 #include "llvm/CodeGen/TargetPassConfig.h"
 #include "llvm/IR/Attributes.h"
+#include "llvm/IR/Constants.h"
 #include "llvm/IR/DataLayout.h"
 #include "llvm/IR/Function.h"
+#include "llvm/IR/Metadata.h"
 #include "llvm/MC/MCAsmInfo.h"
 #include "llvm/MC/TargetRegistry.h"
 #include "llvm/Pass.h"
@@ -238,6 +240,25 @@ X86TargetMachine::getSubtargetImpl(const Function &F) const {
                                          : (StringRef)CPU;
   StringRef FS =
       FSAttr.isValid() ? FSAttr.getValueAsString() : (StringRef)TargetFS;
+  SmallString<128> ModuleFeatures;
+  if (Metadata *Flag = F.getParent()->getModuleFlag("ia16-far-runtime")) {
+    auto *Enabled = mdconst::dyn_extract<ConstantInt>(Flag);
+    if (!Enabled || (!Enabled->isZero() && !Enabled->isOne()))
+      report_fatal_error(
+          "ia16-far-runtime module flag must be an integer 0 or 1");
+    if (Enabled->isOne()) {
+      StringRef ABI = getTargetABIName(*F.getParent());
+      if (TargetTriple.getArch() != Triple::ia16 ||
+          (ABI != "small" && ABI != "compact"))
+        report_fatal_error(
+            "ia16-far-runtime requires the IA-16 small or compact ABI");
+      ModuleFeatures = FS;
+      if (!ModuleFeatures.empty())
+        ModuleFeatures += ',';
+      ModuleFeatures += "+ia16-far-runtime";
+      FS = ModuleFeatures;
+    }
+  }
 
   SmallString<512> Key;
   // The additions here are ordered so that the definitely short strings are

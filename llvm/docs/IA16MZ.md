@@ -43,11 +43,14 @@ segment and physical overlaps across segments, including NOBITS sections.
 
 An executable `R_386_PC16` near reference must target code with the same
 physical segment origin as its source. Matching VMAs do not make a near
-reference valid across distinct origins. Small-model compiler helpers use
-near calls, so keep those helpers with their callers in one segment origin.
-For a function in another segment, use Clang's `ia16_far` calling convention
-([IA16 calling conventions](IA16CallingConventions.md)) instead of a near
-reference.
+reference valid across distinct origins. By default, small-model compiler
+runtime helpers use near calls, so keep those helpers with their callers in
+one segment origin. Near-code small and compact programs can opt into far
+calls for compiler-rt builtins with
+[`-mia16-far-runtime`](IA16FarRuntime.md); libc, libm, and explicitly declared
+C calls retain their declared ABI. For a function in another segment, use
+Clang's `ia16_far` calling convention ([IA-16 calling conventions](IA16CallingConventions.md))
+instead of a near reference.
 
 MZ far pointers keep a section-backed target's VMA as its near offset. A GNU
 `foo!` companion that is undefined or defined in a section identifies the

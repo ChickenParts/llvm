@@ -1542,6 +1542,11 @@ void CodeGenModule::Release() {
                               llvm::MDString::get(VMContext, ABIStr));
   }
 
+  if (IsIA16)
+    getModule().addModuleFlag(llvm::Module::Error, "ia16-far-runtime",
+                              static_cast<uint32_t>(
+                                  Target.getTargetOpts().IA16FarRuntime));
+
   if (T.isARM() || T.isThumb()) {
     // The minimum width of an enum in bytes
     uint32_t EnumWidth = Context.getLangOpts().ShortEnums ? 1 : 4;

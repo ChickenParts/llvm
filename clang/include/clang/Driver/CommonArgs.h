@@ -76,6 +76,9 @@ void AddRunTimeLibs(const ToolChain &TC, const Driver &D,
 bool checkIA16CompilerRTABI(const ToolChain &TC,
                             const llvm::opt::ArgList &Args);
 
+bool checkIA16FarRuntimeABI(const ToolChain &TC,
+                            const llvm::opt::ArgList &Args);
+
 std::string adjustIA16CompilerRTPath(const ToolChain &TC, StringRef Component,
                                      ToolChain::FileType Type, bool IsFortran,
                                      StringRef ResolvedPath,

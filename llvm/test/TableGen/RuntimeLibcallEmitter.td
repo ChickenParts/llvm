@@ -13,6 +13,7 @@ def MEMCPY : RuntimeLibcall;
 def MEMSET : RuntimeLibcall;
 def CALLOC : RuntimeLibcall;
 
+let IsCompilerRT = true in
 def __ashlsi3 : RuntimeLibcallImpl<SHL_I32>;
 def __lshrdi3 : RuntimeLibcallImpl<SRL_I64>;
 
@@ -161,6 +162,18 @@ def BlahLibrary : SystemRuntimeLibrary<isBlahArch, (add calloc, LibraryWithCondi
 // CHECK-NEXT:   6,
 // CHECK-NEXT:   5,
 // CHECK-NEXT:   5,
+// CHECK-NEXT: };
+// CHECK-EMPTY:
+// CHECK-NEXT: const bool RTLIB::RuntimeLibcallsInfo::CompilerRTBuiltinImpls[RTLIB::NumLibcallImpls] = {
+// CHECK-NEXT:   false, // RTLIB::Unsupported
+// CHECK-NEXT:   false, // RTLIB::impl____memcpy
+// CHECK-NEXT:   false, // RTLIB::impl____memset
+// CHECK-NEXT:   true, // RTLIB::impl___ashlsi3
+// CHECK-NEXT:   false, // RTLIB::impl___lshrdi3
+// CHECK-NEXT:   false, // RTLIB::impl_bzero
+// CHECK-NEXT:   false, // RTLIB::impl_calloc
+// CHECK-NEXT:   false, // RTLIB::impl_sqrtl_f128
+// CHECK-NEXT:   false, // RTLIB::impl_sqrtl_f80
 // CHECK-NEXT: };
 // CHECK-EMPTY:
 // CHECK-NEXT: const RTLIB::Libcall llvm::RTLIB::RuntimeLibcallsInfo::ImplToLibcall[RTLIB::NumLibcallImpls] = {

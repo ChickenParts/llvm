@@ -400,6 +400,20 @@ const uint8_t RTLIB::RuntimeLibcallsInfo::RuntimeLibcallNameSizeTable[] = {
       OS << "  " << LibCallImpl.getLibcallFuncName().size() << ",\n";
     OS << "};\n\n";
 
+    OS << "const bool RTLIB::RuntimeLibcallsInfo::CompilerRTBuiltinImpls["
+          "RTLIB::NumLibcallImpls] = {\n"
+          "  false, // RTLIB::Unsupported\n";
+    for (const RuntimeLibcallImpl &LibCallImpl :
+         Libcalls.getRuntimeLibcallImplDefList()) {
+      OS << "  " << (LibCallImpl.getDef()->getValueAsBit("IsCompilerRT")
+                          ? "true"
+                          : "false")
+         << ", // ";
+      LibCallImpl.emitEnumEntry(OS);
+      OS << '\n';
+    }
+    OS << "};\n\n";
+
     // Emit the reverse mapping from implementation libraries to RTLIB::Libcall
     OS << "const RTLIB::Libcall llvm::RTLIB::RuntimeLibcallsInfo::"
           "ImplToLibcall[RTLIB::NumLibcallImpls] = {\n"
