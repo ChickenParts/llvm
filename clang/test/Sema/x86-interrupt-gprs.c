@@ -1,4 +1,4 @@
-// RUN: %clang_cc1 -triple i386-unknown-none-elf -std=c2x -fsyntax-only -verify %s
+// RUN: %clang_cc1 -triple i386-unknown-none-elf -mgeneral-regs-only -std=c2x -fsyntax-only -verify %s
 
 typedef unsigned int u32;
 

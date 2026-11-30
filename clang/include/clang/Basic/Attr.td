@@ -4167,7 +4167,8 @@ def AnyX86Interrupt : InheritableAttr,
 // Opt in to a contiguous PUSHAD-order snapshot of all 32-bit GPRs in an
 // i386 x86-interrupt handler. The complete handler contract is checked after
 // the declaration's attribute list has been processed.
-def X86InterruptGPRs : InheritableAttr, TargetSpecificAttr<TargetAnyX86> {
+def X86InterruptGPRs : InheritableAttr,
+    TargetSpecificAttr<TargetArch<!listconcat(TargetAnyX86.Arches, TargetIA16.Arches)>> {
   let Spellings = [Clang<"x86_interrupt_gprs">];
   let Subjects = SubjectList<[HasFunctionProto], ErrorDiag>;
   let SimpleHandler = 1;
