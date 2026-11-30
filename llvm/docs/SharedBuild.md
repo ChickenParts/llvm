@@ -42,10 +42,10 @@ reusable build steps. Inspect Ninja's dry run before starting the rebuild.
 
 The current configuration enables Clang and LLD, assertions, and the X86
 (including IA16), ARM, AArch64, LoongArch, Mips, RISCV, PowerPC, and experimental
-M68k and VAX backends. `LLVM_EXPERIMENTAL_TARGETS_TO_BUILD` is `M68k;VAX`;
-enabling VAX leaves the production target list and Rooster compiler-rt
-builtins matrix unchanged. This is not an all-target LLVM build; coordinate any
-target or project additions rather than silently changing the shared configuration.
+M68k and VAX backends. `LLVM_EXPERIMENTAL_TARGETS_TO_BUILD` is `M68k;VAX`.
+The shared build enables VAX integer builtins through a separate runtime
+option. Coordinate additions to the backend and runtime lists before
+reconfiguring the shared build.
 
 ## Native DOS32 SDK
 
@@ -73,6 +73,15 @@ ninja -C /path/to/llvm-build clang lld llvm-ar llvm-nm llvm-objcopy llvm-readelf
 ```
 
 A new Rooster clang target or ABI needs a matching entry in that profile.
+
+The shared build additionally enables the VAX integer archive. To reproduce
+that configuration, pass `-DROOSTER_BUILD_VAX_BUILTINS=ON` before the
+`-C` argument above. The other runtime targets remain enabled. Rebuild or
+stage VAX alone with `builtins-vax-unknown-none-elf` and
+`install-builtins-vax-unknown-none-elf`, respectively. Clang reports the
+archive with `--target=vax-unknown-none-elf --rtlib=compiler-rt
+-print-libgcc-file-name`. See [VAX builtins](VAXBuiltins.md) for the
+supported helper set and SIMH acceptance.
 
 ## DOS sysroots are part of a complete restoration
 
