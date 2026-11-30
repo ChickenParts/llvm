@@ -8,6 +8,7 @@
 // RUN: %clang_cc1 -triple ia16-none-elf -target-cpu i386 -mmemory-model=compact -I %S/../../lib/Headers -std=c23 -DIA16_HEADER -fsyntax-only -verify=ok %s
 // RUN: %clang_cc1 -triple ia16-none-elf -target-cpu i386 -mmemory-model=large -I %S/../../lib/Headers -std=c23 -DIA16_HEADER -fsyntax-only -verify=ok %s
 // RUN: %clang_cc1 -triple i386-unknown-none-elf -std=c23 -DIA16_WRONG -fsyntax-only -verify=wrong %s
+// ok-no-diagnostics
 
 #if defined(IA16_HEADER)
 #include <ia16intrin.h>
