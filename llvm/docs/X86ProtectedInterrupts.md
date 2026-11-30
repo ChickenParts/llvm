@@ -50,6 +50,52 @@ uses INT31 for descriptor-service dispatch and checks register and carry
 results before resuming the IA16 monitor. The descriptor table and DPMI
 service implementation are consumer-owned.
 
+## Interrupt entry on an owned provider stack
+
+`clang::x86_owned_interrupt32` is a separate entry contract for a 32-bit
+interrupt gate in freestanding i386 ELF. A DPMI provider can use it when the
+client's data and stack selectors have different bases from the provider's.
+
+```c
+extern unsigned char provider_stack_top[] __attribute__((aligned(16)));
+
+[[clang::x86_owned_interrupt32(provider_stack_top, 0x20, 0x20)]]
+void service(x86_owned_interrupt32_state_t *state) {
+  state->eax &= 0xffff0000u;
+  state->eflags &= ~1u;
+}
+```
+
+Install the symbol as a same-privilege ring-0 32-bit interrupt gate with no
+error-code word. The client must have a writable 32-bit stack with 52 bytes of
+scratch below the hardware interrupt frame. The stack selector must also be
+valid for loading into a data segment register. The entry bridge captures the
+client state before accessing provider data or invoking C.
+
+The second and third attribute arguments are nonzero ring-0 GDT selector
+constants. The second sets both DS and ES, and the third sets SS. Their
+descriptors must have compatible bases for ordinary C pointers. The linker
+supplies the first argument as a 16-byte-aligned offset relative to the
+provider SS base. The provider stack must not overlap the client stack and
+must have room for the 64-byte state, 16-byte argument area, near return
+address and C frames. The stack is exclusive to one active gate invocation.
+
+The 64-byte state holds the client GPRs, zero-extended selectors, the
+entry ESP after the processor pushed the interrupt frame, and EIP and EFLAGS
+from that frame. The state pointer is valid only during the C invocation.
+Normal return applies edits to the seven GPRs and the CF, PF, AF, ZF, SF and
+OF flags. It restores the original selectors, stack, EIP and other flags and
+resumes the client with IRETD. A terminal service can instead call
+`x86_context_transfer32` to resume a provider continuation on another stack.
+
+The bridge clears DF and sets FS and GS to null before invoking C. Keep IF
+clear until the terminal transfer or the original interrupt return. Compile
+the handler and its callees with `-mgeneral-regs-only`, and keep them free of
+TLS, stack-protector, or other instrumentation that relies on FS or GS. The
+provider owns the descriptors and NMI and fault policy. Enter the function
+through the hardware gate. Ordinary C calls and unwinding through the boundary
+are unsupported.
+
 ## Local descriptor table register
 
 On i386, include `<x86contextintrin.h>` and call `x86_lldt(selector)` and
