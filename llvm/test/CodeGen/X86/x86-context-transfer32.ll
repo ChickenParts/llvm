@@ -1,4 +1,4 @@
-; RUN: llc -mtriple=i386-none-elf -mcpu=80386 -o - %s | FileCheck %s
+; RUN: llc -mtriple=i386-none-elf -mcpu=i386 -verify-machineinstrs -o - %s | FileCheck %s
 
 declare void @llvm.x86.context.transfer32(ptr) noreturn
 

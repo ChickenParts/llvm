@@ -1380,7 +1380,12 @@ bool X86ExpandPseudoImpl::expandMI(MachineBasicBlock &MBB,
           .addReg(X86::ES)
           .addReg(Src);
     };
-    BuildMI(MBB, MBBI, DL, TII->get(X86::CLI));
+    MachineInstr *CLI = BuildMI(MBB, MBBI, DL, TII->get(X86::CLI)).getInstr();
+    int EFlagsUse = CLI->findRegisterUseOperandIdx(X86::EFLAGS, nullptr);
+    assert(EFlagsUse >= 0 && "CLI is expected to use EFLAGS");
+    // CLI preserves the other hardware FLAGS bits. Their value is external
+    // processor state and is not modeled as an input in ordinary C code.
+    CLI->getOperand(EFlagsUse).setIsUndef();
     BuildMI(MBB, MBBI, DL, TII->get(X86::MOV16rm), X86::DX)
         .addReg(Source)
         .addImm(1)
