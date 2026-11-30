@@ -37,4 +37,4 @@ unsigned short ordered_task_access(unsigned short selector) {
 // ASM: sldt{{w?}} {{.*}}%ax
 // ASM: movzwl %ax, %eax
 // ASM-LABEL: write_task:
-// ASM: lldt{{w?}} {{.*}}%[a-z]+
+// ASM: lldt{{w?}} {{.*}}%{{[a-z]+}}
