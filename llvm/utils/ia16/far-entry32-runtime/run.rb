@@ -98,12 +98,13 @@ abort 'Monitor is missing the IA16 context transfer intrinsic' unless
 abort 'Monitor is missing the far-entry32 function attribute' unless
   ir.include?('ia16-far-entry32')
 
-disassembly, status = Open3.capture2(objdump, '-d', File.join(build_dir, 'monitor.o'))
+disassembly, status = Open3.capture2(objdump, '-d', '--mattr=+16bit-mode',
+                                    File.join(build_dir, 'monitor.o'))
 abort 'Monitor disassembly failed' unless status.success?
 abort 'The C foreign caller did not emit an indirect CALL FAR' unless
-  disassembly.match?(/\blcallw?\s+\*[^\n]*/i)
+  disassembly.match?(/\blcall(?:w|l)?\s+\*[^\n]*/i)
 abort 'The foreign entry did not emit a far return' unless
-  disassembly.match?(/<foreign_entry>:[\s\S]*?\blretw\b/i)
+  disassembly.match?(/<foreign_entry>:[\s\S]*?\blret(?:w|l)?\b/i)
 
 disk = File.join(output, 'guest.img')
 FileUtils.cp(dos_image, disk)
@@ -126,7 +127,8 @@ command = [qemu, '-name', "llvm-ia16-far373-#{Process.pid}", '-machine', 'pc',
            '-drive', "file=#{disk},format=raw,if=floppy",
            '-device', 'isa-debug-exit,iobase=0xf4,iosize=0x04',
            '-debugcon', "file:#{debugcon}", '-global', 'isa-debugcon.iobase=0xe9',
-           '-gdb', "unix:#{socket},server=on,wait=off", '-d', 'int', '-D', trace]
+           '-chardev', "socket,id=gdb0,path=#{socket},server=on,wait=off",
+           '-gdb', 'chardev:gdb0', '-d', 'int', '-D', trace]
 pid = Process.spawn(*command, out: qemu_log, err: [:child, :out])
 guest = { pid: pid, reaped: false, exit_status: nil }
 receipt = {
@@ -166,7 +168,7 @@ begin
   File.write(File.join(output, 'receipt.json'), JSON.pretty_generate(receipt))
 
   oracle = IA16FarEntryDebugger.seed(
-    "unix:#{socket}", entry_segment, entry_offset, gate_address, 3, output,
+    socket, entry_segment, entry_offset, gate_address, 3, output,
     outcomes: %i[failure failure success],
     failure_segments: { ds: 0x2345, es: 0x3456, fs: 0x4567, gs: 0x5678 },
     success_segments: { fs: 0x4567, gs: 0x5678 },
