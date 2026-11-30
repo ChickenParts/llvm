@@ -1509,6 +1509,16 @@ def CONTEXT_TRANSFER32 : PseudoI<(outs), (ins GR32:$ctx),
     [(int_x86_context_transfer32 GR32:$ctx)]>, Requires<[In32BitMode]>;
 }
 
+// This opaque same-CPL software interrupt preserves the calling C register,
+// selector, and control-flag state while returning the interrupt's GPR and
+// EFLAGS image through the caller-owned record.
+let isPseudo = 1, isCodeGenOnly = 1, hasSideEffects = 1, mayLoad = 1,
+    mayStore = 1, hasNoSchedulingInfo = 1,
+    Uses = [ESP, SS, DS, ES, FS, GS, EFLAGS, DF] in {
+def X86_INTCALL32 : PseudoI<(outs), (ins i8imm:$vector, GR32:$regs),
+    [(int_x86_intcall32 timm:$vector, GR32:$regs)]>, Requires<[In32BitMode]>;
+}
+
 // Ordered IA16 mode-control operations. The mode switch pseudo remains opaque
 // until the assembler printer emits one uninterrupted instruction sequence.
 let isPseudo = 1, isCodeGenOnly = 1, hasSideEffects = 1, mayLoad = 1,

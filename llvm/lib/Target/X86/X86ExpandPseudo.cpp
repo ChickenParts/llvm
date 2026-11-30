@@ -1413,6 +1413,144 @@ bool X86ExpandPseudoImpl::expandMI(MachineBasicBlock &MBB,
     MBB.erase(MBBI);
     return true;
   }
+  case X86::X86_INTCALL32: {
+    const unsigned Vector = MBBI->getOperand(0).getImm();
+    Register Record = MBBI->getOperand(1).getReg();
+    MachineInstr *First = nullptr;
+
+    auto Emit = [&](unsigned Opcode) {
+      MachineInstrBuilder MIB = BuildMI(MBB, MBBI, DL, TII->get(Opcode));
+      if (!First)
+        First = MIB.getInstr();
+      return MIB;
+    };
+    auto Load32 = [&](unsigned Dst, unsigned Base, unsigned Offset,
+                      unsigned Segment) {
+      BuildMI(MBB, MBBI, DL, TII->get(X86::MOV32rm), Dst)
+          .addReg(Base)
+          .addImm(1)
+          .addReg(0)
+          .addImm(Offset)
+          .addReg(Segment);
+    };
+    auto Store32 = [&](unsigned Base, unsigned Offset, unsigned Src,
+                       unsigned Segment) {
+      BuildMI(MBB, MBBI, DL, TII->get(X86::MOV32mr))
+          .addReg(Base)
+          .addImm(1)
+          .addReg(0)
+          .addImm(Offset)
+          .addReg(Segment)
+          .addReg(Src);
+    };
+    auto PushReg = [&](unsigned Reg) {
+      BuildMI(MBB, MBBI, DL, TII->get(X86::PUSH32r)).addReg(Reg);
+    };
+    auto SaveSelector = [&](unsigned Selector) {
+      BuildMI(MBB, MBBI, DL, TII->get(X86::MOV32ri), X86::EAX).addImm(0);
+      BuildMI(MBB, MBBI, DL, TII->get(X86::MOV16rs), X86::AX)
+          .addReg(Selector);
+      PushReg(X86::EAX);
+    };
+    auto RestoreSelector = [&](unsigned Selector) {
+      BuildMI(MBB, MBBI, DL, TII->get(X86::POP32r), X86::EAX);
+      BuildMI(MBB, MBBI, DL, TII->get(X86::MOV16sr), Selector)
+          .addReg(X86::AX);
+    };
+
+    // Save caller state before using scratch registers. PUSHA leaves the
+    // record pointer's input register unchanged for the following push.
+    Emit(X86::PUSHF32);
+    Emit(X86::PUSHA32);
+    PushReg(Record);
+    SaveSelector(X86::DS);
+    SaveSelector(X86::ES);
+    SaveSelector(X86::FS);
+    SaveSelector(X86::GS);
+
+    // The current stack layout is GS, FS, ES, DS, record pointer, PUSHA image,
+    // original EFLAGS. Merge arithmetic flags from the record with the
+    // original control flags before INT saves EFLAGS on its hardware frame.
+    Load32(X86::EDI, X86::ESP, 16, X86::SS);
+    Load32(X86::EAX, X86::EDI, 28, X86::DS);
+    Load32(X86::EDX, X86::ESP, 52, X86::SS);
+    BuildMI(MBB, MBBI, DL, TII->get(X86::AND32ri), X86::EAX)
+        .addReg(X86::EAX)
+        .addImm(0x8d5);
+    BuildMI(MBB, MBBI, DL, TII->get(X86::AND32ri), X86::EDX)
+        .addReg(X86::EDX)
+        .addImm(static_cast<int32_t>(~0x8d5u));
+    BuildMI(MBB, MBBI, DL, TII->get(X86::OR32rr), X86::EDX)
+        .addReg(X86::EDX)
+        .addReg(X86::EAX);
+    PushReg(X86::EDX);
+    Emit(X86::POPF32);
+
+    // Load the input image with the record pointer in EDI until its value is
+    // the last GPR loaded.
+    Load32(X86::EAX, X86::EDI, 0, X86::DS);
+    Load32(X86::EBX, X86::EDI, 4, X86::DS);
+    Load32(X86::ECX, X86::EDI, 8, X86::DS);
+    Load32(X86::EDX, X86::EDI, 12, X86::DS);
+    Load32(X86::ESI, X86::EDI, 16, X86::DS);
+    Load32(X86::EBP, X86::EDI, 24, X86::DS);
+    Load32(X86::EDI, X86::EDI, 20, X86::DS);
+    MachineInstrBuilder Int =
+        BuildMI(MBB, MBBI, DL, TII->get(X86::INT)).addImm(Vector);
+    for (unsigned Reg : {X86::EAX, X86::EBX, X86::ECX, X86::EDX, X86::ESI,
+                         X86::EDI, X86::EBP, X86::DS, X86::ES, X86::FS,
+                         X86::GS, X86::EFLAGS, X86::DF}) {
+      Int.addReg(Reg, RegState::Implicit);
+      Int.addReg(Reg, RegState::Implicit | RegState::Define);
+    }
+
+    // Snapshot every output before any cleanup can change a GPR or EFLAGS.
+    Emit(X86::PUSHF32);
+    Emit(X86::PUSHA32);
+
+    // The handler may change data selectors. Restore DS before storing into
+    // the caller's record, and keep all outputs on the stack while doing so.
+    Load32(X86::EAX, X86::ESP, 48, X86::SS);
+    BuildMI(MBB, MBBI, DL, TII->get(X86::MOV16sr), X86::DS).addReg(X86::AX);
+    Load32(X86::EDI, X86::ESP, 52, X86::SS);
+    Load32(X86::EAX, X86::ESP, 28, X86::SS);
+    Store32(X86::EDI, 0, X86::EAX, X86::DS);
+    Load32(X86::EAX, X86::ESP, 16, X86::SS);
+    Store32(X86::EDI, 4, X86::EAX, X86::DS);
+    Load32(X86::EAX, X86::ESP, 24, X86::SS);
+    Store32(X86::EDI, 8, X86::EAX, X86::DS);
+    Load32(X86::EAX, X86::ESP, 20, X86::SS);
+    Store32(X86::EDI, 12, X86::EAX, X86::DS);
+    Load32(X86::EAX, X86::ESP, 4, X86::SS);
+    Store32(X86::EDI, 16, X86::EAX, X86::DS);
+    Load32(X86::EAX, X86::ESP, 0, X86::SS);
+    Store32(X86::EDI, 20, X86::EAX, X86::DS);
+    Load32(X86::EAX, X86::ESP, 8, X86::SS);
+    Store32(X86::EDI, 24, X86::EAX, X86::DS);
+    Load32(X86::EAX, X86::ESP, 32, X86::SS);
+    Store32(X86::EDI, 28, X86::EAX, X86::DS);
+
+    // Discard the result snapshot and record pointer, then restore the caller
+    // selectors, GPRs, and full original EFLAGS image.
+    BuildMI(MBB, MBBI, DL, TII->get(X86::ADD32ri8), X86::ESP)
+        .addReg(X86::ESP)
+        .addImm(36);
+    RestoreSelector(X86::GS);
+    RestoreSelector(X86::FS);
+    RestoreSelector(X86::ES);
+    RestoreSelector(X86::DS);
+    BuildMI(MBB, MBBI, DL, TII->get(X86::ADD32ri8), X86::ESP)
+        .addReg(X86::ESP)
+        .addImm(4);
+    Emit(X86::POPA32);
+    Emit(X86::POPF32);
+
+    // The interrupt boundary and its stack scratch state form one indivisible
+    // compiler sequence; no post-RA scheduler may move instructions through it.
+    finalizeBundle(MBB, First->getIterator(), MBBI);
+    MBB.erase(MBBI);
+    return true;
+  }
   case X86::IA16_CONTEXT_TRANSFER_IMMEDIATE: {
     auto Word = [&](unsigned Index) {
       return static_cast<uint16_t>(MBBI->getOperand(Index).getImm());
