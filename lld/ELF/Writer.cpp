@@ -337,6 +337,8 @@ static OutputSection *findSection(Ctx &ctx, StringRef name) {
   return nullptr;
 }
 
+static bool checkMZPC16SegmentOrigins(Ctx &ctx);
+
 // The main function of the writer.
 template <class ELFT> void Writer<ELFT>::run() {
   // Now that we have a complete set of output sections. This function
@@ -388,6 +390,11 @@ template <class ELFT> void Writer<ELFT>::run() {
 
   if (ctx.arg.checkSections)
     checkSections();
+
+  // Reject near calls between executable MZ sections with different physical
+  // segment origins before opening or writing the output file.
+  if (ctx.arg.oFormatMZ && checkMZPC16SegmentOrigins(ctx))
+    return;
 
   // It does not make sense try to open the file if we have error already.
   if (errCount(ctx))
@@ -2876,6 +2883,52 @@ static std::optional<uint64_t> getMZSegmentOrigin(const OutputSection &sec) {
   if (lma < sec.addr)
     return std::nullopt;
   return lma - sec.addr;
+}
+
+// Near PC-relative references can only reach symbols that share the caller's
+// MZ segment origin. Different output sections may both have VMA zero while
+// AT() gives them distinct load origins, so the usual PC-relative overflow
+// check cannot detect an invalid cross-segment call.
+static bool checkMZPC16SegmentOrigins(Ctx &ctx) {
+  if (!ctx.arg.isIA16)
+    return false;
+
+  for (OutputSection *sourceSec : ctx.outputSections) {
+    if (!(sourceSec->flags & SHF_EXECINSTR))
+      continue;
+    std::optional<uint64_t> sourceOrigin = getMZSegmentOrigin(*sourceSec);
+    if (!sourceOrigin)
+      continue;
+
+    for (SectionCommand *cmd : sourceSec->commands) {
+      auto *isd = dyn_cast<InputSectionDescription>(cmd);
+      if (!isd)
+        continue;
+      for (InputSection *isec : isd->sections) {
+        for (const Relocation &rel : isec->relocs()) {
+          if (rel.type != R_386_PC16 || !rel.sym || !rel.sym->isDefined())
+            continue;
+          OutputSection *targetSec = rel.sym->getOutputSection();
+          if (!targetSec || !(targetSec->flags & SHF_EXECINSTR))
+            continue;
+          std::optional<uint64_t> targetOrigin =
+              getMZSegmentOrigin(*targetSec);
+          if (!targetOrigin || *sourceOrigin == *targetOrigin)
+            continue;
+
+          ErrAlways(ctx)
+              << "MZ R_386_PC16 relocation from section " << sourceSec->name
+              << " to symbol " << rel.sym->getName() << " in section "
+              << targetSec->name << " crosses executable segment origins"
+              << " (source origin 0x" << utohexstr(*sourceOrigin)
+              << ", target origin 0x" << utohexstr(*targetOrigin)
+              << "); use a far reference or keep both symbols in one segment";
+          return true;
+        }
+      }
+    }
+  }
+  return false;
 }
 
 // Check for overlapping sections and address overflows.
