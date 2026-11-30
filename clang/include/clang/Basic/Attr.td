@@ -4190,6 +4190,17 @@ def IA16RawEntry : InheritableAttr, TargetSpecificAttr<TargetIA16> {
   let Documentation = [Undocumented];
 }
 
+// A 386+ DPMI client enters through a foreign real-mode CALL FAR. The
+// compiler owns the initial register capture and transfers the C body to the
+// supplied CS-relative stack top before exposing the read-only snapshot.
+def IA16FarEntry32 : InheritableAttr, TargetSpecificAttr<TargetIA16> {
+  let Spellings = [Clang<"ia16_far_entry32">];
+  let Args = [ExprArgument<"StackTop">];
+  let Subjects = SubjectList<[HasFunctionProto], ErrorDiag>;
+  let HasCustomParsing = 1;
+  let Documentation = [Undocumented];
+}
+
 def IA16PrivateStack : InheritableAttr, TargetSpecificAttr<TargetIA16> {
   let Spellings = [Clang<"ia16_private_stack">];
   let Args = [ExprArgument<"StackBottom">, ExprArgument<"StackTop">,

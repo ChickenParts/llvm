@@ -97,7 +97,7 @@ void const_scratch(snapshot_t incoming); // expected-error@-1 {{snapshot scratch
 void const_typedef_scratch(snapshot_t incoming); // expected-error@-1 {{snapshot scratch must be an external, two-byte-aligned declaration of at least 28 bytes}}
 
 void ordinary_caller(snapshot_t incoming) {
-  good(incoming); // expected-error {{raw entry function cannot be called as an ordinary C function}}
+  good(incoming); // expected-error {{IA16 foreign entry function cannot be called as an ordinary C function}}
 }
 
 // The raw identity is part of the function type, so it follows a function
@@ -105,13 +105,13 @@ void ordinary_caller(snapshot_t incoming) {
 typedef __typeof__(&good) raw_entry_pointer_t;
 void indirect_caller(snapshot_t incoming) {
   raw_entry_pointer_t entry = good;
-  entry(incoming); // expected-error {{raw entry function cannot be called as an ordinary C function}}
+  entry(incoming); // expected-error {{IA16 foreign entry function cannot be called as an ordinary C function}}
 }
 
 typedef void (*ordinary_entry_pointer_t)(snapshot_t);
 void cast_indirect_caller(snapshot_t incoming) {
   ordinary_entry_pointer_t entry =
-      (ordinary_entry_pointer_t)&good; // expected-error {{raw entry function cannot be called as an ordinary C function}}
+      (ordinary_entry_pointer_t)&good; // expected-error {{IA16 foreign entry function cannot be called as an ordinary C function}}
   (void)entry;
   (void)incoming;
 }

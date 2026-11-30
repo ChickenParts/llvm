@@ -2181,7 +2181,7 @@ static void DiagnoseCallingConvCast(Sema &Self, const ExprResult &SrcExpr,
   // entry.  Otherwise the resulting ordinary function pointer could be
   // called without reaching the check in BuildResolvedCallExpr.
   if (SrcCC == CC_IA16Foreign || DstCC == CC_IA16Foreign) {
-    Self.Diag(OpRange.getBegin(), diag::err_ia16_raw_entry_called);
+    Self.Diag(OpRange.getBegin(), diag::err_ia16_foreign_entry_called);
     return;
   }
 
