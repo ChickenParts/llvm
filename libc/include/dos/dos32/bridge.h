@@ -24,6 +24,18 @@ int dos32_dos_alloc(size_t bytes, dos32_dos_memory *block);
 int dos32_dos_free(dos32_dos_memory *block);
 int dos32_conventional_read(void *destination, uint32_t address, size_t size);
 int dos32_conventional_write(uint32_t address, const void *source, size_t size);
+/* One managed, non-reentrant INT 33h callback. See BRIDGE.md for locking,
+   callback restrictions, and the mandatory ownership-safe removal protocol. */
+typedef void (*dos32_mouse_callback_fn)(dos32_rm_regs *, void *);
+int dos32_mouse_callback_install(dos32_mouse_callback_fn handler, void *context,
+                                 void *extra_data, size_t extra_size,
+                                 unsigned event_mask);
+int dos32_mouse_callback_address(uint16_t *segment, uint16_t *offset);
+int dos32_mouse_callback_remove(void);
+/* Disable virtual interrupts and return their prior state (0 or 1). */
+int dos32_interrupt_disable(void);
+/* Restore a state returned by dos32_interrupt_disable. */
+int dos32_interrupt_restore(int previous);
 uint8_t dos32_in8(uint16_t port);
 void dos32_out8(uint16_t port, uint8_t value);
 #ifdef __cplusplus

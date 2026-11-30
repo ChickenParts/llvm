@@ -8,8 +8,10 @@ SECTIONS {
   __dos32_prefix_size = SIZEOF(.dos32.loader);
   .dos32.header 0 : AT(__dos32_prefix_size) { KEEP(*(.dos32.header)) }
   .text : AT(__dos32_prefix_size + ADDR(.text)) {
+    __dos32_text_start = .;
     KEEP(*(.text._start))
     *(.text .text.*)
+    __dos32_text_end = .;
   }
   .rodata : AT(__dos32_prefix_size + ADDR(.rodata)) {
     *(.rodata .rodata.* .gcc_except_table .gcc_except_table.*)

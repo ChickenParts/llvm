@@ -273,6 +273,8 @@ add_library(dos32_runtime STATIC
   "${libc}/startup/dos/signal.S"
   "${libc}/src/signal/dos/signal.cpp"
   "${libc}/src/__support/OSUtil/dos/io.cpp"
+  "${libc}/src/__support/OSUtil/dos/mouse_callback.cpp"
+  "${libc}/startup/dos/mouse_callback.S"
   "${libc}/src/__support/OSUtil/dos/stdio.cpp")
 foreach(name IN LISTS dos32_string_functions)
   target_sources(dos32_runtime PRIVATE "${libc}/src/string/${name}.cpp")
