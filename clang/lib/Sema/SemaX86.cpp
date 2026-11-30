@@ -766,6 +766,15 @@ bool SemaX86::CheckBuiltinFunctionCall(const TargetInfo &TI, unsigned BuiltinID,
       BuiltinID == X86::BI__builtin_ia16_read_ss ||
       BuiltinID == X86::BI__builtin_ia16_read_sp ||
       BuiltinID == X86::BI__builtin_ia16_mode_switch;
+  const bool ContextTransfer32 =
+      BuiltinID == X86::BI__builtin_x86_context_transfer32;
+  if (ContextTransfer32 && TI.getTriple().getArch() != llvm::Triple::ia16 &&
+      TI.getTriple().getArch() != llvm::Triple::x86)
+    return Diag(TheCall->getBeginLoc(), diag::err_builtin_target_unsupported);
+  if (ContextTransfer32 && TI.getTriple().getArch() == llvm::Triple::ia16 &&
+      TI.getTargetOpts().IA16MemoryModel != "tiny" &&
+      TI.getTargetOpts().IA16MemoryModel != "small")
+    return Diag(TheCall->getBeginLoc(), diag::err_ia16_mode_model);
   if (IA16ModeBuiltin && TI.getTriple().getArch() != llvm::Triple::ia16)
     return Diag(TheCall->getBeginLoc(), diag::err_builtin_target_unsupported);
   if (IA16ModeBuiltin && TI.getTargetOpts().IA16MemoryModel != "tiny" &&
@@ -821,7 +830,8 @@ bool SemaX86::CheckBuiltinFunctionCall(const TargetInfo &TI, unsigned BuiltinID,
       return true;
   }
 
-  if (BuiltinID == X86::BI__builtin_ia16_intcall32 || IA16ModeBuiltin) {
+  if (BuiltinID == X86::BI__builtin_ia16_intcall32 || IA16ModeBuiltin ||
+      (ContextTransfer32 && TI.getTriple().getArch() == llvm::Triple::ia16)) {
     // The inline sequence contains 32-bit pushes and moves even when the
     // translation unit keeps its 8086 baseline. Require the enclosing
     // function's effective feature set to include ISA-386 so a dispatcher
@@ -855,7 +865,7 @@ bool SemaX86::CheckBuiltinFunctionCall(const TargetInfo &TI, unsigned BuiltinID,
       }
     }
     if (!GPR32)
-      return Diag(TheCall->getBeginLoc(), IA16ModeBuiltin
+      return Diag(TheCall->getBeginLoc(), IA16ModeBuiltin || ContextTransfer32
                                               ? diag::err_ia16_mode_cpu
                                               : diag::err_ia16_intcall32_cpu);
   }

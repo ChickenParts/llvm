@@ -3915,6 +3915,32 @@ Value *CodeGenFunction::EmitX86BuiltinExpr(unsigned BuiltinID,
     return Call;
   }
 
+  case X86::BI__builtin_x86_context_transfer32: {
+    auto *FrameTy = llvm::ArrayType::get(Int32Ty, 16);
+    bool IsIA16 = getTarget().getTriple().getArch() == llvm::Triple::ia16;
+    RawAddress Frame = CreateTempAlloca(
+        FrameTy, IsIA16 ? getLangASFromTargetAS(2) : LangAS::Default,
+        CharUnits::fromQuantity(2), "context32");
+    Value *Stack = Frame.getPointer();
+    for (unsigned I = 0; I != 16; ++I) {
+      Value *V = Builder.CreateZExtOrTrunc(Ops[I], Int32Ty);
+      if (I == 13)
+        V = Builder.CreateOr(Builder.CreateAnd(V, Builder.getInt32(0x0fd5)),
+                             Builder.getInt32(2));
+      Value *Dst = Builder.CreateConstGEP1_32(Int32Ty, Stack, I);
+      Builder.CreateAlignedStore(V, Dst, llvm::Align(2));
+    }
+    CallInst *Call = Builder.CreateCall(
+        CGM.getIntrinsic(IsIA16 ? Intrinsic::x86_ia16_context_transfer32
+                                : Intrinsic::x86_context_transfer32),
+        {Stack});
+    Call->setDoesNotReturn();
+    Call->setDoesNotThrow();
+    Builder.CreateUnreachable();
+    EmitBlock(createBasicBlock("ia16.context32.cont"));
+    return Call;
+  }
+
   case X86::BI__builtin_ia16_context_transfer:
     return EmitIA16ContextTransfer(*this, E, Ops);
 

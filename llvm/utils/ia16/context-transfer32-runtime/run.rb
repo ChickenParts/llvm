@@ -1,0 +1,120 @@
+#!/usr/bin/env ruby
+# SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+# frozen_string_literal: true
+require 'digest'
+require 'fileutils'
+require 'json'
+require 'open3'
+require 'shellwords'
+
+negative = ARGV.delete('--negative')
+abort 'Usage: run.rb [--negative] TOOLCHAIN DOS_IMAGE NEW_OUTPUT' unless ARGV.size == 3
+toolchain, image, out = ARGV.map { |p| File.expand_path(p) }
+root = File.realpath(File.join(__dir__, '../../../..'))
+abort 'Output already exists' if File.exist?(out)
+FileUtils.mkdir_p(out)
+clang = File.join(toolchain, 'bin/clang')
+ld = File.join(toolchain, 'bin/ld.lld')
+headerdir = File.join(root, 'clang/lib/Headers')
+monitor = File.join(__dir__, 'monitor.c')
+client = File.join(__dir__, 'client.c')
+script = File.join(__dir__, 'runtime.ld')
+finish = File.join(__dir__, 'finish.c')
+finish_script = File.join(__dir__, 'finish.ld')
+inputs = [clang, ld, image, monitor, client, script, finish, finish_script, File.join(headerdir, 'ia16intrin.h'),
+          File.join(headerdir, 'x86contextintrin.h'), __FILE__]
+hashes = inputs.to_h { |p| [p, Digest::SHA256.file(p).hexdigest] }
+abort 'Paths with spaces are unsupported' if [toolchain, image, out, root].any? { |p| p.match?(/\s/) }
+File.write(File.join(out, 'build.ninja'), <<~NINJA)
+  rule monitor
+    command = #{clang} --target=ia16-pc-msdos -march=i386 -mmemory-model=tiny -std=gnu23 -ffreestanding -fno-builtin -fno-stack-protector -Oz #{negative ? "-DIA16_TRANSFER_NEGATIVE" : ""} -I#{headerdir} -c #{monitor} -o $out
+  rule client
+    command = #{clang} --target=i386-unknown-none-elf -march=i486 -std=gnu23 -ffreestanding -fno-builtin -fno-stack-protector -fno-pic -fno-pie -fomit-frame-pointer -mgeneral-regs-only -O2 -I#{headerdir} -c #{client} -o $out
+  rule monitor_ir
+    command = #{clang} --target=ia16-pc-msdos -march=i386 -mmemory-model=tiny -std=gnu23 -ffreestanding -fno-builtin -Oz #{negative ? "-DIA16_TRANSFER_NEGATIVE" : ""} -I#{headerdir} -S -emit-llvm #{monitor} -o $out
+  rule client_ir
+    command = #{clang} --target=i386-unknown-none-elf -march=i486 -std=gnu23 -ffreestanding -fno-builtin -fno-pic -fno-pie -fomit-frame-pointer -mgeneral-regs-only -O2 -I#{headerdir} -S -emit-llvm #{client} -o $out
+  rule finish
+    command = #{clang} --target=ia16-pc-msdos -march=i386 -mmemory-model=tiny -std=gnu23 -ffreestanding -fno-builtin -fno-stack-protector -Oz -I#{headerdir} -c #{finish} -o $out
+  rule finish_link
+    command = #{ld} -m elf_ia16 --oformat=binary -T #{finish_script} $in -o $out
+  rule link
+    command = #{ld} -m elf_ia16 --oformat=binary -T #{script} $in -o $out
+  build monitor.o: monitor #{monitor}
+  build monitor.ll: monitor_ir #{monitor}
+  build client.ll: client_ir #{client}
+  build client.o: client #{client}
+  build PROBE.COM: link monitor.o client.o | #{script}
+  build finish.o: finish #{finish}
+  build PASS.COM: finish_link finish.o | #{finish_script}
+NINJA
+abort 'Ninja build failed' unless system('ninja', '-C', out, 'PROBE.COM', 'PASS.COM', 'monitor.ll', 'client.ll')
+{ 'monitor.ll' => '@llvm.x86.ia16.context.transfer32',
+  'client.ll' => '@llvm.x86.context.transfer32' }.each do |name, intrinsic|
+  ir = File.read(File.join(out, name))
+  abort "Assembly or missing intrinsic in #{name}" if ir.match?(/\basm\b/) || !ir.include?(intrinsic)
+end
+objdump = File.join(toolchain, 'bin/llvm-objdump')
+disassembly, status = Open3.capture2(objdump, '-d', File.join(out, 'client.o'))
+abort 'Client entry is not a first-instruction INT3' unless status.success? &&
+  disassembly.match?(/<client_entry>:\s*\n\s*[0-9a-f]+:\s+cc\s+int3\b/i)
+disk = File.join(out, 'guest.img')
+FileUtils.cp(image, disk)
+bat = File.join(out, 'AUTOEXEC.BAT')
+File.binwrite(bat, "@ECHO OFF\r\nPROBE.COM\r\nPASS.COM\r\n")
+[['PROBE.COM', File.join(out, 'PROBE.COM')], ['PASS.COM', File.join(out, 'PASS.COM')], ['AUTOEXEC.BAT', bat], ['FDAUTO.BAT', bat]].each do |name, path|
+  abort "mcopy #{name} failed" unless system('mcopy', '-o', '-i', disk, path, "::#{name}")
+end
+trace = File.join(out, 'qemu-int.log')
+command = ['qemu-system-i386', '-name', "llvm-issue358-#{Process.pid}", '-machine', 'pc',
+           '-cpu', '486', '-m', '16', '-display', 'none', '-serial', 'none', '-monitor', 'none',
+           '-no-reboot', '-boot', 'a', '-nic', 'none', '-drive', "file=#{disk},format=raw,if=floppy",
+           '-device', 'isa-debug-exit,iobase=0xf4,iosize=0x04', '-d', 'int', '-D', trace]
+pid = Process.spawn(*command, out: File.join(out, 'qemu.log'), err: [:child, :out])
+receipt = {pid: pid, command: command, inputs: hashes, state: 'running'}
+File.write(File.join(out, 'receipt.json'), JSON.pretty_generate(receipt))
+reaped = false
+begin
+  _, status = Process.wait2(pid)
+  reaped = true
+  receipt[:exit_status] = status.exitstatus
+ensure
+  unless reaped
+    begin
+      Process.kill('TERM', pid)
+      Process.wait(pid)
+    rescue Errno::ESRCH, Errno::ECHILD
+    end
+  end
+  File.write(File.join(out, 'receipt.json'), JSON.pretty_generate(receipt))
+end
+ps, ps_status = Open3.capture2('ps', '-eo', 'args')
+abort 'Could not inspect guest ownership' unless ps_status.success?
+abort 'Owned QEMU remains' if ps.lines.any? { |s| s.include?('qemu-system') && s.include?(disk) }
+abort "Guest exited #{receipt[:exit_status]}, expected 1" unless receipt[:exit_status] == 1
+# QEMU logs the interrupt before the handler executes, so this checks the
+# incoming registers without introducing assembly into either guest source.
+log = File.read(trace)
+events = log.split(/(?=\s*\d+: v=03\s)/).select { |s| s.match?(/\A\s*\d+: v=03\s/) }
+events.select! { |s| s.match?(/cpl=0\s+IP=0028:0001[0-9a-f]{4}/i) }
+abort "Expected two client INT3 entries, found #{events.size}" unless events.size == 2
+expected = { 'EAX' => '12345678', 'EBX' => '23456789', 'ECX' => '3456789a',
+             'EDX' => '456789ab', 'ESI' => '56789abc', 'EDI' => '6789abcd',
+             'EBP' => '789abcde' }
+events.each do |event|
+  expected.each do |reg, val|
+    if negative && reg == 'EAX'
+      abort 'Negative control was not rejected' if event.match?(/\bEAX=#{val}\b/i)
+      abort 'Unexpected negative EAX' unless event.match?(/\bEAX=12345679\b/i)
+    else
+      abort "Bad #{reg}" unless event.match?(/\b#{reg}=#{val}\b/i)
+    end
+  end
+  abort 'ESP did not retain its high word' unless event.match?(/\bESP=0001[0-9a-f]{4}\b/i)
+  abort 'EFLAGS mismatch' unless event.match?(/\bEFL=00000047\b/i)
+end
+abort 'Input changed during acceptance' unless inputs.all? { |p| Digest::SHA256.file(p).hexdigest == hashes[p] }
+receipt[:negative_control] = !!negative
+receipt[:state] = 'passed'
+File.write(File.join(out, 'receipt.json'), JSON.pretty_generate(receipt))
+puts negative ? 'PASS negative register control rejected' : 'PASS IA16/i386 context transfer and protected interrupt'
