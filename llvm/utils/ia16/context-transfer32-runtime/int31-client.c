@@ -22,6 +22,12 @@ void client_handler(x86_interrupt32_frame_t *frame) {
                (regs->ebx & 0xffff) == descriptor) {
       descriptor = 0x80000000;
       result = 0;
+      regs->ebx ^= 0x11111111;
+      regs->ecx ^= 0x22222222;
+      regs->edx ^= 0x33333333;
+      regs->esi ^= 0x44444444;
+      regs->edi ^= 0x55555555;
+      regs->ebp ^= 0x66666666;
     }
   }
   regs->eax = (regs->eax & 0xffff0000) | result;
@@ -43,11 +49,15 @@ static unsigned invoke(unsigned operation, unsigned count, unsigned selector,
   unsigned flags = __builtin_ia32_readeflags_u32();
   x86_intcall32(0x31, &regs);
   unsigned live = __builtin_ia32_readeflags_u32();
+  unsigned edit = operation == 1;
   return regs.eax == (0x12340000 | expected) &&
-         regs.ebx == (0x23450000 | selector) &&
-         regs.ecx == (0x34560000 | count) && regs.edx == 0x456789ab &&
-         regs.esi == 0x56789abc && regs.edi == 0x6789abcd &&
-         regs.ebp == 0x789abcde && (regs.eflags & 0x441) == (0x440 | carry) &&
+         regs.ebx == ((0x23450000 | selector) ^ (edit ? 0x11111111 : 0)) &&
+         regs.ecx == ((0x34560000 | count) ^ (edit ? 0x22222222 : 0)) &&
+         regs.edx == (0x456789ab ^ (edit ? 0x33333333 : 0)) &&
+         regs.esi == (0x56789abc ^ (edit ? 0x44444444 : 0)) &&
+         regs.edi == (0x6789abcd ^ (edit ? 0x55555555 : 0)) &&
+         regs.ebp == (0x789abcde ^ (edit ? 0x66666666 : 0)) &&
+         (regs.eflags & 0x441) == (0x440 | carry) &&
          (live & 0x600) == (flags & 0x600);
 }
 

@@ -28,7 +28,18 @@ finish = File.join(__dir__, 'finish.c')
 finish_script = File.join(__dir__, 'finish.ld')
 inputs = [clang, ld, image, monitor, client, script, finish, finish_script, File.join(headerdir, 'ia16intrin.h'),
           File.join(headerdir, 'x86contextintrin.h'), __FILE__]
-inputs << File.join(headerdir, 'x86interruptintrin.h') if int31
+client_headers = "-I#{headerdir}"
+if int31
+  resource, status = Open3.capture2(clang, '-print-resource-dir')
+  abort 'Cannot locate Clang resource directory' unless status.success?
+  include_dir = File.join(resource.strip, 'include')
+  shipped_header = File.join(include_dir, 'x86interruptintrin.h')
+  source_header = File.join(headerdir, 'x86interruptintrin.h')
+  abort 'Compilers must ship the current protected interrupt header' unless
+    File.file?(shipped_header) && FileUtils.compare_file(shipped_header, source_header)
+  inputs.concat([source_header, shipped_header])
+  client_headers = "-I#{Shellwords.escape(include_dir)} #{client_headers}"
+end
 monitor_define = int31 ? '-DIA16_TRANSFER_INT31' : (negative ? '-DIA16_TRANSFER_NEGATIVE' : '')
 hashes = inputs.to_h { |p| [p, Digest::SHA256.file(p).hexdigest] }
 abort 'Paths with spaces are unsupported' if [toolchain, image, out, root].any? { |p| p.match?(/\s/) }
@@ -36,11 +47,11 @@ File.write(File.join(out, 'build.ninja'), <<~NINJA)
   rule monitor
     command = #{clang} --target=ia16-pc-msdos -march=i386 -mmemory-model=tiny -std=gnu23 -ffreestanding -fno-builtin -fno-stack-protector -Oz #{monitor_define} -I#{headerdir} -c #{monitor} -o $out
   rule client
-    command = #{clang} --target=i386-unknown-none-elf -march=i486 -std=gnu23 -ffreestanding -fno-builtin -fno-stack-protector -fno-pic -fno-pie -fomit-frame-pointer -mgeneral-regs-only -#{optimization} -I#{headerdir} -c #{client} -o $out
+    command = #{clang} --target=i386-unknown-none-elf -march=i486 -std=gnu23 -ffreestanding -fno-builtin -fno-stack-protector -fno-pic -fno-pie -fomit-frame-pointer -mgeneral-regs-only -#{optimization} #{client_headers} -c #{client} -o $out
   rule monitor_ir
     command = #{clang} --target=ia16-pc-msdos -march=i386 -mmemory-model=tiny -std=gnu23 -ffreestanding -fno-builtin -Oz #{monitor_define} -I#{headerdir} -S -emit-llvm #{monitor} -o $out
   rule client_ir
-    command = #{clang} --target=i386-unknown-none-elf -march=i486 -std=gnu23 -ffreestanding -fno-builtin -fno-pic -fno-pie -fomit-frame-pointer -mgeneral-regs-only -#{optimization} -I#{headerdir} -S -emit-llvm #{client} -o $out
+    command = #{clang} --target=i386-unknown-none-elf -march=i486 -std=gnu23 -ffreestanding -fno-builtin -fno-pic -fno-pie -fomit-frame-pointer -mgeneral-regs-only -#{optimization} #{client_headers} -S -emit-llvm #{client} -o $out
   rule finish
     command = #{clang} --target=ia16-pc-msdos -march=i386 -mmemory-model=tiny -std=gnu23 -ffreestanding -fno-builtin -fno-stack-protector -Oz -I#{headerdir} -c #{finish} -o $out
   rule finish_link
@@ -66,7 +77,7 @@ disassembly, status = Open3.capture2(objdump, '-d', File.join(out, 'client.o'))
 abort 'Client disassembly failed' unless status.success?
 if int31
   abort 'Client did not emit INT31 and IRETD' unless
-    disassembly.match?(/\bcd 31\s+int\b/i) && disassembly.match?(/\biretl?\b/i)
+    disassembly.match?(/\bcd 31\s+int\b/i) && disassembly.match?(/\biret[ld]?\b/i)
 else
   abort 'Client entry is not a first-instruction INT3' unless
     disassembly.match?(/<client_entry>:\s*\n\s*[0-9a-f]+:\s+cc\s+int3\b/i)
