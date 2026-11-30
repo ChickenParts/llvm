@@ -166,6 +166,34 @@ expected = { 'EDX' => '456789ab', 'ESI' => '56789abc', 'EDI' => '6789abcd',
 int31_inputs = [%w[12340000 23450000 34560001], %w[12340001 23450027 34560000],
                 %w[12340000 23450000 34560000]]
 events.each_with_index do |event, index|
+  if ldt
+    segments = %w[DS ES SS].to_h do |name|
+      match = event.match(/^\s*#{name}\s*=\s*([0-9a-f]{4})\s+([0-9a-f]{8})/i)
+      abort "Missing #{name} descriptor in LDT trace" unless match
+      [name, match.captures.map { |value| value.to_i(16) }]
+    end
+    abort 'DS, ES and SS did not all load the TI=1 selector' unless
+      segments.values.all? { |selector, _base| selector == 0x0c }
+    segment_bases = segments.values.map(&:last).uniq
+    abort 'DS, ES and SS did not use the same LDT base' unless segment_bases.size == 1
+    cs = event.match(/^\s*CS\s*=\s*([0-9a-f]{4})\s+([0-9a-f]{8})/i)
+    ldt_state = event.match(/^\s*LDT=\s*([0-9a-f]{4})\s+([0-9a-f]{8})\s+([0-9a-f]{8})/i)
+    gdt_state = event.match(/^\s*GDT=\s*([0-9a-f]{8})\s+([0-9a-f]{8})/i)
+    idt_state = event.match(/^\s*IDT=\s*([0-9a-f]{8})\s+([0-9a-f]{8})/i)
+    abort 'Missing active GDT, IDT, CS or LDTR state in LDT trace' unless
+      cs && ldt_state && gdt_state && idt_state
+    cs_base = cs[2].to_i(16)
+    ldt_selector, ldt_base, ldt_limit = ldt_state.captures.map { |value| value.to_i(16) }
+    gdt_base, gdt_limit = gdt_state.captures.map { |value| value.to_i(16) }
+    idt_base, idt_limit = idt_state.captures.map { |value| value.to_i(16) }
+    abort 'Wrong live LDT selector or descriptor-table limits' unless
+      ldt_selector == 0x38 && ldt_limit == 0x0f && gdt_limit == 0x3f && idt_limit == 0x1f
+    abort 'Private GDT/LDT/IDT bases were not distinct and present' unless
+      [gdt_base, ldt_base, idt_base].all?(&:positive?) && [gdt_base, ldt_base, idt_base].uniq.size == 3
+    expected_data_base = (cs_base + 0x1000) & 0xffff_ffff
+    abort 'LDT data base did not differ from GDT code base by 0x1000' unless
+      segment_bases.first == expected_data_base
+  end
   if int31
     regs = expected.merge(%w[EAX EBX ECX].zip(int31_inputs.fetch(index % 3)).to_h)
   elsif !ldt
