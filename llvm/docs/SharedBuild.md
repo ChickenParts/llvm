@@ -41,9 +41,11 @@ can change generated archive and dependency commands and invalidate otherwise
 reusable build steps. Inspect Ninja's dry run before starting the rebuild.
 
 The current configuration enables Clang and LLD, assertions, and the X86
-(including IA16), ARM, AArch64, LoongArch, Mips, RISCV, PowerPC and experimental M68k
-backends. This is not an all-target LLVM build; coordinate any target or project
-additions rather than silently changing the shared configuration.
+(including IA16), ARM, AArch64, LoongArch, Mips, RISCV, PowerPC, and experimental
+M68k and VAX backends. `LLVM_EXPERIMENTAL_TARGETS_TO_BUILD` is `M68k;VAX`;
+enabling VAX leaves the production target list and Rooster compiler-rt
+builtins matrix unchanged. This is not an all-target LLVM build; coordinate any
+target or project additions rather than silently changing the shared configuration.
 
 ## Native DOS32 SDK
 
