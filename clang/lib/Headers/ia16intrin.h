@@ -149,8 +149,10 @@ _Static_assert(__builtin_offsetof(ia16_far_entry32_state_t, eax) == 0 &&
                    __builtin_offsetof(ia16_far_entry32_state_t, ss) == 40 &&
                    __builtin_offsetof(ia16_far_entry32_state_t, cs) == 42 &&
                    __builtin_offsetof(ia16_far_entry32_state_t, ip) == 44 &&
-                   __builtin_offsetof(ia16_far_entry32_state_t, return_ip) == 46 &&
-                   __builtin_offsetof(ia16_far_entry32_state_t, return_cs) == 48 &&
+                   __builtin_offsetof(ia16_far_entry32_state_t, return_ip) ==
+                       46 &&
+                   __builtin_offsetof(ia16_far_entry32_state_t, return_cs) ==
+                       48 &&
                    __builtin_offsetof(ia16_far_entry32_state_t, flags) == 50,
                "bad IA16 foreign far-entry state layout");
 

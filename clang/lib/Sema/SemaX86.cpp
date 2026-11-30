@@ -1891,7 +1891,7 @@ void SemaX86::handleIA16FarEntry32Attr(Decl *D, const ParsedAttr &AL) {
 }
 
 bool SemaX86::checkIA16FarEntry32Attributes(FunctionDecl *FD,
-                                             const FunctionDecl *Previous) {
+                                            const FunctionDecl *Previous) {
   ASTContext &Context = getASTContext();
   const auto *PreviousAttr =
       Previous ? Previous->getAttr<IA16FarEntry32Attr>() : nullptr;
@@ -1928,9 +1928,9 @@ bool SemaX86::checkIA16FarEntry32Attributes(FunctionDecl *FD,
     if (!Parsed.CPU.empty() && TI.isValidCPUName(Parsed.CPU))
       CPU = Parsed.CPU;
   }
-  bool HasGPR32 = llvm::X86::parseArchX86(
-                      llvm::X86::canonicalizeIA16CPUName(CPU)) >=
-                  llvm::X86::CK_i386;
+  bool HasGPR32 =
+      llvm::X86::parseArchX86(llvm::X86::canonicalizeIA16CPUName(CPU)) >=
+      llvm::X86::CK_i386;
   auto ApplyFeature = [&](StringRef Feature) {
     if (Feature == "+isa-386")
       HasGPR32 = true;
@@ -1964,8 +1964,8 @@ bool SemaX86::checkIA16FarEntry32Attributes(FunctionDecl *FD,
   }
 
   const FunctionType *FT = FD->getType()->getAs<FunctionType>();
-  if (!FT || (FT->getCallConv() != CC_C &&
-              FT->getCallConv() != CC_IA16Foreign)) {
+  if (!FT ||
+      (FT->getCallConv() != CC_C && FT->getCallConv() != CC_IA16Foreign)) {
     Diag(FD->getLocation(), diag::err_ia16_far_entry32_calling_convention);
     Invalid = true;
   }
