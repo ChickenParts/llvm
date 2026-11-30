@@ -1,5 +1,7 @@
-; RUN: llc -mtriple=i686-unknown-unknown -O0 -verify-machineinstrs < %s | FileCheck %s --check-prefix=O0
-; RUN: llc -mtriple=i686-unknown-unknown -O2 -verify-machineinstrs < %s | FileCheck %s --check-prefix=O2
+; RUN: llc -O0 -verify-machineinstrs < %s | FileCheck %s --check-prefix=O0
+; RUN: llc -O2 -verify-machineinstrs < %s | FileCheck %s --check-prefix=O2
+
+target triple = "i686-unknown-unknown"
 
 %interrupt_frame = type { i32, i32, i32 }
 
@@ -8,7 +10,7 @@
 
 declare ptr @llvm.frameaddress.p0(i32 immarg)
 
-define x86_intrcc void @handler(ptr byval(%interrupt_frame) %frame) nounwind #0 {
+define x86_intrcc void @handler(ptr byref(%interrupt_frame) %frame) nounwind #0 {
 entry:
   %fp = call ptr @llvm.frameaddress.p0(i32 0)
   %gprs = getelementptr inbounds i8, ptr %fp, i32 4
@@ -53,8 +55,13 @@ attributes #0 = { "x86-interrupt-gprs"="1" uwtable }
 ; O0:       iretl
 ; O0-LABEL: ordinary:
 ; O0-NOT:   pushal
-; O0:       iretl
 ; O0-NOT:   popal
+; O0:       iretl
+; O0-LABEL: mutable_frame:
+; O0:       leal 36(%ebp), %[[FRAME:e[abcd]x]]
+; O0:       movb {{.*}}, 8(%[[FRAME]])
+; O0:       popal
+; O0:       iretl
 ;
 ; O2-LABEL: handler:
 ; O2:       pushal
@@ -73,9 +80,9 @@ attributes #0 = { "x86-interrupt-gprs"="1" uwtable }
 ; O2:       iretl
 ; O2-LABEL: ordinary:
 ; O2-NOT:   pushal
-; O2:       iretl
 ; O2-NOT:   popal
+; O2:       iretl
 ; O2-LABEL: mutable_frame:
-; O2:       andl $-2, 44(%ebp)
+; O2:       andb $-2, 44(%ebp)
 ; O2:       popal
 ; O2:       iretl
