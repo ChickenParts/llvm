@@ -28,6 +28,7 @@ extern unsigned char prepare_ss_gate_low[];
 extern unsigned char provider_probe_low[], provider_stack_low[];
 extern unsigned char provider_stack_top_low[];
 extern unsigned char provider_gdt_low[], provider_ldt_low[];
+extern unsigned char provider_redirect_flags_low[];
 extern unsigned char provider_cookie_low[], provider_hits_low[];
 extern unsigned char provider_bad_low[];
 extern unsigned char provider_exception_hits_low[];
@@ -345,6 +346,8 @@ static volatile unsigned long *near_dword(unsigned char *offset) {
   put_hex((unsigned short)client_ss_transfer_low, 4);
   __builtin_ia16_outb(0xe9, ' ');
   put_hex((unsigned short)client_redirect_low, 4);
+  __builtin_ia16_outb(0xe9, ' ');
+  put_hex((unsigned short)provider_redirect_flags_low, 4);
   put_text("\r\n");
 
   volatile unsigned char *release =
