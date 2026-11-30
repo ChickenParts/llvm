@@ -1,12 +1,17 @@
 # IA-16 far compiler-rt runtime test
 
 This fixture tests the opt-in far ABI for compiler-generated runtime calls in
-small-model code. The C payload uses variable 64-bit left, logical-right, and
-arithmetic-right shifts, multiplication, signed division and remainder, and
-unsigned division and remainder. CORE and SERVICE each make near C calls to
-the generated helpers. The startup code calls a near CORE function; CORE calls
-a far entry in SERVICE, which calls a near SERVICE function in the same
-segment.
+small-model code. The C payload uses variable 32-bit and 64-bit left,
+logical-right, and arithmetic-right shifts, multiplication, signed division
+and remainder, and unsigned division and remainder. The near CORE and SERVICE
+functions each make compiler-generated calls to `__ashlsi3`, `__lshrsi3`, and
+`__ashrsi3`. A separate `ia16_far` function, `mz_service_shift`, returns a
+variable 32-bit logical right shift and is called through its far ABI by the
+SERVICE entry. The runner requires the far function's own section to contain
+the far relocation triplet for `__lshrsi3`. The 32-bit shift counts are 0, 1,
+15, 16, and 31; the 64-bit counts are 0, 1, 31, 32, and 63. The startup code
+calls a near CORE function; CORE calls the far SERVICE entry, which calls a
+near SERVICE function in the same segment.
 
 The linker script gives CORE, SERVICE, DGROUP, and the compiler-rt runtime the
 same VMA with separate physical origins. It collects `.fartext.*` from the
@@ -40,5 +45,6 @@ ruby llvm/utils/ia16/compiler-rt-far-runtime/run.rb \
 ```
 
 The runner uses NASM, mtools, and QEMU from `PATH` (or the `NASM`, `MCOPY`,
-and `QEMU` environment variables). QEMU is headless and exits through an ISA
-debug-exit device; the runner imposes no wall-clock timeout.
+and `QEMU` environment variables). QEMU runs headless with an explicit 486 CPU
+and exits through an ISA debug-exit device; the runner imposes no wall-clock
+timeout.
