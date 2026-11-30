@@ -7779,6 +7779,9 @@ ProcessDeclAttribute(Sema &S, Decl *D, const ParsedAttr &AL,
   case ParsedAttr::AT_X86OwnedInterrupt32:
     S.X86().handleX86OwnedInterrupt32Attr(D, AL);
     break;
+  case ParsedAttr::AT_X86OwnedException32:
+    S.X86().handleX86OwnedException32Attr(D, AL);
+    break;
   case ParsedAttr::AT_ARMInterruptSaveFP:
     S.ARM().handleInterruptSaveFPAttr(D, AL);
     break;

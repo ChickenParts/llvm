@@ -582,6 +582,24 @@ def err_x86_owned_interrupt32_redecl : Error<
   "x86 owned interrupt entry redeclaration does not match its previous entry declaration">;
 def err_x86_owned_interrupt32_ordinary_call : Error<
   "x86 owned interrupt entry function cannot be called as an ordinary C function">;
+def err_x86_owned_exception32_target : Error<
+  "x86 owned exception entry requires a freestanding i386 ELF target">;
+def err_x86_owned_exception32_signature : Error<
+  "x86 owned exception entry requires a void function with a pointer to a complete 64-byte register state and an unsigned int error code">;
+def err_x86_owned_exception32_function : Error<
+  "x86 owned exception entry cannot be variadic, an instance method, noreturn, naked, always_inline, returns_twice, or another interrupt entry function">;
+def err_x86_owned_exception32_calling_convention : Error<
+  "x86 owned exception entry requires the default C calling convention without regparm">;
+def err_x86_owned_exception32_redecl : Error<
+  "x86 owned exception entry redeclaration does not match its previous entry declaration">;
+def err_x86_owned_exception32_linker_symbol : Error<
+  "x86 owned exception entry stack-top operand must name an external linker declaration">;
+def err_x86_owned_exception32_linker_width : Error<
+  "x86 owned exception entry stack-top declaration must describe an 8-bit object or a 32-bit word address">;
+def err_x86_owned_exception32_stack_alignment : Error<
+  "x86 owned exception entry stack-top linker declaration must be 16-byte aligned">;
+def err_x86_owned_exception32_selector : Error<
+  "x86 owned exception entry %0 selector must be a nonzero 16-bit ring-0 GDT selector constant">;
 def err_ia16_raw_entry_calling_convention : Error<
   "IA16 raw entry function cannot use an ordinary calling convention">;
 def err_anyx86_interrupt_called : Error<

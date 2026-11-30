@@ -379,12 +379,12 @@ public:
   }
 };
 
-/// Emit a protected-mode interrupt entry which saves its client image on the
-/// client stack, switches to provider-owned data and stack segments, and calls
-/// the ordinary C body on a private stack. The C body receives a staged,
-/// provider-addressable copy of the interrupt state. On normal return, only
-/// its documented GPR and arithmetic-flag edits are copied to the original
-/// client frame before IRETD.
+/// Emit a protected-mode interrupt or exception entry which saves its client
+/// image on the client stack, switches to provider-owned data and stack
+/// segments, and calls the ordinary C body on a private stack. The C body
+/// receives a staged, provider-addressable copy of the interrupted state. On
+/// normal return, only its documented GPR, exception-EIP, and arithmetic-flag
+/// edits are copied to the original client frame before IRETD.
 class X86OwnedInterrupt32Emitter {
   function_ref<void(const MCInst &)> Emit;
   MCStreamer &OS;
@@ -393,6 +393,7 @@ class X86OwnedInterrupt32Emitter {
   MCSymbol *Body;
   unsigned DataSelector;
   unsigned StackSelector;
+  bool HasErrorCode;
 
   void op(unsigned Opcode) { Emit(MCInstBuilder(Opcode)); }
 
@@ -450,9 +451,10 @@ public:
                              MCStreamer &OS, MCContext &Ctx,
                              const MCExpr *StackTop, MCSymbol *Body,
                              unsigned DataSelector,
-                             unsigned StackSelector)
+                             unsigned StackSelector, bool HasErrorCode)
       : Emit(Emit), OS(OS), Ctx(Ctx), StackTop(StackTop), Body(Body),
-        DataSelector(DataSelector), StackSelector(StackSelector) {}
+        DataSelector(DataSelector), StackSelector(StackSelector),
+        HasErrorCode(HasErrorCode) {}
 
   void emit() {
     // This scratch layout is relative to the client's incoming SS. Segment
@@ -479,17 +481,29 @@ public:
 
     // The state record occupies 64 bytes at the top of the provider stack. A
     // separate 16-byte outgoing area keeps the pre-CALL stack aligned while
-    // passing the record pointer as the first C argument.
+    // passing the record pointer and, for exceptions, the error code.
     imm(X86::SUB32ri8, X86::ESP, X86::ESP, 64);
     regs(X86::MOV32rr, X86::EDI, X86::ESP);
-    for (int Offset = 0; Offset <= 52; Offset += 4) {
+    for (int Offset = 0; Offset <= 48; Offset += 4) {
       load32(X86::EAX, X86::EBX, Offset, X86::FS);
       store32(X86::EDI, Offset, X86::EAX, X86::DS);
     }
-    loadWordZeroExtend(X86::EAX, X86::EBX, 56, X86::FS);
+    const int ErrorFrameOffset = HasErrorCode ? 4 : 0;
+    load32(X86::EAX, X86::EBX, 52 + ErrorFrameOffset, X86::FS);
+    store32(X86::EDI, 52, X86::EAX, X86::DS);
+    loadWordZeroExtend(X86::EAX, X86::EBX, 56 + ErrorFrameOffset, X86::FS);
     store32(X86::EDI, 56, X86::EAX, X86::DS);
-    load32(X86::EAX, X86::EBX, 60, X86::FS);
+    load32(X86::EAX, X86::EBX, 60 + ErrorFrameOffset, X86::FS);
     store32(X86::EDI, 60, X86::EAX, X86::DS);
+
+    // Stage both C arguments while FS still addresses the client's frame. The
+    // ordinary i386 ABI places the first argument nearest the return address.
+    if (HasErrorCode) {
+      imm(X86::SUB32ri8, X86::ESP, X86::ESP, 16);
+      store32(X86::ESP, 0, X86::EDI, X86::SS);
+      load32(X86::EAX, X86::EBX, 52, X86::FS);
+      store32(X86::ESP, 4, X86::EAX, X86::SS);
+    }
 
     // The C body uses provider DS/ES/SS only. Null FS/GS and clear DF before
     // entering compiler-generated code.
@@ -498,8 +512,10 @@ public:
     regs(X86::MOV16sr, X86::GS, X86::AX);
     op(X86::CLD);
 
-    imm(X86::SUB32ri8, X86::ESP, X86::ESP, 16);
-    store32(X86::ESP, 0, X86::EDI, X86::SS);
+    if (!HasErrorCode) {
+      imm(X86::SUB32ri8, X86::ESP, X86::ESP, 16);
+      store32(X86::ESP, 0, X86::EDI, X86::SS);
+    }
     Emit(MCInstBuilder(X86::CALLpcrel32)
              .addExpr(MCSymbolRefExpr::create(Body, Ctx)));
 
@@ -513,18 +529,25 @@ public:
       store32(X86::EBX, Offset, X86::EAX, X86::FS);
     }
 
+    // The exception state permits a client-CS-relative EIP redirect. The
+    // no-error interrupt state continues to preserve its original EIP.
+    if (HasErrorCode) {
+      load32(X86::EAX, X86::EDI, 52, X86::DS);
+      store32(X86::EBX, 56, X86::EAX, X86::FS);
+    }
+
     // Merge the editable arithmetic flags into the original hardware frame;
     // all control and reserved bits remain exactly as captured.
     load32(X86::EAX, X86::EDI, 60, X86::DS);
     imm(X86::AND32ri, X86::EAX, X86::EAX, 0x8d5);
-    load32(X86::EDX, X86::EBX, 60, X86::FS);
+    load32(X86::EDX, X86::EBX, 60 + ErrorFrameOffset, X86::FS);
     imm(X86::AND32ri, X86::EDX, X86::EDX,
         static_cast<int32_t>(~0x8d5u));
     Emit(MCInstBuilder(X86::OR32rr)
              .addReg(X86::EDX)
              .addReg(X86::EDX)
              .addReg(X86::EAX));
-    store32(X86::EBX, 60, X86::EDX, X86::FS);
+    store32(X86::EBX, 60 + ErrorFrameOffset, X86::EDX, X86::FS);
 
     // Restore the client selectors only from the guarded original scratch.
     // FS remains the client SS base until it is restored last. MOV SS and
@@ -537,7 +560,8 @@ public:
     regs(X86::MOV16sr, X86::SS, X86::AX);
     regs(X86::MOV32rr, X86::ESP, X86::EBX);
     regs(X86::MOV16sr, X86::FS, X86::DX);
-    imm(X86::ADD32ri8, X86::ESP, X86::ESP, 20);
+    imm(X86::ADD32ri8, X86::ESP, X86::ESP,
+        HasErrorCode ? 24 : 20);
     op(X86::POPA32);
     op(X86::IRET32);
 
@@ -571,19 +595,29 @@ struct NoAutoPaddingScope {
 };
 
 void X86AsmPrinter::emitOwnedInterrupt32Entry() {
+  emitOwnedEntry(/*HasErrorCode=*/false);
+}
+
+void X86AsmPrinter::emitOwnedException32Entry() {
+  emitOwnedEntry(/*HasErrorCode=*/true);
+}
+
+void X86AsmPrinter::emitOwnedEntry(bool HasErrorCode) {
   const Function &F = MF->getFunction();
+  StringRef EntryName = HasErrorCode ? "x86-owned-exception32"
+                                     : "x86-owned-interrupt32";
+  std::string StackTopKey = (EntryName + "-stack-top").str();
+  std::string DataSelectorKey = (EntryName + "-data-selector").str();
+  std::string StackSelectorKey = (EntryName + "-stack-selector").str();
   auto fail = [&](const Twine &Message) {
     OutContext.reportError(
-        {}, Twine("invalid x86-owned-interrupt32 function '") + F.getName() +
+        {}, Twine("invalid ") + EntryName + " function '" + F.getName() +
                  "': " + Message);
   };
 
-  Attribute StackTopAttr =
-      F.getFnAttribute("x86-owned-interrupt32-stack-top");
-  Attribute DataSelectorAttr =
-      F.getFnAttribute("x86-owned-interrupt32-data-selector");
-  Attribute StackSelectorAttr =
-      F.getFnAttribute("x86-owned-interrupt32-stack-selector");
+  Attribute StackTopAttr = F.getFnAttribute(StackTopKey);
+  Attribute DataSelectorAttr = F.getFnAttribute(DataSelectorKey);
+  Attribute StackSelectorAttr = F.getFnAttribute(StackSelectorKey);
   if (!StackTopAttr.isStringAttribute() ||
       !DataSelectorAttr.isStringAttribute() ||
       !StackSelectorAttr.isStringAttribute()) {
@@ -608,11 +642,15 @@ void X86AsmPrinter::emitOwnedInterrupt32Entry() {
   }
   if (F.getCallingConv() != CallingConv::C ||
       !F.getFunctionType()->getReturnType()->isVoidTy() ||
-      F.getFunctionType()->isVarArg() || F.arg_size() != 1 ||
+      F.getFunctionType()->isVarArg() ||
+      F.arg_size() != (HasErrorCode ? 2u : 1u) ||
       !F.getArg(0)->getType()->isPointerTy() ||
       cast<PointerType>(F.getArg(0)->getType())->getAddressSpace() != 0 ||
+      (HasErrorCode && !F.getArg(1)->getType()->isIntegerTy(32)) ||
       F.getParent()->getDataLayout().getPointerSizeInBits(0) != 32) {
-    fail("requires the C ABI signature void (ptr addrspace(0))");
+    fail(HasErrorCode
+             ? "requires the C ABI signature void (ptr addrspace(0), i32)"
+             : "requires the C ABI signature void (ptr addrspace(0))");
     return;
   }
 
@@ -625,16 +663,19 @@ void X86AsmPrinter::emitOwnedInterrupt32Entry() {
     return;
   }
 
+  auto HasUnsupportedParamABI = [&](unsigned Index) {
+    return F.hasParamAttribute(Index, Attribute::ByVal) ||
+           F.hasParamAttribute(Index, Attribute::InAlloca) ||
+           F.hasParamAttribute(Index, Attribute::InReg) ||
+           F.hasParamAttribute(Index, Attribute::Nest) ||
+           F.hasParamAttribute(Index, Attribute::Preallocated) ||
+           F.hasParamAttribute(Index, Attribute::StructRet) ||
+           F.hasParamAttribute(Index, Attribute::SwiftAsync) ||
+           F.hasParamAttribute(Index, Attribute::SwiftSelf);
+  };
   if (F.hasFnAttribute(Attribute::Naked) || F.hasFnAttribute("interrupt") ||
-      F.hasFnAttribute("x86-interrupt-gprs") ||
-      F.hasParamAttribute(0, Attribute::ByVal) ||
-      F.hasParamAttribute(0, Attribute::InAlloca) ||
-      F.hasParamAttribute(0, Attribute::InReg) ||
-      F.hasParamAttribute(0, Attribute::Nest) ||
-      F.hasParamAttribute(0, Attribute::Preallocated) ||
-      F.hasParamAttribute(0, Attribute::StructRet) ||
-      F.hasParamAttribute(0, Attribute::SwiftAsync) ||
-      F.hasParamAttribute(0, Attribute::SwiftSelf)) {
+      F.hasFnAttribute("x86-interrupt-gprs") || HasUnsupportedParamABI(0) ||
+      (HasErrorCode && HasUnsupportedParamABI(1))) {
     fail("has an unsupported interrupt or non-default parameter ABI attribute");
     return;
   }
@@ -668,7 +709,7 @@ void X86AsmPrinter::emitOwnedInterrupt32Entry() {
   };
   X86OwnedInterrupt32Emitter Emitter(Emit, *OutStreamer, OutContext,
                                      StackTopExpr, Body, DataSelector,
-                                     StackSelector);
+                                     StackSelector, HasErrorCode);
   Emitter.emit();
 }
 

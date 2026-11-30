@@ -1734,6 +1734,17 @@ static bool isX86OwnedInterrupt32StateType(ASTContext &Context,
   return Count == 16 && ExpectedOffset == 64 * 8;
 }
 
+static bool isX86OwnedException32StateType(ASTContext &Context,
+                                           QualType Type) {
+  if (!Type->isPointerType())
+    return false;
+  const auto *Record = Type->getPointeeType()->getAs<RecordType>();
+  if (!Record || Record->getDecl()->getName() !=
+                     "x86_owned_exception32_state")
+    return false;
+  return isX86OwnedInterrupt32StateType(Context, Type);
+}
+
 static bool isIA16EntryScratch(ASTContext &Context, const VarDecl *VD,
                                 unsigned MinimumBytes) {
   if (!VD)
@@ -2041,8 +2052,103 @@ void SemaX86::handleX86OwnedInterrupt32Attr(Decl *D,
   }
 }
 
+void SemaX86::handleX86OwnedException32Attr(Decl *D,
+                                             const ParsedAttr &AL) {
+  ASTContext &Context = getASTContext();
+  const llvm::Triple &Triple = Context.getTargetInfo().getTriple();
+  if (Triple.getArch() != llvm::Triple::x86 || !Triple.isOSBinFormatELF() ||
+      !Context.getLangOpts().Freestanding) {
+    Diag(AL.getLoc(), diag::err_x86_owned_exception32_target);
+    return;
+  }
+
+  if (!isFuncOrMethodForAttrSubject(D) || !hasFunctionProto(D) ||
+      isInstanceMethod(D) ||
+      CXXMethodDecl::isStaticOverloadedOperator(
+          cast<NamedDecl>(D)->getDeclName().getCXXOverloadedOperator())) {
+    Diag(AL.getLoc(), diag::warn_attribute_wrong_decl_type)
+        << AL << AL.isRegularKeywordAttribute()
+        << ExpectedFunctionWithProtoType;
+    return;
+  }
+  if (!AL.checkExactlyNumArgs(SemaRef, 3))
+    return;
+
+  const VarDecl *StackTop =
+      getX86OwnedInterrupt32LinkerDecl(AL.getArgAsExpr(0));
+  if (!StackTop) {
+    Diag(AL.getArgAsExpr(0)->getExprLoc(),
+         diag::err_x86_owned_exception32_linker_symbol);
+    return;
+  }
+  if (!isX86OwnedInterrupt32StackSymbol(Context, StackTop)) {
+    Diag(AL.getArgAsExpr(0)->getExprLoc(),
+         diag::err_x86_owned_exception32_linker_width);
+    return;
+  }
+  if (Context.getDeclAlign(StackTop).getQuantity() < 16) {
+    Diag(AL.getArgAsExpr(0)->getExprLoc(),
+         diag::err_x86_owned_exception32_stack_alignment);
+    return;
+  }
+
+  uint64_t DataSelector = 0;
+  uint64_t StackSelector = 0;
+  if (!evaluateX86OwnedInterrupt32Selector(Context, AL.getArgAsExpr(1),
+                                           DataSelector)) {
+    Diag(AL.getArgAsExpr(1)->getExprLoc(),
+         diag::err_x86_owned_exception32_selector)
+        << "data";
+    return;
+  }
+  if (!evaluateX86OwnedInterrupt32Selector(Context, AL.getArgAsExpr(2),
+                                           StackSelector)) {
+    Diag(AL.getArgAsExpr(2)->getExprLoc(),
+         diag::err_x86_owned_exception32_selector)
+        << "stack";
+    return;
+  }
+
+  auto *FD = dyn_cast<FunctionDecl>(D);
+  if (!FD || !FD->getReturnType()->isVoidType() || FD->isVariadic() ||
+      FD->getNumParams() != 2 ||
+      !isX86OwnedException32StateType(Context,
+                                      FD->getParamDecl(0)->getType()) ||
+      !Context.hasSameType(FD->getParamDecl(1)->getType(),
+                           Context.UnsignedIntTy)) {
+    Diag(AL.getLoc(), diag::err_x86_owned_exception32_signature);
+    return;
+  }
+  if (FD->hasAttr<X86OwnedInterrupt32Attr>()) {
+    Diag(AL.getLoc(), diag::err_x86_owned_exception32_redecl);
+    return;
+  }
+
+  const FunctionType *FT = FD->getType()->getAs<FunctionType>();
+  if (!FT || (FT->getCallConv() != CC_C &&
+              FT->getCallConv() != CC_X86OwnedInterrupt32) ||
+      FT->getExtInfo().getHasRegParm()) {
+    Diag(AL.getLoc(),
+         diag::err_x86_owned_exception32_calling_convention);
+    return;
+  }
+
+  D->addAttr(::new (Context) X86OwnedException32Attr(
+      Context, AL, AL.getArgAsExpr(0), AL.getArgAsExpr(1),
+      AL.getArgAsExpr(2)));
+  if (FT->getCallConv() == CC_C) {
+    FT = Context.adjustFunctionType(
+        FT, FT->getExtInfo().withCallingConv(CC_X86OwnedInterrupt32));
+    FD->setType(QualType(FT, 0));
+  }
+}
+
 bool SemaX86::checkX86OwnedInterrupt32Attributes(
     FunctionDecl *FD, const FunctionDecl *Previous) {
+  if (FD->hasAttr<X86OwnedException32Attr>() ||
+      (Previous && Previous->hasAttr<X86OwnedException32Attr>()))
+    return false;
+
   ASTContext &Context = getASTContext();
   const auto *PreviousAttr =
       Previous ? Previous->getAttr<X86OwnedInterrupt32Attr>() : nullptr;
@@ -2108,6 +2214,90 @@ bool SemaX86::checkX86OwnedInterrupt32Attributes(
   if (Triple.getArch() != llvm::Triple::x86 || !Triple.isOSBinFormatELF() ||
       !Context.getLangOpts().Freestanding)
     return Diagnose(diag::err_x86_owned_interrupt32_target);
+
+  if (!FD->hasAttr<UsedAttr>())
+    FD->addAttr(UsedAttr::CreateImplicit(Context));
+  if (!FD->hasAttr<NoInstrumentFunctionAttr>())
+    FD->addAttr(NoInstrumentFunctionAttr::CreateImplicit(Context));
+  if (!FD->hasAttr<NoProfileFunctionAttr>())
+    FD->addAttr(NoProfileFunctionAttr::CreateImplicit(Context));
+  if (!FD->hasAttr<DisableSanitizerInstrumentationAttr>())
+    FD->addAttr(DisableSanitizerInstrumentationAttr::CreateImplicit(Context));
+  if (!FD->hasAttr<NoStackProtectorAttr>())
+    FD->addAttr(NoStackProtectorAttr::CreateImplicit(Context));
+
+  return false;
+}
+
+bool SemaX86::checkX86OwnedException32Attributes(
+    FunctionDecl *FD, const FunctionDecl *Previous) {
+  ASTContext &Context = getASTContext();
+  const auto *PreviousAttr =
+      Previous ? Previous->getAttr<X86OwnedException32Attr>() : nullptr;
+  auto *Owned = FD->getAttr<X86OwnedException32Attr>();
+  if (!Owned && PreviousAttr) {
+    Owned = PreviousAttr->clone(Context);
+    Owned->setInherited(true);
+    FD->addAttr(Owned);
+  }
+  if (!Owned)
+    return false;
+
+  auto Diagnose = [&](unsigned ID) {
+    Diag(FD->getLocation(), ID);
+    FD->setInvalidDecl();
+    return true;
+  };
+
+  if (Previous && !PreviousAttr)
+    return Diagnose(diag::err_x86_owned_exception32_redecl);
+  if (PreviousAttr && FD->hasAttr<X86OwnedException32Attr>()) {
+    const VarDecl *OldStackTop =
+        getX86OwnedInterrupt32LinkerDecl(PreviousAttr->getStackTop());
+    const VarDecl *NewStackTop =
+        getX86OwnedInterrupt32LinkerDecl(Owned->getStackTop());
+    uint64_t OldDataSelector = 0, NewDataSelector = 0;
+    uint64_t OldStackSelector = 0, NewStackSelector = 0;
+    if (!OldStackTop || !NewStackTop ||
+        OldStackTop->getCanonicalDecl() != NewStackTop->getCanonicalDecl() ||
+        !evaluateX86OwnedInterrupt32Selector(
+            Context, PreviousAttr->getDataSelector(), OldDataSelector) ||
+        !evaluateX86OwnedInterrupt32Selector(
+            Context, Owned->getDataSelector(), NewDataSelector) ||
+        !evaluateX86OwnedInterrupt32Selector(
+            Context, PreviousAttr->getStackSelector(), OldStackSelector) ||
+        !evaluateX86OwnedInterrupt32Selector(
+            Context, Owned->getStackSelector(), NewStackSelector) ||
+        OldDataSelector != NewDataSelector ||
+        OldStackSelector != NewStackSelector)
+      return Diagnose(diag::err_x86_owned_exception32_redecl);
+  }
+
+  const FunctionType *FT = FD->getType()->getAs<FunctionType>();
+  if (!FT || FT->getCallConv() != CC_X86OwnedInterrupt32 ||
+      FT->getExtInfo().getHasRegParm())
+    return Diagnose(diag::err_x86_owned_exception32_calling_convention);
+
+  if (FD->hasAttr<X86OwnedInterrupt32Attr>() || FD->isVariadic() ||
+      !FD->getReturnType()->isVoidType() || FD->getNumParams() != 2 ||
+      FD->isCXXInstanceMember() || FD->isNoReturn() ||
+      FD->hasAttr<NakedAttr>() || FD->hasAttr<AlwaysInlineAttr>() ||
+      FD->hasAttr<ReturnsTwiceAttr>() || FD->hasAttr<AnyX86InterruptAttr>() ||
+      FD->hasAttr<X86InterruptGPRsAttr>() ||
+      FD->hasAttr<IA16RawEntryAttr>() || FD->hasAttr<IA16FarEntry32Attr>() ||
+      FD->hasAttr<IA16InterruptService32Attr>())
+    return Diagnose(diag::err_x86_owned_exception32_function);
+
+  if (!isX86OwnedException32StateType(Context,
+                                      FD->getParamDecl(0)->getType()) ||
+      !Context.hasSameType(FD->getParamDecl(1)->getType(),
+                           Context.UnsignedIntTy))
+    return Diagnose(diag::err_x86_owned_exception32_signature);
+
+  const llvm::Triple &Triple = Context.getTargetInfo().getTriple();
+  if (Triple.getArch() != llvm::Triple::x86 || !Triple.isOSBinFormatELF() ||
+      !Context.getLangOpts().Freestanding)
+    return Diagnose(diag::err_x86_owned_exception32_target);
 
   if (!FD->hasAttr<UsedAttr>())
     FD->addAttr(UsedAttr::CreateImplicit(Context));

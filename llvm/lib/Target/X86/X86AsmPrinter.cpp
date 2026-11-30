@@ -190,9 +190,13 @@ bool X86AsmPrinter::runOnMachineFunction(MachineFunction &MF) {
 
 void X86AsmPrinter::emitFunctionBodyStart() {
   const Function &F = MF->getFunction();
-  if (F.hasFnAttribute("x86-owned-interrupt32-stack-top") ||
-      F.hasFnAttribute("x86-owned-interrupt32-data-selector") ||
-      F.hasFnAttribute("x86-owned-interrupt32-stack-selector"))
+  if (F.hasFnAttribute("x86-owned-exception32-stack-top") ||
+      F.hasFnAttribute("x86-owned-exception32-data-selector") ||
+      F.hasFnAttribute("x86-owned-exception32-stack-selector"))
+    emitOwnedException32Entry();
+  else if (F.hasFnAttribute("x86-owned-interrupt32-stack-top") ||
+           F.hasFnAttribute("x86-owned-interrupt32-data-selector") ||
+           F.hasFnAttribute("x86-owned-interrupt32-stack-selector"))
     emitOwnedInterrupt32Entry();
 
   if (EmitFPOData) {

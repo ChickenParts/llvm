@@ -113,6 +113,8 @@ private:
 
   void LowerTlsAddr(X86MCInstLower &MCInstLowering, const MachineInstr &MI);
   void emitOwnedInterrupt32Entry();
+  void emitOwnedException32Entry();
+  void emitOwnedEntry(bool HasErrorCode);
 
   // XRay-specific lowering for X86.
   void LowerPATCHABLE_FUNCTION_ENTER(const MachineInstr &MI,

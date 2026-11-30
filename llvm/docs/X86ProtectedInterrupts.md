@@ -97,6 +97,60 @@ through the hardware gate. Ordinary C calls and unwinding through the boundary
 are unsupported. Build the gate translation unit as freestanding static ELF
 with the ordinary i386 stack-argument ABI and unwind tables disabled.
 
+## Error-code exception entry on an owned provider stack
+
+Exceptions whose processor frame contains an error code use a separate entry
+contract. Declare a freestanding i386 handler with
+`clang::x86_owned_exception32`:
+
+```c
+extern unsigned char provider_exception_stack_top[]
+    __attribute__((aligned(16)));
+
+[[clang::x86_owned_exception32(provider_exception_stack_top, 0x20, 0x20)]]
+void selector_fault(x86_owned_exception32_state_t *state,
+                    unsigned int error_code) {
+  state->eax = error_code;
+}
+```
+
+The attribute arguments follow the owned no-error entry: the first names a
+16-byte-aligned linker stack-top offset, the second selects provider DS and ES,
+and the third selects provider SS. The function type is foreign-only and cannot
+be called as an ordinary C function. The body receives the 64-byte
+`x86_owned_exception32_state_t` record followed by the copied 32-bit CPU error
+code using the ordinary i386 C stack-argument ABI.
+
+Install the symbol as a same-CPL ring-0 32-bit interrupt gate for an exception
+that pushes an error code. The client must enter with SS.B=1 and a valid
+writable 32-bit stack. The processor frame is error code, EIP, CS and EFLAGS;
+the captured `state->esp` points at that error word. In addition to the
+16-byte exception frame, the compiler uses 52 writable scratch bytes below
+exception-entry ESP, for 68 writable bytes below the interrupted ESP total.
+Client DS and SS may have distinct bases, and both may differ from the
+provider's.
+
+The state fields follow the no-error record order and offsets. The seven GPRs
+and EFLAGS arithmetic bits `0x8d5` are editable. `state->eip` is also editable
+as a 32-bit offset in the original client CS; use it to resume at a valid
+client instruction. The compiler preserves the original selectors, ESP, CS
+and non-arithmetic EFLAGS, regardless of edits to their state fields. The
+`error_code` argument is a copied input value and does not edit the hardware
+word. On normal return the compiler restores the client context, discards the
+error word exactly once and executes IRETD. A handler may instead call
+`x86_context_transfer32` for a terminal transfer to a provider continuation.
+To retry the faulting instruction, leave EIP unchanged after repairing the
+fault cause.
+
+The entry clears DF, sets FS and GS to null before C, and expects IF to remain
+clear until normal return or terminal transfer. Build the handler and its
+callees with `-mgeneral-regs-only`, and avoid TLS, stack protectors, unwind
+tables and instrumentation requiring FS or GS. The provider owns descriptor
+tables, NMI policy and nested-fault behavior. The exception stack is exclusive
+to one active entry; no nesting or fault recovery during the bridge is
+supported. This interface does not claim privilege transitions, TSS stack
+switching, V86, double-fault recovery, #PF or CR2 support.
+
 ## Local descriptor table register
 
 On i386, include `<x86contextintrin.h>` and call `x86_lldt(selector)` and

@@ -4214,6 +4214,19 @@ def X86OwnedInterrupt32 : InheritableAttr,
   let Documentation = [Undocumented];
 }
 
+// A same-CPL protected exception entry with a processor-pushed error code.
+// It switches to provider-owned data and stack segments before invoking the C
+// body, which also receives the captured error code as its second argument.
+def X86OwnedException32 : InheritableAttr,
+    TargetSpecificAttr<TargetAnyX86> {
+  let Spellings = [Clang<"x86_owned_exception32">];
+  let Args = [ExprArgument<"StackTop">, ExprArgument<"DataSelector">,
+              ExprArgument<"StackSelector">];
+  let Subjects = SubjectList<[HasFunctionProto], ErrorDiag>;
+  let HasCustomParsing = 1;
+  let Documentation = [Undocumented];
+}
+
 def IA16PrivateStack : InheritableAttr, TargetSpecificAttr<TargetIA16> {
   let Spellings = [Clang<"ia16_private_stack">];
   let Args = [ExprArgument<"StackBottom">, ExprArgument<"StackTop">,

@@ -33,6 +33,14 @@ typedef struct x86_owned_interrupt32_state {
   unsigned int eip, cs, eflags;
 } x86_owned_interrupt32_state_t;
 
+/* Mutable exception image for an x86_owned_exception32 entry. The error code
+ * is passed as the handler's second unsigned int argument. */
+typedef struct x86_owned_exception32_state {
+  unsigned int ss, gs, fs, es, ds;
+  unsigned int edi, esi, ebp, esp, ebx, edx, ecx, eax;
+  unsigned int eip, cs, eflags;
+} x86_owned_exception32_state_t;
+
 #ifdef __cplusplus
 #define __X86_INTERRUPT32_STATIC_ASSERT static_assert
 #else
@@ -48,6 +56,26 @@ __X86_INTERRUPT32_STATIC_ASSERT(
         __builtin_offsetof(x86_owned_interrupt32_state_t, eip) == 52 &&
         __builtin_offsetof(x86_owned_interrupt32_state_t, eflags) == 60,
     "bad x86 owned interrupt state layout");
+__X86_INTERRUPT32_STATIC_ASSERT(sizeof(x86_owned_exception32_state_t) == 64,
+                                "bad x86 owned exception state size");
+__X86_INTERRUPT32_STATIC_ASSERT(
+    __builtin_offsetof(x86_owned_exception32_state_t, ss) == 0 &&
+        __builtin_offsetof(x86_owned_exception32_state_t, gs) == 4 &&
+        __builtin_offsetof(x86_owned_exception32_state_t, fs) == 8 &&
+        __builtin_offsetof(x86_owned_exception32_state_t, es) == 12 &&
+        __builtin_offsetof(x86_owned_exception32_state_t, ds) == 16 &&
+        __builtin_offsetof(x86_owned_exception32_state_t, edi) == 20 &&
+        __builtin_offsetof(x86_owned_exception32_state_t, esi) == 24 &&
+        __builtin_offsetof(x86_owned_exception32_state_t, ebp) == 28 &&
+        __builtin_offsetof(x86_owned_exception32_state_t, esp) == 32 &&
+        __builtin_offsetof(x86_owned_exception32_state_t, ebx) == 36 &&
+        __builtin_offsetof(x86_owned_exception32_state_t, edx) == 40 &&
+        __builtin_offsetof(x86_owned_exception32_state_t, ecx) == 44 &&
+        __builtin_offsetof(x86_owned_exception32_state_t, eax) == 48 &&
+        __builtin_offsetof(x86_owned_exception32_state_t, eip) == 52 &&
+        __builtin_offsetof(x86_owned_exception32_state_t, cs) == 56 &&
+        __builtin_offsetof(x86_owned_exception32_state_t, eflags) == 60,
+    "bad x86 owned exception state layout");
 #undef __X86_INTERRUPT32_STATIC_ASSERT
 
 #endif
