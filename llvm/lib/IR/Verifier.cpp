@@ -3272,7 +3272,9 @@ void Verifier::visitFunction(const Function &F) {
       Type *Frame = HasOneByRefArg ? Attrs.getParamByRefType(0) : nullptr;
       Check(HasOneByRefArg && !F.isVarArg() &&
                 F.getReturnType()->isVoidTy() &&
-                F.getArg(0)->getType()->isPointerTy() && Frame->isSized() &&
+                F.getArg(0)->getType()->isPointerTy() &&
+                F.getArg(0)->getType()->getPointerAddressSpace() == 0 &&
+                Frame->isSized() &&
                 DL.getTypeAllocSize(Frame) == TypeSize::getFixed(12),
             "i386 interrupt GPR frame requires one twelve-byte byref pointer",
             &F);

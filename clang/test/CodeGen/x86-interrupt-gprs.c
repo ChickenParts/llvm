@@ -29,9 +29,10 @@ void ordinary(struct interrupt_frame *frame) {
 
 // The explicit gate modifier makes frame point at the writable hardware
 // frame. Keep its EFLAGS update observable through optimization.
-// OPT-LABEL: define dso_local x86_intrcc void @handler(ptr noundef byref(%struct.interrupt_frame) %frame)
-// OPT: getelementptr inbounds nuw %struct.interrupt_frame, ptr %frame, i32 0, i32 2
-// OPT: load i32, ptr
-// OPT: and i32 {{.*}}, -2
-// OPT: store i32 {{.*}}, ptr {{.*}}, align 4
+// OPT-LABEL: define dso_local x86_intrcc void @handler(
+// OPT-SAME: byref(%struct.interrupt_frame){{.*}} %[[FRAME:[a-zA-Z0-9._]+]])
+// OPT: %[[FLAGS:[a-zA-Z0-9._]+]] = getelementptr {{.*}}ptr %[[FRAME]], {{i32 8|i32 0, i32 2}}
+// OPT: %[[SAVED:[a-zA-Z0-9._]+]] = load i32, ptr %[[FLAGS]]
+// OPT: %[[RESULT:[a-zA-Z0-9._]+]] = and i32 %[[SAVED]], -2
+// OPT: store i32 %[[RESULT]], ptr %[[FLAGS]], align 4
 // ORDINARY: define dso_local x86_intrcc void @ordinary(ptr noundef byval(%struct.interrupt_frame) %frame)
