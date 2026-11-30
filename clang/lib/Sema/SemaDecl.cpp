@@ -11311,6 +11311,7 @@ Sema::ActOnFunctionDeclarator(Scope *S, Declarator &D, DeclContext *DC,
     PreviousFD = dyn_cast<FunctionDecl>(Previous.getRepresentativeDecl());
   X86().checkIA16FunctionAttributes(NewFD, PreviousFD);
   X86().checkX86OwnedInterrupt32Attributes(NewFD, PreviousFD);
+  X86().checkX86OwnedException32Attributes(NewFD, PreviousFD);
   addImplicitCallingConvAbiTag(NewFD);
   const auto *NewTVA = NewFD->getAttr<TargetVersionAttr>();
   if (Context.getTargetInfo().getTriple().isAArch64() && NewTVA &&

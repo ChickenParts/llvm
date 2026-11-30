@@ -48,6 +48,9 @@ public:
   void handleX86OwnedInterrupt32Attr(Decl *D, const ParsedAttr &AL);
   bool checkX86OwnedInterrupt32Attributes(
       FunctionDecl *FD, const FunctionDecl *Previous = nullptr);
+  void handleX86OwnedException32Attr(Decl *D, const ParsedAttr &AL);
+  bool checkX86OwnedException32Attributes(
+      FunctionDecl *FD, const FunctionDecl *Previous = nullptr);
   void handleIA16RawEntryAttr(Decl *D, const ParsedAttr &AL);
   void handleIA16FarEntry32Attr(Decl *D, const ParsedAttr &AL);
   bool checkIA16FarEntry32Attributes(FunctionDecl *FD,

@@ -12,7 +12,7 @@
 
 ## Files and responsibilities
 
-- Modify `clang/include/clang/Basic/Attr.td`, `clang/include/clang/Basic/DiagnosticSemaKinds.td`, `clang/include/clang/Basic/Specifiers.h`, `clang/include/clang/Sema/SemaX86.h`, `clang/lib/Sema/SemaDeclAttr.cpp`, and `clang/lib/Sema/SemaX86.cpp` for the attribute, signature validation, custom foreign-only convention, redeclarations and prohibited combinations.
+- Modify `clang/include/clang/Basic/Attr.td`, `clang/include/clang/Basic/DiagnosticSemaKinds.td`, `clang/include/clang/Sema/SemaX86.h`, `clang/lib/Sema/SemaDeclAttr.cpp`, `clang/lib/Sema/SemaDecl.cpp`, and `clang/lib/Sema/SemaX86.cpp` for the attribute, signature validation, existing foreign-only convention, redeclarations and prohibited combinations.
 - Modify `clang/lib/CodeGen/Targets/X86.cpp` to attach separate exception stack/selector/entry IR attributes while preserving the ordinary C body ABI.
 - Modify `clang/lib/Headers/x86interruptintrin.h` to declare and assert the new 64-byte state layout without changing the existing type.
 - Modify `llvm/lib/Target/X86/X86AsmPrinter.h`, `llvm/lib/Target/X86/X86AsmPrinter.cpp`, and `llvm/lib/Target/X86/X86MCInstLower.cpp` to select a separate error-frame emitter path.
@@ -45,7 +45,7 @@ typedef struct x86_owned_exception32_state {
 - [ ] Attach `x86-owned-exception32-stack-top`, `x86-owned-exception32-data-selector`, and `x86-owned-exception32-stack-selector` to the generated LLVM function without changing the existing `x86-owned-interrupt32-*` attributes.
 - [ ] Teach `X86AsmPrinter::emitFunctionBodyStart` to dispatch to an exception emitter only when the exception marker is present; keep the existing marker path byte-for-byte selected for #374.
 - [ ] Emit `pushad` and selector snapshots before clobbering registers, retaining original client SS in FS while switching DS/ES/SS to provider values. Read the error code at scratch offset 52; read exception EIP/CS/EFLAGS at offsets 56/60/64.
-- [ ] Stage the 64-byte exception state with EIP at state offset 52, CS at 56 and EFLAGS at 60. Pass the state pointer and error code via ordinary i386 stack arguments: error code at outgoing `[esp]`, state pointer at `[esp+4]` before `call`.
+- [ ] Stage the 64-byte exception state with EIP at state offset 52, CS at 56 and EFLAGS at 60. Pass the state pointer and error code via ordinary i386 stack arguments: state pointer at outgoing `[esp]`, error code at `[esp+4]` before `call`.
 - [ ] After C returns, apply seven GPR edits, EIP to hardware-frame offset 56, and arithmetic EFLAGS bits to offset 64. Preserve original selectors, ESP, CS, non-arithmetic flags and error code.
 - [ ] Restore client SS and ESP adjacently. Add 24 bytes before `popad` so `iretd` begins at EIP after exactly one error-word discard. Preserve the final `iretd` and nonreturning terminal-transfer path.
 - [ ] Add LLVM IR/FileCheck coverage for both exception-frame capture and return, plus malformed-marker/signature rejection and safety checks for FS/GS, DF, IF assumptions and stack switching.
