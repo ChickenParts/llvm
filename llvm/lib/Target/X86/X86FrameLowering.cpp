@@ -323,8 +323,6 @@ static void validateIA16FarEntry32(const MachineFunction &MF) {
   if (X86::parseArchX86(X86::canonicalizeIA16CPUName(STI.getCPU())) <
       X86::CK_i386)
     report_fatal_error("IA16 far entry32 requires an 80386-or-later target");
-  if (STI.hasFeature(X86::FeatureX87))
-    report_fatal_error("IA16 far entry32 does not support x87 state");
 
   StringRef ABI = MF.getTarget().getTargetABIName(*Fn.getParent());
   if (!ABI.empty() && ABI != "tiny" && ABI != "small")
@@ -2192,161 +2190,20 @@ void X86FrameLowering::emitPrologue(MachineFunction &MF,
   Register ArgBaseReg;
 
   if (IsIA16 && isIA16FarEntry32(Fn)) {
-    MachineInstr *EntryPrev =
-        MBBI == MBB.begin() ? nullptr : &*std::prev(MBBI);
     const StringRef StackTop =
         Fn.getFnAttribute("ia16-far-entry32-stack-top").getValueAsString();
-
-    // The entry reaches this function through a foreign real-mode CALL FAR.
-    // Preserve FLAGS before CLI, then save the complete GPR image before any
-    // scratch register or segment is changed. PUSHF precedes PUSHAD, so the
-    // saved ESP slot is corrected by two in its 16-bit half below.
+    const GlobalValue *StackTopGV = Fn.getParent()->getNamedValue(StackTop);
+    if (!StackTopGV)
+      report_fatal_error("IA16 far entry32 stack-top symbol is not declared");
     for (Register Reg : {X86::EAX, X86::ECX, X86::EDX, X86::EBX, X86::ESP,
                          X86::EBP, X86::ESI, X86::EDI, X86::CS, X86::DS,
                          X86::ES, X86::SS, X86::FS, X86::GS, X86::EFLAGS,
                          X86::DF})
       MBB.addLiveIn(Reg);
-    BuildMI(MBB, MBBI, DL, TII.get(X86::PUSHF16))
+    BuildMI(MBB, MBBI, DL, TII.get(X86::IA16_FAR_ENTRY32_PROLOGUE))
+        .addGlobalAddress(StackTopGV, 0, X86II::MO_NO_FLAG)
+        .addGlobalAddress(&Fn, 0, X86II::MO_NO_FLAG)
         .setMIFlag(MachineInstr::FrameSetup);
-    BuildMI(MBB, MBBI, DL, TII.get(X86::CLI))
-        .setMIFlag(MachineInstr::FrameSetup);
-    BuildMI(MBB, MBBI, DL, TII.get(X86::PUSHA32))
-        .setMIFlag(MachineInstr::FrameSetup);
-
-    BuildMI(MBB, MBBI, DL, TII.get(X86::MOV16rr), X86::BP)
-        .addReg(X86::SP)
-        .setMIFlag(MachineInstr::FrameSetup);
-    auto EmitStackTop = [&](Register Dst) {
-      BuildMI(MBB, MBBI, DL, TII.get(X86::MOV16ri), Dst)
-          .addExternalSymbol(MF.createExternalSymbolName(StackTop))
-          .setMIFlag(MachineInstr::FrameSetup);
-    };
-    auto LoadIncoming32 = [&](Register Dst, int Offset) {
-      BuildMI(MBB, MBBI, DL, TII.get(X86::MOV32rm), Dst)
-          .addReg(X86::BP)
-          .addImm(1)
-          .addReg(X86::NoRegister)
-          .addImm(Offset)
-          .addReg(X86::SS)
-          .setMIFlag(MachineInstr::FrameSetup);
-    };
-    auto LoadIncoming16 = [&](Register Dst, int Offset) {
-      BuildMI(MBB, MBBI, DL, TII.get(X86::MOV16rm), Dst)
-          .addReg(X86::BP)
-          .addImm(1)
-          .addReg(X86::NoRegister)
-          .addImm(Offset)
-          .addReg(X86::SS)
-          .setMIFlag(MachineInstr::FrameSetup);
-    };
-    auto StoreSnapshot32 = [&](Register Src, int Offset) {
-      BuildMI(MBB, MBBI, DL, TII.get(X86::MOV32mr))
-          .addReg(X86::DI)
-          .addImm(1)
-          .addReg(X86::NoRegister)
-          .addImm(Offset)
-          .addReg(X86::CS)
-          .addReg(Src)
-          .setMIFlag(MachineInstr::FrameSetup);
-    };
-    auto StoreSnapshot16 = [&](Register Src, int Offset) {
-      BuildMI(MBB, MBBI, DL, TII.get(X86::MOV16mr))
-          .addReg(X86::DI)
-          .addImm(1)
-          .addReg(X86::NoRegister)
-          .addImm(Offset)
-          .addReg(X86::CS)
-          .addReg(Src)
-          .setMIFlag(MachineInstr::FrameSetup);
-    };
-
-    // PUSHA32 layout at SS:BP is EDI, ESI, EBP, ESP, EBX, EDX, ECX, EAX.
-    // Materialize the public record in ABI order at the top of the owned CS
-    // stack. The base is fixed so C stack growth cannot overwrite the image.
-    EmitStackTop(X86::DI);
-    BuildMI(MBB, MBBI, DL, TII.get(X86::SUB16ri), X86::DI)
-        .addReg(X86::DI)
-        .addImm(52)
-        .setMIFlag(MachineInstr::FrameSetup);
-    for (auto [SourceOffset, DestOffset] :
-         {std::pair{28, 0},  // EAX
-          std::pair{16, 4},  // EBX
-          std::pair{24, 8},  // ECX
-          std::pair{20, 12}, // EDX
-          std::pair{4, 16},  // ESI
-          std::pair{0, 20},  // EDI
-          std::pair{8, 24}}) // EBP
-      {
-        LoadIncoming32(X86::EAX, SourceOffset);
-        StoreSnapshot32(X86::EAX, DestOffset);
-      }
-    LoadIncoming32(X86::EAX, 12); // ESP after the leading PUSHF16.
-    BuildMI(MBB, MBBI, DL, TII.get(X86::ADD16ri), X86::AX)
-        .addReg(X86::AX)
-        .addImm(2)
-        .setMIFlag(MachineInstr::FrameSetup);
-    StoreSnapshot32(X86::EAX, 28);
-
-    auto SaveSegment = [&](Register Segment, int Offset) {
-      BuildMI(MBB, MBBI, DL, TII.get(X86::MOV16rs), X86::AX)
-          .addReg(Segment)
-          .setMIFlag(MachineInstr::FrameSetup);
-      StoreSnapshot16(X86::AX, Offset);
-    };
-    SaveSegment(X86::DS, 32);
-    SaveSegment(X86::ES, 34);
-    SaveSegment(X86::FS, 36);
-    SaveSegment(X86::GS, 38);
-    SaveSegment(X86::SS, 40);
-    SaveSegment(X86::CS, 42);
-    LoadIncoming16(X86::AX, 34);
-    StoreSnapshot16(X86::AX, 46); // CALL FAR return IP.
-    LoadIncoming16(X86::AX, 36);
-    StoreSnapshot16(X86::AX, 48); // CALL FAR return CS.
-    LoadIncoming16(X86::AX, 32);
-    StoreSnapshot16(X86::AX, 50); // Incoming FLAGS captured before CLI.
-    BuildMI(MBB, MBBI, DL, TII.get(X86::MOV16ri), X86::AX)
-        .addExternalSymbol(MF.createExternalSymbolName(Fn.getName()))
-        .setMIFlag(MachineInstr::FrameSetup);
-    StoreSnapshot16(X86::AX, 44); // Entry IP.
-
-    BuildMI(MBB, MBBI, DL, TII.get(X86::CLD))
-        .setMIFlag(MachineInstr::FrameSetup);
-    BuildMI(MBB, MBBI, DL, TII.get(X86::MOV16rs), X86::AX)
-        .addReg(X86::CS)
-        .setMIFlag(MachineInstr::FrameSetup);
-    BuildMI(MBB, MBBI, DL, TII.get(X86::MOV16sr), X86::DS)
-        .addReg(X86::AX)
-        .setMIFlag(MachineInstr::FrameSetup);
-    BuildMI(MBB, MBBI, DL, TII.get(X86::MOV16sr), X86::ES)
-        .addReg(X86::AX)
-        .setMIFlag(MachineInstr::FrameSetup);
-
-    // Leave the owned real-mode stack's upper ESP half clear. A later
-    // protected-mode transfer may reload SS with B=1 and consume all of ESP.
-    BuildMI(MBB, MBBI, DL, TII.get(X86::MOVZX32rr16), X86::EBX)
-        .addReg(X86::DI)
-        .setMIFlag(MachineInstr::FrameSetup);
-    BuildMI(MBB, MBBI, DL, TII.get(X86::MOV16sr), X86::SS)
-        .addReg(X86::AX)
-        .setMIFlag(MachineInstr::FrameSetup);
-    BuildMI(MBB, MBBI, DL, TII.get(X86::MOV32rr), X86::ESP)
-        .addReg(X86::EBX)
-        .setMIFlag(MachineInstr::FrameSetup);
-    BuildMI(MBB, MBBI, DL, TII.get(X86::PUSH16r))
-        .addReg(X86::DI)
-        .setMIFlag(MachineInstr::FrameSetup);
-    BuildMI(MBB, MBBI, DL, TII.get(X86::MOV16ri), X86::AX)
-        .addImm(0)
-        .setMIFlag(MachineInstr::FrameSetup);
-    BuildMI(MBB, MBBI, DL, TII.get(X86::PUSH16r))
-        .addReg(X86::AX)
-        .setMIFlag(MachineInstr::FrameSetup);
-
-    auto EntryBegin =
-        EntryPrev ? std::next(EntryPrev->getIterator()) : MBB.begin();
-    for (auto EntryI = EntryBegin; EntryI != MBBI; ++EntryI)
-      EntryI->setFlag(MachineInstr::FrameSetup);
   }
 
   // A raw entry has no C return address. Capture mode needs 22 writable bytes
@@ -3685,133 +3542,11 @@ void X86FrameLowering::emitEpilogue(MachineFunction &MF,
     const Function &Fn = MF.getFunction();
     const StringRef StackTop =
         Fn.getFnAttribute("ia16-far-entry32-stack-top").getValueAsString();
-    auto EmitStackTop = [&](Register Dst) {
-      BuildMI(MBB, Terminator, DL, TII.get(X86::MOV16ri), Dst)
-          .addExternalSymbol(MF.createExternalSymbolName(StackTop))
-          .setMIFlag(MachineInstr::FrameDestroy);
-    };
-    auto LoadSnapshot32 = [&](Register Dst, int Offset) {
-      BuildMI(MBB, Terminator, DL, TII.get(X86::MOV32rm), Dst)
-          .addReg(X86::BX)
-          .addImm(1)
-          .addReg(X86::NoRegister)
-          .addImm(Offset)
-          .addReg(X86::CS)
-          .setMIFlag(MachineInstr::FrameDestroy);
-    };
-    auto LoadSnapshot16 = [&](Register Dst, int Offset) {
-      BuildMI(MBB, Terminator, DL, TII.get(X86::MOV16rm), Dst)
-          .addReg(X86::BX)
-          .addImm(1)
-          .addReg(X86::NoRegister)
-          .addImm(Offset)
-          .addReg(X86::CS)
-          .setMIFlag(MachineInstr::FrameDestroy);
-    };
-    auto StoreOldStack32 = [&](Register Src, int Offset) {
-      BuildMI(MBB, Terminator, DL, TII.get(X86::MOV32mr))
-          .addReg(X86::DI)
-          .addImm(1)
-          .addReg(X86::NoRegister)
-          .addImm(Offset)
-          .addReg(X86::ES)
-          .addReg(Src)
-          .setMIFlag(MachineInstr::FrameDestroy);
-    };
-    auto StoreOldStack16 = [&](Register Src, int Offset) {
-      BuildMI(MBB, Terminator, DL, TII.get(X86::MOV16mr))
-          .addReg(X86::DI)
-          .addImm(1)
-          .addReg(X86::NoRegister)
-          .addImm(Offset)
-          .addReg(X86::ES)
-          .addReg(Src)
-          .setMIFlag(MachineInstr::FrameDestroy);
-    };
-
-    // Reconstruct the caller's full ESP before switching SS. SP is adjusted
-    // by 16-bit arithmetic so its upper half remains exactly as received.
-    BuildMI(MBB, Terminator, DL, TII.get(X86::CLI))
-        .setMIFlag(MachineInstr::FrameDestroy);
-    EmitStackTop(X86::BX);
-    BuildMI(MBB, Terminator, DL, TII.get(X86::SUB16ri), X86::BX)
-        .addReg(X86::BX)
-        .addImm(52)
-        .setMIFlag(MachineInstr::FrameDestroy);
-    LoadSnapshot32(X86::ESP, 28);
-    BuildMI(MBB, Terminator, DL, TII.get(X86::SUB16ri), X86::SP)
-        .addReg(X86::SP)
-        .addImm(34)
-        .setMIFlag(MachineInstr::FrameDestroy);
-    BuildMI(MBB, Terminator, DL, TII.get(X86::MOV16rr), X86::DX)
-        .addReg(X86::SP)
-        .setMIFlag(MachineInstr::FrameDestroy);
-
-    LoadSnapshot16(X86::AX, 40);
-    BuildMI(MBB, Terminator, DL, TII.get(X86::MOV16sr), X86::ES)
-        .addReg(X86::AX)
-        .setMIFlag(MachineInstr::FrameDestroy);
-    BuildMI(MBB, Terminator, DL, TII.get(X86::MOV16sr), X86::SS)
-        .addReg(X86::AX)
-        .setMIFlag(MachineInstr::FrameDestroy);
-    BuildMI(MBB, Terminator, DL, TII.get(X86::MOV16rr), X86::SP)
-        .addReg(X86::DX)
-        .setMIFlag(MachineInstr::FrameDestroy);
-    BuildMI(MBB, Terminator, DL, TII.get(X86::MOV16rr), X86::DI)
-        .addReg(X86::SP)
-        .setMIFlag(MachineInstr::FrameDestroy);
-
-    // POPAD reads EDI, ESI, EBP, skips ESP, then reads EBX, EDX, ECX, EAX.
-    // Place those words below the untouched foreign far-return frame, with
-    // FLAGS|CF in the two bytes consumed by POPF16.
-    for (auto [SourceOffset, DestOffset] :
-         {std::pair{20, 0},  // EDI
-          std::pair{16, 4},  // ESI
-          std::pair{24, 8},  // EBP
-          std::pair{28, 12}, // ignored ESP slot
-          std::pair{4, 16},  // EBX
-          std::pair{12, 20}, // EDX
-          std::pair{8, 24},  // ECX
-          std::pair{0, 28}}) // EAX
-      {
-        LoadSnapshot32(X86::EAX, SourceOffset);
-        StoreOldStack32(X86::EAX, DestOffset);
-      }
-    LoadSnapshot16(X86::AX, 50);
-    BuildMI(MBB, Terminator, DL, TII.get(X86::OR16ri), X86::AX)
-        .addReg(X86::AX)
-        .addImm(1)
-        .setMIFlag(MachineInstr::FrameDestroy);
-    StoreOldStack16(X86::AX, 32);
-    LoadSnapshot16(X86::AX, 46);
-    StoreOldStack16(X86::AX, 34);
-    LoadSnapshot16(X86::AX, 48);
-    StoreOldStack16(X86::AX, 36);
-
-    // DS/ES/FS/GS are restored while every memory reference still uses an
-    // explicit CS override. SS already names the foreign stack.
-    LoadSnapshot16(X86::AX, 32);
-    BuildMI(MBB, Terminator, DL, TII.get(X86::MOV16sr), X86::DS)
-        .addReg(X86::AX)
-        .setMIFlag(MachineInstr::FrameDestroy);
-    LoadSnapshot16(X86::AX, 34);
-    BuildMI(MBB, Terminator, DL, TII.get(X86::MOV16sr), X86::ES)
-        .addReg(X86::AX)
-        .setMIFlag(MachineInstr::FrameDestroy);
-    LoadSnapshot16(X86::AX, 36);
-    BuildMI(MBB, Terminator, DL, TII.get(X86::MOV16sr), X86::FS)
-        .addReg(X86::AX)
-        .setMIFlag(MachineInstr::FrameDestroy);
-    LoadSnapshot16(X86::AX, 38);
-    BuildMI(MBB, Terminator, DL, TII.get(X86::MOV16sr), X86::GS)
-        .addReg(X86::AX)
-        .setMIFlag(MachineInstr::FrameDestroy);
-
-    BuildMI(MBB, Terminator, DL, TII.get(X86::POPA32))
-        .setMIFlag(MachineInstr::FrameDestroy);
-    BuildMI(MBB, Terminator, DL, TII.get(X86::POPF16))
-        .setMIFlag(MachineInstr::FrameDestroy);
-    BuildMI(MBB, Terminator, DL, TII.get(X86::LRET16))
+    const GlobalValue *StackTopGV = Fn.getParent()->getNamedValue(StackTop);
+    if (!StackTopGV)
+      report_fatal_error("IA16 far entry32 stack-top symbol is not declared");
+    BuildMI(MBB, Terminator, DL, TII.get(X86::IA16_FAR_ENTRY32_EPILOGUE))
+        .addGlobalAddress(StackTopGV, 0, X86II::MO_NO_FLAG)
         .setMIFlag(MachineInstr::FrameDestroy);
     MBB.erase(Terminator);
     return;
