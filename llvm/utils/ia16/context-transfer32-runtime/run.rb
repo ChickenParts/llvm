@@ -8,7 +8,12 @@ require 'open3'
 require 'shellwords'
 
 negative = ARGV.delete('--negative')
-abort 'Usage: run.rb [--negative] TOOLCHAIN DOS_IMAGE NEW_OUTPUT' unless ARGV.size == 3
+int31 = ARGV.find { |arg| arg.start_with?('--int31=') }
+ARGV.delete(int31) if int31
+optimization = int31 ? int31.delete_prefix('--int31=') : 'O2'
+unless ARGV.size == 3 && %w[O0 O2 Oz].include?(optimization) && !(int31 && negative)
+  abort 'Usage: run.rb [--negative | --int31=O0|O2|Oz] TOOLCHAIN DOS_IMAGE NEW_OUTPUT'
+end
 toolchain, image, out = ARGV.map { |p| File.expand_path(p) }
 root = File.realpath(File.join(__dir__, '../../../..'))
 abort 'Output already exists' if File.exist?(out)
@@ -17,23 +22,25 @@ clang = File.join(toolchain, 'bin/clang')
 ld = File.join(toolchain, 'bin/ld.lld')
 headerdir = File.join(root, 'clang/lib/Headers')
 monitor = File.join(__dir__, 'monitor.c')
-client = File.join(__dir__, 'client.c')
+client = File.join(__dir__, int31 ? 'int31-client.c' : 'client.c')
 script = File.join(__dir__, 'runtime.ld')
 finish = File.join(__dir__, 'finish.c')
 finish_script = File.join(__dir__, 'finish.ld')
 inputs = [clang, ld, image, monitor, client, script, finish, finish_script, File.join(headerdir, 'ia16intrin.h'),
           File.join(headerdir, 'x86contextintrin.h'), __FILE__]
+inputs << File.join(headerdir, 'x86interruptintrin.h') if int31
+monitor_define = int31 ? '-DIA16_TRANSFER_INT31' : (negative ? '-DIA16_TRANSFER_NEGATIVE' : '')
 hashes = inputs.to_h { |p| [p, Digest::SHA256.file(p).hexdigest] }
 abort 'Paths with spaces are unsupported' if [toolchain, image, out, root].any? { |p| p.match?(/\s/) }
 File.write(File.join(out, 'build.ninja'), <<~NINJA)
   rule monitor
-    command = #{clang} --target=ia16-pc-msdos -march=i386 -mmemory-model=tiny -std=gnu23 -ffreestanding -fno-builtin -fno-stack-protector -Oz #{negative ? "-DIA16_TRANSFER_NEGATIVE" : ""} -I#{headerdir} -c #{monitor} -o $out
+    command = #{clang} --target=ia16-pc-msdos -march=i386 -mmemory-model=tiny -std=gnu23 -ffreestanding -fno-builtin -fno-stack-protector -Oz #{monitor_define} -I#{headerdir} -c #{monitor} -o $out
   rule client
-    command = #{clang} --target=i386-unknown-none-elf -march=i486 -std=gnu23 -ffreestanding -fno-builtin -fno-stack-protector -fno-pic -fno-pie -fomit-frame-pointer -mgeneral-regs-only -O2 -I#{headerdir} -c #{client} -o $out
+    command = #{clang} --target=i386-unknown-none-elf -march=i486 -std=gnu23 -ffreestanding -fno-builtin -fno-stack-protector -fno-pic -fno-pie -fomit-frame-pointer -mgeneral-regs-only -#{optimization} -I#{headerdir} -c #{client} -o $out
   rule monitor_ir
-    command = #{clang} --target=ia16-pc-msdos -march=i386 -mmemory-model=tiny -std=gnu23 -ffreestanding -fno-builtin -Oz #{negative ? "-DIA16_TRANSFER_NEGATIVE" : ""} -I#{headerdir} -S -emit-llvm #{monitor} -o $out
+    command = #{clang} --target=ia16-pc-msdos -march=i386 -mmemory-model=tiny -std=gnu23 -ffreestanding -fno-builtin -Oz #{monitor_define} -I#{headerdir} -S -emit-llvm #{monitor} -o $out
   rule client_ir
-    command = #{clang} --target=i386-unknown-none-elf -march=i486 -std=gnu23 -ffreestanding -fno-builtin -fno-pic -fno-pie -fomit-frame-pointer -mgeneral-regs-only -O2 -I#{headerdir} -S -emit-llvm #{client} -o $out
+    command = #{clang} --target=i386-unknown-none-elf -march=i486 -std=gnu23 -ffreestanding -fno-builtin -fno-pic -fno-pie -fomit-frame-pointer -mgeneral-regs-only -#{optimization} -I#{headerdir} -S -emit-llvm #{client} -o $out
   rule finish
     command = #{clang} --target=ia16-pc-msdos -march=i386 -mmemory-model=tiny -std=gnu23 -ffreestanding -fno-builtin -fno-stack-protector -Oz -I#{headerdir} -c #{finish} -o $out
   rule finish_link
@@ -56,8 +63,14 @@ abort 'Ninja build failed' unless system('ninja', '-C', out, 'PROBE.COM', 'PASS.
 end
 objdump = File.join(toolchain, 'bin/llvm-objdump')
 disassembly, status = Open3.capture2(objdump, '-d', File.join(out, 'client.o'))
-abort 'Client entry is not a first-instruction INT3' unless status.success? &&
-  disassembly.match?(/<client_entry>:\s*\n\s*[0-9a-f]+:\s+cc\s+int3\b/i)
+abort 'Client disassembly failed' unless status.success?
+if int31
+  abort 'Client did not emit INT31 and IRETD' unless
+    disassembly.match?(/\bcd 31\s+int\b/i) && disassembly.match?(/\biretl?\b/i)
+else
+  abort 'Client entry is not a first-instruction INT3' unless
+    disassembly.match?(/<client_entry>:\s*\n\s*[0-9a-f]+:\s+cc\s+int3\b/i)
+end
 disk = File.join(out, 'guest.img')
 FileUtils.cp(image, disk)
 bat = File.join(out, 'AUTOEXEC.BAT')
@@ -66,7 +79,7 @@ File.binwrite(bat, "@ECHO OFF\r\nPROBE.COM\r\nPASS.COM\r\n")
   abort "mcopy #{name} failed" unless system('mcopy', '-o', '-i', disk, path, "::#{name}")
 end
 trace = File.join(out, 'qemu-int.log')
-command = ['qemu-system-i386', '-name', "llvm-issue358-#{Process.pid}", '-machine', 'pc',
+command = ['qemu-system-i386', '-name', "llvm-issue#{int31 ? 371 : 358}-#{Process.pid}", '-machine', 'pc',
            '-cpu', '486', '-m', '16', '-display', 'none', '-serial', 'none', '-monitor', 'none',
            '-no-reboot', '-boot', 'a', '-nic', 'none', '-drive', "file=#{disk},format=raw,if=floppy",
            '-device', 'isa-debug-exit,iobase=0xf4,iosize=0x04', '-d', 'int', '-D', trace]
@@ -95,26 +108,31 @@ abort "Guest exited #{receipt[:exit_status]}, expected 1" unless receipt[:exit_s
 # QEMU logs the interrupt before the handler executes, so this checks the
 # incoming registers without introducing assembly into either guest source.
 log = File.read(trace)
-events = log.split(/(?=\s*\d+: v=03\s)/).select { |s| s.match?(/\A\s*\d+: v=03\s/) }
+vector = int31 ? '31' : '03'
+events = log.split(/(?=\s*\d+: v=#{vector}\s)/).select { |s| s.match?(/\A\s*\d+: v=#{vector}\s/) }
 events.select! { |s| s.match?(/cpl=0\s+IP=0028:0001[0-9a-f]{4}/i) }
-abort "Expected two client INT3 entries, found #{events.size}" unless events.size == 2
-expected = { 'EAX' => '12345678', 'EBX' => '23456789', 'ECX' => '3456789a',
-             'EDX' => '456789ab', 'ESI' => '56789abc', 'EDI' => '6789abcd',
+count = int31 ? 6 : 2
+abort "Expected #{count} client INT#{vector} entries, found #{events.size}" unless events.size == count
+expected = { 'EDX' => '456789ab', 'ESI' => '56789abc', 'EDI' => '6789abcd',
              'EBP' => '789abcde' }
-events.each do |event|
-  expected.each do |reg, val|
-    if negative && reg == 'EAX'
-      abort 'Negative control was not rejected' if event.match?(/\bEAX=#{val}\b/i)
-      abort 'Unexpected negative EAX' unless event.match?(/\bEAX=12345679\b/i)
-    else
-      abort "Bad #{reg}" unless event.match?(/\b#{reg}=#{val}\b/i)
-    end
+int31_inputs = [%w[12340000 23450000 34560001], %w[12340001 23450027 34560000],
+                %w[12340000 23450000 34560000]]
+events.each_with_index do |event, index|
+  if int31
+    regs = expected.merge(%w[EAX EBX ECX].zip(int31_inputs.fetch(index % 3)).to_h)
+  else
+    regs = expected.merge('EAX' => negative ? '12345679' : '12345678',
+                          'EBX' => '23456789', 'ECX' => '3456789a')
   end
+  regs.each { |reg, value| abort "Bad #{reg}" unless event.match?(/\b#{reg}=#{value}\b/i) }
   abort 'ESP did not retain its high word' unless event.match?(/\bESP=0001[0-9a-f]{4}\b/i)
-  abort 'EFLAGS mismatch' unless event.match?(/\bEFL=00000047\b/i)
+  flags = event[/\bEFL=([0-9a-f]+)\b/i, 1]
+  abort 'EFLAGS mismatch' unless flags && (int31 ? (flags.to_i(16) & 0x641) == 0x41 : flags == '00000047')
 end
 abort 'Input changed during acceptance' unless inputs.all? { |p| Digest::SHA256.file(p).hexdigest == hashes[p] }
 receipt[:negative_control] = !!negative
+receipt[:int31_optimization] = optimization if int31
 receipt[:state] = 'passed'
 File.write(File.join(out, 'receipt.json'), JSON.pretty_generate(receipt))
-puts negative ? 'PASS negative register control rejected' : 'PASS IA16/i386 context transfer and protected interrupt'
+puts(int31 ? "PASS C-only INT31 register dispatch at -#{optimization}" :
+     (negative ? 'PASS negative register control rejected' : 'PASS IA16/i386 context transfer and protected interrupt'))

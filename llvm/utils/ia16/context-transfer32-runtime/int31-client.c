@@ -1,0 +1,67 @@
+// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+#include <x86contextintrin.h>
+#include <x86interruptintrin.h>
+
+extern unsigned char monitor_resume_offset[], monitor_fail_offset[],
+    monitor_stack_top[];
+
+static volatile unsigned descriptor = 0x80000000;
+
+[[gnu::interrupt, clang::x86_interrupt_gprs]]
+void client_handler(x86_interrupt32_frame_t *frame) {
+  x86_interrupt32_gprs_t *regs = x86_interrupt_gprs();
+  unsigned result = 0x8021;
+  unsigned operation = regs->eax & 0xffff;
+  if (frame->eip >= 0x10000 && (frame->cs & 0xffff) == 40 &&
+      !(__builtin_ia32_readeflags_u32() & 0x600)) {
+    if (operation == 0 && (regs->ecx & 0xffff) == 1 &&
+        descriptor == 0x80000000) {
+      descriptor = 0x27;
+      result = descriptor;
+    } else if (operation == 1 && descriptor == 0x27 &&
+               (regs->ebx & 0xffff) == descriptor) {
+      descriptor = 0x80000000;
+      result = 0;
+    }
+  }
+  regs->eax = (regs->eax & 0xffff0000) | result;
+  // Return DF set so the foreground test can distinguish returned flags
+  // from the caller's restored live flags.
+  frame->eflags = (frame->eflags & ~1u) | 0x400u | (result == 0x8021);
+}
+
+static unsigned invoke(unsigned operation, unsigned count, unsigned selector,
+                       unsigned expected, unsigned carry) {
+  x86_intcall32_regs_t regs = {.eax = 0x12340000 | operation,
+                              .ebx = 0x23450000 | selector,
+                              .ecx = 0x34560000 | count,
+                              .edx = 0x456789ab,
+                              .esi = 0x56789abc,
+                              .edi = 0x6789abcd,
+                              .ebp = 0x789abcde,
+                              .eflags = 0x41};
+  unsigned flags = __builtin_ia32_readeflags_u32();
+  x86_intcall32(0x31, &regs);
+  unsigned live = __builtin_ia32_readeflags_u32();
+  return regs.eax == (0x12340000 | expected) &&
+         regs.ebx == (0x23450000 | selector) &&
+         regs.ecx == (0x34560000 | count) && regs.edx == 0x456789ab &&
+         regs.esi == 0x56789abc && regs.edi == 0x6789abcd &&
+         regs.ebp == 0x789abcde && (regs.eflags & 0x441) == (0x440 | carry) &&
+         (live & 0x600) == (flags & 0x600);
+}
+
+[[noreturn]] void client_entry(void) {
+  volatile unsigned canary = 0x13c7b297;
+  unsigned ok = invoke(0, 1, 0, 0x27, 0) && invoke(1, 0, 0x27, 0, 0) &&
+                invoke(0, 0, 0, 0x8021, 1) && canary == 0x13c7b297;
+  x86_context32_t state = {.ds = 16,
+                           .es = 24,
+                           .ss = 32,
+                           .cs = 8,
+                           .esp = (unsigned long)monitor_stack_top,
+                           .eip = (unsigned long)(ok ? monitor_resume_offset
+                                                    : monitor_fail_offset),
+                           .eflags = 2};
+  x86_context_transfer32(state);
+}
