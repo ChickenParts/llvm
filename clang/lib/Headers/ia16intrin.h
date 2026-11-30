@@ -499,6 +499,18 @@ __ia16_write_eflags(__ia16_u32 __flags) {
   __builtin_ia16_write_eflags(__flags);
 }
 
+/* Access the protected-mode task selector without imposing a data-pointer
+ * address-space requirement. The selector itself is always a 16-bit word. */
+static __inline__ void __IA16_EFLAGS_FN_ATTRS
+__ia16_lldt(unsigned short __selector) {
+  __builtin_ia16_lldt(__selector);
+}
+
+static __inline__ unsigned short __IA16_EFLAGS_FN_ATTRS
+__ia16_sldt(void) {
+  return __builtin_ia16_sldt();
+}
+
 static __inline__ void __IA16_I486_FN_ATTRS
 __ia16_cpuid(__ia16_u32 __leaf, __ia16_u32 *__eax, __ia16_u32 *__ebx,
              __ia16_u32 *__ecx, __ia16_u32 *__edx) {
