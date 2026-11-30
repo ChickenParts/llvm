@@ -1066,6 +1066,17 @@ set(ve_SOURCES
   ${GENERIC_TF_SOURCES}
   ${GENERIC_SOURCES})
 
+# Keep the VAX archive to the integer helpers emitted by the validated
+# backend. In particular, do not ship generic IEEE floating-point routines:
+# VAX floating-point representation and lowering have not been validated.
+set(vax_SOURCES
+  divdi3.c
+  moddi3.c
+  muldi3.c
+  udivdi3.c
+  udivmoddi4.c
+  umoddi3.c)
+
 set(m68k_SOURCES
   m68k/mulsi3.S
   ${GENERIC_SOURCES})

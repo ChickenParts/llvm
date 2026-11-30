@@ -101,8 +101,16 @@ division overflow (`INT_MIN / -1`); LLVM leaves division by zero and that
 signed overflow undefined, so the backend makes no defined-result claim for
 those inputs. No i32 runtime helper symbols are required.
 
-i64 multiply, division and remainder select GNU libgcc helpers and pass 38 SIMH
-cases with LLD, plus a wrong-result control.
+The backend's five emitted i64 helpers now have a maintained compiler-rt
+archive target. Its generic integer implementations and their dependencies
+build from source, and the conventional Clang resource path is selected by
+`--rtlib=compiler-rt` and the `-print-libgcc-file-name` compatibility query.
+An LLVM-only driver link and a SIMH VAXstation run pass signed and unsigned
+division/remainder and multiplication at `-O0` and `-O2`; each mode also rejects
+a wrong-result control. The archive excludes platform memory providers and
+floating-point routines. Floating-point representation and helper behavior
+remain unvalidated. See `llvm/docs/VAXBuiltins.md` for standalone and opt-in
+Rooster build commands.
 
 Global and function address values now materialize with MOVAB while folded
 global loads and direct calls retain their memory and call forms. Tests cover

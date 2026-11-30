@@ -1,0 +1,26 @@
+# VAX integer builtins acceptance
+
+`run.rb` compiles a C caller for VAX, checks that the caller references the five
+integer helpers selected by the VAX backend, and checks that the archive exports
+only those helpers plus `__udivmoddi4`, their shared division implementation.
+It links only the supplied source-built compiler-rt archive and executes the
+result on a SIMH VAXstation 3100 M30. It checks signed and unsigned 64-bit
+division/remainder, 64-bit multiplication, R6 preservation, stack restoration,
+and a wrong-expectation control at both `-O0` and `-O2`.
+
+Supply absolute paths and a fresh output directory:
+
+```sh
+ruby llvm/utils/vax/builtins-smoke/run.rb \
+  --clang /path/to/clang --mc /path/to/llvm-mc \
+  --objcopy /path/to/llvm-objcopy \
+  --nm /path/to/llvm-nm --simh /path/to/vaxstation3100m30 \
+  --archive /path/to/libclang_rt.builtins.a \
+  --output /path/to/new-results
+```
+
+The runner has no execution timeout. It records tool, source, and archive
+hashes, emitted assembly, unresolved symbols, linked-image hashes, and SIMH
+logs. It does not use GCC or GNU libgcc. The VAX archive is deliberately
+integer-only: this acceptance does not validate VAX floating-point
+representation or floating-point helper implementations.
