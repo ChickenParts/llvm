@@ -5179,9 +5179,9 @@ let Attributes = [NoThrow] in {
       "unsigned char(unsigned long long int volatile *, unsigned long long int *, unsigned long long int)">;
 }
 
-// Same-CPL protected-mode software interrupt with an editable 32-bit register
-// image. This is only available on the i386 target.
+// Protected-mode i386 software interrupt and handler register image.
 let Attributes = [NoThrow] in {
   def __builtin_x86_intcall32 :
       X86NoPrefixBuiltin<"void(_Constant unsigned int, void *)">;
+  def __builtin_x86_interrupt_gprs : X86NoPrefixBuiltin<"void *()">;
 }

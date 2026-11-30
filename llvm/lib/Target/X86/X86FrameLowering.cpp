@@ -86,6 +86,26 @@ static bool preserveIA16AuxDSResult(const Function &F) {
          !Exact.getValueAsString().contains("ds");
 }
 
+static constexpr int64_t X86InterruptGPRImageSize = 8 * 4;
+
+static bool hasX86InterruptGPRImage(const Function &F) {
+  return F.hasFnAttribute("x86-interrupt-gprs");
+}
+
+static void validateX86InterruptGPRImage(const MachineFunction &MF) {
+  const Function &Fn = MF.getFunction();
+  if (!hasX86InterruptGPRImage(Fn))
+    return;
+
+  const X86Subtarget &STI = MF.getSubtarget<X86Subtarget>();
+  if (STI.is64Bit() || STI.isIA16())
+    report_fatal_error("x86 interrupt GPR image requires an i386 target");
+  if (Fn.getCallingConv() != CallingConv::X86_INTR || Fn.arg_size() != 1 ||
+      !Fn.getReturnType()->isVoidTy())
+    report_fatal_error(
+        "x86 interrupt GPR image requires a one-frame x86 interrupt handler");
+}
+
 // Keep the private-stack contract fail-closed in the backend as well as in
 // Clang.  Hand-written IR and MIR can bypass Sema, and an assertion here
 // would turn malformed metadata into an opaque release-build crash later in
@@ -375,6 +395,8 @@ bool X86FrameLowering::needsFrameIndexResolution(
 /// allocas or if frame pointer elimination is disabled.
 bool X86FrameLowering::hasFPImpl(const MachineFunction &MF) const {
   const MachineFrameInfo &MFI = MF.getFrameInfo();
+  if (hasX86InterruptGPRImage(MF.getFunction()))
+    return true;
   // 8086 cannot address stack data through SP. Fixed spill objects for
   // callee-saved registers are handled by PUSH/POP, however, and must not
   // introduce a frame pointer after assignCalleeSavedSpillSlots has already
@@ -909,6 +931,8 @@ void X86FrameLowering::emitCalleeSavedFrameMovesFullCFA(
   unsigned DwarfReg = MRI->getDwarfRegNum(MachineFramePtr, true);
   // Offset = space for return address + size of the frame pointer itself.
   int64_t Offset = (Is64Bit ? 8 : 4) + (Uses64BitFramePtr ? 8 : 4);
+  if (hasX86InterruptGPRImage(MF.getFunction()))
+    Offset += X86InterruptGPRImageSize;
   BuildCFI(MBB, MBBI, DebugLoc{},
            MCCFIInstruction::createOffset(nullptr, DwarfReg, -Offset));
   emitCalleeSavedFrameMoves(MBB, MBBI, DebugLoc{}, true);
@@ -932,6 +956,8 @@ void X86FrameLowering::emitCalleeSavedFrameMoves(
     unsigned DwarfReg = MRI->getDwarfRegNum(Reg, true);
 
     if (IsPrologue) {
+      if (hasX86InterruptGPRImage(MF.getFunction()))
+        Offset -= X86InterruptGPRImageSize;
       if (X86FI->getStackPtrSaveMI()) {
         // +2*SlotSize because there is return address and ebp at the bottom
         // of the stack.
@@ -2007,6 +2033,7 @@ void X86FrameLowering::emitPrologue(MachineFunction &MF,
          "MF used frame lowering for wrong subtarget");
   validateIA16PrivateStackInterrupt(MF);
   validateIA16InterruptService32(MF);
+  validateX86InterruptGPRImage(MF);
   MachineBasicBlock::iterator MBBI = MBB.begin();
   MachineFrameInfo &MFI = MF.getFrameInfo();
   const Function &Fn = MF.getFunction();
@@ -2321,6 +2348,22 @@ void X86FrameLowering::emitPrologue(MachineFunction &MF,
       RawI->setFlag(MachineInstr::FrameSetup);
   }
 
+  if (hasX86InterruptGPRImage(Fn)) {
+    // PUSHAD leaves the public image at the new stack top in this order:
+    // EDI, ESI, EBP, original ESP, EBX, EDX, ECX, EAX. Its 32-byte shift
+    // preserves the interrupt stack's existing 16-byte alignment.
+    for (Register Reg : {X86::EAX, X86::ECX, X86::EDX, X86::EBX, X86::ESP,
+                         X86::EBP, X86::ESI, X86::EDI})
+      MBB.addLiveIn(Reg);
+    BuildMI(MBB, MBBI, DL, TII.get(X86::PUSHA32))
+        .setMIFlag(MachineInstr::FrameSetup);
+    if (NeedsDwarfCFI)
+      BuildCFI(MBB, MBBI, DL,
+               MCCFIInstruction::createAdjustCfaOffset(
+                   nullptr, X86InterruptGPRImageSize),
+               MachineInstr::FrameSetup);
+  }
+
   // A private-stack interrupt still uses the ordinary X86_INTR frame and
   // register-save layout.  Its entry pseudo only owns the stack transition;
   // the existing prologue below then saves the incoming registers on the
@@ -2552,7 +2595,10 @@ void X86FrameLowering::emitPrologue(MachineFunction &MF,
       assert(StackSize);
       BuildCFI(MBB, MBBI, DL,
                MCCFIInstruction::cfiDefCfaOffset(
-                   nullptr, -2 * stackGrowth + (int)TailCallArgReserveSize),
+                   nullptr, -2 * stackGrowth + (int)TailCallArgReserveSize +
+                                (hasX86InterruptGPRImage(Fn)
+                                     ? X86InterruptGPRImageSize
+                                     : 0)),
                MachineInstr::FrameSetup);
 
       // Change the rule for the FramePtr to be an "offset" rule.
@@ -2560,7 +2606,10 @@ void X86FrameLowering::emitPrologue(MachineFunction &MF,
       BuildCFI(MBB, MBBI, DL,
                MCCFIInstruction::createOffset(nullptr, DwarfFramePtr,
                                               2 * stackGrowth -
-                                                  (int)TailCallArgReserveSize),
+                                                  (int)TailCallArgReserveSize -
+                                                  (hasX86InterruptGPRImage(Fn)
+                                                       ? X86InterruptGPRImageSize
+                                                       : 0)),
                MachineInstr::FrameSetup);
     }
 
@@ -2685,9 +2734,15 @@ void X86FrameLowering::emitPrologue(MachineFunction &MF,
   // from ESP to VFRAME relative local variable offsets.
   if (!IsFunclet) {
     if (HasFP && TRI->hasStackRealignment(MF))
-      MFI.setOffsetAdjustment(-NumBytes);
+      MFI.setOffsetAdjustment(
+          -NumBytes - (hasX86InterruptGPRImage(Fn)
+                           ? X86InterruptGPRImageSize
+                           : 0));
     else
-      MFI.setOffsetAdjustment(-StackSize);
+      MFI.setOffsetAdjustment(
+          -StackSize - (hasX86InterruptGPRImage(Fn)
+                            ? X86InterruptGPRImageSize
+                            : 0));
   }
 
   // For EH funclets, only allocate enough space for outgoing calls. Save the
@@ -3169,6 +3224,24 @@ void X86FrameLowering::emitPrologue(MachineFunction &MF,
     }
   }
 
+  if (hasX86InterruptGPRImage(Fn) && NeedsDwarfCFI) {
+    // The register image is writable by the handler, so make it the unwind
+    // source even if ordinary callee-save pushes produced duplicate copies.
+    auto AddImageOffset = [&](Register Reg, int64_t Offset) {
+      BuildCFI(MBB, MBBI, DL,
+               MCCFIInstruction::createOffset(
+                   nullptr, TRI->getDwarfRegNum(Reg, true), Offset),
+               MachineInstr::FrameSetup);
+    };
+    AddImageOffset(X86::EAX, -8);
+    AddImageOffset(X86::ECX, -12);
+    AddImageOffset(X86::EDX, -16);
+    AddImageOffset(X86::EBX, -20);
+    AddImageOffset(X86::EBP, -28);
+    AddImageOffset(X86::ESI, -32);
+    AddImageOffset(X86::EDI, -36);
+  }
+
   if (IsIA16 && isIA16InterruptService32(Fn)) {
     // These are incoming architectural values, not C arguments. Keep all
     // seven live-ins visible, even though the entry bridge only needs private
@@ -3327,6 +3400,7 @@ void X86FrameLowering::emitEpilogue(MachineFunction &MF,
                                     MachineBasicBlock &MBB) const {
   validateIA16PrivateStackInterrupt(MF);
   validateIA16InterruptService32(MF);
+  validateX86InterruptGPRImage(MF);
   const MachineFrameInfo &MFI = MF.getFrameInfo();
   X86MachineFunctionInfo *X86FI = MF.getInfo<X86MachineFunctionInfo>();
   MachineBasicBlock::iterator Terminator = MBB.getFirstTerminator();
@@ -3442,7 +3516,11 @@ void X86FrameLowering::emitEpilogue(MachineFunction &MF,
     if (NeedsDwarfCFI) {
       unsigned DwarfStackPtr = TRI->getDwarfRegNum(StackReg, true);
       BuildCFI(MBB, MBBI, DL,
-               MCCFIInstruction::cfiDefCfa(nullptr, DwarfStackPtr, SlotSize),
+               MCCFIInstruction::cfiDefCfa(
+                   nullptr, DwarfStackPtr,
+                   SlotSize + (hasX86InterruptGPRImage(MF.getFunction())
+                                   ? X86InterruptGPRImageSize
+                                   : 0)),
                MachineInstr::FrameDestroy);
       --MBBI;
     }
@@ -3502,7 +3580,11 @@ void X86FrameLowering::emitEpilogue(MachineFunction &MF,
         unsigned DwarfStackPtr =
             TRI->getDwarfRegNum(Is64Bit ? X86::RSP : X86::ESP, true);
         BuildCFI(MBB, MBBI, DL,
-                 MCCFIInstruction::cfiDefCfa(nullptr, DwarfStackPtr, SlotSize),
+                 MCCFIInstruction::cfiDefCfa(
+                     nullptr, DwarfStackPtr,
+                     SlotSize + (hasX86InterruptGPRImage(MF.getFunction())
+                                     ? X86InterruptGPRImageSize
+                                     : 0)),
                  MachineInstr::FrameDestroy);
       }
       if (!MBB.succ_empty() && !MBB.isReturnBlock()) {
@@ -3786,6 +3868,30 @@ void X86FrameLowering::emitEpilogue(MachineFunction &MF,
     }
     Exit->setFlag(MachineInstr::FrameDestroy);
   }
+
+  if (hasX86InterruptGPRImage(MF.getFunction())) {
+    Terminator = MBB.getFirstTerminator();
+    if (Terminator == MBB.end() ||
+        (Terminator->getOpcode() != X86::IRET &&
+         Terminator->getOpcode() != X86::IRET32))
+      report_fatal_error(
+          "x86 interrupt GPR image requires an IRET return block");
+
+    BuildMI(MBB, Terminator, DL, TII.get(X86::POPA32))
+        .setMIFlag(MachineInstr::FrameDestroy);
+    if (NeedsDwarfCFI) {
+      unsigned DwarfStackPtr = TRI->getDwarfRegNum(X86::ESP, true);
+      BuildCFI(MBB, Terminator, DL,
+               MCCFIInstruction::cfiDefCfa(nullptr, DwarfStackPtr, SlotSize),
+               MachineInstr::FrameDestroy);
+      for (Register Reg : {X86::EAX, X86::ECX, X86::EDX, X86::EBX, X86::EBP,
+                           X86::ESI, X86::EDI})
+        BuildCFI(MBB, Terminator, DL,
+                 MCCFIInstruction::createRestore(
+                     nullptr, TRI->getDwarfRegNum(Reg, true)),
+                 MachineInstr::FrameDestroy);
+    }
+  }
 }
 
 StackOffset X86FrameLowering::getFrameIndexReference(const MachineFunction &MF,
@@ -3822,6 +3928,8 @@ StackOffset X86FrameLowering::getFrameIndexReference(const MachineFunction &MF,
   if (MF.getFunction().getCallingConv() == CallingConv::X86_INTR &&
       Offset >= 0) {
     Offset += getOffsetOfLocalArea();
+    if (hasX86InterruptGPRImage(MF.getFunction()))
+      Offset += X86InterruptGPRImageSize;
   }
 
   // A far IA-16 entry has a four-byte CS:IP return address instead of a
@@ -3901,8 +4009,12 @@ X86FrameLowering::getFrameIndexReferenceSP(const MachineFunction &MF, int FI,
                                            int Adjustment) const {
   const MachineFrameInfo &MFI = MF.getFrameInfo();
   FrameReg = TRI->getStackRegister();
-  return StackOffset::getFixed(MFI.getObjectOffset(FI) -
-                               getOffsetOfLocalArea() + Adjustment);
+  int64_t Offset = MFI.getObjectOffset(FI) - getOffsetOfLocalArea() +
+                   Adjustment;
+  if (hasX86InterruptGPRImage(MF.getFunction()) &&
+      MFI.isFixedObjectIndex(FI) && Offset >= 0)
+    Offset += X86InterruptGPRImageSize;
+  return StackOffset::getFixed(Offset);
 }
 
 StackOffset
