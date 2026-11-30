@@ -69,7 +69,8 @@ module IA16FarEntryDebugger
       # In the protected lane the caller's new CS descriptor uses the old CS
       # linear base, so the same hardware breakpoint identifies both returns.
       commands << 'set $return_linear = ($return_cs << 4) + $return_ip'
-      commands << 'thbreak *$return_linear'
+      commands << 'disable 1'
+      commands << 'hbreak *$return_linear'
       commands << 'continue'
       commands << print_registers('FAR373_RETURN', ['(unsigned int)$cr0'])
       # The debugger has observed the compiler restoring the seeded values.
@@ -77,6 +78,8 @@ module IA16FarEntryDebugger
       caller_segments.each do |reg|
         commands << "set $#{reg} = $fixture_#{reg}"
       end
+      commands << "delete #{index + 2}"
+      commands << 'enable 1'
     end
     commands.concat(['delete breakpoints', 'detach'])
     File.write(script, commands.join("\n") + "\n")
@@ -92,8 +95,8 @@ module IA16FarEntryDebugger
       raise 'Could not seed 32-bit registers' unless
         entry.first(HIGH_WORDS.size).map { |value| value >> 16 } == HIGH_WORDS.values
     end
+    results = register_rows(output, 'FAR373_RETURN')
     if outcomes
-      results = register_rows(output, 'FAR373_RETURN')
       raise 'Incorrect far-return debugger observation count' unless results.size == count
 
       File.write(File.join(out, 'entry-oracle-returns.json'), JSON.pretty_generate(results))
@@ -101,7 +104,7 @@ module IA16FarEntryDebugger
         check_return(entry, result, outcome, protected_selectors)
       end
     end
-    entries
+    { entries: entries, returns: results }
   end
 
   def self.register_rows(output, tag)

@@ -18,10 +18,12 @@ void host_entry(ia16_far_entry32_state_ptr_t incoming) {
 The linker supplies the stack-top symbol as a near offset relative to the
 entry CS. The entry bridge establishes C DS, ES and SS from CS, clears DF
 and masks interrupts while running the C body. Lay out its code, near data,
-and writable owned stack to match that segment contract. The caller must
-provide space below the incoming SP for the bridge's register save and
-control any NMI or asynchronous re-entry. The initial ABI assumes an
-exclusive owned stack for the duration of the call.
+and writable owned stack to match that segment contract. The bridge uses
+34 bytes below the incoming SP for its temporary save and another 56 bytes
+on the owned stack for the snapshot and synthetic near frame, before the
+ordinary C frame is allocated. Those ranges and the foreign return frame
+must stay disjoint. The caller owns NMI policy. The initial ABI assumes
+an exclusive owned stack for the duration of the call.
 
 The read-only SS-qualified snapshot is valid during the C invocation. It
 contains EAX through EBP, full ESP, DS, ES, FS, GS, SS, CS, the entry IP, the
