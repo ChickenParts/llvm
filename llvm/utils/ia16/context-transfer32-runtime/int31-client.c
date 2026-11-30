@@ -69,13 +69,10 @@ static unsigned invoke(unsigned operation, unsigned count, unsigned selector,
   volatile unsigned canary = 0x13c7b297;
   unsigned ok = invoke(0, 1, 0, 0x27, 0) && invoke(1, 0, 0x27, 0, 0) &&
                 invoke(0, 0, 0, 0x8021, 1) && canary == 0x13c7b297;
-  x86_context32_t state = {.ds = 16,
-                           .es = 24,
-                           .ss = 32,
-                           .cs = 8,
-                           .esp = (unsigned long)monitor_stack_top,
-                           .eip = (unsigned long)(ok ? monitor_resume_offset
-                                                    : monitor_fail_offset),
-                           .eflags = 2};
-  x86_context_transfer32(state);
+  unsigned long target = (unsigned long)(ok ? monitor_resume_offset
+                                            : monitor_fail_offset);
+  // This freestanding fixture has no memcpy for the public context wrapper's
+  // by-value copy at -O0. The protected-interrupt calls use their public API.
+  __builtin_x86_context_transfer32(0, 0, 0, 0, 0, 0, 0, 16, 24, 0, 0, target,
+                                    8, 2, (unsigned long)monitor_stack_top, 32);
 }

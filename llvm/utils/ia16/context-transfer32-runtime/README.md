@@ -39,8 +39,9 @@ NMI, segment, descriptor and stack policy as described in
 Run `run.rb --int31=O0`, `--int31=O2` and `--int31=Oz` with the same three
 positional arguments. Each run makes allocate, free and invalid-allocation
 INT31 calls on each of two protected-mode entries, then returns to DOS.
-The C checks cover edited EAX and carry, all seven GPR images, stack canaries,
-returned DF and restoration of live IF/DF. The QEMU trace independently
+The handler calls an ordinary C dispatcher compiled with `-mgeneral-regs-only`
+and `-Werror=excessive-regsave`. The C checks cover edits to all seven GPRs,
+stack canaries, returned carry and DF, and restoration of live IF/DF. The QEMU trace independently
 checks incoming EAX/CX for allocation, EAX/BX for free and full-width
 register sentinels for every interrupt. This tests the interrupt boundary
 using a small in-guest dispatcher. Live LDT loading and production DPMI
