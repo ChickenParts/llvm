@@ -323,6 +323,8 @@ static void validateIA16FarEntry32(const MachineFunction &MF) {
   if (X86::parseArchX86(X86::canonicalizeIA16CPUName(STI.getCPU())) <
       X86::CK_i386)
     report_fatal_error("IA16 far entry32 requires an 80386-or-later target");
+  if (!STI.hasISA386())
+    report_fatal_error("IA16 far entry32 requires ISA 386 support");
 
   StringRef ABI = MF.getTarget().getTargetABIName(*Fn.getParent());
   if (!ABI.empty() && ABI != "tiny" && ABI != "small")
