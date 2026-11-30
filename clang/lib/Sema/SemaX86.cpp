@@ -747,6 +747,8 @@ static bool isX86_32Builtin(unsigned BuiltinID) {
   case X86::BI__builtin_ia32_readeflags_u32:
   case X86::BI__builtin_ia32_writeeflags_u32:
   case X86::BI__builtin_x86_interrupt_gprs:
+  case X86::BI__builtin_x86_lldt:
+  case X86::BI__builtin_x86_sldt:
     return true;
   }
 
@@ -757,6 +759,16 @@ bool SemaX86::CheckBuiltinFunctionCall(const TargetInfo &TI, unsigned BuiltinID,
                                        CallExpr *TheCall) {
   const bool X86IntCall32 = BuiltinID == X86::BI__builtin_x86_intcall32;
   if (X86IntCall32 && TI.getTriple().getArch() != llvm::Triple::x86)
+    return Diag(TheCall->getBeginLoc(), diag::err_builtin_target_unsupported);
+
+  const bool X86LDTBuiltin = BuiltinID == X86::BI__builtin_x86_lldt ||
+                            BuiltinID == X86::BI__builtin_x86_sldt;
+  if (X86LDTBuiltin && TI.getTriple().getArch() != llvm::Triple::x86)
+    return Diag(TheCall->getBeginLoc(), diag::err_builtin_target_unsupported);
+
+  const bool IA16LDTBuiltin = BuiltinID == X86::BI__builtin_ia16_lldt ||
+                             BuiltinID == X86::BI__builtin_ia16_sldt;
+  if (IA16LDTBuiltin && TI.getTriple().getArch() != llvm::Triple::ia16)
     return Diag(TheCall->getBeginLoc(), diag::err_builtin_target_unsupported);
 
   if (BuiltinID == X86::BI__builtin_x86_interrupt_gprs) {
@@ -887,7 +899,8 @@ bool SemaX86::CheckBuiltinFunctionCall(const TargetInfo &TI, unsigned BuiltinID,
   }
 
   const bool Scalar386 = BuiltinID == X86::BI__builtin_ia16_read_eflags ||
-                         BuiltinID == X86::BI__builtin_ia16_write_eflags;
+                         BuiltinID == X86::BI__builtin_ia16_write_eflags ||
+                         IA16LDTBuiltin;
   const bool Scalar486 = BuiltinID == X86::BI__builtin_ia16_cpuid;
   const bool ScalarPentium = BuiltinID == X86::BI__builtin_ia16_rdtsc ||
                              BuiltinID == X86::BI__builtin_ia16_rdmsr ||

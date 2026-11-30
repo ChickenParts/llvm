@@ -46,3 +46,30 @@ checks incoming EAX/CX for allocation, EAX/BX for free and full-width
 register sentinels for every interrupt. This tests the interrupt boundary
 using a small in-guest dispatcher. Live LDT loading and production DPMI
 services have separate qualification.
+
+## Live LDT selectors
+
+Run `run.rb --ldt TOOLCHAIN DOS_IMAGE NEW_OUTPUT` to qualify the C-only
+LLDT/SLDT API in both the IA16 monitor and i386 client. This uses the same
+headless 486 guest, INT3-to-monitor return, DOS call and batch completion check
+as the context-transfer lane.
+
+The monitor constructs a GDT LDT descriptor and a writable data entry in its
+owned LDT. After entering protected mode it requires the DOS guest's previous
+visible LDTR selector to be null, then checks IA16 LLDT/SLDT load and readback.
+The i386 client checks SLDT, unloads with selector zero, checks the null
+readback, reloads the monitor's LDT selector and checks it again. It transfers
+to a C function with DS, ES and SS all set to the live TI=1 selector. The LDT
+data descriptor uses a base 0x1000 bytes above the normal GDT data base; the
+client adjusts its C effective addresses by the matching amount to read and
+write the same probe and stack canaries through that alternate segment base.
+After the INT3 transfer back, the monitor verifies the changed probe through
+its normal data selector, checks both table guards and stack guards, repeats
+the client entry, and unloads LDTR to null before restoring the saved GDT and
+returning to DOS.
+
+This lane qualifies the null-prior-selector DOS case and same-CPL ring-0
+selector use on QEMU's 486. It does not qualify restoration of a non-null
+pre-existing LDTR, faults from malformed descriptors, privilege changes,
+physical hardware or production DPMI services. The guest C files use the
+public context-transfer and LLDT/SLDT APIs without inline assembly.

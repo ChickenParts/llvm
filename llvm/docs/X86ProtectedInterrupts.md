@@ -49,3 +49,31 @@ The [IA16/i386 guest fixture](../utils/ia16/context-transfer32-runtime/)
 uses INT31 for descriptor-service dispatch and checks register and carry
 results before resuming the IA16 monitor. The descriptor table and DPMI
 service implementation are consumer-owned.
+
+## Local descriptor table register
+
+On i386, include `<x86contextintrin.h>` and call `x86_lldt(selector)` and
+`x86_sldt()`. On IA16, include `<ia16intrin.h>` and use `__ia16_lldt(selector)`
+and `__ia16_sldt()`. The IA16 forms are available in every memory model
+when targeting a 386 or newer. The selector and the result are both
+`unsigned short`.
+
+Use these operations in protected mode. LLDT requires ring 0 and raises
+`#GP` for a selector outside the current GDT or for the wrong descriptor type.
+An LDT descriptor that is not present raises `#NP`. Passing zero invalidates
+the LDTR. SLDT reads the visible selector and can raise `#GP` at lower
+privilege levels when the processor enables user-mode instruction prevention.
+Both instructions raise `#UD` in real and virtual-8086 modes. The caller owns
+the descriptors, interrupt policy and fault handling.
+
+Both operations order compiler memory accesses around the instruction.
+The intrinsics preserve FLAGS and the loaded data, stack and code selectors.
+Loading LDTR does not refresh descriptor state already cached in segment
+registers. Reload a client selector before using a changed descriptor.
+Save the prior visible LDTR while in protected mode and restore it only
+when the GDT contains its valid descriptor. Restore the original GDT and
+LDTR together under the monitor's own interrupt policy before leaving
+protected mode. These operations do not enter or leave protected mode.
+
+See the [Intel instruction set reference](https://www.intel.com/content/www/us/en/developer/articles/technical/intel-sdm.html)
+for LLDT and SLDT exceptions and selector semantics.

@@ -4022,6 +4022,12 @@ Value *CodeGenFunction::EmitX86BuiltinExpr(unsigned BuiltinID,
   case X86::BI__builtin_ia16_outw:
     return Builder.CreateCall(
         CGM.getIntrinsic(Intrinsic::x86_outw), {Ops[0], Ops[1]});
+  case X86::BI__builtin_ia16_lldt:
+  case X86::BI__builtin_x86_lldt:
+    return Builder.CreateCall(CGM.getIntrinsic(Intrinsic::x86_lldt), {Ops[0]});
+  case X86::BI__builtin_ia16_sldt:
+  case X86::BI__builtin_x86_sldt:
+    return Builder.CreateCall(CGM.getIntrinsic(Intrinsic::x86_sldt));
   case X86::BI__builtin_ia16_sgdt:
   case X86::BI__builtin_ia16_sidt:
   case X86::BI__builtin_ia16_lgdt:

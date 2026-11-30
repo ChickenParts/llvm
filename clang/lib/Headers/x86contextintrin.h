@@ -13,6 +13,14 @@ typedef struct x86_context32 {
   unsigned long eflags, esp;
   unsigned short ss;
 } x86_context32_t;
+static __inline__ __attribute__((__always_inline__, __nodebug__)) void
+x86_lldt(unsigned short __selector) {
+  __builtin_x86_lldt(__selector);
+}
+static __inline__ __attribute__((__always_inline__, __nodebug__)) unsigned short
+x86_sldt(void) {
+  return __builtin_x86_sldt();
+}
 #define x86_context_transfer32(...)                                            \
   do {                                                                         \
     const x86_context32_t __x86_context32_value__ = (__VA_ARGS__);             \

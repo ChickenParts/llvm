@@ -8,7 +8,27 @@ extern unsigned char client_entry_low[], client_handler_low[],
 #else
 #define CLIENT_VECTOR 3
 #endif
-static unsigned char gdt[56], idt[(CLIENT_VECTOR + 1) * 8];
+#ifdef IA16_TRANSFER_LDT
+#define LDT_GDT_SELECTOR 56
+#define LDT_ALIAS_DELTA 0x1000UL
+static struct {
+  unsigned char before[8];
+  unsigned char entries[64];
+  unsigned char after[8];
+} gdt_storage __attribute__((aligned(8)));
+#define gdt gdt_storage.entries
+static struct {
+  unsigned char before[8];
+  unsigned char entries[16];
+  unsigned char after[8];
+} ldt_storage __attribute__((aligned(8)));
+extern volatile unsigned long ldt_probe_low[], ldt_result_low[];
+extern volatile unsigned char ldt_stack_low[];
+static unsigned short prior_ldtr;
+#else
+static unsigned char gdt[56];
+#endif
+static unsigned char idt[(CLIENT_VECTOR + 1) * 8];
 static unsigned char client_stack[1024] __attribute__((aligned(16)));
 unsigned char monitor_stack[2048] __attribute__((aligned(16)));
 static volatile unsigned visits;
@@ -16,9 +36,10 @@ static ia16_descriptor_table_t old_gdt, old_idt;
 static ia16_mode_segments_t original;
 static unsigned short old_flags;
 
-static void descriptor(unsigned n, unsigned long base, unsigned long limit,
-                       unsigned access, unsigned flags) {
-  unsigned char *p = &gdt[n * 8];
+static void write_descriptor(unsigned char *table, unsigned n,
+                             unsigned long base, unsigned long limit,
+                             unsigned access, unsigned flags) {
+  unsigned char *p = &table[n * 8];
   p[0] = limit;
   p[1] = limit >> 8;
   p[2] = base;
@@ -28,6 +49,22 @@ static void descriptor(unsigned n, unsigned long base, unsigned long limit,
   p[6] = flags | ((limit >> 16) & 15);
   p[7] = base >> 24;
 }
+static void descriptor(unsigned n, unsigned long base, unsigned long limit,
+                       unsigned access, unsigned flags) {
+  write_descriptor(gdt, n, base, limit, access, flags);
+}
+#ifdef IA16_TRANSFER_LDT
+static int descriptor_matches(unsigned char *table, unsigned n,
+                              unsigned long base, unsigned long limit,
+                              unsigned access, unsigned flags) {
+  unsigned char expected[8];
+  write_descriptor(expected, 0, base, limit, access, flags);
+  for (unsigned i = 0; i < sizeof(expected); ++i)
+    if (table[n * 8 + i] != expected[i])
+      return 0;
+  return 1;
+}
+#endif
 static void gate(unsigned n, unsigned long offset, unsigned cs) {
   unsigned char *p = &idt[n * 8];
   p[0] = offset;
@@ -42,6 +79,12 @@ static void gate(unsigned n, unsigned long offset, unsigned cs) {
 [[noreturn]] static void enter_client(void) {
   client_stack[0] = 0x3c;
   client_stack[1023] = 0xa5;
+#ifdef IA16_TRANSFER_LDT
+  *ldt_probe_low = 0x11223344UL;
+  *ldt_result_low = 0;
+  ldt_stack_low[0] = 0x3c;
+  ldt_stack_low[1023] = 0xa5;
+#endif
 #ifdef IA16_TRANSFER_NEGATIVE
   ia16_context32_t state = {.eax = 0x12345679UL,
 #else
@@ -74,8 +117,32 @@ static void gate(unsigned n, unsigned long offset, unsigned cs) {
   if (client_stack[0] != 0x3c || client_stack[1023] != 0xa5 ||
       monitor_stack[0] != 0x69 || monitor_stack[2047] != 0x96)
     __builtin_ia16_outb(0xf4, 1);
+#ifdef IA16_TRANSFER_LDT
+  if (prior_ldtr != 0 || __ia16_sldt() != LDT_GDT_SELECTOR ||
+      *ldt_probe_low != 0x2468ace0UL || *ldt_result_low != 1 ||
+      ldt_stack_low[0] != 0x3c || ldt_stack_low[1023] != 0xa5 ||
+      !descriptor_matches(ldt_storage.entries, 1,
+                          ((unsigned long)original.ds << 4) - 0x10000UL +
+                              LDT_ALIAS_DELTA,
+                          0x1ffff, 0x93, 0x40) ||
+      !descriptor_matches(gdt, 7,
+                          ((unsigned long)original.ds << 4) +
+                              (unsigned short)ldt_storage.entries,
+                          sizeof(ldt_storage.entries) - 1, 0x82, 0))
+    monitor_fail();
+  for (unsigned n = 0; n < sizeof(gdt_storage.before); ++n)
+    if (gdt_storage.before[n] != 0x69 || gdt_storage.after[n] != 0x96 ||
+        ldt_storage.before[n] != 0x69 || ldt_storage.after[n] != 0x96)
+      monitor_fail();
+#endif
   if (++visits < 2)
     enter_client();
+#ifdef IA16_TRANSFER_LDT
+  /* DOS entered with LDTR null, so restore that state before replacing GDT. */
+  __ia16_lldt(0);
+  if (__ia16_sldt() != prior_ldtr)
+    monitor_fail();
+#endif
   __ia16_leave_protected_mode(original);
   __ia16_lgdt(&old_gdt);
   __ia16_lidt(&old_idt);
@@ -108,6 +175,18 @@ static void gate(unsigned n, unsigned long offset, unsigned cs) {
     gdt[n] = 0;
   for (unsigned n = 0; n < sizeof(idt); ++n)
     idt[n] = 0;
+#ifdef IA16_TRANSFER_LDT
+  for (unsigned n = 0; n < sizeof(gdt_storage.before); ++n) {
+    gdt_storage.before[n] = 0x69;
+    gdt_storage.after[n] = 0x96;
+  }
+  for (unsigned n = 0; n < sizeof(ldt_storage.entries); ++n)
+    ldt_storage.entries[n] = 0;
+  for (unsigned n = 0; n < sizeof(ldt_storage.before); ++n) {
+    ldt_storage.before[n] = 0x69;
+    ldt_storage.after[n] = 0x96;
+  }
+#endif
   monitor_stack[0] = 0x69;
   monitor_stack[2047] = 0x96;
   old_flags = __ia16_read_flags();
@@ -123,6 +202,17 @@ static void gate(unsigned n, unsigned long offset, unsigned cs) {
              0x40);
   descriptor(6, ((unsigned long)original.ds << 4) - 0x10000UL, 0x1ffff, 0x93,
              0x40);
+#ifdef IA16_TRANSFER_LDT
+  /* Set the data descriptor's accessed bit before loading it. */
+  write_descriptor(ldt_storage.entries, 1,
+                   ((unsigned long)original.ds << 4) - 0x10000UL +
+                       LDT_ALIAS_DELTA,
+                   0x1ffff,
+                   0x93, 0x40);
+  descriptor(7, ((unsigned long)original.ds << 4) +
+                    (unsigned short)ldt_storage.entries,
+             sizeof(ldt_storage.entries) - 1, 0x82, 0);
+#endif
   gate(CLIENT_VECTOR, 0x10000UL + (unsigned short)client_handler_low, 40);
   g.limit = sizeof(gdt) - 1;
   g.base = ((unsigned long)original.ds << 4) + (unsigned short)gdt;
@@ -131,5 +221,14 @@ static void gate(unsigned n, unsigned long offset, unsigned cs) {
   __ia16_lgdt(&g);
   __ia16_lidt(&i);
   __ia16_enter_protected_mode(pm);
+#ifdef IA16_TRANSFER_LDT
+  /* This disposable DOS fixture only accepts the architectural null prior LDTR. */
+  prior_ldtr = __ia16_sldt();
+  if (prior_ldtr != 0)
+    monitor_fail();
+  __ia16_lldt(LDT_GDT_SELECTOR);
+  if (__ia16_sldt() != LDT_GDT_SELECTOR)
+    monitor_fail();
+#endif
   enter_client();
 }
