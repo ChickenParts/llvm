@@ -8,7 +8,7 @@ require "tmpdir"
 
 ROOT = File.expand_path("../../../../", __dir__)
 ASM_FUNCTION_COUNTS = {
-  "hard-float-width.S" => 10,
+  "hard-float-width.S" => 12,
   "hard-float-compare.S" => 4,
   "hard-float-int-convert.S" => 6,
   "hard-float-raise.S" => 8,
@@ -28,6 +28,8 @@ C_HELPERS = %w[
   m68k/hard-float-int64-runtime.c
   m68k/hard-float-strict-rem.c
   m68k/hard-float-strict-rem-runtime.c
+  m68k/hard-float-strict-int-round.c
+  m68k/hard-float-strict-int-round-runtime.c
 ].freeze
 
 options = {

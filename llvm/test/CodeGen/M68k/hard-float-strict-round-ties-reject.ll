@@ -5,7 +5,6 @@
 ; RUN: not llc -mtriple=m68k-linux-gnu -mcpu=M68040 -mattr=+hard-float-abi < %t/vector.ll 2>&1 | FileCheck %s
 ; RUN: not llc -mtriple=m68k-linux-gnu -mcpu=M68040 -mattr=+hard-float-abi < %t/extended.ll 2>&1 | FileCheck %s
 ; RUN: not llc -mtriple=m68k-linux-gnu -mcpu=M68040 -mattr=+hard-float-abi < %t/bundle.ll 2>&1 | FileCheck %s
-; RUN: not llc -mtriple=m68k-linux-gnu -mcpu=M68040 -mattr=+hard-float-abi < %t/lround.ll 2>&1 | FileCheck %s
 ; CHECK: M68k hard-float cannot safely lower constrained operation
 ; MAYTRAP-LABEL: f:
 ; MAYTRAP: jsr __m68k_strict_roundsf_raw
@@ -39,10 +38,4 @@ declare float @llvm.experimental.constrained.round.f32(float, metadata)
 define float @f(float %a) strictfp {
   %r = call float @llvm.experimental.constrained.round.f32(float %a, metadata !"fpexcept.strict") [ "deopt"(i32 1) ]
   ret float %r
-}
-;--- lround.ll
-declare i32 @llvm.experimental.constrained.lround.i32.f32(float, metadata)
-define i32 @f(float %a) strictfp {
-  %r = call i32 @llvm.experimental.constrained.lround.i32.f32(float %a, metadata !"fpexcept.strict")
-  ret i32 %r
 }

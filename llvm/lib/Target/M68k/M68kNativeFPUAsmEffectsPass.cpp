@@ -342,6 +342,32 @@ getStrictIntegralRoundOperation(const ConstrainedFPIntrinsic *FP) {
   }
 }
 
+// Return 0 for current-mode rounding and 1 for ties away from zero.
+static std::optional<unsigned>
+getStrictIntegerRoundOperation(const ConstrainedFPIntrinsic *FP) {
+  if (!FP || FP->getExceptionBehavior() != fp::ExceptionBehavior::ebStrict ||
+      FP->hasOperandBundles() || FP->isMustTailCall() ||
+      FP->getCallingConv() != CallingConv::C ||
+      !(FP->getType()->isIntegerTy(32) || FP->getType()->isIntegerTy(64)))
+    return std::nullopt;
+  Type *Input = FP->getArgOperand(0)->getType();
+  if (!(Input->isFloatTy() || Input->isDoubleTy()))
+    return std::nullopt;
+  switch (FP->getIntrinsicID()) {
+  case Intrinsic::experimental_constrained_lrint:
+  case Intrinsic::experimental_constrained_llrint: {
+    auto Mode = FP->getRoundingMode();
+    return Mode && *Mode != RoundingMode::Invalid
+               ? std::optional<unsigned>(0) : std::nullopt;
+  }
+  case Intrinsic::experimental_constrained_lround:
+  case Intrinsic::experimental_constrained_llround:
+    return 1;
+  default:
+    return std::nullopt;
+  }
+}
+
 static bool isStrictMinMax(const ConstrainedFPIntrinsic *FP) {
   if (!FP || FP->getExceptionBehavior() != fp::ExceptionBehavior::ebStrict ||
       FP->hasOperandBundles() || FP->isMustTailCall() ||
@@ -441,6 +467,7 @@ static bool isStrictRawOperation(const ConstrainedFPIntrinsic *FP) {
   if (!FP || FP->getExceptionBehavior() != fp::ExceptionBehavior::ebStrict)
     return false;
   if (isStrictIntToRawFloat(FP) || getStrictIntegralRoundOperation(FP) ||
+      getStrictIntegerRoundOperation(FP) ||
       isStrictMinMax(FP) || getStrictLibmCall(FP))
     return true;
   Intrinsic::ID ID = FP->getIntrinsicID();
@@ -1673,6 +1700,32 @@ static bool prepareStrictRawOperations(Function &F, const M68kSubtarget &STI) {
       FunctionCallee Callee = F.getParent()->getOrInsertFunction(
           "__m68k_strict_truncdfsf_bits", B.getFloatTy(), I32, I32, I32);
       Replacement = B.CreateCall(Callee, {High, Low, B.getInt32(ModeValue)});
+    } else if (auto Operation = getStrictIntegerRoundOperation(FP)) {
+      Value *Bits = RawBits(FP->getArgOperand(0));
+      bool IsDouble = FP->getArgOperand(0)->getType()->isDoubleTy();
+      bool Is64 = FP->getType()->isIntegerTy(64);
+      unsigned Mode = 0;
+      if (auto Rounding = FP->getRoundingMode())
+        Mode = *Rounding == RoundingMode::Dynamic
+                   ? 5 : static_cast<unsigned>(*Rounding);
+      SmallVector<Value *, 5> Args;
+      if (IsDouble) {
+        Args.push_back(B.CreateTrunc(B.CreateLShr(Bits, 32), I32));
+        Args.push_back(B.CreateTrunc(Bits, I32));
+      } else {
+        Args.push_back(Bits);
+      }
+      Args.push_back(B.getInt32(Is64 ? 64 : 32));
+      Args.push_back(B.getInt32(*Operation));
+      Args.push_back(B.getInt32(Mode));
+      const char *Name = IsDouble ? (Is64 ? "__m68k_strict_irounddfdi_raw"
+                                           : "__m68k_strict_irounddfsi_raw")
+                                  : (Is64 ? "__m68k_strict_iroundsfdi_raw"
+                                           : "__m68k_strict_iroundsfsi_raw");
+      SmallVector<Type *, 5> ParamTypes(Args.size(), I32);
+      FunctionType *FT = FunctionType::get(FP->getType(), ParamTypes, false);
+      FunctionCallee Callee = F.getParent()->getOrInsertFunction(Name, FT);
+      Replacement = B.CreateCall(Callee, Args);
     } else if (FP->getType()->isIntegerTy(64)) {
       Value *Bits = RawBits(FP->getArgOperand(0));
       if (FP->getArgOperand(0)->getType()->isFloatTy()) {
