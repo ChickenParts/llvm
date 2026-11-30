@@ -29,9 +29,17 @@ attributes #0 = { "x86-interrupt-gprs"="1" uwtable }
 
 ; O0-LABEL: handler:
 ; O0:       pushal
-; O0:       movl 44(%ebp),
-; O0:       leal 4(%ebp),
-; O0:       movl $305419896, 32(%ebp)
+; O0-NEXT:  .cfi_adjust_cfa_offset 32
+; O0-NEXT:  .cfi_offset %eax, -8
+; O0-NEXT:  .cfi_offset %ecx, -12
+; O0-NEXT:  .cfi_offset %edx, -16
+; O0-NEXT:  .cfi_offset %ebx, -20
+; O0-NEXT:  .cfi_offset %ebp, -28
+; O0-NEXT:  .cfi_offset %esi, -32
+; O0-NEXT:  .cfi_offset %edi, -36
+; O0:       leal 36(%ebp), %eax
+; O0:       movl $305419896, 32(%ecx)
+; O0:       movl 8(%eax), %eax
 ; O0:       popal
 ; O0:       iretl
 ; O0-LABEL: ordinary:
@@ -41,9 +49,17 @@ attributes #0 = { "x86-interrupt-gprs"="1" uwtable }
 ;
 ; O2-LABEL: handler:
 ; O2:       pushal
-; O2:       movl 44(%ebp),
+; O2-NEXT:  .cfi_adjust_cfa_offset 32
+; O2-NEXT:  .cfi_offset %eax, -8
+; O2-NEXT:  .cfi_offset %ecx, -12
+; O2-NEXT:  .cfi_offset %edx, -16
+; O2-NEXT:  .cfi_offset %ebx, -20
+; O2-NEXT:  .cfi_offset %ebp, -28
+; O2-NEXT:  .cfi_offset %esi, -32
+; O2-NEXT:  .cfi_offset %edi, -36
 ; O2:       leal 4(%ebp),
 ; O2:       movl $305419896, 32(%ebp)
+; O2:       movl 44(%ebp),
 ; O2:       popal
 ; O2:       iretl
 ; O2-LABEL: ordinary:
