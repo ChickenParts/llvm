@@ -562,6 +562,8 @@ def err_ia16_far_entry32_calling_convention : Error<
   "IA16 foreign far entry cannot use a non-C calling convention">;
 def err_ia16_far_entry32_stack_top_redecl : Error<
   "IA16 foreign far entry redeclaration has a different stack-top symbol">;
+def err_ia16_far_entry32_mode_redecl : Error<
+  "IA16 foreign far entry redeclaration changes the return mode">;
 def err_ia16_far_jump_entry32_target : Error<
   "IA16 far-jump entry requires a tiny or small 386+ target">;
 def err_ia16_far_jump_entry32_signature : Error<
@@ -620,6 +622,26 @@ def err_x86_owned_far_jump32_calling_convention : Error<
   "x86 owned far-jump entry requires the default C calling convention without regparm">;
 def err_x86_owned_far_jump32_redecl : Error<
   "x86 owned far-jump entry redeclaration does not match its previous entry declaration">;
+def err_x86_owned_far_entry32_target : Error<
+  "x86 owned far-entry requires a freestanding i386 ELF target">;
+def err_x86_owned_far_entry32_linker_symbol : Error<
+  "x86 owned far-entry stack-top operand must name an external linker declaration">;
+def err_x86_owned_far_entry32_linker_width : Error<
+  "x86 owned far-entry stack-top declaration must describe an 8-bit object or a 32-bit word address">;
+def err_x86_owned_far_entry32_stack_alignment : Error<
+  "x86 owned far-entry stack-top linker declaration must be 16-byte aligned">;
+def err_x86_owned_far_entry32_selector : Error<
+  "x86 owned far-entry %0 selector must be a non-null ring-0 selector constant">;
+def err_x86_owned_far_entry32_calling_convention : Error<
+  "x86 owned far-entry cannot use a non-C calling convention or -mregparm">;
+def err_x86_owned_far_entry32_function : Error<
+  "x86 owned far-entry cannot be variadic, an instance method, noreturn, naked, always_inline, returns_twice, or another entry function">;
+def err_x86_owned_far_entry32_signature : Error<
+  "x86 owned far-entry requires a returning void function with one const pointer to a complete 60-byte state record">;
+def err_x86_owned_far_entry32_redecl : Error<
+  "x86 owned far-entry redeclaration does not match its previous entry declaration">;
+def err_x86_owned_far_entry32_ordinary_call : Error<
+  "x86 owned far-entry function cannot be called as an ordinary C function">;
 def err_x86_owned_far_jump32_ordinary_call : Error<
   "x86 owned far-jump entry function cannot be called as an ordinary C function">;
 def err_x86_owned_far_jump32_return : Error<

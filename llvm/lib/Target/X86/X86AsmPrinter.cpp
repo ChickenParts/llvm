@@ -190,7 +190,11 @@ bool X86AsmPrinter::runOnMachineFunction(MachineFunction &MF) {
 
 void X86AsmPrinter::emitFunctionBodyStart() {
   const Function &F = MF->getFunction();
-  if (F.hasFnAttribute("x86-owned-far-jump32-stack-top") ||
+  if (F.hasFnAttribute("x86-owned-far-entry32-stack-top") ||
+      F.hasFnAttribute("x86-owned-far-entry32-data-selector") ||
+      F.hasFnAttribute("x86-owned-far-entry32-stack-selector"))
+    emitOwnedFarEntry32();
+  else if (F.hasFnAttribute("x86-owned-far-jump32-stack-top") ||
       F.hasFnAttribute("x86-owned-far-jump32-data-selector") ||
       F.hasFnAttribute("x86-owned-far-jump32-stack-selector"))
     emitOwnedFarJump32Entry();

@@ -4201,6 +4201,18 @@ def IA16FarEntry32 : InheritableAttr, TargetSpecificAttr<TargetIA16> {
   let Documentation = [Undocumented];
 }
 
+// A transparent variant of the 386+ real-mode far-CALL entry. It shares the
+// capture and return ABI with ia16_far_entry32 but restores the incoming
+// FLAGS exactly instead of setting CF on normal return.
+def IA16FarEntry32Transparent : InheritableAttr,
+    TargetSpecificAttr<TargetIA16> {
+  let Spellings = [Clang<"ia16_far_entry32_transparent">];
+  let Args = [ExprArgument<"StackTop">];
+  let Subjects = SubjectList<[HasFunctionProto], ErrorDiag>;
+  let HasCustomParsing = 1;
+  let Documentation = [Undocumented];
+}
+
 // A 386+ real-mode far JMP entry has no CALL frame to inspect or return
 // through. Capture the complete input state on the incoming stack, then move
 // the nonreturning C body to provider-owned data and stack segments. The first
@@ -4233,6 +4245,31 @@ def X86OwnedInterrupt32 : InheritableAttr,
 def X86OwnedFarJump32 : InheritableAttr,
     TargetSpecificAttr<TargetAnyX86> {
   let Spellings = [Clang<"x86_owned_far_jump32">];
+  let Args = [ExprArgument<"StackTop">, ExprArgument<"DataSelector">,
+              ExprArgument<"StackSelector">];
+  let Subjects = SubjectList<[HasFunctionProto], ErrorDiag>;
+  let HasCustomParsing = 1;
+  let Documentation = [Undocumented];
+}
+
+// A same-CPL protected far CALL entry captures a complete read-only input
+// image, switches to provider-owned data and stack selectors for the C body,
+// and restores the original caller through the hardware far-return frame.
+// SS must have B=1; exactly 36 writable bytes below post-LCALL ESP are reserved
+// for PUSHFD/PUSHAD, while the 8-byte EIP/CS frame at ESP remains untouched.
+// The provider CS, data selector, and stack selector must address the same
+// linked image base; data and stack selectors must also have matching bases.
+// The stack-top symbol is 16-byte aligned. The C body runs with provider
+// DS/ES/SS, null FS/GS, and IF/DF clear. On return, every input GPR, selector,
+// EFLAGS bit, and the original far frame are preserved; RETF consumes the
+// frame. TF must be clear. A maskable interrupt can still be accepted between
+// PUSHFD and CLI when input IF is set, so ordinary caller-stack interrupt
+// depth must be available there. NMI is not masked: the caller must prevent
+// NMI delivery/reentry for the call or provide a handler that cannot touch the
+// reserved client scratch or the exclusive provider stack.
+def X86OwnedFarEntry32 : InheritableAttr,
+    TargetSpecificAttr<TargetAnyX86> {
+  let Spellings = [Clang<"x86_owned_far_entry32">];
   let Args = [ExprArgument<"StackTop">, ExprArgument<"DataSelector">,
               ExprArgument<"StackSelector">];
   let Subjects = SubjectList<[HasFunctionProto], ErrorDiag>;

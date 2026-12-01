@@ -339,9 +339,20 @@ public:
       return;
     }
 
-    if (const auto *FarEntry = FD->getAttr<IA16FarEntry32Attr>()) {
+    const Expr *FarEntryStackTop = nullptr;
+    bool TransparentFarEntry = false;
+    if (const auto *FarEntry = FD->getAttr<IA16FarEntry32Attr>())
+      FarEntryStackTop = FarEntry->getStackTop();
+    else if (const auto *FarEntry =
+                 FD->getAttr<IA16FarEntry32TransparentAttr>()) {
+      FarEntryStackTop = FarEntry->getStackTop();
+      TransparentFarEntry = true;
+    }
+    if (FarEntryStackTop) {
       Fn->addFnAttr("ia16-far-entry32-stack-top",
-                    getIA16RawEntryOperandName(CGM, FarEntry->getStackTop()));
+                    getIA16RawEntryOperandName(CGM, FarEntryStackTop));
+      if (TransparentFarEntry)
+        Fn->addFnAttr("ia16-far-entry32-transparent");
       Fn->addFnAttr("disable-tail-calls", "true");
       Fn->addFnAttr(llvm::Attribute::NoInline);
       Fn->addFnAttr(llvm::Attribute::NoIPA);

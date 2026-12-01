@@ -1814,6 +1814,37 @@ static bool isX86OwnedFarJump32StateType(ASTContext &Context, QualType Type) {
   return Index == FieldTypes.size() && ExpectedOffset == 48 * 8;
 }
 
+static bool isX86OwnedFarEntry32StateType(ASTContext &Context, QualType Type) {
+  if (!Type->isPointerType())
+    return false;
+  QualType Pointee = Type->getPointeeType();
+  if (!Pointee.isConstQualified() || Pointee.isVolatileQualified() ||
+      Context.getTargetAddressSpace(Pointee.getAddressSpace()) != 0 ||
+      Pointee->isIncompleteType() || Context.getTypeSize(Pointee) != 60 * 8)
+    return false;
+
+  const auto *Record = Pointee->getAs<RecordType>();
+  if (!Record || !Record->getDecl()->getDefinition())
+    return false;
+  const RecordDecl *RD = Record->getDecl()->getDefinition();
+  SmallVector<QualType, 19> FieldTypes(8, Context.UnsignedIntTy);
+  FieldTypes.append(6, Context.UnsignedShortTy);
+  FieldTypes.append(2, Context.UnsignedIntTy);
+  FieldTypes.append(2, Context.UnsignedShortTy);
+  FieldTypes.push_back(Context.UnsignedIntTy);
+  uint64_t ExpectedOffset = 0;
+  unsigned Index = 0;
+  for (const FieldDecl *Field : RD->fields()) {
+    if (Index == FieldTypes.size() || Field->isBitField() ||
+        !Context.hasSameType(Field->getType(), FieldTypes[Index]) ||
+        Context.getFieldOffset(Field) != ExpectedOffset)
+      return false;
+    ExpectedOffset += Context.getTypeSize(Field->getType());
+    ++Index;
+  }
+  return Index == FieldTypes.size() && ExpectedOffset == 60 * 8;
+}
+
 static bool isX86OwnedException32StateType(ASTContext &Context,
                                            QualType Type) {
   if (!Type->isPointerType())
@@ -2045,6 +2076,42 @@ void SemaX86::handleIA16FarEntry32Attr(Decl *D, const ParsedAttr &AL) {
 
   D->addAttr(::new (Context)
                  IA16FarEntry32Attr(Context, AL, AL.getArgAsExpr(0)));
+}
+
+void SemaX86::handleIA16FarEntry32TransparentAttr(Decl *D,
+                                                  const ParsedAttr &AL) {
+  ASTContext &Context = getASTContext();
+  if (!isFuncOrMethodForAttrSubject(D) || !hasFunctionProto(D) ||
+      isInstanceMethod(D) ||
+      CXXMethodDecl::isStaticOverloadedOperator(
+          cast<NamedDecl>(D)->getDeclName().getCXXOverloadedOperator())) {
+    Diag(AL.getLoc(), diag::warn_attribute_wrong_decl_type)
+        << AL << AL.isRegularKeywordAttribute()
+        << ExpectedFunctionWithProtoType;
+    return;
+  }
+  if (!AL.checkExactlyNumArgs(SemaRef, 1))
+    return;
+
+  const VarDecl *StackTop = getIA16RawEntryLinkerDecl(AL.getArgAsExpr(0));
+  if (!StackTop) {
+    Diag(AL.getArgAsExpr(0)->getExprLoc(),
+         diag::err_ia16_far_entry32_linker_symbol);
+    return;
+  }
+  if (!isIA16RawEntryLinkerAddress(Context, StackTop)) {
+    Diag(AL.getArgAsExpr(0)->getExprLoc(),
+         diag::err_ia16_far_entry32_linker_width);
+    return;
+  }
+  if (Context.getDeclAlign(StackTop).getQuantity() < 2) {
+    Diag(AL.getArgAsExpr(0)->getExprLoc(),
+         diag::err_ia16_far_entry32_stack_alignment);
+    return;
+  }
+
+  D->addAttr(::new (Context) IA16FarEntry32TransparentAttr(
+      Context, AL, AL.getArgAsExpr(0)));
 }
 
 void SemaX86::handleIA16FarJumpEntry32Attr(Decl *D,
@@ -2337,6 +2404,65 @@ void SemaX86::handleX86OwnedFarJump32Attr(Decl *D, const ParsedAttr &AL) {
       AL.getArgAsExpr(2)));
 }
 
+void SemaX86::handleX86OwnedFarEntry32Attr(Decl *D, const ParsedAttr &AL) {
+  ASTContext &Context = getASTContext();
+  const llvm::Triple &Triple = Context.getTargetInfo().getTriple();
+  if (Triple.getArch() != llvm::Triple::x86 || !Triple.isOSBinFormatELF() ||
+      !Context.getLangOpts().Freestanding) {
+    Diag(AL.getLoc(), diag::err_x86_owned_far_entry32_target);
+    return;
+  }
+  if (!isFuncOrMethodForAttrSubject(D) || !hasFunctionProto(D) ||
+      isInstanceMethod(D) ||
+      CXXMethodDecl::isStaticOverloadedOperator(
+          cast<NamedDecl>(D)->getDeclName().getCXXOverloadedOperator())) {
+    Diag(AL.getLoc(), diag::warn_attribute_wrong_decl_type)
+        << AL << AL.isRegularKeywordAttribute()
+        << ExpectedFunctionWithProtoType;
+    return;
+  }
+  if (!AL.checkExactlyNumArgs(SemaRef, 3))
+    return;
+
+  const VarDecl *StackTop =
+      getX86OwnedInterrupt32LinkerDecl(AL.getArgAsExpr(0));
+  if (!StackTop) {
+    Diag(AL.getArgAsExpr(0)->getExprLoc(),
+         diag::err_x86_owned_far_entry32_linker_symbol);
+    return;
+  }
+  if (!isX86OwnedInterrupt32StackSymbol(Context, StackTop)) {
+    Diag(AL.getArgAsExpr(0)->getExprLoc(),
+         diag::err_x86_owned_far_entry32_linker_width);
+    return;
+  }
+  if (Context.getDeclAlign(StackTop).getQuantity() < 16) {
+    Diag(AL.getArgAsExpr(0)->getExprLoc(),
+         diag::err_x86_owned_far_entry32_stack_alignment);
+    return;
+  }
+  uint64_t DataSelector = 0;
+  uint64_t StackSelector = 0;
+  if (!evaluateX86OwnedInterrupt32Selector(Context, AL.getArgAsExpr(1),
+                                           DataSelector)) {
+    Diag(AL.getArgAsExpr(1)->getExprLoc(),
+         diag::err_x86_owned_far_entry32_selector)
+        << "data";
+    return;
+  }
+  if (!evaluateX86OwnedInterrupt32Selector(Context, AL.getArgAsExpr(2),
+                                           StackSelector)) {
+    Diag(AL.getArgAsExpr(2)->getExprLoc(),
+         diag::err_x86_owned_far_entry32_selector)
+        << "stack";
+    return;
+  }
+
+  D->addAttr(::new (Context) X86OwnedFarEntry32Attr(
+      Context, AL, AL.getArgAsExpr(0), AL.getArgAsExpr(1),
+      AL.getArgAsExpr(2)));
+}
+
 bool SemaX86::checkX86OwnedInterrupt32Attributes(
     FunctionDecl *FD, const FunctionDecl *Previous) {
   if (FD->hasAttr<X86OwnedException32Attr>() ||
@@ -2397,6 +2523,7 @@ bool SemaX86::checkX86OwnedInterrupt32Attributes(
       FD->hasAttr<AnyX86InterruptAttr>() ||
       FD->hasAttr<X86InterruptGPRsAttr>() ||
       FD->hasAttr<IA16RawEntryAttr>() || FD->hasAttr<IA16FarEntry32Attr>() ||
+      FD->hasAttr<IA16FarEntry32TransparentAttr>() ||
       FD->hasAttr<IA16InterruptService32Attr>())
     return Diagnose(diag::err_x86_owned_interrupt32_function);
 
@@ -2479,6 +2606,7 @@ bool SemaX86::checkX86OwnedException32Attributes(
       FD->hasAttr<ReturnsTwiceAttr>() || FD->hasAttr<AnyX86InterruptAttr>() ||
       FD->hasAttr<X86InterruptGPRsAttr>() ||
       FD->hasAttr<IA16RawEntryAttr>() || FD->hasAttr<IA16FarEntry32Attr>() ||
+      FD->hasAttr<IA16FarEntry32TransparentAttr>() ||
       FD->hasAttr<IA16InterruptService32Attr>())
     return Diagnose(diag::err_x86_owned_exception32_function);
 
@@ -2564,6 +2692,7 @@ bool SemaX86::checkX86OwnedFarJump32Attributes(
       FD->hasAttr<X86OwnedInterrupt32Attr>() ||
       FD->hasAttr<X86OwnedException32Attr>() ||
       FD->hasAttr<IA16RawEntryAttr>() || FD->hasAttr<IA16FarEntry32Attr>() ||
+      FD->hasAttr<IA16FarEntry32TransparentAttr>() ||
       FD->hasAttr<IA16FarJumpEntry32Attr>() ||
       FD->hasAttr<IA16InterruptService32Attr>())
     return Diagnose(diag::err_x86_owned_far_jump32_function);
@@ -2586,21 +2715,130 @@ bool SemaX86::checkX86OwnedFarJump32Attributes(
   return false;
 }
 
+bool SemaX86::checkX86OwnedFarEntry32Attributes(
+    FunctionDecl *FD, const FunctionDecl *Previous) {
+  ASTContext &Context = getASTContext();
+  const auto *PreviousAttr =
+      Previous ? Previous->getAttr<X86OwnedFarEntry32Attr>() : nullptr;
+  auto *Owned = FD->getAttr<X86OwnedFarEntry32Attr>();
+  if (!Owned && PreviousAttr) {
+    Owned = PreviousAttr->clone(Context);
+    Owned->setInherited(true);
+    FD->addAttr(Owned);
+  }
+  if (!Owned)
+    return false;
+
+  auto Diagnose = [&](unsigned ID) {
+    Diag(FD->getLocation(), ID);
+    FD->setInvalidDecl();
+    return true;
+  };
+
+  if (Previous && !PreviousAttr)
+    return Diagnose(diag::err_x86_owned_far_entry32_redecl);
+  if (PreviousAttr && FD->hasAttr<X86OwnedFarEntry32Attr>()) {
+    const VarDecl *OldStack =
+        getX86OwnedInterrupt32LinkerDecl(PreviousAttr->getStackTop());
+    const VarDecl *NewStack =
+        getX86OwnedInterrupt32LinkerDecl(Owned->getStackTop());
+    uint64_t OldData = 0, NewData = 0, OldSS = 0, NewSS = 0;
+    if (!OldStack || !NewStack ||
+        OldStack->getCanonicalDecl() != NewStack->getCanonicalDecl() ||
+        !evaluateX86OwnedInterrupt32Selector(
+            Context, PreviousAttr->getDataSelector(), OldData) ||
+        !evaluateX86OwnedInterrupt32Selector(Context, Owned->getDataSelector(),
+                                             NewData) ||
+        !evaluateX86OwnedInterrupt32Selector(
+            Context, PreviousAttr->getStackSelector(), OldSS) ||
+        !evaluateX86OwnedInterrupt32Selector(Context, Owned->getStackSelector(),
+                                             NewSS) ||
+        OldData != NewData || OldSS != NewSS)
+      return Diagnose(diag::err_x86_owned_far_entry32_redecl);
+  }
+
+  const FunctionType *FT = FD->getType()->getAs<FunctionType>();
+  if (!FT ||
+      (FT->getCallConv() != CC_C &&
+       FT->getCallConv() != CC_X86OwnedFarEntry32) ||
+      FT->getExtInfo().getHasRegParm())
+    return Diagnose(diag::err_x86_owned_far_entry32_calling_convention);
+
+  if (FD->isVariadic() || !FD->getReturnType()->isVoidType() ||
+      FD->getNumParams() != 1 || FD->isCXXInstanceMember() || FD->isNoReturn() ||
+      FD->hasAttr<NakedAttr>() || FD->hasAttr<AlwaysInlineAttr>() ||
+      FD->hasAttr<ReturnsTwiceAttr>() || FD->hasAttr<AnyX86InterruptAttr>() ||
+      FD->hasAttr<X86InterruptGPRsAttr>() ||
+      FD->hasAttr<X86OwnedInterrupt32Attr>() ||
+      FD->hasAttr<X86OwnedException32Attr>() ||
+      FD->hasAttr<X86OwnedFarJump32Attr>() ||
+      FD->hasAttr<IA16RawEntryAttr>() || FD->hasAttr<IA16FarEntry32Attr>() ||
+      FD->hasAttr<IA16FarEntry32TransparentAttr>() ||
+      FD->hasAttr<IA16FarJumpEntry32Attr>() ||
+      FD->hasAttr<IA16InterruptService32Attr>())
+    return Diagnose(diag::err_x86_owned_far_entry32_function);
+  if (!isX86OwnedFarEntry32StateType(Context,
+                                     FD->getParamDecl(0)->getType()))
+    return Diagnose(diag::err_x86_owned_far_entry32_signature);
+
+  const llvm::Triple &Triple = Context.getTargetInfo().getTriple();
+  if (Triple.getArch() != llvm::Triple::x86 || !Triple.isOSBinFormatELF() ||
+      !Context.getLangOpts().Freestanding)
+    return Diagnose(diag::err_x86_owned_far_entry32_target);
+
+  if (FT->getCallConv() == CC_C) {
+    FT = Context.adjustFunctionType(
+        FT, FT->getExtInfo().withCallingConv(CC_X86OwnedFarEntry32));
+    FD->setType(QualType(FT, 0));
+  }
+  if (!FD->hasAttr<UsedAttr>())
+    FD->addAttr(UsedAttr::CreateImplicit(Context));
+  return false;
+}
+
 bool SemaX86::checkIA16FarEntry32Attributes(FunctionDecl *FD,
                                             const FunctionDecl *Previous) {
   ASTContext &Context = getASTContext();
-  const auto *PreviousAttr =
+  const auto *PreviousNormal =
       Previous ? Previous->getAttr<IA16FarEntry32Attr>() : nullptr;
-  auto *FarEntry = FD->getAttr<IA16FarEntry32Attr>();
-  if (!FarEntry && PreviousAttr) {
-    FarEntry = PreviousAttr->clone(Context);
-    FarEntry->setInherited(true);
-    FD->addAttr(FarEntry);
-  } else if (FarEntry && PreviousAttr) {
+  const auto *PreviousTransparent =
+      Previous ? Previous->getAttr<IA16FarEntry32TransparentAttr>() : nullptr;
+  auto *Normal = FD->getAttr<IA16FarEntry32Attr>();
+  auto *Transparent = FD->getAttr<IA16FarEntry32TransparentAttr>();
+  if (Normal && Transparent) {
+    Diag(FD->getLocation(), diag::err_ia16_far_entry32_mode_redecl);
+    FD->setInvalidDecl();
+    return true;
+  }
+
+  if (!Normal && !Transparent) {
+    if (PreviousNormal) {
+      Normal = PreviousNormal->clone(Context);
+      Normal->setInherited(true);
+      FD->addAttr(Normal);
+    } else if (PreviousTransparent) {
+      Transparent = PreviousTransparent->clone(Context);
+      Transparent->setInherited(true);
+      FD->addAttr(Transparent);
+    }
+  } else if (PreviousNormal || PreviousTransparent) {
+    const bool PreviousIsTransparent = PreviousTransparent != nullptr;
+    const bool CurrentIsTransparent = Transparent != nullptr;
+    if (PreviousIsTransparent != CurrentIsTransparent) {
+      Diag(FD->getLocation(), diag::err_ia16_far_entry32_mode_redecl);
+      FD->setInvalidDecl();
+      return true;
+    }
+
+    const Expr *PreviousStackTop =
+        PreviousNormal ? PreviousNormal->getStackTop()
+                       : PreviousTransparent->getStackTop();
+    const Expr *CurrentStackTop =
+        Normal ? Normal->getStackTop() : Transparent->getStackTop();
     const VarDecl *OldStackTop =
-        getIA16RawEntryLinkerDecl(PreviousAttr->getStackTop());
+        getIA16RawEntryLinkerDecl(PreviousStackTop);
     const VarDecl *NewStackTop =
-        getIA16RawEntryLinkerDecl(FarEntry->getStackTop());
+        getIA16RawEntryLinkerDecl(CurrentStackTop);
     if (!OldStackTop || !NewStackTop ||
         OldStackTop->getCanonicalDecl() != NewStackTop->getCanonicalDecl()) {
       Diag(FD->getLocation(), diag::err_ia16_far_entry32_stack_top_redecl);
@@ -2608,7 +2846,7 @@ bool SemaX86::checkIA16FarEntry32Attributes(FunctionDecl *FD,
       return true;
     }
   }
-  if (!FarEntry)
+  if (!Normal && !Transparent)
     return false;
 
   const TargetInfo &TI = Context.getTargetInfo();
@@ -2768,7 +3006,9 @@ bool SemaX86::checkIA16FarJumpEntry32Attributes(
                                      FD->getParamDecl(0)->getType()) ||
       FD->hasAttr<ReturnsTwiceAttr>() || FD->hasAttr<NakedAttr>() ||
       FD->hasAttr<AlwaysInlineAttr>() || FD->hasAttr<IA16RawEntryAttr>() ||
-      FD->hasAttr<IA16FarEntry32Attr>() || FD->hasAttr<IA16PrivateStackAttr>() ||
+      FD->hasAttr<IA16FarEntry32Attr>() ||
+      FD->hasAttr<IA16FarEntry32TransparentAttr>() ||
+      FD->hasAttr<IA16PrivateStackAttr>() ||
       FD->hasAttr<AnyX86InterruptAttr>())
     Diagnose(diag::err_ia16_far_jump_entry32_signature);
   if (!FT || (FT->getCallConv() != CC_C &&

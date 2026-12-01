@@ -337,6 +337,8 @@ namespace clang {
     // i386 protected nonreturning far-JMP entry; lowered as an ordinary C
     // body after compiler-owned state capture and stack transfer.
     CC_X86OwnedFarJump32,
+    // i386 protected returning far-CALL entry with a compiler-owned RETF.
+    CC_X86OwnedFarEntry32,
   };
 
   /// Checks whether the given calling convention supports variadic
@@ -354,6 +356,7 @@ namespace clang {
     case CC_X86OwnedInterrupt32:
     case CC_IA16FarJumpEntry32:
     case CC_X86OwnedFarJump32:
+    case CC_X86OwnedFarEntry32:
     case CC_X86VectorCall:
     case CC_DeviceKernel:
     case CC_Swift:
