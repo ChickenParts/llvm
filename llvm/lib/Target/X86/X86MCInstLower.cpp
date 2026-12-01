@@ -394,6 +394,7 @@ class X86OwnedInterrupt32Emitter {
   unsigned DataSelector;
   unsigned StackSelector;
   bool HasErrorCode;
+  bool Stack16;
 
   void op(unsigned Opcode) { Emit(MCInstBuilder(Opcode)); }
 
@@ -451,10 +452,10 @@ public:
                              MCStreamer &OS, MCContext &Ctx,
                              const MCExpr *StackTop, MCSymbol *Body,
                              unsigned DataSelector,
-                             unsigned StackSelector, bool HasErrorCode)
+                             unsigned StackSelector, bool HasErrorCode, bool Stack16)
       : Emit(Emit), OS(OS), Ctx(Ctx), StackTop(StackTop), Body(Body),
         DataSelector(DataSelector), StackSelector(StackSelector),
-        HasErrorCode(HasErrorCode) {}
+        HasErrorCode(HasErrorCode), Stack16(Stack16) {}
 
   void emit() {
     // This scratch layout is relative to the client's incoming SS. Segment
@@ -466,7 +467,10 @@ public:
     saveSelector(X86::FS);
     saveSelector(X86::GS);
     saveSelector(X86::SS);
-    regs(X86::MOV32rr, X86::EBX, X86::ESP);
+    if (Stack16)
+      regs(X86::MOVZX32rr16, X86::EBX, X86::SP);
+    else
+      regs(X86::MOV32rr, X86::EBX, X86::ESP);
     loadWordZeroExtend(X86::EBP, X86::EBX, 0, X86::SS);
     regs(X86::MOV16sr, X86::FS, X86::BP);
 
@@ -557,16 +561,27 @@ public:
     loadAndSetSelector(X86::EBX, 4, X86::FS, X86::GS);
     loadWordZeroExtend(X86::EDX, X86::EBX, 8, X86::FS);
     loadWordZeroExtend(X86::EAX, X86::EBX, 0, X86::FS);
+    if (Stack16) {
+      load32(X86::ECX, X86::EBX, 32, X86::FS);
+      imm(X86::SUB16ri8, X86::CX, X86::CX, 52);
+    }
     regs(X86::MOV16sr, X86::SS, X86::AX);
-    regs(X86::MOV32rr, X86::ESP, X86::EBX);
+    regs(X86::MOV32rr, X86::ESP, Stack16 ? X86::ECX : X86::EBX);
     regs(X86::MOV16sr, X86::FS, X86::DX);
-    imm(X86::ADD32ri8, X86::ESP, X86::ESP, 20);
+    if (Stack16)
+      imm(X86::ADD16ri8, X86::SP, X86::SP, 20);
+    else
+      imm(X86::ADD32ri8, X86::ESP, X86::ESP, 20);
     op(X86::POPA32);
     // The CPU-pushed error code follows the saved GPR image, so discard it
     // after POPAD and immediately before IRETD. Skipping it before POPAD would
     // restore each register from the following slot.
-    if (HasErrorCode)
-      imm(X86::ADD32ri8, X86::ESP, X86::ESP, 4);
+    if (HasErrorCode) {
+      if (Stack16)
+        imm(X86::ADD16ri8, X86::SP, X86::SP, 4);
+      else
+        imm(X86::ADD32ri8, X86::ESP, X86::ESP, 4);
+    }
     op(X86::IRET32);
 
     // The ordinary compiler-generated C function is emitted immediately
@@ -713,7 +728,8 @@ void X86AsmPrinter::emitOwnedEntry(bool HasErrorCode) {
   };
   X86OwnedInterrupt32Emitter Emitter(Emit, *OutStreamer, OutContext,
                                      StackTopExpr, Body, DataSelector,
-                                     StackSelector, HasErrorCode);
+                                     StackSelector, HasErrorCode,
+                                     F.hasFnAttribute((EntryName + "-stack16").str()));
   Emitter.emit();
 }
 

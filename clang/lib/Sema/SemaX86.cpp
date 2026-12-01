@@ -2195,7 +2195,8 @@ bool SemaX86::checkX86OwnedInterrupt32Attributes(
         getX86OwnedInterrupt32LinkerDecl(Owned->getStackTop());
     uint64_t OldDataSelector = 0, NewDataSelector = 0;
     uint64_t OldStackSelector = 0, NewStackSelector = 0;
-    if (!OldStackTop || !NewStackTop ||
+    if (StringRef(PreviousAttr->getSpelling()) != Owned->getSpelling() ||
+        !OldStackTop || !NewStackTop ||
         OldStackTop->getCanonicalDecl() != NewStackTop->getCanonicalDecl() ||
         !evaluateX86OwnedInterrupt32Selector(
             Context, PreviousAttr->getDataSelector(), OldDataSelector) ||
@@ -2277,7 +2278,8 @@ bool SemaX86::checkX86OwnedException32Attributes(
         getX86OwnedInterrupt32LinkerDecl(Owned->getStackTop());
     uint64_t OldDataSelector = 0, NewDataSelector = 0;
     uint64_t OldStackSelector = 0, NewStackSelector = 0;
-    if (!OldStackTop || !NewStackTop ||
+    if (StringRef(PreviousAttr->getSpelling()) != Owned->getSpelling() ||
+        !OldStackTop || !NewStackTop ||
         OldStackTop->getCanonicalDecl() != NewStackTop->getCanonicalDecl() ||
         !evaluateX86OwnedInterrupt32Selector(
             Context, PreviousAttr->getDataSelector(), OldDataSelector) ||

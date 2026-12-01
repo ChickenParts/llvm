@@ -1181,6 +1181,8 @@ void X86_32TargetCodeGenInfo::setTargetAttributes(
                   "x86 owned interrupt entry requires unwind tables disabled");
 
       llvm::Function *Fn = cast<llvm::Function>(GV);
+      if (StringRef(Owned->getSpelling()).ends_with("_stack16"))
+        Fn->addFnAttr("x86-owned-interrupt32-stack16");
       Fn->addFnAttr("x86-owned-interrupt32-stack-top",
                     getX86OwnedInterrupt32OperandName(CGM,
                                                        Owned->getStackTop()));
@@ -1204,6 +1206,8 @@ void X86_32TargetCodeGenInfo::setTargetAttributes(
                   "x86 owned exception entry requires unwind tables disabled");
 
       llvm::Function *Fn = cast<llvm::Function>(GV);
+      if (StringRef(Owned->getSpelling()).ends_with("_stack16"))
+        Fn->addFnAttr("x86-owned-exception32-stack16");
       Fn->addFnAttr("x86-owned-exception32-stack-top",
                     getX86OwnedInterrupt32OperandName(CGM,
                                                        Owned->getStackTop()));
