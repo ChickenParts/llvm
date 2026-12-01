@@ -214,6 +214,149 @@ public:
   }
 };
 
+/// Emit a nonreturning real-mode far-JMP entry. It reads no caller frame: the
+/// first 48 bytes below incoming SP are a compiler-owned scratch image, and
+/// the C body receives a separate const snapshot on the provider stack.
+class X86IA16FarJumpEntry32Emitter {
+  function_ref<void(const MCInst &)> Emit;
+  MCOperand StackTop;
+  MCOperand DataSegment;
+  MCOperand StackSegment;
+
+  void op(unsigned Opcode) { Emit(MCInstBuilder(Opcode)); }
+
+  void reg(unsigned Opcode, MCRegister Reg) {
+    Emit(MCInstBuilder(Opcode).addReg(Reg));
+  }
+
+  void regs(unsigned Opcode, MCRegister Dst, MCRegister Src) {
+    Emit(MCInstBuilder(Opcode).addReg(Dst).addReg(Src));
+  }
+
+  void imm(unsigned Opcode, MCRegister Dst, MCRegister Src, int64_t Value) {
+    Emit(MCInstBuilder(Opcode).addReg(Dst).addReg(Src).addImm(Value));
+  }
+
+  static MCInstBuilder mem(MCInstBuilder Insn, MCRegister Base, int Offset,
+                           MCRegister Segment) {
+    return Insn.addReg(Base)
+        .addImm(1)
+        .addReg(X86::NoRegister)
+        .addImm(Offset)
+        .addReg(Segment);
+  }
+
+  void load16(MCRegister Dst, MCRegister Base, int Offset,
+              MCRegister Segment) {
+    Emit(mem(MCInstBuilder(X86::MOV16rm).addReg(Dst), Base, Offset, Segment));
+  }
+
+  void load32(MCRegister Dst, MCRegister Base, int Offset,
+              MCRegister Segment) {
+    Emit(mem(MCInstBuilder(X86::MOV32rm).addReg(Dst), Base, Offset, Segment));
+  }
+
+  void store16(MCRegister Base, int Offset, MCRegister Src,
+               MCRegister Segment) {
+    Emit(mem(MCInstBuilder(X86::MOV16mr), Base, Offset, Segment).addReg(Src));
+  }
+
+  void store32(MCRegister Base, int Offset, MCRegister Src,
+               MCRegister Segment) {
+    Emit(mem(MCInstBuilder(X86::MOV32mr), Base, Offset, Segment).addReg(Src));
+  }
+
+  void mov16Imm(MCRegister Dst, const MCOperand &Value) {
+    Emit(MCInstBuilder(X86::MOV16ri).addReg(Dst).addOperand(Value));
+  }
+
+  void loadPolicySegment(const MCOperand &Value) {
+    if (!Value.isImm() || Value.getImm() != 1)
+      report_fatal_error(
+          "malformed IA16 far-jump entry segment policy operand");
+    regs(X86::MOV16rs, X86::AX, X86::CS);
+  }
+
+public:
+  X86IA16FarJumpEntry32Emitter(function_ref<void(const MCInst &)> Emit,
+                               MCOperand StackTop, MCOperand DataSegment,
+                               MCOperand StackSegment)
+      : Emit(Emit), StackTop(StackTop), DataSegment(DataSegment),
+        StackSegment(StackSegment) {}
+
+  void emit() {
+    // Scratch below incoming SP: PUSHFD (4), PUSHA32 (32), then six segment
+    // words (12). PUSHA32 captures ESP after PUSHFD; adding four to its low
+    // word reconstructs the full incoming ESP without using it as an address.
+    op(X86::PUSHF32);
+    op(X86::CLI);
+    op(X86::PUSHA32);
+    op(X86::PUSHDS16);
+    op(X86::PUSHES16);
+    op(X86::PUSHFS16);
+    op(X86::PUSHGS16);
+    op(X86::PUSHSS16);
+    op(X86::PUSHCS16);
+    regs(X86::MOV16rr, X86::BP, X86::SP);
+
+    // Save the incoming stack selector in FS after it is present in scratch.
+    // FS then keeps the old SS base while the snapshot is copied to the new
+    // provider stack segment.
+    load16(X86::AX, X86::BP, 2, X86::SS);
+    regs(X86::MOV16sr, X86::FS, X86::AX);
+
+    loadPolicySegment(DataSegment);
+    regs(X86::MOV16sr, X86::DS, X86::AX);
+    loadPolicySegment(StackSegment);
+    regs(X86::MOV16sr, X86::ES, X86::AX);
+
+    // The const snapshot starts 52 bytes below stack_top. A 16-byte synthetic
+    // C argument area is below the snapshot, so the body's downward-growing
+    // stack cannot overwrite the state before it is read.
+    mov16Imm(X86::DI, StackTop);
+    imm(X86::SUB16ri, X86::DI, X86::DI, 52);
+    for (auto [SourceOffset, DestOffset] :
+         {std::pair{40, 0}, std::pair{28, 4}, std::pair{36, 8},
+          std::pair{32, 12}, std::pair{16, 16}, std::pair{12, 20},
+          std::pair{20, 24}}) {
+      load32(X86::EAX, X86::BP, SourceOffset, X86::FS);
+      store32(X86::DI, DestOffset, X86::EAX, X86::ES);
+    }
+    load32(X86::EAX, X86::BP, 24, X86::FS);
+    imm(X86::ADD16ri, X86::AX, X86::AX, 4);
+    store32(X86::DI, 28, X86::EAX, X86::ES);
+    for (auto [SourceOffset, DestOffset] :
+         {std::pair{10, 32}, std::pair{8, 34}, std::pair{6, 36},
+          std::pair{4, 38}, std::pair{2, 40}, std::pair{0, 42}}) {
+      load16(X86::AX, X86::BP, SourceOffset, X86::FS);
+      store16(X86::DI, DestOffset, X86::AX, X86::ES);
+    }
+    load32(X86::EAX, X86::BP, 44, X86::FS);
+    store32(X86::DI, 44, X86::EAX, X86::ES);
+
+    // Synthesize the ordinary near C entry layout below the snapshot. The
+    // handler is noreturn; this zero return word never resumes the client.
+    mov16Imm(X86::AX, MCOperand::createImm(0));
+    store16(X86::DI, -16, X86::AX, X86::ES);
+    regs(X86::MOV16rr, X86::AX, X86::DI);
+    store16(X86::DI, -14, X86::AX, X86::ES);
+    regs(X86::MOV16rr, X86::BX, X86::DI);
+    imm(X86::SUB16ri, X86::BX, X86::BX, 16);
+
+    // MOV SS and the ESP load must stay adjacent. Only then normalize ES,
+    // FS/GS, and DF for ordinary C execution. Incoming EFLAGS was saved first.
+    loadPolicySegment(StackSegment);
+    regs(X86::MOV16sr, X86::SS, X86::AX);
+    Emit(MCInstBuilder(X86::MOVZX32rr16).addReg(X86::ESP).addReg(X86::BX));
+    loadPolicySegment(DataSegment);
+    regs(X86::MOV16sr, X86::ES, X86::AX);
+    mov16Imm(X86::AX, MCOperand::createImm(0));
+    regs(X86::MOV16sr, X86::FS, X86::AX);
+    regs(X86::MOV16sr, X86::GS, X86::AX);
+    op(X86::CLD);
+  }
+};
+
 /// Keep the mixed-width real-mode foreign entry and return sequence opaque to
 /// IA16 register allocation. The C body executes with an ordinary near frame
 /// on the linker-owned stack; this emitter captures and restores the foreign
@@ -597,6 +740,248 @@ struct NoAutoPaddingScope {
       OS.emitRawComment("noautopadding");
   }
 };
+
+/// Emit a same-CPL protected far-JMP entry with no interrupt or CALL frame.
+/// The only incoming memory writes are the 60-byte save below client ESP. The
+/// const state copy and synthetic C argument frame live on the provider stack.
+class X86OwnedFarJump32Emitter {
+  function_ref<void(const MCInst &)> Emit;
+  const MCExpr *StackTop;
+  unsigned DataSelector;
+  unsigned StackSelector;
+
+  void op(unsigned Opcode) { Emit(MCInstBuilder(Opcode)); }
+
+  void reg(unsigned Opcode, MCRegister Reg) {
+    Emit(MCInstBuilder(Opcode).addReg(Reg));
+  }
+
+  void regs(unsigned Opcode, MCRegister Dst, MCRegister Src) {
+    Emit(MCInstBuilder(Opcode).addReg(Dst).addReg(Src));
+  }
+
+  void imm(unsigned Opcode, MCRegister Dst, MCRegister Src, int64_t Value) {
+    Emit(MCInstBuilder(Opcode).addReg(Dst).addReg(Src).addImm(Value));
+  }
+
+  static MCInstBuilder mem(MCInstBuilder Insn, MCRegister Base, int Offset,
+                           MCRegister Segment) {
+    return Insn.addReg(Base)
+        .addImm(1)
+        .addReg(X86::NoRegister)
+        .addImm(Offset)
+        .addReg(Segment);
+  }
+
+  void load16(MCRegister Dst, MCRegister Base, int Offset,
+              MCRegister Segment) {
+    Emit(mem(MCInstBuilder(X86::MOV16rm).addReg(Dst), Base, Offset, Segment));
+  }
+
+  void loadWordZeroExtend(MCRegister Dst, MCRegister Base, int Offset,
+                          MCRegister Segment) {
+    Emit(mem(MCInstBuilder(X86::MOVZX32rm16).addReg(Dst), Base, Offset,
+             Segment));
+  }
+
+  void load32(MCRegister Dst, MCRegister Base, int Offset,
+              MCRegister Segment) {
+    Emit(mem(MCInstBuilder(X86::MOV32rm).addReg(Dst), Base, Offset, Segment));
+  }
+
+  void store16(MCRegister Base, int Offset, MCRegister Src,
+               MCRegister Segment) {
+    Emit(mem(MCInstBuilder(X86::MOV16mr), Base, Offset, Segment).addReg(Src));
+  }
+
+  void store32(MCRegister Base, int Offset, MCRegister Src,
+               MCRegister Segment) {
+    Emit(mem(MCInstBuilder(X86::MOV32mr), Base, Offset, Segment).addReg(Src));
+  }
+
+  void saveSelector(MCRegister Selector) {
+    regs(X86::MOV16rs, X86::AX, Selector);
+    Emit(MCInstBuilder(X86::MOVZX32rr16).addReg(X86::EAX).addReg(X86::AX));
+    reg(X86::PUSH32r, X86::EAX);
+  }
+
+public:
+  X86OwnedFarJump32Emitter(function_ref<void(const MCInst &)> Emit,
+                           const MCExpr *StackTop, unsigned DataSelector,
+                           unsigned StackSelector)
+      : Emit(Emit), StackTop(StackTop), DataSelector(DataSelector),
+        StackSelector(StackSelector) {}
+
+  void emit() {
+    // PUSHFD records the original flags before CLI. With SS.B=1, the following
+    // PUSHAD and six zero-extended selector pushes occupy exactly 60 bytes
+    // below incoming ESP. PUSHAD's ESP slot is the value after PUSHFD.
+    op(X86::PUSHF32);
+    op(X86::CLI);
+    op(X86::PUSHA32);
+    saveSelector(X86::DS);
+    saveSelector(X86::ES);
+    saveSelector(X86::FS);
+    saveSelector(X86::GS);
+    saveSelector(X86::SS);
+    saveSelector(X86::CS);
+    regs(X86::MOV32rr, X86::EBX, X86::ESP);
+
+    // Preserve access to the old client stack through FS before replacing the
+    // provider data and stack selectors.
+    loadWordZeroExtend(X86::EAX, X86::EBX, 4, X86::SS);
+    regs(X86::MOV16sr, X86::FS, X86::AX);
+    Emit(MCInstBuilder(X86::MOV32ri).addReg(X86::EAX).addImm(DataSelector));
+    regs(X86::MOV16sr, X86::DS, X86::AX);
+    regs(X86::MOV16sr, X86::ES, X86::AX);
+
+    // Load the new ESP before MOV SS so the architectural shadow covers its
+    // immediately following stack update. The provider's DS and SS bases are
+    // required to match so this record is readable through the C pointer ABI.
+    Emit(MCInstBuilder(X86::MOV32ri).addReg(X86::EDI).addExpr(StackTop));
+    Emit(MCInstBuilder(X86::MOV32ri).addReg(X86::EAX).addImm(StackSelector));
+    regs(X86::MOV16sr, X86::SS, X86::AX);
+    regs(X86::MOV32rr, X86::ESP, X86::EDI);
+
+    // Keep the 48-byte state above the active C stack. The conventional
+    // 16-byte argument area begins at stack_top-68, with the state pointer in
+    // its first argument slot and the fake return word never used.
+    imm(X86::SUB32ri8, X86::ESP, X86::ESP, 68);
+    regs(X86::MOV32rr, X86::EDI, X86::ESP);
+    imm(X86::ADD32ri8, X86::EDI, X86::EDI, 16);
+    for (auto [SourceOffset, DestOffset] :
+         {std::pair{52, 0}, std::pair{40, 4}, std::pair{48, 8},
+          std::pair{44, 12}, std::pair{28, 16}, std::pair{24, 20},
+          std::pair{32, 24}}) {
+      load32(X86::EAX, X86::EBX, SourceOffset, X86::FS);
+      store32(X86::EDI, DestOffset, X86::EAX, X86::DS);
+    }
+    load32(X86::EAX, X86::EBX, 36, X86::FS);
+    imm(X86::ADD32ri8, X86::EAX, X86::EAX, 4);
+    store32(X86::EDI, 28, X86::EAX, X86::DS);
+    for (auto [SourceOffset, DestOffset] :
+         {std::pair{20, 32}, std::pair{16, 34}, std::pair{12, 36},
+          std::pair{8, 38}, std::pair{4, 40}, std::pair{0, 42}}) {
+      load16(X86::AX, X86::EBX, SourceOffset, X86::FS);
+      store16(X86::EDI, DestOffset, X86::AX, X86::DS);
+    }
+    load32(X86::EAX, X86::EBX, 56, X86::FS);
+    store32(X86::EDI, 44, X86::EAX, X86::DS);
+
+    // ESP points at the synthetic near C return slot; the state remains above
+    // the initial stack pointer, where ordinary C stack growth cannot clobber.
+    // The function type is noreturn and Sema rejects C returns.
+    Emit(MCInstBuilder(X86::MOV32mi)
+             .addReg(X86::ESP).addImm(1).addReg(X86::NoRegister)
+             .addImm(0).addReg(X86::SS).addImm(0));
+    store32(X86::ESP, 4, X86::EDI, X86::SS);
+    Emit(MCInstBuilder(X86::MOV32ri).addReg(X86::EAX).addImm(0));
+    regs(X86::MOV16sr, X86::FS, X86::AX);
+    regs(X86::MOV16sr, X86::GS, X86::AX);
+    op(X86::CLD);
+  }
+};
+
+void X86AsmPrinter::emitOwnedFarJump32Entry() {
+  const Function &F = MF->getFunction();
+  constexpr StringLiteral EntryName("x86-owned-far-jump32");
+  const StringRef StackTopName =
+      F.getFnAttribute("x86-owned-far-jump32-stack-top").getValueAsString();
+  const StringRef DataSelectorText =
+      F.getFnAttribute("x86-owned-far-jump32-data-selector")
+          .getValueAsString();
+  const StringRef StackSelectorText =
+      F.getFnAttribute("x86-owned-far-jump32-stack-selector")
+          .getValueAsString();
+  auto fail = [&](const Twine &Message) {
+    OutContext.reportError(
+        {}, Twine("invalid ") + EntryName + " function '" + F.getName() +
+                 "': " + Message);
+  };
+  if (StackTopName.empty() || DataSelectorText.empty() ||
+      StackSelectorText.empty()) {
+    fail("requires stack-top, data-selector, and stack-selector attributes");
+    return;
+  }
+
+  const Triple &TT = TM.getTargetTriple();
+  if (TT.getArch() != Triple::x86 || !TT.isOSBinFormatELF() ||
+      !Subtarget->is32Bit() || Subtarget->is16Bit() || Subtarget->is64Bit() ||
+      Subtarget->isIA16()) {
+    fail("is supported only for 32-bit x86 ELF targets");
+    return;
+  }
+  if (Subtarget->getStackAlignment() > Align(16) || TM.isPositionIndependent()) {
+    fail("requires a static image and a stack alignment no greater than 16 bytes");
+    return;
+  }
+  if (F.getCallingConv() != CallingConv::C ||
+      !F.getFunctionType()->getReturnType()->isVoidTy() ||
+      F.getFunctionType()->isVarArg() || F.arg_size() != 1 ||
+      !F.hasFnAttribute(Attribute::NoReturn) ||
+      !F.getArg(0)->getType()->isPointerTy() ||
+      cast<PointerType>(F.getArg(0)->getType())->getAddressSpace() != 0 ||
+      F.getParent()->getDataLayout().getPointerSizeInBits(0) != 32) {
+    fail("requires noreturn C ABI signature void (ptr addrspace(0))");
+    return;
+  }
+  if (F.hasStackProtectorFnAttr() || !F.doesNotThrow() || F.hasUWTable() ||
+      F.hasPersonalityFn() || F.hasFnAttribute(Attribute::Naked) ||
+      F.hasFnAttribute("interrupt") ||
+      F.hasFnAttribute("x86-interrupt-gprs") ||
+      F.hasFnAttribute("x86-owned-interrupt32-stack-top") ||
+      F.hasFnAttribute("x86-owned-exception32-stack-top")) {
+    fail("has an unsupported stack, unwind, interrupt, or parameter ABI");
+    return;
+  }
+
+  uint64_t DataSelector = 0, StackSelector = 0;
+  auto ParseSelector = [&](StringRef Text, uint64_t &Value) {
+    if (Text.getAsInteger(10, Value) || Value == 0 || Value > 0xffff ||
+        (Value & 7) != 0)
+      return false;
+    return true;
+  };
+  if (!ParseSelector(DataSelectorText, DataSelector) ||
+      !ParseSelector(StackSelectorText, StackSelector)) {
+    fail("requires nonzero ring-0 GDT selectors in decimal");
+    return;
+  }
+  const GlobalValue *StackTopGV = F.getParent()->getNamedValue(StackTopName);
+  if (StackTopGV && !StackTopGV->hasExternalLinkage()) {
+    fail("stack-top must be an external linker symbol");
+    return;
+  }
+
+  for (const BasicBlock &BB : F)
+    for (const Instruction &I : BB) {
+      if (isa<ReturnInst>(I)) {
+        fail("noreturn body contains a return instruction");
+        return;
+      }
+      if (const auto *CB = dyn_cast<CallBase>(&I))
+        if (isa<InlineAsm>(CB->getCalledOperand()->stripPointerCasts()) ||
+            CB->isTailCall() || CB->hasFnAttr(Attribute::ReturnsTwice)) {
+          fail("body contains an unsupported inline-assembly, tail, or returns-twice call");
+          return;
+        }
+    }
+
+  const MCSymbol *StackTopSymbol = StackTopGV
+                                       ? getSymbolPreferLocal(*StackTopGV)
+                                       : OutContext.getOrCreateSymbol(
+                                             StackTopName);
+  const MCExpr *StackTopExpr =
+      MCSymbolRefExpr::create(StackTopSymbol, OutContext);
+  NoAutoPaddingScope NoPadding(*OutStreamer);
+  auto Emit = [&](const MCInst &Inst) {
+    MCInst Copy = Inst;
+    EmitAndCountInstruction(Copy);
+  };
+  X86OwnedFarJump32Emitter Emitter(Emit, StackTopExpr, DataSelector,
+                                   StackSelector);
+  Emitter.emit();
+}
 
 void X86AsmPrinter::emitOwnedInterrupt32Entry() {
   emitOwnedEntry(/*HasErrorCode=*/false);
@@ -3115,6 +3500,28 @@ void X86AsmPrinter::emitInstruction(const MachineInstr *MI) {
       Emitter.emitPrologue();
     else
       Emitter.emitEpilogue();
+    return;
+  }
+  case X86::IA16_FAR_JUMP_ENTRY32_PROLOGUE: {
+    NoAutoPaddingScope NoPadding(*OutStreamer);
+    auto Emit = [&](const MCInst &Inst) {
+      MCInst Copy = Inst;
+      EmitAndCountInstruction(Copy);
+    };
+    auto LowerOperand = [&](unsigned OperandIndex) {
+      const MachineOperand &MO = MI->getOperand(OperandIndex);
+      if (MO.isImm())
+        return MCOperand::createImm(MO.getImm());
+      if (!MO.isGlobal() && !MO.isSymbol())
+        report_fatal_error("malformed IA16 far-jump entry operand");
+      return MCInstLowering.LowerSymbolOperand(
+          MO, MCInstLowering.GetSymbolFromOperand(MO));
+    };
+    if (MI->getNumExplicitOperands() != 3)
+      report_fatal_error("malformed IA16 far-jump entry pseudo operands");
+    X86IA16FarJumpEntry32Emitter Emitter(
+        Emit, LowerOperand(0), LowerOperand(1), LowerOperand(2));
+    Emitter.emit();
     return;
   }
   case X86::IA16_MODE_SWITCH: {

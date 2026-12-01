@@ -41,6 +41,14 @@ typedef struct x86_owned_exception32_state {
   unsigned int eip, cs, eflags;
 } x86_owned_exception32_state_t;
 
+/* Read-only input image for a nonreturning same-CPL protected far-JMP entry.
+ * There is no interrupt or CALL return frame in this record. */
+typedef struct __attribute__((packed)) x86_owned_far_jump32_state {
+  unsigned int eax, ebx, ecx, edx, esi, edi, ebp, esp;
+  unsigned short ds, es, fs, gs, ss, cs;
+  unsigned int eflags;
+} x86_owned_far_jump32_state_t;
+
 #ifdef __cplusplus
 #define __X86_INTERRUPT32_STATIC_ASSERT static_assert
 #else
@@ -76,6 +84,25 @@ __X86_INTERRUPT32_STATIC_ASSERT(
         __builtin_offsetof(x86_owned_exception32_state_t, cs) == 56 &&
         __builtin_offsetof(x86_owned_exception32_state_t, eflags) == 60,
     "bad x86 owned exception state layout");
+__X86_INTERRUPT32_STATIC_ASSERT(sizeof(x86_owned_far_jump32_state_t) == 48,
+                                "bad x86 owned far-jump state size");
+__X86_INTERRUPT32_STATIC_ASSERT(
+    __builtin_offsetof(x86_owned_far_jump32_state_t, eax) == 0 &&
+        __builtin_offsetof(x86_owned_far_jump32_state_t, ebx) == 4 &&
+        __builtin_offsetof(x86_owned_far_jump32_state_t, ecx) == 8 &&
+        __builtin_offsetof(x86_owned_far_jump32_state_t, edx) == 12 &&
+        __builtin_offsetof(x86_owned_far_jump32_state_t, esi) == 16 &&
+        __builtin_offsetof(x86_owned_far_jump32_state_t, edi) == 20 &&
+        __builtin_offsetof(x86_owned_far_jump32_state_t, ebp) == 24 &&
+        __builtin_offsetof(x86_owned_far_jump32_state_t, esp) == 28 &&
+        __builtin_offsetof(x86_owned_far_jump32_state_t, ds) == 32 &&
+        __builtin_offsetof(x86_owned_far_jump32_state_t, es) == 34 &&
+        __builtin_offsetof(x86_owned_far_jump32_state_t, fs) == 36 &&
+        __builtin_offsetof(x86_owned_far_jump32_state_t, gs) == 38 &&
+        __builtin_offsetof(x86_owned_far_jump32_state_t, ss) == 40 &&
+        __builtin_offsetof(x86_owned_far_jump32_state_t, cs) == 42 &&
+        __builtin_offsetof(x86_owned_far_jump32_state_t, eflags) == 44,
+    "bad x86 owned far-jump state layout");
 #undef __X86_INTERRUPT32_STATIC_ASSERT
 
 #endif

@@ -96,6 +96,10 @@ static bool isIA16FarEntry32(const Function &F) {
   return F.hasFnAttribute("ia16-far-entry32-stack-top");
 }
 
+static bool isIA16FarJumpEntry32(const Function &F) {
+  return F.hasFnAttribute("ia16-far-jump-entry32");
+}
+
 static void validateX86InterruptGPRImage(const MachineFunction &MF) {
   const Function &Fn = MF.getFunction();
   if (!hasX86InterruptGPRImage(Fn))
@@ -392,6 +396,83 @@ static void validateIA16FarEntry32(const MachineFunction &MF) {
                 "IA16 far entry32 does not support setjmp, longjmp, or coroutines");
         }
       }
+}
+
+static void validateIA16FarJumpEntry32(const MachineFunction &MF) {
+  const Function &Fn = MF.getFunction();
+  if (!isIA16FarJumpEntry32(Fn))
+    return;
+
+  const X86Subtarget &STI = MF.getSubtarget<X86Subtarget>();
+  if (!STI.isIA16() || !STI.hasISA386() || !STI.is16Bit() || STI.is32Bit() ||
+      STI.is64Bit())
+    report_fatal_error(
+        "IA16 far-jump entry requires 386+ instructions in 16-bit code mode");
+  StringRef ABI = MF.getTarget().getTargetABIName(*Fn.getParent());
+  if (!ABI.empty() && ABI != "tiny" && ABI != "small")
+    report_fatal_error(
+        "IA16 far-jump entry requires the tiny or small memory model");
+  if (Fn.getCallingConv() != CallingConv::C || Fn.arg_size() != 1 ||
+      !Fn.getReturnType()->isVoidTy() || Fn.isVarArg() ||
+      !Fn.hasFnAttribute(Attribute::NoReturn))
+    report_fatal_error(
+        "IA16 far-jump entry requires a noreturn void C function with one state pointer");
+  const auto *PT = dyn_cast<PointerType>(Fn.getArg(0)->getType());
+  if (!PT || PT->getAddressSpace() != 2 ||
+      Fn.getParent()->getDataLayout().getPointerSizeInBits(2) != 16)
+    report_fatal_error(
+        "IA16 far-jump entry requires a 16-bit address-space-2 argument");
+  for (StringRef Attr : {"ia16-far-jump-entry32-stack-top",
+                         "ia16-far-jump-entry32-data-segment",
+                         "ia16-far-jump-entry32-stack-segment"})
+    if (!Fn.hasFnAttribute(Attr) ||
+        Fn.getFnAttribute(Attr).getValueAsString().empty())
+      report_fatal_error("IA16 far-jump entry is missing a linker operand");
+  for (StringRef Attr : {"ia16-far-jump-entry32-data-segment",
+                         "ia16-far-jump-entry32-stack-segment"})
+    if (Fn.getFnAttribute(Attr).getValueAsString() != "1")
+      report_fatal_error("IA16 far-jump entry requires runtime entry CS "
+                         "for data and stack segments");
+
+  Attribute DisableTailCalls = Fn.getFnAttribute("disable-tail-calls");
+  if (!Fn.hasFnAttribute(Attribute::NoInline) ||
+      !Fn.hasFnAttribute(Attribute::NoIPA) || !DisableTailCalls.isValid() ||
+      DisableTailCalls.getValueAsString() != "true")
+    report_fatal_error(
+        "IA16 far-jump entry requires noinline, noipa, and disabled tail calls");
+  if (Fn.hasFnAttribute("ia16-raw-entry") ||
+      Fn.hasFnAttribute("ia16-far-entry32-stack-top") ||
+      Fn.hasFnAttribute("ia16-private-stack") ||
+      Fn.hasFnAttribute(Attribute::Naked) ||
+      Fn.hasFnAttribute(Attribute::ReturnsTwice) ||
+      Fn.hasFnAttribute(Attribute::StackProtect) ||
+      Fn.hasFnAttribute(Attribute::StackProtectStrong) ||
+      Fn.hasFnAttribute(Attribute::StackProtectReq) ||
+      Fn.hasFnAttribute("zero-call-used-regs") ||
+      Fn.hasFnAttribute(Attribute::PresplitCoroutine) || MF.shouldSplitStack() ||
+      MF.hasEHFunclets() || MF.callsUnwindInit() || MF.callsEHReturn() ||
+      Fn.hasPersonalityFn() || Fn.needsUnwindTableEntry() ||
+      MF.needsFrameMoves() || MF.getFrameInfo().hasOpaqueSPAdjustment() ||
+      STI.getTargetLowering()->hasStackProbeSymbol(MF))
+    report_fatal_error(
+        "IA16 far-jump entry has an unsupported stack or unwind feature");
+
+  for (const BasicBlock &BB : Fn)
+    for (const Instruction &I : BB) {
+      if (isa<ReturnInst>(I))
+        report_fatal_error(
+            "IA16 far-jump entry body may not return to the incoming context");
+      if (const auto *CB = dyn_cast<CallBase>(&I)) {
+        if (isa<InlineAsm>(CB->getCalledOperand()->stripPointerCasts()))
+          report_fatal_error(
+              "IA16 far-jump entry does not permit inline assembly");
+        if (CB->isTailCall())
+          report_fatal_error("IA16 far-jump entry does not permit tail calls");
+        if (CB->hasFnAttr(Attribute::ReturnsTwice))
+          report_fatal_error(
+              "IA16 far-jump entry does not support returns-twice calls");
+      }
+    }
 }
 
 bool llvm::requireWinX64UnwindV3(const MachineFunction &MF) {
@@ -2002,6 +2083,7 @@ bool X86FrameLowering::isWin64Prologue(const MachineFunction &MF) const {
 bool X86FrameLowering::needsDwarfCFI(const MachineFunction &MF) const {
   validateIA16PrivateStackInterrupt(MF);
   validateIA16FarEntry32(MF);
+  validateIA16FarJumpEntry32(MF);
   // The private interrupt crosses from the incoming stack to a linker-owned
   // resident stack and back.  The ordinary CFA rules cannot describe that
   // transition, so leave CFI/unwinding unsupported for this v1 contract rather
@@ -2009,6 +2091,8 @@ bool X86FrameLowering::needsDwarfCFI(const MachineFunction &MF) const {
   if (STI.isIA16() && isIA16PrivateStackEntry(MF.getFunction()))
     return false;
   if (STI.isIA16() && isIA16FarEntry32(MF.getFunction()))
+    return false;
+  if (STI.isIA16() && isIA16FarJumpEntry32(MF.getFunction()))
     return false;
 
   return !isWin64Prologue(MF) && MF.needsFrameMoves();
@@ -2135,6 +2219,7 @@ void X86FrameLowering::emitPrologue(MachineFunction &MF,
   validateIA16PrivateStackInterrupt(MF);
   validateIA16InterruptService32(MF);
   validateIA16FarEntry32(MF);
+  validateIA16FarJumpEntry32(MF);
   validateX86InterruptGPRImage(MF);
   MachineBasicBlock::iterator MBBI = MBB.begin();
   MachineFrameInfo &MFI = MF.getFrameInfo();
@@ -2211,6 +2296,33 @@ void X86FrameLowering::emitPrologue(MachineFunction &MF,
     AddStackTop(Prologue);
     Prologue.addGlobalAddress(&Fn, 0, X86II::MO_NO_FLAG)
         .setMIFlag(MachineInstr::FrameSetup);
+  }
+
+  if (IsIA16 && isIA16FarJumpEntry32(Fn)) {
+    for (Register Reg : {X86::EAX, X86::EBX, X86::ECX, X86::EDX, X86::ESI,
+                         X86::EDI, X86::EBP, X86::ESP, X86::CS, X86::DS,
+                         X86::ES, X86::SS, X86::FS, X86::GS, X86::EFLAGS,
+                         X86::DF})
+      MBB.addLiveIn(Reg);
+    MachineInstrBuilder Prologue = BuildMI(
+        MBB, MBBI, DL, TII.get(X86::IA16_FAR_JUMP_ENTRY32_PROLOGUE));
+    auto AddOperand = [&](StringRef Name) {
+      StringRef Value = Fn.getFnAttribute(Name).getValueAsString();
+      uint64_t Immediate = 0;
+      if (!Value.getAsInteger(10, Immediate)) {
+        Prologue.addImm(Immediate);
+        return;
+      }
+      if (const GlobalValue *GV = Fn.getParent()->getNamedValue(Value))
+        Prologue.addGlobalAddress(GV, 0, X86II::MO_NO_FLAG);
+      else
+        Prologue.addExternalSymbol(MF.createExternalSymbolName(Value),
+                                   X86II::MO_NO_FLAG);
+    };
+    AddOperand("ia16-far-jump-entry32-stack-top");
+    AddOperand("ia16-far-jump-entry32-data-segment");
+    AddOperand("ia16-far-jump-entry32-stack-segment");
+    Prologue.setMIFlag(MachineInstr::FrameSetup);
   }
 
   // A raw entry has no C return address. Capture mode needs 22 writable bytes
@@ -3523,6 +3635,7 @@ void X86FrameLowering::emitEpilogue(MachineFunction &MF,
   validateIA16PrivateStackInterrupt(MF);
   validateIA16InterruptService32(MF);
   validateIA16FarEntry32(MF);
+  validateIA16FarJumpEntry32(MF);
   validateX86InterruptGPRImage(MF);
   const MachineFrameInfo &MFI = MF.getFrameInfo();
   X86MachineFunctionInfo *X86FI = MF.getInfo<X86MachineFunctionInfo>();

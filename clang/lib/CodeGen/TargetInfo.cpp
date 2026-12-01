@@ -348,6 +348,22 @@ public:
       return;
     }
 
+    if (const auto *FarJump = FD->getAttr<IA16FarJumpEntry32Attr>()) {
+      Fn->addFnAttr("ia16-far-jump-entry32");
+      Fn->addFnAttr("ia16-far-jump-entry32-stack-top",
+                    getIA16RawEntryOperandName(CGM, FarJump->getStackTop()));
+      Fn->addFnAttr(
+          "ia16-far-jump-entry32-data-segment",
+          getIA16RawEntryOperandName(CGM, FarJump->getDataSegment()));
+      Fn->addFnAttr(
+          "ia16-far-jump-entry32-stack-segment",
+          getIA16RawEntryOperandName(CGM, FarJump->getStackSegment()));
+      Fn->addFnAttr("disable-tail-calls", "true");
+      Fn->addFnAttr(llvm::Attribute::NoInline);
+      Fn->addFnAttr(llvm::Attribute::NoIPA);
+      return;
+    }
+
     if (FD->hasAttr<AnyX86InterruptAttr>()) {
       Fn->setCallingConv(llvm::CallingConv::X86_INTR);
       if (const auto *Private = FD->getAttr<IA16PrivateStackAttr>()) {

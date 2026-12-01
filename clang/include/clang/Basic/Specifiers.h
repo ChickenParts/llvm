@@ -331,6 +331,12 @@ namespace clang {
     // segment setup. The handler body uses the ordinary LLVM C convention,
     // but its Clang function type is foreign-only and cannot be called.
     CC_X86OwnedInterrupt32,
+    // IA-16 real-mode nonreturning far-JMP entry; lowered as an ordinary C
+    // body after compiler-owned state capture and stack transfer.
+    CC_IA16FarJumpEntry32,
+    // i386 protected nonreturning far-JMP entry; lowered as an ordinary C
+    // body after compiler-owned state capture and stack transfer.
+    CC_X86OwnedFarJump32,
   };
 
   /// Checks whether the given calling convention supports variadic
@@ -346,6 +352,8 @@ namespace clang {
     case CC_IA16FarCallback:
     case CC_IA16InterruptService32:
     case CC_X86OwnedInterrupt32:
+    case CC_IA16FarJumpEntry32:
+    case CC_X86OwnedFarJump32:
     case CC_X86VectorCall:
     case CC_DeviceKernel:
     case CC_Swift:

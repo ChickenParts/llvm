@@ -2192,6 +2192,16 @@ static void DiagnoseCallingConvCast(Sema &Self, const ExprResult &SrcExpr,
     return;
   }
 
+  if (SrcCC == CC_IA16FarJumpEntry32 || DstCC == CC_IA16FarJumpEntry32) {
+    Self.Diag(OpRange.getBegin(), diag::err_ia16_far_jump_entry32_ordinary_call);
+    return;
+  }
+
+  if (SrcCC == CC_X86OwnedFarJump32 || DstCC == CC_X86OwnedFarJump32) {
+    Self.Diag(OpRange.getBegin(), diag::err_x86_owned_far_jump32_ordinary_call);
+    return;
+  }
+
   // The IA16 far callback convention is a foreign-entry contract. An
   // explicit cast to or from an ordinary C function pointer cannot turn it
   // into a compiler-callable function type, so reject both directions even

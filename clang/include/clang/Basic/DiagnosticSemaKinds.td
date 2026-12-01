@@ -562,6 +562,26 @@ def err_ia16_far_entry32_calling_convention : Error<
   "IA16 foreign far entry cannot use a non-C calling convention">;
 def err_ia16_far_entry32_stack_top_redecl : Error<
   "IA16 foreign far entry redeclaration has a different stack-top symbol">;
+def err_ia16_far_jump_entry32_target : Error<
+  "IA16 far-jump entry requires a tiny or small 386+ target">;
+def err_ia16_far_jump_entry32_signature : Error<
+  "IA16 far-jump entry requires a noreturn void function with one const address-space-2 pointer to a complete 48-byte state record">;
+def err_ia16_far_jump_entry32_linker_symbol : Error<
+  "IA16 far-jump entry stack-top operand must name an external linker declaration">;
+def err_ia16_far_jump_entry32_segment_policy : Error<
+  "IA16 far-jump entry %0 operand must use IA16_ENTRY_SEGMENT_CS">;
+def err_ia16_far_jump_entry32_linker_width : Error<
+  "IA16 far-jump entry %0 linker declaration must describe an 8-bit object or a 16-bit word address">;
+def err_ia16_far_jump_entry32_stack_alignment : Error<
+  "IA16 far-jump entry stack-top linker declaration must be two-byte aligned">;
+def err_ia16_far_jump_entry32_calling_convention : Error<
+  "IA16 far-jump entry cannot use a non-C calling convention">;
+def err_ia16_far_jump_entry32_redecl : Error<
+  "IA16 far-jump entry redeclaration does not match its previous entry declaration">;
+def err_ia16_far_jump_entry32_ordinary_call : Error<
+  "IA16 far-jump entry function cannot be called as an ordinary C function">;
+def err_ia16_far_jump_entry32_return : Error<
+  "IA16 far-jump entry function cannot contain a return statement">;
 def err_x86_owned_interrupt32_target : Error<
   "x86 owned interrupt entry requires a freestanding i386 ELF target">;
 def err_x86_owned_interrupt32_signature : Error<
@@ -582,6 +602,28 @@ def err_x86_owned_interrupt32_redecl : Error<
   "x86 owned interrupt entry redeclaration does not match its previous entry declaration">;
 def err_x86_owned_interrupt32_ordinary_call : Error<
   "x86 owned interrupt entry function cannot be called as an ordinary C function">;
+def err_x86_owned_far_jump32_target : Error<
+  "x86 owned far-jump entry requires a freestanding i386 ELF target">;
+def err_x86_owned_far_jump32_signature : Error<
+  "x86 owned far-jump entry requires a noreturn void function with one const pointer to a complete 48-byte state record">;
+def err_x86_owned_far_jump32_function : Error<
+  "x86 owned far-jump entry cannot be variadic, an instance method, naked, always_inline, returns_twice, or another protected entry function">;
+def err_x86_owned_far_jump32_linker_symbol : Error<
+  "x86 owned far-jump entry stack-top operand must name an external linker declaration">;
+def err_x86_owned_far_jump32_linker_width : Error<
+  "x86 owned far-jump entry stack-top declaration must describe an 8-bit object or a 32-bit word address">;
+def err_x86_owned_far_jump32_stack_alignment : Error<
+  "x86 owned far-jump entry stack-top linker declaration must be 16-byte aligned">;
+def err_x86_owned_far_jump32_selector : Error<
+  "x86 owned far-jump entry %0 selector must be a nonzero 16-bit ring-0 GDT selector constant">;
+def err_x86_owned_far_jump32_calling_convention : Error<
+  "x86 owned far-jump entry requires the default C calling convention without regparm">;
+def err_x86_owned_far_jump32_redecl : Error<
+  "x86 owned far-jump entry redeclaration does not match its previous entry declaration">;
+def err_x86_owned_far_jump32_ordinary_call : Error<
+  "x86 owned far-jump entry function cannot be called as an ordinary C function">;
+def err_x86_owned_far_jump32_return : Error<
+  "x86 owned far-jump entry function cannot contain a return statement">;
 def err_x86_owned_exception32_target : Error<
   "x86 owned exception entry requires a freestanding i386 ELF target">;
 def err_x86_owned_exception32_signature : Error<

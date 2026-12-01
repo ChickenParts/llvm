@@ -4090,6 +4090,16 @@ StmtResult Sema::BuildReturnStmt(SourceLocation ReturnLoc, Expr *RetValExp,
       Diag(ReturnLoc, diag::err_ia16_raw_entry_return);
       return StmtError();
     }
+    if (FD->getType()->getAs<FunctionType>()->getCallConv() ==
+        CC_IA16FarJumpEntry32) {
+      Diag(ReturnLoc, diag::err_ia16_far_jump_entry32_return);
+      return StmtError();
+    }
+    if (FD->getType()->getAs<FunctionType>()->getCallConv() ==
+        CC_X86OwnedFarJump32) {
+      Diag(ReturnLoc, diag::err_x86_owned_far_jump32_return);
+      return StmtError();
+    }
     if (FD->isNoReturn() && !getCurFunction()->isCoroutine())
       Diag(ReturnLoc, diag::warn_noreturn_function_has_return_expr) << FD;
     if (FD->isMain() && RetValExp)

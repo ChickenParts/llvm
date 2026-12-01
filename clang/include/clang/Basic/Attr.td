@@ -4201,12 +4201,38 @@ def IA16FarEntry32 : InheritableAttr, TargetSpecificAttr<TargetIA16> {
   let Documentation = [Undocumented];
 }
 
+// A 386+ real-mode far JMP entry has no CALL frame to inspect or return
+// through. Capture the complete input state on the incoming stack, then move
+// the nonreturning C body to provider-owned data and stack segments. The first
+// public contract derives both IA16 segments from the runtime entry CS.
+def IA16FarJumpEntry32 : InheritableAttr, TargetSpecificAttr<TargetIA16> {
+  let Spellings = [Clang<"ia16_far_jump_entry32">];
+  let Args = [ExprArgument<"StackTop">, ExprArgument<"DataSegment">,
+              ExprArgument<"StackSegment">];
+  let Subjects = SubjectList<[HasFunctionProto], ErrorDiag>;
+  let HasCustomParsing = 1;
+  let Documentation = [Undocumented];
+}
+
 // An i386 protected-mode interrupt gate may transfer execution to a provider
 // stack and compatible data segments before calling the ordinary C body. The
 // interrupt entry is compiler-owned and cannot be called as a C function.
 def X86OwnedInterrupt32 : InheritableAttr,
     TargetSpecificAttr<TargetAnyX86> {
   let Spellings = [Clang<"x86_owned_interrupt32">];
+  let Args = [ExprArgument<"StackTop">, ExprArgument<"DataSelector">,
+              ExprArgument<"StackSelector">];
+  let Subjects = SubjectList<[HasFunctionProto], ErrorDiag>;
+  let HasCustomParsing = 1;
+  let Documentation = [Undocumented];
+}
+
+// A same-CPL protected far JMP entry has no interrupt or CALL frame. It
+// captures the client state before switching to provider-owned data and stack
+// selectors, then runs a nonreturning C body.
+def X86OwnedFarJump32 : InheritableAttr,
+    TargetSpecificAttr<TargetAnyX86> {
+  let Spellings = [Clang<"x86_owned_far_jump32">];
   let Args = [ExprArgument<"StackTop">, ExprArgument<"DataSelector">,
               ExprArgument<"StackSelector">];
   let Subjects = SubjectList<[HasFunctionProto], ErrorDiag>;

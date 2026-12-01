@@ -20,7 +20,7 @@ i386. The caller keeps IF clear from entry through the provider-stack switch.
 
 **Tech Stack:** Clang attributes and Sema, IA16/i386 Clang headers, X86
 SelectionDAG pseudos, X86 frame lowering and MC emission, LLVM lit, Ninja,
-Ruby, and a headless QEMU 486 guest.
+plus the ChickenDOS-owned Ruby/GDB consumer fixture and headless QEMU 486 guest.
 
 ---
 
@@ -52,66 +52,68 @@ Ruby, and a headless QEMU 486 guest.
   `llvm/test/CodeGen/X86/x86-owned-far-jump32.ll`: optimization-independent
   assembly checks for all state captures before segment/stack changes, no
   frame reads, no return sequence, and the exact scratch sizes.
-- `llvm/utils/ia16/far-jump-entry32-runtime/`: C-only guest, Ruby/Ninja build,
-  headless QEMU runner, GDB oracle, linker script, and acceptance README.
+- ChickenDOS's #380 consumer fixture owns the live guest acceptance. It patches
+  a reserved caller instruction through a test-only GDB oracle to execute the
+  real far JMP; there is no application assembly wrapper or LLVM-side guest
+  harness in this compiler change.
 - `llvm/docs/IA16FarJumpEntry32.md` and
   `llvm/docs/X86FarJumpEntry32.md`: public contracts, exact scratch ranges,
   IF policy, and limitations.
 
 ## Task 1: Public declarations and failing Sema tests
 
-- [ ] Add one positive and one negative Clang Sema test for each target. The
+- [x] Add positive and negative Clang Sema tests for each target. The
   positive tests use the exact API spellings below and `const` snapshot
   pointers. Negative cases cover pre-386 IA16, IA16 code mode/model mismatch,
   invalid stack/data symbol or selector, non-void/variadic/returning entries,
   wrong snapshot type, ordinary direct calls, and ordinary indirect calls.
-- [ ] Run the new Sema tests against the current Clang and confirm they fail
+- [x] Run the new Sema tests against the current Clang and confirm they fail
   because the attributes/types are missing, not because of malformed test
   syntax.
-- [ ] Add public types and diagnostics. The shared conceptual layout is 48
+- [x] Add public types and diagnostics. The shared conceptual layout is 48
   bytes: eight dwords `eax, ebx, ecx, edx, esi, edi, ebp, esp`; six words
   `ds, es, fs, gs, ss, cs`; then a dword `eflags`. Use `const` pointer typedefs
   and IA16 address-space 2 for the real-mode snapshot.
-- [ ] Re-run both Sema tests. They must accept only the approved target forms
+- [x] Re-run both Sema tests. They must accept only the approved target forms
   and reject all listed invalid uses.
 
 ## Task 2: IA16 real-mode entry
 
-- [ ] Add CodeGen and X86 tests first. Require the first state operation to
+- [x] Add CodeGen and X86 tests first. Require the first state operation to
   capture incoming EFLAGS; preserve every full GPR and all six segments before
   setting provider selectors; use only low SP for 16-bit stack addressing;
   establish provider SS:SP before copying/passing the snapshot; clear FS/GS
   before the C body; emit no RET/RETF/IRET. The expected incoming scratch is
   exactly the number of bytes used by the first instruction sequence, below
   the original SP, writable, disjoint, and nonwrapping.
-- [ ] Run these tests and verify failure due to the missing entry attribute
+- [x] Run these tests and verify failure due to the missing entry attribute
   and pseudo.
-- [ ] Implement the IA16 attribute lowering, entry pseudo, and MC sequence.
+- [x] Implement the IA16 attribute lowering, entry pseudo, and MC sequence.
   Preserve full ESP from the 386 save image while using the low SP for actual
   memory operands. Do not inspect any word as an incoming return address.
-- [ ] Run focused Sema, Clang CodeGen, and X86 CodeGen lit tests at O0/O2/Oz
+- [x] Run focused Sema, Clang CodeGen, and X86 CodeGen lit tests at O0/O2/Oz
   (where applicable) through the private Ninja build.
 
 ## Task 3: Protected i386 entry
 
-- [ ] Add CodeGen and X86 tests first for the same-CPL ring-0 entry. Seed
+- [x] Add CodeGen and X86 tests first for the same-CPL ring-0 entry. Seed
   distinct client/provider DS and SS bases, verify full EBP/ESP and every GPR,
   DS/ES/FS/GS/SS/CS/EFLAGS capture before changing segments, and verify that
   `mov SS` is adjacent to its ESP update. Require FS/GS=0 before C. Verify no
   interrupt frame, return address, or caller-supplied stack word is read.
-- [ ] Run the tests and verify failure specifically because the entry
+- [x] Run the tests and verify failure specifically because the entry
   attribute/pseudo is missing.
-- [ ] Implement a separate protected far-jump entry pseudo and MC emitter.
+- [x] Implement a separate protected far-jump entry pseudo and MC emitter.
   Require SS.B=1 in this first slice, a writable nonwrapping scratch range
   below ESP, caller IF=0 through the stack switch, and a provider stack top
   and provider selectors satisfying the C data/stack base contract.
-- [ ] Run focused Sema, Clang CodeGen, X86 CodeGen, and existing owned
+- [x] Run focused Sema, Clang CodeGen, X86 CodeGen, and existing owned
   interrupt/exception lit targets through Ninja. Do not modify or merge into
   #382's owned interrupt emitter.
 
 ## Task 4: Runtime qualification and documentation
 
-- [ ] Build a guest fixture whose caller reaches each entry with a real far
+- [ ] Build and run the ChickenDOS consumer fixture whose caller reaches each entry with a real far
   JMP and no pushed return words. The host GDB oracle seeds full EBP, ESP,
   EBX, EDI, other GPRs, segment selectors, and FLAGS while leaving both
   incoming stacks' canaries intact.
@@ -122,11 +124,11 @@ Ruby, and a headless QEMU 486 guest.
 - [ ] Use Ruby to generate the guest Ninja build and run the QEMU 486 guest
   headless with explicit `-display none`; never add a timeout. Record exact
   sources, tool binaries, image, guest process ownership, and exit status.
-- [ ] Document each attribute's target restrictions, state offsets, incoming
+- [x] Document each attribute's target restrictions, state offsets, incoming
   scratch byte count and bounds, IF precondition, segment-base constraints,
   snapshot lifetime, and the protected SS.B=1 restriction. State that SS.B=0,
   16-bit protected stacks, and wrap/limit handling are deferred to #382.
-- [ ] Recompute all hashes, verify guest cleanup from the host process list,
+- [ ] Recompute consumer/compiler/image hashes, verify guest cleanup from the host process list,
   run relevant Ninja targets, commit the implementation and evidence, and push
   only the validated `work/issue380` branch. Do not modify the shared build or
   open a PR.

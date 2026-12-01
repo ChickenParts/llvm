@@ -7816,6 +7816,15 @@ ExprResult Sema::BuildResolvedCallExpr(Expr *Fn, NamedDecl *NDecl,
     return ExprError();
   }
 
+  if (FuncT && FuncT->getCallConv() == CC_IA16FarJumpEntry32) {
+    Diag(Fn->getExprLoc(), diag::err_ia16_far_jump_entry32_ordinary_call);
+    return ExprError();
+  }
+  if (FuncT && FuncT->getCallConv() == CC_X86OwnedFarJump32) {
+    Diag(Fn->getExprLoc(), diag::err_x86_owned_far_jump32_ordinary_call);
+    return ExprError();
+  }
+
   if (FuncT && FuncT->getCallConv() == CC_IA16FarCallback) {
     Diag(Fn->getExprLoc(), diag::err_ia16_far_callback_called);
     return ExprError();
@@ -18791,8 +18800,21 @@ bool Sema::DiagnoseAssignmentResult(AssignConvertType ConvTy,
     const auto *DstFn = DstType->getPointeeType()->castAs<FunctionType>();
     if (SrcFn && SrcFn->getCallConv() != DstFn->getCallConv() &&
         (SrcFn->getCallConv() == CC_X86OwnedInterrupt32 ||
-         DstFn->getCallConv() == CC_X86OwnedInterrupt32)) {
-      Diag(Loc, diag::err_x86_owned_interrupt32_ordinary_call);
+         DstFn->getCallConv() == CC_X86OwnedInterrupt32 ||
+         SrcFn->getCallConv() == CC_IA16FarJumpEntry32 ||
+         DstFn->getCallConv() == CC_IA16FarJumpEntry32 ||
+         SrcFn->getCallConv() == CC_X86OwnedFarJump32 ||
+         DstFn->getCallConv() == CC_X86OwnedFarJump32)) {
+      const CallingConv SrcCC = SrcFn->getCallConv();
+      const CallingConv DstCC = DstFn->getCallConv();
+      unsigned DiagID = diag::err_x86_owned_interrupt32_ordinary_call;
+      if (SrcCC == CC_IA16FarJumpEntry32 ||
+          DstCC == CC_IA16FarJumpEntry32)
+        DiagID = diag::err_ia16_far_jump_entry32_ordinary_call;
+      else if (SrcCC == CC_X86OwnedFarJump32 ||
+               DstCC == CC_X86OwnedFarJump32)
+        DiagID = diag::err_x86_owned_far_jump32_ordinary_call;
+      Diag(Loc, DiagID);
       if (Complained)
         *Complained = true;
       return true;

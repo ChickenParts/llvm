@@ -179,6 +179,35 @@ typedef struct __attribute__((packed)) ia16_far_entry32_state {
 typedef const ia16_far_entry32_state_t __attribute__((address_space(2))) *
     ia16_far_entry32_state_ptr_t;
 
+/* Read-only input image for a nonreturning real-mode far-JMP entry. Unlike
+ * ia16_far_entry32_state_t, this has no CALL return words or entry IP field. */
+typedef struct __attribute__((packed)) ia16_far_jump_entry32_state {
+  unsigned long eax, ebx, ecx, edx, esi, edi, ebp, esp;
+  unsigned short ds, es, fs, gs, ss, cs;
+  unsigned long eflags;
+} ia16_far_jump_entry32_state_t;
+typedef const ia16_far_jump_entry32_state_t
+    __attribute__((address_space(2))) *ia16_far_jump_entry32_state_ptr_t;
+
+_Static_assert(sizeof(ia16_far_jump_entry32_state_t) == 48,
+               "bad IA16 far-jump entry state size");
+_Static_assert(__builtin_offsetof(ia16_far_jump_entry32_state_t, eax) == 0 &&
+                   __builtin_offsetof(ia16_far_jump_entry32_state_t, ebx) == 4 &&
+                   __builtin_offsetof(ia16_far_jump_entry32_state_t, ecx) == 8 &&
+                   __builtin_offsetof(ia16_far_jump_entry32_state_t, edx) == 12 &&
+                   __builtin_offsetof(ia16_far_jump_entry32_state_t, esi) == 16 &&
+                   __builtin_offsetof(ia16_far_jump_entry32_state_t, edi) == 20 &&
+                   __builtin_offsetof(ia16_far_jump_entry32_state_t, ebp) == 24 &&
+                   __builtin_offsetof(ia16_far_jump_entry32_state_t, esp) == 28 &&
+                   __builtin_offsetof(ia16_far_jump_entry32_state_t, ds) == 32 &&
+                   __builtin_offsetof(ia16_far_jump_entry32_state_t, es) == 34 &&
+                   __builtin_offsetof(ia16_far_jump_entry32_state_t, fs) == 36 &&
+                   __builtin_offsetof(ia16_far_jump_entry32_state_t, gs) == 38 &&
+                   __builtin_offsetof(ia16_far_jump_entry32_state_t, ss) == 40 &&
+                   __builtin_offsetof(ia16_far_jump_entry32_state_t, cs) == 42 &&
+                   __builtin_offsetof(ia16_far_jump_entry32_state_t, eflags) == 44,
+               "bad IA16 far-jump entry state layout");
+
 _Static_assert(sizeof(ia16_far_entry32_state_t) == 52,
                "IA16 foreign far-entry state must be 52 bytes");
 _Static_assert(__builtin_offsetof(ia16_far_entry32_state_t, eax) == 0 &&
@@ -218,7 +247,8 @@ _Static_assert(__builtin_offsetof(ia16_far_entry32_state_t, eax) == 0 &&
   } while (0)
 
 /* Raw entry contracts use this stable by-value snapshot spelling. The
- * policy values are positional operands of clang::ia16_raw_entry(). */
+ * segment constants also identify CS-derived segments for frame-free
+ * far-JMP entries; the remaining values are ia16_raw_entry() policies. */
 typedef ia16_context_t ia16_entry_snapshot_t;
 enum {
   IA16_ENTRY_SEGMENT_CS = 1,

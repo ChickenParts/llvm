@@ -1220,6 +1220,12 @@ void TypePrinter::printFunctionAfter(const FunctionType::ExtInfo &Info,
     case CC_X86OwnedInterrupt32:
       OS << " __attribute__((x86_owned_interrupt32_foreign))";
       break;
+    case CC_IA16FarJumpEntry32:
+      OS << " __attribute__((ia16_far_jump_entry32_foreign))";
+      break;
+    case CC_X86OwnedFarJump32:
+      OS << " __attribute__((x86_owned_far_jump32_foreign))";
+      break;
     case CC_RISCVVectorCall:
       OS << "__attribute__((riscv_vector_cc))";
       break;

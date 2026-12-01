@@ -1537,6 +1537,19 @@ def IA16_FAR_ENTRY32_PROLOGUE :
     Requires<[IsIA16Target, Has386]>;
 }
 
+// A 386+ real-mode far-JMP entry has no return frame. Capture the complete
+// input state and transfer the C body to provider-owned data/stack segments.
+let isPseudo = 1, isCodeGenOnly = 1, hasSideEffects = 1, mayLoad = 1,
+    mayStore = 1, hasNoSchedulingInfo = 1,
+    Uses = [EAX, EBX, ECX, EDX, ESI, EDI, EBP, ESP, CS, DS, ES, SS, FS, GS,
+            EFLAGS, DF],
+    Defs = [EAX, EBX, ECX, EDX, ESI, EDI, EBP, ESP, DS, ES, SS, FS, GS,
+            EFLAGS, DF] in {
+def IA16_FAR_JUMP_ENTRY32_PROLOGUE :
+    PseudoI<(outs), (ins variable_ops), []>,
+    Requires<[IsIA16Target, Has386]>;
+}
+
 let isPseudo = 1, isCodeGenOnly = 1, isTerminator = 1, isBarrier = 1,
     hasSideEffects = 1, mayLoad = 1, mayStore = 1,
     hasNoSchedulingInfo = 1,

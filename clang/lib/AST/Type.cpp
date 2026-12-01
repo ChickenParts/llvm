@@ -3883,6 +3883,10 @@ StringRef FunctionType::getNameForCallConv(CallingConv CC) {
     return "ia16_foreign";
   case CC_X86OwnedInterrupt32:
     return "x86_owned_interrupt32_foreign";
+  case CC_IA16FarJumpEntry32:
+    return "ia16_far_jump_entry32_foreign";
+  case CC_X86OwnedFarJump32:
+    return "x86_owned_far_jump32_foreign";
     // clang-format off
   case CC_RISCVVectorCall: return "riscv_vector_cc";
 #define CC_VLS_CASE(ABI_VLEN) \
