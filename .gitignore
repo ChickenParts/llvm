@@ -97,3 +97,6 @@ pythonenv*
 /ia16-focused-audit.txt
 /ia16-matrix-status.txt
 /ia16-patch-context.txt
+
+# Isolated local worktrees are repository siblings, not source files.
+/.worktrees/
