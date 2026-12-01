@@ -52,6 +52,7 @@ SECTIONS {
   provider_hits_low = provider_hits - 0x10000;
   provider_bad_low = provider_bad - 0x10000;
   provider_int31_calls_low = provider_int31_calls - 0x10000;
+  provider_far_hits_low = DEFINED(provider_far_hits) ? provider_far_hits - 0x10000 : 0;
   provider_live_flags_low = provider_live_flags - 0x10000;
   provider_stack_offsets_low = provider_stack_offsets - 0x10000;
   provider_stack_values_low = provider_stack_values - 0x10000;

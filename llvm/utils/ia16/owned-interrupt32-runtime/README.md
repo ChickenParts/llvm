@@ -47,3 +47,10 @@ interrupt trace, generated Ninja file, linker map, and guest image are retained
 in each output directory. This qualifies same-CPL ring-0 execution on QEMU's
 486 model with the supplied DOS image; it does not qualify privilege changes,
 virtual-8086 mode, asynchronous nesting, or physical hardware.
+Pass `--far-entry` to also test the owned protected far-call entry. GDB
+places a 32-bit LCALL at a reserved executable site before the client runs.
+Four calls cover both AL values with each IF state. The provider validates
+the read-only snapshot and the debugger checks the RETF continuation,
+registers, selectors, original frame, and a canary immediately below its
+36-byte scratch range. The original interrupt and DOS recovery checks
+run afterward.

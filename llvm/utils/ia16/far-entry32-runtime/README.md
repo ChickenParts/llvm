@@ -46,3 +46,8 @@ compiler boundary with distinct full-width register values without adding
 application assembly to the COM image. The test covers same-CPL real-to-
 protected continuation on QEMU's 486; it does not claim a complete DPMI host or
 physical-hardware qualification.
+For the IA16 transparent entry, pass `--transparent`. The first two
+calls return through real-mode RETF with the original CF, DF, IF and other
+FLAGS intact. The debugger checks a canary directly below the documented
+scratch area. The fixture still verifies the protected continuation and
+return to DOS.

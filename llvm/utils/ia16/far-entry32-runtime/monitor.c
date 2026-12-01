@@ -201,7 +201,11 @@ static __attribute__((noreturn)) void transfer_to_original_continuation(
   __builtin_unreachable();
 }
 
+#ifdef TEST_TRANSPARENT_RETURN
+[[clang::ia16_far_entry32_transparent(foreign_entry_stack_top)]]
+#else
 [[clang::ia16_far_entry32(foreign_entry_stack_top)]]
+#endif
 void foreign_entry(ia16_far_entry32_state_ptr_t state) {
   unsigned call_number = ++visits;
   if (call_number <= 2) {
@@ -214,7 +218,11 @@ void foreign_entry(ia16_far_entry32_state_ptr_t state) {
 }
 
 static __attribute__((noinline)) void call_foreign(void) {
+#ifdef TEST_TRANSPARENT_RETURN
+  if (visits == 0)
+#else
   if (visits < 2)
+#endif
     __builtin_ia16_sti();
   else
     __builtin_ia16_cli();
@@ -311,7 +319,11 @@ static __attribute__((noreturn)) void finish_success(void) {
     fail(0x26);
   call_foreign();
   if (!failure_state_matches(&failed_state[1], 0x2345, 0x3456) ||
+#ifdef TEST_TRANSPARENT_RETURN
+      (failed_state[1].flags & 0x0200) ||
+#else
       !(failed_state[1].flags & 0x0200) ||
+#endif
       !guards_match())
     fail(0x27);
   call_foreign();

@@ -10,11 +10,12 @@ require 'shellwords'
 
 require_relative 'debugger'
 
+transparent = ARGV.delete('--transparent')
 optimization = ARGV.find { |arg| arg.start_with?('--opt=') }
 ARGV.delete(optimization) if optimization
 optimization = optimization ? optimization.delete_prefix('--opt=') : 'O2'
 unless ARGV.size == 3 && %w[O0 O2 Oz].include?(optimization)
-  abort 'Usage: run.rb [--opt=O0|O2|Oz] TOOLCHAIN DOS_IMAGE NEW_OUTPUT'
+  abort 'Usage: run.rb [--transparent] [--opt=O0|O2|Oz] TOOLCHAIN DOS_IMAGE NEW_OUTPUT'
 end
 
 toolchain, dos_image, output = ARGV.map { |path| File.expand_path(path) }
@@ -64,6 +65,7 @@ flags = [
   "-#{optimization}", '-nostdinc', "-I#{resource_include}"
 ]
 finish_flags = flags.dup
+flags << '-DTEST_TRANSPARENT_RETURN' if transparent
 compile_monitor_command = ([clang] + flags + ['-c', monitor, '-o']).shelljoin + ' $out'
 monitor_ir_command = ([clang] + flags + ['-S', '-emit-llvm', monitor, '-o']).shelljoin + ' $out'
 compile_finish_command = ([clang] + finish_flags + ['-c', finish, '-o']).shelljoin + ' $out'
@@ -135,7 +137,7 @@ receipt = {
   state: 'running', optimization: optimization, pid: pid, command: command,
   toolchain: toolchain, inputs: input_hashes, image: disk,
   expected: {
-    entry_outcomes: %w[failure failure success],
+    entry_outcomes: transparent ? %w[transparent transparent success] : %w[failure failure success],
     high_words: IA16FarEntryDebugger::HIGH_WORDS,
     protected_selectors: { cs: 8, ds: 16, es: 24, ss: 16 }
   }
@@ -146,7 +148,7 @@ begin
   ready = nil
   loop do
     if File.file?(debugcon)
-      ready = File.read(debugcon).match(/^FAR373_READY ([0-9a-f]{4}) ([0-9a-f]{4}) ([0-9a-f]{8})$/i)
+      ready = File.read(debugcon).match(/^(?:IBK)?FAR373_READY ([0-9a-f]{4}) ([0-9a-f]{4}) ([0-9a-f]{8})$/i)
       break if ready
     end
     exited = Process.waitpid2(pid, Process::WNOHANG)
@@ -169,7 +171,7 @@ begin
 
   oracle = IA16FarEntryDebugger.seed(
     socket, entry_segment, entry_offset, gate_address, 3, output,
-    outcomes: %i[failure failure success],
+    outcomes: transparent ? %i[transparent transparent success] : %i[failure failure success],
     failure_segments: { ds: 0x2345, es: 0x3456, fs: 0x4567, gs: 0x5678 },
     success_segments: { fs: 0x4567, gs: 0x5678 },
     protected_selectors: { cs: 8, ds: 16, es: 24, ss: 16 }
@@ -209,10 +211,13 @@ receipt[:state] = 'passed'
 receipt[:assertions] = [
   'C-only indirect CALL FAR reaches the annotated entry',
   'two failure entries capture seeded full-width GPR and distinct segment state',
-  'two RETF continuations preserve full GPRs and segments and set CF',
+  (transparent ?
+    'two RETF continuations preserve full GPRs, segments and FLAGS with both IF states and an intact scratch-floor canary' :
+    'two RETF continuations preserve full GPRs and segments and set CF'),
   'successful entry resumes the original 16-bit protected continuation',
   'protected continuation uses selectors 8/16/24/16 and clears CF',
   'DOS restoration and AUTOEXEC batch completion succeed'
 ]
 File.write(File.join(output, 'receipt.json'), JSON.pretty_generate(receipt))
-puts "PASS IA16 foreign far entry32 at -#{optimization}"
+mode = transparent ? 'transparent far entry32' : 'foreign far entry32'
+puts "PASS IA16 #{mode} at -#{optimization}"
