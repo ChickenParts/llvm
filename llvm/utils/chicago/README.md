@@ -136,3 +136,13 @@ same lock. It is for process-private storage.
 `thread-atomic-smoke.c` checks the compiler-generated runtime calls under
 contention, covers 1-, 2-, 4-, 8-byte and aggregate operations, and exercises
 release/acquire publication through ordinary payload memory.
+
+`thread-future-smoke.cpp` exercises the threaded libc++, libc++abi and SJLJ
+libunwind together. Build with `-march=i386 -mno-sse -mno-sse2
+-fsjlj-exceptions` against the thread-enabled libc++ configuration. Use
+`thread_win95.cpp` for libc++'s Win32 threading implementation, the
+TLS-aware exception objects described above, and the compiler-rt atomic
+archive. The program returns 37 after two threads synchronize, update a
+shared atomic, and send a value and a typed exception through futures. The
+guest kernel must recheck mutex availability when a waiter wakes before
+assigning ownership.
