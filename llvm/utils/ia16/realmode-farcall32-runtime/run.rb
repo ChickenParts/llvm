@@ -121,9 +121,14 @@ begin
   receipt[:qemu_name] = qemu_name
   File.write(receipt_path, JSON.pretty_generate(receipt) + "\n")
   cs_marker = nil
+  marker_prefix = ''
   loop do
     if File.file?(debug_log)
-      cs_marker = File.binread(debug_log)[/\AS([0-9a-f]{4})\n/, 0]
+      debug_contents = File.binread(debug_log)
+      marker_prefix = 'IBK' if debug_contents.start_with?('IBK')
+      cs_marker = debug_contents.delete_prefix(marker_prefix)[
+        /\AS([0-9a-f]{4})\n/, 0
+      ]
       break if cs_marker
     end
     if (exited = Process.waitpid2(pid, Process::WNOHANG))
@@ -139,7 +144,7 @@ begin
   taken = true
   receipt[:exit_status] = qemu_status.exitstatus
   abort "Expected QEMU exit 1, got #{qemu_status.inspect}" unless qemu_status.exitstatus == 1
-  expected_markers = cs_marker + '01RP'
+  expected_markers = marker_prefix + cs_marker + '01RP'
   markers = File.binread(debug_log)
   abort "Expected guest markers #{expected_markers.inspect}, got #{markers.inspect}" unless
     markers == expected_markers

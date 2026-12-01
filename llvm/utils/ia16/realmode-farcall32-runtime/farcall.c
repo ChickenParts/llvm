@@ -4,8 +4,8 @@
 typedef unsigned short word;
 typedef __ia16_u32 dword;
 typedef volatile dword __attribute__((address_space(3))) *ivt_pointer;
-extern word __debug_stack_bottom[], __debug_stack_top[];
-extern word __debug_stack_scratch[6];
+extern word _debug_stack_bottom[], _debug_stack_top[];
+extern word _debug_stack_scratch[6];
 
 enum { STACK_INDEX = 96, SEGMENT_BIAS = 4, STACK_WORDS = 256 };
 
@@ -39,8 +39,8 @@ static __attribute__((always_inline, noreturn)) inline void finish(word code) {
 }
 
 [[gnu::interrupt, clang::ia16_loadds,
-  clang::ia16_private_stack(__debug_stack_bottom, __debug_stack_top,
-                            __debug_stack_scratch)]]
+  clang::ia16_private_stack(_debug_stack_bottom, _debug_stack_top,
+                            _debug_stack_scratch)]]
 __attribute__((target("arch=8086,no-x87")))
 void single_step_handler(ia16_interrupt_frame_ptr_t frame) {
   const word step = ++debug_traps;
@@ -74,14 +74,18 @@ static __attribute__((noinline)) void check_call(word cs, word variant) {
   const word ss = cs + SEGMENT_BIAS;
   const word sp = (word)(foreign_stack + STACK_INDEX) - 16 * SEGMENT_BIAS;
   const word count = variant ? 0 : 4;
+  // The far-text relocation is relative to this paragraph-aligned COM section.
+  // Add the runtime load CS to its section paragraph to form the target CS.
+  const unsigned long target_address = (unsigned long)far_target;
   const dword target = __builtin_ia16_mkfp(
-      cs, __builtin_ia16_offset((unsigned long)(void __far *)far_target));
+      cs + __builtin_ia16_segment(target_address),
+      __builtin_ia16_offset(target_address));
   ia16_realmode_regs32_t regs = {
       0x11110011UL, 0x22220022UL, 0x33330033UL, 0x44440044UL,
       0x55550055UL, 0x66660066UL, 0x77770077UL,
       cs, cs + 2, cs + 5, cs + 6, 0x0fd5,
   };
-  for (word i = 0; i != 4; ++i)
+  for (word i = 0; i != 5; ++i)
     foreign_stack[STACK_INDEX + i] = 0x7b00 + i;
   expected_ss = ss;
   expected_sp = sp;

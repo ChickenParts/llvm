@@ -3,7 +3,11 @@ OUTPUT_FORMAT(binary)
 ENTRY(_start)
 SECTIONS {
   . = 0x100;
-  .text : { *(.start) *(.text*) *(.fartext .fartext.*) }
+  .text : {
+    *(.start) *(.text*)
+    . = ALIGN(16);
+    *(.fartext .fartext.*)
+  }
   .data : { *(.rodata*) *(.data*) }
   .bss : { *(.bss*) *(COMMON) }
   .debug_stack (NOLOAD) : {

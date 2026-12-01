@@ -6,6 +6,12 @@ then repeats with a null pointer and zero arguments. Both target calls are
 ordinary C functions compiled with the far function attribute and return with
 the compiler-generated RETF.
 
+The fixture paragraph-aligns the far code section in the COM image. Its far
+function pointer carries that section paragraph relative to the DOS load CS, so
+the caller adds the runtime CS when it constructs the target segment. The test
+therefore enters the C procedure through a distinct CS and returns with a real
+far RETF.
+
 The headless QEMU/GDB oracle records the complete target-entry register and
 segment image, checks that the only visible return frame is IP:CS at `SP-4`,
 and injects distinct output GPRs, data segments, and FLAGS at the target's RETF
