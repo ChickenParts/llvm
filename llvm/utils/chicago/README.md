@@ -64,3 +64,6 @@ queries, and Windows Error Reporting dumps.
 The stack-probe aliases in `legacy-symbols.rsp` bind to the existing
 compiler-rt i386 implementations. The `chkstk_ms` variant only probes.
 `chkstk` and `alloca` probe and adjust the stack.
+
+The stdio seek adapters preserve MSVCRT buffering and reject offsets outside
+the signed 32-bit range before calling the guest's `fseek`.

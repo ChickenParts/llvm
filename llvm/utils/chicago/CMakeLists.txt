@@ -6,7 +6,7 @@ if(NOT MINGW OR NOT CMAKE_SIZEOF_VOID_P EQUAL 4 OR
   message(FATAL_ERROR "This runtime requires Clang targeting 32-bit GNU Windows")
 endif()
 
-add_library(chicago-msvcrt STATIC msvcrt.c startup.c)
+add_library(chicago-msvcrt STATIC msvcrt.c startup.c stdio-offsets.c)
 set_target_properties(chicago-msvcrt PROPERTIES
   C_STANDARD 23
   C_STANDARD_REQUIRED YES)
