@@ -354,6 +354,29 @@ option(COMPILER_RT_LIBATOMIC_USE_PTHREAD
   "Whether libatomic should use pthreads if available."
   Off)
 
+option(COMPILER_RT_LIBATOMIC_USE_CHICAGO_WIN32
+  "Use Chicago's 80386-safe Win32 mutex backend for compiler-rt atomics."
+  Off)
+
+if(COMPILER_RT_LIBATOMIC_USE_CHICAGO_WIN32)
+  if(NOT COMPILER_RT_DEFAULT_TARGET_ARCH STREQUAL "i386" OR
+     NOT COMPILER_RT_DEFAULT_TARGET_TRIPLE MATCHES "windows" OR
+     NOT COMPILER_RT_DEFAULT_TARGET_ONLY)
+    message(FATAL_ERROR
+      "COMPILER_RT_LIBATOMIC_USE_CHICAGO_WIN32 requires a single-target i386 Windows build")
+  endif()
+  if(COMPILER_RT_EXCLUDE_ATOMIC_BUILTIN)
+    message(FATAL_ERROR
+      "COMPILER_RT_LIBATOMIC_USE_CHICAGO_WIN32 requires atomic.c in the builtins archive")
+  endif()
+  if(COMPILER_RT_LIBATOMIC_USE_PTHREAD)
+    message(FATAL_ERROR
+      "COMPILER_RT_LIBATOMIC_USE_CHICAGO_WIN32 cannot be combined with pthread locks")
+  endif()
+  set_source_files_properties(atomic.c PROPERTIES
+    COMPILE_DEFINITIONS COMPILER_RT_LIBATOMIC_CHICAGO_WIN32)
+endif()
+
 if(COMPILER_RT_LIBATOMIC_USE_PTHREAD)
   add_compile_definitions(_LIBATOMIC_USE_PTHREAD)
 endif()

@@ -47,7 +47,18 @@
 /// 64-bit.  This can be specified externally if a different trade between
 /// memory usage and contention probability is required for a given platform.
 #ifndef SPINLOCK_COUNT
+#if defined(COMPILER_RT_LIBATOMIC_CHICAGO_WIN32)
+// The Chicago 80386 profile uses one kernel mutex for all operations in this
+// runtime image. Besides minimizing kernel handles, this gives
+// sequentially-consistent operations on different objects one common
+// synchronization order without relying on a post-386 atomic instruction.
+#define SPINLOCK_COUNT 1
+#else
 #define SPINLOCK_COUNT (1 << 10)
+#endif
+#endif
+#if defined(COMPILER_RT_LIBATOMIC_CHICAGO_WIN32) && SPINLOCK_COUNT != 1
+#error "The Chicago 80386 atomic backend requires a single global lock"
 #endif
 static const long SPINLOCK_MASK = SPINLOCK_COUNT - 1;
 
@@ -56,7 +67,92 @@ static const long SPINLOCK_MASK = SPINLOCK_COUNT - 1;
 // defined.  Each platform should define the Lock type, and corresponding
 // lock() and unlock() functions.
 ////////////////////////////////////////////////////////////////////////////////
-#if defined(_LIBATOMIC_USE_PTHREAD)
+#if defined(COMPILER_RT_LIBATOMIC_CHICAGO_WIN32)
+#if !defined(_WIN32) || !defined(__i386__)
+#error "The Chicago atomic backend is only supported for i386 Windows"
+#endif
+
+typedef void *ChicagoHandle;
+typedef int32_t ChicagoLong;
+typedef uint32_t ChicagoDword;
+typedef int ChicagoBool;
+typedef struct {
+  volatile ChicagoLong handle;
+} Lock;
+
+#define CHICAGO_STDCALL __attribute__((stdcall))
+#define CHICAGO_DLLIMPORT __attribute__((dllimport))
+
+extern CHICAGO_DLLIMPORT ChicagoHandle CHICAGO_STDCALL
+CreateMutexA(void *security_attributes, ChicagoBool initial_owner,
+             const char *name);
+extern CHICAGO_DLLIMPORT ChicagoDword CHICAGO_STDCALL
+WaitForSingleObject(ChicagoHandle object, ChicagoDword milliseconds);
+extern CHICAGO_DLLIMPORT ChicagoBool CHICAGO_STDCALL
+ReleaseMutex(ChicagoHandle mutex);
+extern CHICAGO_DLLIMPORT ChicagoBool CHICAGO_STDCALL
+CloseHandle(ChicagoHandle object);
+extern CHICAGO_DLLIMPORT __attribute__((noreturn)) void CHICAGO_STDCALL
+ExitProcess(ChicagoDword exit_code);
+
+// Call the KERNEL32 export directly. Using Clang's InterlockedCompareExchange
+// intrinsic here would emit CMPXCHG, which is not available on an 80386.
+extern CHICAGO_DLLIMPORT ChicagoLong CHICAGO_STDCALL
+libatomic_chicago_interlocked_compare_exchange(volatile ChicagoLong *dest,
+                                                ChicagoLong exchange,
+                                                ChicagoLong comparand)
+    __asm__("_InterlockedCompareExchange@12");
+
+_Static_assert(sizeof(void *) == sizeof(ChicagoLong),
+               "Chicago's Win32 atomic backend requires 32-bit handles");
+
+static __inline ChicagoHandle chicago_handle_from_long(ChicagoLong value) {
+  return (ChicagoHandle)(uintptr_t)(uint32_t)value;
+}
+
+static __inline ChicagoLong chicago_long_from_handle(ChicagoHandle value) {
+  return (ChicagoLong)(uint32_t)(uintptr_t)value;
+}
+
+/// Returns the process-wide mutex, publishing its handle with the 386-safe
+/// KERNEL32 compare-exchange export. A losing creator closes its unused handle.
+static ChicagoHandle chicago_mutex(Lock *l) {
+  ChicagoLong current =
+      libatomic_chicago_interlocked_compare_exchange(&l->handle, 0, 0);
+  if (current)
+    return chicago_handle_from_long(current);
+
+  ChicagoHandle created = CreateMutexA(0, 0, 0);
+  if (!created)
+    ExitProcess(0xE0000001u);
+
+  current = libatomic_chicago_interlocked_compare_exchange(
+      &l->handle, chicago_long_from_handle(created), 0);
+  if (current) {
+    if (!CloseHandle(created))
+      ExitProcess(0xE0000002u);
+    return chicago_handle_from_long(current);
+  }
+  return created;
+}
+
+/// Acquiring the Win32 mutex is an acquire operation. Any failure, including
+/// WAIT_ABANDONED, is fatal: arbitrary-sized atomic updates cannot be repaired
+/// after an owner exits part-way through a write.
+__inline static void lock(Lock *l) {
+  if (WaitForSingleObject(chicago_mutex(l), UINT32_MAX) != 0)
+    ExitProcess(0xE0000003u);
+}
+
+/// Releasing the Win32 mutex is a release operation.
+__inline static void unlock(Lock *l) {
+  if (!ReleaseMutex(chicago_mutex(l)))
+    ExitProcess(0xE0000004u);
+}
+
+static Lock locks[SPINLOCK_COUNT];
+
+#elif defined(_LIBATOMIC_USE_PTHREAD)
 #include <pthread.h>
 typedef pthread_mutex_t Lock;
 /// Unlock a lock.  This is a release operation.
@@ -139,9 +235,15 @@ static __inline Lock *lock_for_pointer(void *ptr) {
 }
 
 /// Macros for determining whether a size is lock free.
+#if defined(COMPILER_RT_LIBATOMIC_CHICAGO_WIN32)
+// This profile deliberately routes every operation through the Win32 mutex;
+// no operation is advertised as lock-free on an 80386.
+#define ATOMIC_ALWAYS_LOCK_FREE_OR_ALIGNED_LOCK_FREE(size, p) 0
+#else
 #define ATOMIC_ALWAYS_LOCK_FREE_OR_ALIGNED_LOCK_FREE(size, p)                  \
   (__atomic_always_lock_free(size, p) ||                                       \
    (__atomic_always_lock_free(size, 0) && ((uintptr_t)p % size) == 0))
+#endif
 #define IS_LOCK_FREE_1(p) ATOMIC_ALWAYS_LOCK_FREE_OR_ALIGNED_LOCK_FREE(1, p)
 #define IS_LOCK_FREE_2(p) ATOMIC_ALWAYS_LOCK_FREE_OR_ALIGNED_LOCK_FREE(2, p)
 #define IS_LOCK_FREE_4(p) ATOMIC_ALWAYS_LOCK_FREE_OR_ALIGNED_LOCK_FREE(4, p)

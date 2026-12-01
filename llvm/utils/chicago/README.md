@@ -123,3 +123,16 @@ workers. `thread-sjlj-smoke.cpp` expects exit 24 against the threadless
 exception runtime. With the two TLS-aware exception objects and
 `CHICAGO_THREAD_EH_CLEANUP`, it expects exit 37 after two concurrent typed
 throws, cross-frame destruction and explicit exception-state cleanup.
+
+For explicit `-march=i386`, Clang and the X86 backend lower atomics to the
+compiler-rt ABI. Build the single-target i386 Windows builtins archive with
+`COMPILER_RT_I386_BASELINE=ON`,
+`COMPILER_RT_EXCLUDE_ATOMIC_BUILTIN=OFF`, and
+`COMPILER_RT_LIBATOMIC_USE_CHICAGO_WIN32=ON`. The atomic routines use one
+process-local KERNEL32 mutex and report their operations as non-lock-free.
+Use the same archive throughout the executable so every caller shares the
+same lock. It is for process-private storage.
+
+`thread-atomic-smoke.c` checks the compiler-generated runtime calls under
+contention, covers 1-, 2-, 4-, 8-byte and aggregate operations, and exercises
+release/acquire publication through ordinary payload memory.

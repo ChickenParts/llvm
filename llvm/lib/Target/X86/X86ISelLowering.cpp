@@ -178,6 +178,12 @@ X86TargetLowering::X86TargetLowering(const X86TargetMachine &TM,
     // across registers and must use the atomic library ABI.
     setMaxAtomicSizeInBitsSupported(
         isX86IA16CPUFloorAvailable(X86IA16CPUFloor::I80486, Subtarget) ? 16 : 0);
+  } else if (!Subtarget.is64Bit() && Subtarget.getCPU() != "generic" &&
+             !isX86IA16CPUFloorAvailable(X86IA16CPUFloor::I80486, Subtarget)) {
+    // 32-bit X86 normally uses XADD and CMPXCHG for native atomics. Those
+    // instructions were added with the 80486. Keep explicit pre-486 targets
+    // on the compiler-rt atomic ABI, including when CX8 is enabled separately.
+    setMaxAtomicSizeInBitsSupported(0);
   } else if (Subtarget.canUseCMPXCHG16B())
     setMaxAtomicSizeInBitsSupported(128);
   else if (Subtarget.canUseCMPXCHG8B())

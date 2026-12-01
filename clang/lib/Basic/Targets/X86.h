@@ -502,7 +502,12 @@ public:
   }
 
   void setMaxAtomicWidth() override {
-    if (hasFeature("cx8"))
+    // XADD and CMPXCHG are required to lower the complete lock-free atomic
+    // operation set. Both first appeared on the 80486, so an explicit i386
+    // target must use the atomic runtime even when CX8 is enabled separately.
+    if (CPU != llvm::X86::CK_None && CPU < llvm::X86::CK_i486)
+      MaxAtomicInlineWidth = 0;
+    else if (hasFeature("cx8"))
       MaxAtomicInlineWidth = 64;
   }
 
