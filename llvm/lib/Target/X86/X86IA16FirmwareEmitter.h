@@ -514,6 +514,36 @@ public:
     op(X86::CLD);
   }
 
+  void emitRealModeContext32(MCRegister ContextRegister) {
+    // Keep the physical 386 registers inside MC emission. IA16 register
+    // allocation and machine verification do not expose the GR32 class.
+    constexpr unsigned FrameBytes = 42;
+    if (ContextRegister != X86::SI)
+      regs(X86::MOV16rr, X86::SI, ContextRegister);
+    op(X86::CLI);
+    load(X86::MOV16rm, X86::DX, X86::SI, FrameBytes + 2);
+    load(X86::MOV16rm, X86::DI, X86::SI, FrameBytes);
+    regs(X86::MOV16sr, X86::ES, X86::DX);
+    wordImm(X86::SUB16ri8, X86::DI, FrameBytes);
+
+    for (unsigned Offset = 0; Offset + 4 <= FrameBytes; Offset += 4) {
+      load(X86::MOV32rm, X86::EAX, X86::SI, Offset);
+      store(X86::MOV32mr, X86::DI, Offset, X86::EAX, X86::ES);
+    }
+    load(X86::MOV16rm, X86::AX, X86::SI, FrameBytes - 2);
+    store(X86::MOV16mr, X86::DI, FrameBytes - 2, X86::AX, X86::ES);
+
+    regs(X86::MOV16sr, X86::SS, X86::DX);
+    regs(X86::MOVZX32rr16, X86::ESP, X86::DI);
+    for (MCRegister Reg :
+         {X86::EAX, X86::EBX, X86::ECX, X86::EDX, X86::ESI, X86::EDI, X86::EBP})
+      reg(X86::POP32r, Reg);
+    for (unsigned Opcode : {X86::POPDS16, X86::POPES16, X86::POPFS16,
+                            X86::POPGS16})
+      op(Opcode);
+    op(X86::IRET16);
+  }
+
   void emitRegisterFrame(unsigned Vector, unsigned Variant, unsigned ImageAS) {
     bool FarCall = Variant & 1, ChainCall = Variant & 2;
     bool PushWord = Variant & 4, DirectState = Variant & 8;

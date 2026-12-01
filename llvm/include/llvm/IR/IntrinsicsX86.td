@@ -103,6 +103,9 @@ let TargetPrefix = "x86" in {
   def int_x86_ia16_context_transfer32 :
       Intrinsic<[], [LLVMQualPointerType<2>],
                 [IntrNoReturn, IntrHasSideEffects]>;
+  def int_x86_ia16_realmode_context_transfer32 :
+      Intrinsic<[], [LLVMQualPointerType<2>],
+                [IntrNoReturn, IntrHasSideEffects]>;
   def int_x86_ia16_context_transfer :
       Intrinsic<[], [LLVMQualPointerType<2>],
                 [IntrNoReturn, IntrHasSideEffects]>;

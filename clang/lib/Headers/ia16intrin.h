@@ -50,6 +50,29 @@ typedef struct {
   unsigned short ds, es, fs, gs, flags;
 } ia16_realmode_regs32_t;
 
+/* A terminal real-mode context on 386 or later. The destination provides
+ * 42 writable, non-overlapping bytes below SP, with no offset wrap. The
+ * transfer zero-extends ESP and resumes at CS:IP with normalized FLAGS.
+ * See IA16ContextTransfer.rst for the stack and interrupt requirements. */
+typedef struct {
+  ia16_realmode_regs32_t regs;
+  unsigned short ip, cs, sp, ss;
+} ia16_realmode_context32_t;
+
+#define ia16_realmode_context_transfer32(...)                                  \
+  do {                                                                         \
+    const ia16_realmode_context32_t __ia16_rm_context__ = (__VA_ARGS__);         \
+    __builtin_ia16_realmode_context_transfer32(                                 \
+        __ia16_rm_context__.regs.eax, __ia16_rm_context__.regs.ebx,              \
+        __ia16_rm_context__.regs.ecx, __ia16_rm_context__.regs.edx,              \
+        __ia16_rm_context__.regs.esi, __ia16_rm_context__.regs.edi,              \
+        __ia16_rm_context__.regs.ebp, __ia16_rm_context__.regs.ds,               \
+        __ia16_rm_context__.regs.es, __ia16_rm_context__.regs.fs,               \
+        __ia16_rm_context__.regs.gs, __ia16_rm_context__.ip,                    \
+        __ia16_rm_context__.cs, __ia16_rm_context__.regs.flags,                 \
+        __ia16_rm_context__.sp, __ia16_rm_context__.ss);                        \
+  } while (0)
+
 _Static_assert(sizeof(ia16_realmode_regs32_t) == 38,
                "IA16 reflected full-width image must be 38 bytes");
 _Static_assert(__builtin_offsetof(ia16_realmode_regs32_t, eax) == 0 &&

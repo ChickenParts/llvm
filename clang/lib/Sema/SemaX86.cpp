@@ -795,7 +795,8 @@ bool SemaX86::CheckBuiltinFunctionCall(const TargetInfo &TI, unsigned BuiltinID,
       BuiltinID == X86::BI__builtin_ia16_read_es ||
       BuiltinID == X86::BI__builtin_ia16_read_ss ||
       BuiltinID == X86::BI__builtin_ia16_read_sp ||
-      BuiltinID == X86::BI__builtin_ia16_mode_switch;
+      BuiltinID == X86::BI__builtin_ia16_mode_switch ||
+      BuiltinID == X86::BI__builtin_ia16_realmode_context_transfer32;
   const bool ContextTransfer32 =
       BuiltinID == X86::BI__builtin_x86_context_transfer32;
   const bool IntrChain32OnStack =

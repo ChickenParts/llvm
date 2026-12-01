@@ -5098,6 +5098,8 @@ let Attributes = [NoThrow, NoReturn] in {
       X86NoPrefixBuiltin<"void(unsigned long int)">;
   def __builtin_x86_context_transfer32 :
       X86NoPrefixBuiltin<"void(unsigned long int, unsigned long int, unsigned long int, unsigned long int, unsigned long int, unsigned long int, unsigned long int, unsigned short, unsigned short, unsigned short, unsigned short, unsigned long int, unsigned short, unsigned long int, unsigned long int, unsigned short)">;
+  def __builtin_ia16_realmode_context_transfer32 :
+      X86NoPrefixBuiltin<"void(unsigned long int, unsigned long int, unsigned long int, unsigned long int, unsigned long int, unsigned long int, unsigned long int, unsigned short, unsigned short, unsigned short, unsigned short, unsigned short, unsigned short, unsigned short, unsigned short, unsigned short)">;
   def __builtin_ia16_context_transfer :
       X86NoPrefixBuiltin<"void(unsigned short, unsigned short, unsigned short, unsigned short, unsigned short, unsigned short, unsigned short, unsigned short, unsigned short, unsigned short, unsigned short, unsigned short, unsigned short, unsigned short)">;
 }

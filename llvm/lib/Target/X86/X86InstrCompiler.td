@@ -1500,6 +1500,9 @@ let isPseudo = 1, isCodeGenOnly = 1, isTerminator = 1, isBarrier = 1,
 def IA16_CONTEXT_TRANSFER32 : PseudoI<(outs), (ins GR16_ADDR:$ctx),
     [(int_x86_ia16_context_transfer32 GR16_ADDR:$ctx)]>,
     Requires<[IsIA16Target, Has386]>;
+def IA16_REALMODE_CONTEXT_TRANSFER32 : PseudoI<(outs), (ins GR16_ADDR:$ctx),
+    [(int_x86_ia16_realmode_context_transfer32 GR16_ADDR:$ctx)]>,
+    Requires<[IsIA16Target, Has386]>;
 }
 
 let isPseudo = 1, isCodeGenOnly = 1, isTerminator = 1, isBarrier = 1,

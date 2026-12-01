@@ -3976,6 +3976,39 @@ Value *CodeGenFunction::EmitX86BuiltinExpr(unsigned BuiltinID,
     return Call;
   }
 
+  case X86::BI__builtin_ia16_realmode_context_transfer32: {
+    // Seven dword GPRs, four word segments, the IRET frame, and SS:SP.
+    auto Frame = CreateTempAllocaWithoutCast(
+        llvm::ArrayType::get(Int16Ty, 23), CharUnits::fromQuantity(2),
+        "ia16.realmode.context32");
+    Value *Stack = Frame.getPointer();
+    unsigned Slot = 0;
+    auto StoreWord = [&](Value *V) {
+      Value *Dst = Builder.CreateConstGEP1_32(Int16Ty, Stack, Slot++);
+      Builder.CreateAlignedStore(V, Dst, llvm::Align(2));
+    };
+    for (unsigned I = 0; I != Ops.size(); ++I) {
+      Value *V = Ops[I];
+      if (I < 7) {
+        StoreWord(Builder.CreateTrunc(V, Int16Ty));
+        StoreWord(Builder.CreateTrunc(Builder.CreateLShr(V, 16), Int16Ty));
+      } else {
+        if (I == 13)
+          V = Builder.CreateOr(Builder.CreateAnd(V, Builder.getInt16(0x0fd5)),
+                               Builder.getInt16(2));
+        StoreWord(V);
+      }
+    }
+    CallInst *Call = Builder.CreateCall(
+        CGM.getIntrinsic(Intrinsic::x86_ia16_realmode_context_transfer32),
+        {Stack});
+    Call->setDoesNotReturn();
+    Call->setDoesNotThrow();
+    Builder.CreateUnreachable();
+    EmitBlock(createBasicBlock("ia16.realmode.context32.cont"));
+    return Call;
+  }
+
   case X86::BI__builtin_x86_context_transfer32: {
     auto *FrameTy = llvm::ArrayType::get(Int32Ty, 16);
     bool IsIA16 = getTarget().getTriple().getArch() == llvm::Triple::ia16;

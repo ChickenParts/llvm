@@ -3037,6 +3037,7 @@ void X86AsmPrinter::emitInstruction(const MachineInstr *MI) {
   case X86::IA16_FIRMWARE_FRAME32:
   case X86::IA16_FIRMWARE_FOREIGN_STACK:
   case X86::IA16_FIRMWARE_INTRCHAIN32_STACK:
+  case X86::IA16_REALMODE_CONTEXT_TRANSFER32:
   case X86::IA16_FIRMWARE_REGISTER_FRAME:
   case X86::IA16_FIRMWARE_REGISTER_FRAME_AX:
   case X86::IA16_FIRMWARE_REGISTER_FRAME_BX:
@@ -3074,6 +3075,9 @@ void X86AsmPrinter::emitInstruction(const MachineInstr *MI) {
       break;
     case X86::IA16_FIRMWARE_INTRCHAIN32_STACK:
       Emitter.emitIntrChain32Stack();
+      break;
+    case X86::IA16_REALMODE_CONTEXT_TRANSFER32:
+      Emitter.emitRealModeContext32(MI->getOperand(0).getReg());
       break;
     case X86::IA16_FIRMWARE_SCALAR_INT:
       Emitter.emitScalarInterrupt(Imm(0), Imm(1));

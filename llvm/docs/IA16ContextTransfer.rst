@@ -82,3 +82,37 @@ load SS or ESP. The destination receives the requested stack pointer after the
 frame is consumed. The i386 caller must use compatible DS and SS bases for its
 ordinary C stack objects. The operation does not restore FPU, SIMD, debug,
 control or descriptor-table state.
+
+386 real-mode terminal contexts
+--------------------------------
+
+``ia16_realmode_context32_t`` contains the same 38-byte
+``ia16_realmode_regs32_t`` image used by real-mode interrupt reflection,
+followed by four words named ``ip``, ``cs``, ``sp`` and ``ss``.
+``ia16_realmode_context_transfer32(value)`` evaluates the value once and
+never returns. It is available to IA16 386-or-later functions in the tiny
+and small memory models.
+
+Call it after leaving protected mode, with PE clear, ordinary real-mode
+segment caches, 16-bit code and stack defaults, and live TF clear. The
+caller owns physical address validity, A20, interrupt and NMI policy,
+and any earlier mode switch. Provide a valid real-mode CS:IP and SS:SP.
+The destination needs 42 contiguous writable bytes at SS offsets
+``[SP - 42, SP)``. SP must be at least 42. The scratch must be physically
+disjoint from live monitor storage, the staged context, and any suspended
+return records. Provide further stack space for the destination and any
+events it enables.
+
+The compiler disables maskable interrupts and stages the seven dword GPRs,
+four word data segments, and the six-byte IRET frame through the
+destination segment using a 16-bit offset. It loads SS and sets ESP to the
+zero-extended scratch offset in the immediately following instruction.
+It restores the GPRs and segments and executes a 16-bit IRET. The destination
+receives the requested SS:SP with zero upper ESP bits. The 16-bit FLAGS
+image is normalized to ``(regs.flags & 0x0fd5) | 2``, including the requested
+arithmetic flags, IF, TF and DF. The caller is responsible for any events
+enabled upon arrival.
+
+This boundary is used to resume an edited real-mode continuation after a
+DPMI callback. The separate protected-mode transfer remains available for
+protected continuations.
