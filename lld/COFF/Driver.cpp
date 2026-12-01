@@ -53,7 +53,9 @@
 #include "llvm/TargetParser/Triple.h"
 #include "llvm/ToolDrivers/llvm-lib/LibDriver.h"
 #include <algorithm>
+#if LLVM_ENABLE_THREADS
 #include <future>
+#endif
 #include <memory>
 #include <optional>
 #include <tuple>
@@ -152,15 +154,23 @@ static bool isCrtend(StringRef s) {
 
 // ErrorOr is not default constructible, so it cannot be used as the type
 // parameter of a future.
-// FIXME: We could open the file in createFutureForFile and avoid needing to
+// FIXME: We could open the file in createFileReader and avoid needing to
 // return an error here, but for the moment that would cost us a file descriptor
 // (a limited resource on Windows) for the duration that the future is pending.
 using MBErrPair = std::pair<std::unique_ptr<MemoryBuffer>, std::error_code>;
 
-// Create a std::future that opens and maps a file using the best strategy for
-// the host platform.
-static std::future<MBErrPair> createFutureForFile(std::string path,
-                                                  bool prefetchInputs) {
+// Schedule the file open without moving error handling out of the input queue.
+static auto createFileReader(std::string path, bool prefetchInputs) {
+  auto read = [path = std::move(path), prefetchInputs]() -> MBErrPair {
+    auto mbOrErr = MemoryBuffer::getFile(path, /*IsText=*/false,
+                                         /*RequiresNullTerminator=*/false);
+    if (!mbOrErr)
+      return {nullptr, mbOrErr.getError()};
+    if (prefetchInputs)
+      (*mbOrErr)->willNeedIfMmap();
+    return {std::move(*mbOrErr), std::error_code()};
+  };
+#if LLVM_ENABLE_THREADS
 #if _WIN64
   // On Windows, file I/O is relatively slow so it is best to do this
   // asynchronously.  But 32-bit has issues with potentially launching tons
@@ -169,16 +179,12 @@ static std::future<MBErrPair> createFutureForFile(std::string path,
 #else
   auto strategy = std::launch::deferred;
 #endif
-  return std::async(strategy, [=]() {
-    auto mbOrErr = MemoryBuffer::getFile(path, /*IsText=*/false,
-                                         /*RequiresNullTerminator=*/false);
-    if (!mbOrErr)
-      return MBErrPair{nullptr, mbOrErr.getError()};
-    // Prefetch memory pages in the background as we will need them soon enough.
-    if (prefetchInputs)
-      (*mbOrErr)->willNeedIfMmap();
-    return MBErrPair{std::move(*mbOrErr), std::error_code()};
-  });
+  auto future = std::make_shared<std::future<MBErrPair>>(
+      std::async(strategy, std::move(read)));
+  return [future = std::move(future)] { return future->get(); };
+#else
+  return read;
+#endif
 }
 
 llvm::Triple::ArchType LinkerDriver::getArch() {
@@ -418,12 +424,11 @@ void LinkerDriver::handleReproFile(StringRef path, InputOpt inputOpt) {
 }
 
 void LinkerDriver::enqueuePath(StringRef path, bool lazy, InputOpt inputOpt) {
-  auto future = std::make_shared<std::future<MBErrPair>>(
-      createFutureForFile(std::string(path), ctx.config.prefetchInputs));
+  auto read = createFileReader(std::string(path), ctx.config.prefetchInputs);
   std::string pathStr = std::string(path);
   enqueueTask([=]() {
     llvm::TimeTraceScope timeScope("File: ", path);
-    auto [mb, ec] = future->get();
+    auto [mb, ec] = read();
     if (ec) {
       // Retry reading the file (synchronously) now that we may have added
       // winsysroot search paths from SymbolTable::addFile().
@@ -544,10 +549,9 @@ void LinkerDriver::enqueueArchiveMember(const Archive::Child &c,
       CHECK(c.getFullName(),
             "could not get the filename for the member defining symbol " +
                 toCOFFString(ctx, sym));
-  auto future = std::make_shared<std::future<MBErrPair>>(
-      createFutureForFile(childName, ctx.config.prefetchInputs));
+  auto read = createFileReader(std::move(childName), ctx.config.prefetchInputs);
   enqueueTask([=]() {
-    auto mbOrErr = future->get();
+    auto mbOrErr = read();
     if (mbOrErr.second)
       reportBufferError(errorCodeToError(mbOrErr.second));
     llvm::TimeTraceScope timeScope("Archive: ",
