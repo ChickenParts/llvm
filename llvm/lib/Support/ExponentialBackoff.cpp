@@ -7,7 +7,9 @@
 //===----------------------------------------------------------------------===//
 
 #include "llvm/Support/ExponentialBackoff.h"
-#if !defined(LLVM_ON_DOS)
+#if defined(_WIN32) && !LLVM_ENABLE_THREADS
+#include "llvm/Support/Windows/WindowsSupport.h"
+#elif !defined(LLVM_ON_DOS)
 #include <thread>
 #endif
 
@@ -39,6 +41,11 @@ bool ExponentialBackoff::waitForNextAttempt() {
   const auto WaitEnd = std::chrono::steady_clock::now() + WaitDuration;
   while (std::chrono::steady_clock::now() < WaitEnd) {
   }
+#elif defined(_WIN32) && !LLVM_ENABLE_THREADS
+  using Milliseconds = std::chrono::milliseconds;
+  const auto WaitMS = std::chrono::ceil<Milliseconds>(WaitDuration).count();
+  constexpr Milliseconds::rep MaxSleep = INFINITE - 1;
+  ::Sleep(static_cast<DWORD>(std::min(WaitMS, MaxSleep)));
 #else
   std::this_thread::sleep_for(WaitDuration);
 #endif
