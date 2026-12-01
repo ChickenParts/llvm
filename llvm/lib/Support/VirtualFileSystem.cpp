@@ -194,11 +194,19 @@ class RealFile : public File {
   file_t FD;
   Status S;
   std::string RealName;
+#ifdef LLVM_LEGACY_WIN32
+  // setPath can change the display name after opening the file.
+  const std::string OpenedPath;
+#endif
 
   RealFile(file_t RawFD, StringRef NewName, StringRef NewRealPathName)
       : FD(RawFD), S(NewName, {}, {}, {}, {}, {},
                      llvm::sys::fs::file_type::status_error, {}),
-        RealName(NewRealPathName.str()) {
+        RealName(NewRealPathName.str())
+#ifdef LLVM_LEGACY_WIN32
+        , OpenedPath(RealName)
+#endif
+  {
     assert(FD != kInvalidFile && "Invalid or inactive file descriptor");
   }
 
@@ -225,7 +233,11 @@ ErrorOr<Status> RealFile::status() {
   assert(FD != kInvalidFile && "cannot stat closed file");
   if (!S.isStatusKnown()) {
     file_status RealStatus;
+#ifdef LLVM_LEGACY_WIN32
+    if (std::error_code EC = sys::fs::status(FD, OpenedPath, RealStatus))
+#else
     if (std::error_code EC = sys::fs::status(FD, RealStatus))
+#endif
       return EC;
     S = Status::copyWithNewName(RealStatus, S.getName());
   }

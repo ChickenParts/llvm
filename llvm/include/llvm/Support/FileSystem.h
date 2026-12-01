@@ -673,6 +673,11 @@ LLVM_ABI std::error_code status(const Twine &path, file_status &result,
 LLVM_ABI std::error_code status(file_t F, file_status &Result);
 
 #ifdef _WIN32
+/// Get status from an open handle with its original absolute path available
+/// for file identity on legacy Windows hosts.
+LLVM_ABI std::error_code status(file_t F, const Twine &OpenedPath,
+                                file_status &Result);
+
 /// A version for when a file descriptor is already available.
 LLVM_ABI std::error_code status(int FD, file_status &Result);
 #endif

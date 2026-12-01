@@ -1139,6 +1139,17 @@ handle_status_error:
   return Err;
 }
 
+#ifdef LLVM_LEGACY_WIN32
+static std::error_code legacyPathHash(const Twine &Path, uint64_t &Hash) {
+  SmallString<MAX_PATH> Canonical;
+  if (auto EC = legacyAbsolutePath(Path, Canonical, /*FoldCase=*/true))
+    return EC;
+  sys::path::native(Canonical, sys::path::Style::windows_backslash);
+  Hash = hash_value(Canonical.str().lower());
+  return {};
+}
+#endif
+
 std::error_code status(const Twine &path, file_status &result, bool Follow) {
   sandbox::violationIfEnabled();
 
@@ -1163,11 +1174,9 @@ std::error_code status(const Twine &path, file_status &result, bool Follow) {
 
   // Legacy hosts may report the open handle as the file index. That value
   // can be reused for the next file and is not an identity for named paths.
-  SmallString<MAX_PATH> Canonical;
-  if (auto EC = legacyAbsolutePath(path8, Canonical, /*FoldCase=*/true))
+  uint64_t PathHash;
+  if (auto EC = legacyPathHash(path8, PathHash))
     return EC;
-  sys::path::native(Canonical, sys::path::Style::windows_backslash);
-  uint64_t PathHash = hash_value(Canonical.str().lower());
   if (Attr & FILE_ATTRIBUTE_DIRECTORY) {
     result = file_status(file_type::directory_file, perms_from_attrs(Attr),
                          0, 0, 0, 0, 0, 0, 0, 0, PathHash);
@@ -1214,6 +1223,20 @@ std::error_code status(int FD, file_status &Result) {
 std::error_code status(file_t FileHandle, file_status &Result) {
   sandbox::violationIfEnabled();
 
+  return getStatus(FileHandle, Result);
+}
+
+std::error_code status(file_t FileHandle, const Twine &OpenedPath,
+                       file_status &Result) {
+  sandbox::violationIfEnabled();
+#ifdef LLVM_LEGACY_WIN32
+  if (!OpenedPath.isTriviallyEmpty()) {
+    uint64_t PathHash;
+    if (auto EC = legacyPathHash(OpenedPath, PathHash))
+      return EC;
+    return getStatus(FileHandle, Result, PathHash);
+  }
+#endif
   return getStatus(FileHandle, Result);
 }
 
