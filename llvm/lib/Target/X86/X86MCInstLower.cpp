@@ -395,6 +395,7 @@ class X86OwnedInterrupt32Emitter {
   unsigned StackSelector;
   bool HasErrorCode;
   bool Stack16;
+  bool VectorTable;
 
   void op(unsigned Opcode) { Emit(MCInstBuilder(Opcode)); }
 
@@ -452,12 +453,30 @@ public:
                              MCStreamer &OS, MCContext &Ctx,
                              const MCExpr *StackTop, MCSymbol *Body,
                              unsigned DataSelector,
-                             unsigned StackSelector, bool HasErrorCode, bool Stack16)
+                             unsigned StackSelector, bool HasErrorCode,
+                             bool Stack16, bool VectorTable)
       : Emit(Emit), OS(OS), Ctx(Ctx), StackTop(StackTop), Body(Body),
         DataSelector(DataSelector), StackSelector(StackSelector),
-        HasErrorCode(HasErrorCode), Stack16(Stack16) {}
+        HasErrorCode(HasErrorCode), Stack16(Stack16), VectorTable(VectorTable) {}
 
   void emit() {
+    if (VectorTable) {
+      MCSymbol *Bridge = Ctx.createTempSymbol();
+      for (unsigned Vector = 0; Vector != 256; ++Vector) {
+        // Emit the near jump explicitly: a textual assembly round trip must
+        // not relax the last entries to short jumps and change the stride.
+        MCSymbol *Next = Ctx.createTempSymbol();
+        OS.emitInt8(0x6a); // push imm8 (sign extended to 32 bits)
+        OS.emitInt8(Vector);
+        OS.emitInt8(0xe9); // jmp rel32
+        OS.emitValue(MCBinaryExpr::createSub(
+                         MCSymbolRefExpr::create(Bridge, Ctx),
+                         MCSymbolRefExpr::create(Next, Ctx), Ctx),
+                     4);
+        OS.emitLabel(Next);
+      }
+      OS.emitLabel(Bridge);
+    }
     // This scratch layout is relative to the client's incoming SS. Segment
     // selectors are explicitly zero-extended so the public state has stable
     // 32-bit words even though the saved selectors themselves are 16-bit.
@@ -490,9 +509,11 @@ public:
     regs(X86::MOV32rr, X86::EDI, X86::ESP);
     for (int Offset = 0; Offset <= 48; Offset += 4) {
       load32(X86::EAX, X86::EBX, Offset, X86::FS);
+      if (VectorTable && Offset == 32)
+        imm(X86::ADD32ri8, X86::EAX, X86::EAX, 4);
       store32(X86::EDI, Offset, X86::EAX, X86::DS);
     }
-    const int ErrorFrameOffset = HasErrorCode ? 4 : 0;
+    const int ErrorFrameOffset = (HasErrorCode || VectorTable) ? 4 : 0;
     load32(X86::EAX, X86::EBX, 52 + ErrorFrameOffset, X86::FS);
     store32(X86::EDI, 52, X86::EAX, X86::DS);
     loadWordZeroExtend(X86::EAX, X86::EBX, 56 + ErrorFrameOffset, X86::FS);
@@ -502,10 +523,12 @@ public:
 
     // Stage both C arguments while FS still addresses the client's frame. The
     // ordinary i386 ABI places the first argument nearest the return address.
-    if (HasErrorCode) {
+    if (HasErrorCode || VectorTable) {
       imm(X86::SUB32ri8, X86::ESP, X86::ESP, 16);
       store32(X86::ESP, 0, X86::EDI, X86::SS);
       load32(X86::EAX, X86::EBX, 52, X86::FS);
+      if (VectorTable)
+        imm(X86::AND32ri, X86::EAX, X86::EAX, 255);
       store32(X86::ESP, 4, X86::EAX, X86::SS);
     }
 
@@ -516,7 +539,7 @@ public:
     regs(X86::MOV16sr, X86::GS, X86::AX);
     op(X86::CLD);
 
-    if (!HasErrorCode) {
+    if (!HasErrorCode && !VectorTable) {
       imm(X86::SUB32ri8, X86::ESP, X86::ESP, 16);
       store32(X86::ESP, 0, X86::EDI, X86::SS);
     }
@@ -573,10 +596,9 @@ public:
     else
       imm(X86::ADD32ri8, X86::ESP, X86::ESP, 20);
     op(X86::POPA32);
-    // The CPU-pushed error code follows the saved GPR image, so discard it
-    // after POPAD and immediately before IRETD. Skipping it before POPAD would
-    // restore each register from the following slot.
-    if (HasErrorCode) {
+    // The CPU error code or software vector tag follows the saved GPR image.
+    // Discard it after POPAD; skipping it before POPAD would shift every GPR.
+    if (HasErrorCode || VectorTable) {
       if (Stack16)
         imm(X86::ADD16ri8, X86::SP, X86::SP, 4);
       else
@@ -625,6 +647,9 @@ void X86AsmPrinter::emitOwnedEntry(bool HasErrorCode) {
   const Function &F = MF->getFunction();
   StringRef EntryName = HasErrorCode ? "x86-owned-exception32"
                                      : "x86-owned-interrupt32";
+  const bool IsVectorTable =
+      F.hasFnAttribute("x86-owned-interrupt32-vector-table");
+  const bool HasSecondArgument = HasErrorCode || IsVectorTable;
   std::string StackTopKey = (EntryName + "-stack-top").str();
   std::string DataSelectorKey = (EntryName + "-data-selector").str();
   std::string StackSelectorKey = (EntryName + "-stack-selector").str();
@@ -637,6 +662,11 @@ void X86AsmPrinter::emitOwnedEntry(bool HasErrorCode) {
   Attribute StackTopAttr = F.getFnAttribute(StackTopKey);
   Attribute DataSelectorAttr = F.getFnAttribute(DataSelectorKey);
   Attribute StackSelectorAttr = F.getFnAttribute(StackSelectorKey);
+  if (IsVectorTable &&
+      (HasErrorCode || F.hasFnAttribute("x86-owned-interrupt32-stack16"))) {
+    fail("vector tables require a 32-bit client stack and no error code");
+    return;
+  }
   if (!StackTopAttr.isStringAttribute() ||
       !DataSelectorAttr.isStringAttribute() ||
       !StackSelectorAttr.isStringAttribute()) {
@@ -662,12 +692,12 @@ void X86AsmPrinter::emitOwnedEntry(bool HasErrorCode) {
   if (F.getCallingConv() != CallingConv::C ||
       !F.getFunctionType()->getReturnType()->isVoidTy() ||
       F.getFunctionType()->isVarArg() ||
-      F.arg_size() != (HasErrorCode ? 2u : 1u) ||
+      F.arg_size() != (HasSecondArgument ? 2u : 1u) ||
       !F.getArg(0)->getType()->isPointerTy() ||
       cast<PointerType>(F.getArg(0)->getType())->getAddressSpace() != 0 ||
-      (HasErrorCode && !F.getArg(1)->getType()->isIntegerTy(32)) ||
+      (HasSecondArgument && !F.getArg(1)->getType()->isIntegerTy(32)) ||
       F.getParent()->getDataLayout().getPointerSizeInBits(0) != 32) {
-    fail(HasErrorCode
+    fail(HasSecondArgument
              ? "requires the C ABI signature void (ptr addrspace(0), i32)"
              : "requires the C ABI signature void (ptr addrspace(0))");
     return;
@@ -694,7 +724,7 @@ void X86AsmPrinter::emitOwnedEntry(bool HasErrorCode) {
   };
   if (F.hasFnAttribute(Attribute::Naked) || F.hasFnAttribute("interrupt") ||
       F.hasFnAttribute("x86-interrupt-gprs") || HasUnsupportedParamABI(0) ||
-      (HasErrorCode && HasUnsupportedParamABI(1))) {
+      (HasSecondArgument && HasUnsupportedParamABI(1))) {
     fail("has an unsupported interrupt or non-default parameter ABI attribute");
     return;
   }
@@ -729,7 +759,8 @@ void X86AsmPrinter::emitOwnedEntry(bool HasErrorCode) {
   X86OwnedInterrupt32Emitter Emitter(Emit, *OutStreamer, OutContext,
                                      StackTopExpr, Body, DataSelector,
                                      StackSelector, HasErrorCode,
-                                     F.hasFnAttribute((EntryName + "-stack16").str()));
+                                     F.hasFnAttribute((EntryName + "-stack16").str()),
+                                     IsVectorTable);
   Emitter.emit();
 }
 

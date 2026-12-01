@@ -4206,7 +4206,7 @@ def IA16FarEntry32 : InheritableAttr, TargetSpecificAttr<TargetIA16> {
 // interrupt entry is compiler-owned and cannot be called as a C function.
 def X86OwnedInterrupt32 : InheritableAttr,
     TargetSpecificAttr<TargetAnyX86> {
-  let Spellings = [Clang<"x86_owned_interrupt32">, Clang<"x86_owned_interrupt32_stack16">];
+  let Spellings = [Clang<"x86_owned_interrupt32">, Clang<"x86_owned_interrupt32_stack16">, Clang<"x86_owned_interrupt32_table">];
   let Args = [ExprArgument<"StackTop">, ExprArgument<"DataSelector">,
               ExprArgument<"StackSelector">];
   let Subjects = SubjectList<[HasFunctionProto], ErrorDiag>;
