@@ -151,6 +151,26 @@ to one active entry; no nesting or fault recovery during the bridge is
 supported. This interface does not claim privilege transitions, TSS stack
 switching, V86, double-fault recovery, #PF or CR2 support.
 
+## Entries on a 16-bit client stack
+
+`clang::x86_owned_interrupt32_stack16` and
+`clang::x86_owned_exception32_stack16` have the same argument and state
+contracts as their respective entries above, but require the incoming stack
+segment to have SS.B=0. The hardware gate is still a 32-bit same-CPL gate:
+its frame contains 32-bit EIP, CS and EFLAGS words, plus a 32-bit error word
+for an exception. These entry attributes are distinct from the SS.B=1 forms.
+
+The client stack must provide 52 bytes of writable scratch below the frame.
+The complete scratch and 12-byte interrupt frame or 16-byte exception frame
+must fit within the writable segment limit and must be contiguous without
+16-bit stack-pointer wrap. In particular, frame-start SP must be at least 52,
+and the interrupted SP must be representable without wrapping. The saved
+`state->esp` contains the full incoming ESP at the beginning of the hardware
+frame, including its original upper half. The bridge preserves that full ESP
+across normal return. As in the other entries, the stack pointer, segment
+selectors and non-arithmetic flags are not editable through the state record.
+The provider owns descriptor validity and fault policy.
+
 ## Local descriptor table register
 
 On i386, include `<x86contextintrin.h>` and call `x86_lldt(selector)` and
