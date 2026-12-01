@@ -27,7 +27,7 @@ constexpr uint32_t BIOS_TICK_OFFSET = 0x6c;
 constexpr uint32_t BIOS_MIDNIGHT_FLAG_OFFSET = 0x70;
 constexpr uint32_t BIOS_DATA_AREA_BASE = 0x400;
 constexpr uint32_t BIOS_DATA_AREA_LIMIT = 0xffff;
-constexpr uint16_t DPMI_DATA_SELECTOR_ACCESS = 0x40f0;
+constexpr uint16_t DPMI_DATA_SELECTOR_ACCESS = 0x4090;
 
 // This clock uses the host's BIOS data area directly. INT 1Ah/AH=00 is not a
 // suitable read interface because it clears the midnight flag DOS uses to
@@ -82,9 +82,12 @@ BIOSDataAreaMapping createBIOSDataAreaMapping() {
   if (!dpmiAllocateSelector(mapping.Selector))
     return mapping;
 
-  // Use a read-only 32-bit data selector: DPL 3, present, default 32-bit
-  // segment.
-  if (!dpmiSetDescriptorAccess(mapping.Selector, DPMI_DATA_SELECTOR_ACCESS) ||
+  // DPMI requires the descriptor privilege to match the client's code
+  // privilege. Keep the mapping present, read-only, and 32-bit.
+  uint16_t codeSelector;
+  asm volatile("movw %%cs, %0" : "=r"(codeSelector));
+  const uint16_t access = DPMI_DATA_SELECTOR_ACCESS | ((codeSelector & 3) << 5);
+  if (!dpmiSetDescriptorAccess(mapping.Selector, access) ||
       !dpmiSetDescriptorField(0x0007, mapping.Selector, BIOS_DATA_AREA_BASE) ||
       !dpmiSetDescriptorField(0x0008, mapping.Selector, BIOS_DATA_AREA_LIMIT)) {
     dpmiFreeSelector(mapping.Selector);
