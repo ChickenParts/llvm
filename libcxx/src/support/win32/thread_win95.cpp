@@ -5,6 +5,7 @@
 #include <__thread/support/windows.h>
 #include <cerrno>
 #include <chrono>
+#include <cstdint>
 #include <exception>
 
 #define NOMINMAX
@@ -17,6 +18,7 @@ static_assert(sizeof(void*) == sizeof(LONG), "legacy thread backend requires Win
 extern "C" __declspec(dllimport) void* WINAPI
 __libcpp_win95_compare_exchange(void* volatile*, void*, void*)
     __asm__("_InterlockedCompareExchange@12");
+extern "C" void __llvm_chicago_eh_thread_cleanup();
 
 _LIBCPP_BEGIN_NAMESPACE_STD
 _LIBCPP_BEGIN_EXPLICIT_ABI_ANNOTATIONS
@@ -60,6 +62,14 @@ int wait_mutex(HANDLE mutex, DWORD milliseconds) {
 int release_mutex(HANDLE mutex) { return mutex && ReleaseMutex(mutex) ? 0 : last_error(); }
 
 int close_mutex(HANDLE mutex) { return !mutex || CloseHandle(mutex) ? 0 : last_error(); }
+
+struct unlock_on_exit {
+  HANDLE mutex;
+  ~unlock_on_exit() {
+    if (release_mutex(mutex))
+      std::terminate();
+  }
+};
 
 struct waiter {
   waiter* next;
@@ -163,6 +173,80 @@ int wait_condition(__libcpp_condvar_t* cv, __libcpp_mutex_t* mutex, DWORD millis
   int relock_error = __libcpp_mutex_lock(mutex);
   return relock_error ? relock_error : error;
 }
+
+struct thread_record {
+  thread_record* next;
+  HANDLE handle;
+  DWORD id;
+};
+
+struct thread_start {
+  void* (*function)(void*);
+  void* argument;
+};
+
+using tls_destructor = void(_LIBCPP_TLS_DESTRUCTOR_CC*)(void*);
+
+struct tls_record {
+  tls_record* next;
+  DWORD slot;
+  tls_destructor destroy;
+};
+
+void* registry_mutex;
+void* once_mutex;
+void* tls_records;
+char once_done;
+thread_record* thread_records;
+
+void run_tls_destructors() {
+  // A destructor can set a value for another key, or repopulate its own key.
+  // As in the C thread API, give such destructors at least four passes.
+  for (unsigned pass = 0; pass != 4; ++pass) {
+    bool did_work = false;
+    for (auto* key = static_cast<tls_record*>(read_slot(&tls_records)); key; key = key->next) {
+      if (!key->destroy)
+        continue;
+      if (void* value = TlsGetValue(key->slot)) {
+        if (!TlsSetValue(key->slot, nullptr))
+          std::terminate();
+        key->destroy(value);
+        did_work = true;
+      }
+    }
+    if (!did_work)
+      return;
+  }
+}
+
+DWORD WINAPI run_thread(void* argument) {
+  auto* start = static_cast<thread_start*>(argument);
+  auto function = start->function;
+  void* data = start->argument;
+  HeapFree(GetProcessHeap(), 0, start);
+  void* result = function(data);
+  run_tls_destructors();
+  __llvm_chicago_eh_thread_cleanup();
+  return static_cast<DWORD>(reinterpret_cast<uintptr_t>(result));
+}
+
+int close_thread(HANDLE handle) {
+  HANDLE lock = mutex_handle(&registry_mutex);
+  if (int error = wait_mutex(lock, INFINITE))
+    return error;
+  unlock_on_exit guard{lock};
+  thread_record** entry = &thread_records;
+  while (*entry && (*entry)->handle != handle)
+    entry = &(*entry)->next;
+  if (!*entry)
+    return EINVAL;
+  if (!CloseHandle(handle))
+    return last_error();
+  thread_record* record = *entry;
+  *entry = record->next;
+  HeapFree(GetProcessHeap(), 0, record);
+  return 0;
+}
 } // namespace
 
 int __libcpp_recursive_mutex_init(__libcpp_recursive_mutex_t* mutex) {
@@ -227,6 +311,127 @@ int __libcpp_condvar_destroy(__libcpp_condvar_t* cv) {
   if (int error = close_mutex(state->lock))
     return error;
   return HeapFree(GetProcessHeap(), 0, state) ? 0 : last_error();
+}
+
+int __libcpp_execute_once(__libcpp_exec_once_flag* flag, void (*initialize)()) {
+  if (read_slot(flag))
+    return 0;
+  HANDLE lock = mutex_handle(&once_mutex);
+  if (int error = wait_mutex(lock, INFINITE))
+    return error;
+  unlock_on_exit guard{lock};
+  if (!read_slot(flag)) {
+    initialize();
+    __libcpp_win95_compare_exchange(flag, &once_done, nullptr);
+  }
+  return 0;
+}
+
+bool __libcpp_thread_id_equal(__libcpp_thread_id lhs, __libcpp_thread_id rhs) { return lhs == rhs; }
+
+bool __libcpp_thread_id_less(__libcpp_thread_id lhs, __libcpp_thread_id rhs) { return lhs < rhs; }
+
+bool __libcpp_thread_isnull(const __libcpp_thread_t* thread) { return !*thread; }
+
+int __libcpp_thread_create(__libcpp_thread_t* thread, void* (*function)(void*), void* data) {
+  HANDLE lock = mutex_handle(&registry_mutex);
+  if (int error = wait_mutex(lock, INFINITE))
+    return error;
+  unlock_on_exit guard{lock};
+  HANDLE heap = GetProcessHeap();
+  auto* record = static_cast<thread_record*>(HeapAlloc(heap, 0, sizeof(thread_record)));
+  auto* start = static_cast<thread_start*>(HeapAlloc(heap, 0, sizeof(thread_start)));
+  if (!record || !start) {
+    if (record)
+      HeapFree(heap, 0, record);
+    if (start)
+      HeapFree(heap, 0, start);
+    return ENOMEM;
+  }
+  *start = {function, data};
+  record->handle = CreateThread(nullptr, 0, run_thread, start, 0, &record->id);
+  if (!record->handle) {
+    int error = last_error();
+    HeapFree(heap, 0, start);
+    HeapFree(heap, 0, record);
+    return error;
+  }
+  record->next = thread_records;
+  thread_records = record;
+  *thread = record->handle;
+  return 0;
+}
+
+__libcpp_thread_id __libcpp_thread_get_current_id() { return GetCurrentThreadId(); }
+
+__libcpp_thread_id __libcpp_thread_get_id(const __libcpp_thread_t* thread) {
+  if (!*thread)
+    return 0;
+  HANDLE lock = mutex_handle(&registry_mutex);
+  if (wait_mutex(lock, INFINITE))
+    std::terminate();
+  unlock_on_exit guard{lock};
+  for (auto* record = thread_records; record; record = record->next)
+    if (record->handle == *thread)
+      return static_cast<__libcpp_thread_id>(record->id);
+  return 0;
+}
+
+int __libcpp_thread_join(__libcpp_thread_t* thread) {
+  if (WaitForSingleObject(*thread, INFINITE) != WAIT_OBJECT_0)
+    return last_error();
+  return close_thread(*thread);
+}
+
+int __libcpp_thread_detach(__libcpp_thread_t* thread) { return close_thread(*thread); }
+
+void __libcpp_thread_yield() { Sleep(0); }
+
+void __libcpp_thread_sleep_for(const chrono::nanoseconds& duration) {
+  auto remaining = chrono::ceil<chrono::milliseconds>(duration).count();
+  constexpr DWORD max_delay = INFINITE - 1;
+  while (remaining > max_delay) {
+    Sleep(max_delay);
+    remaining -= max_delay;
+  }
+  if (remaining > 0)
+    Sleep(static_cast<DWORD>(remaining));
+}
+
+int __libcpp_tls_create(__libcpp_tls_key* key, tls_destructor destroy) {
+  HANDLE heap = GetProcessHeap();
+  auto* record = static_cast<tls_record*>(HeapAlloc(heap, 0, sizeof(tls_record)));
+  if (!record)
+    return ENOMEM;
+  record->slot = TlsAlloc();
+  if (record->slot == TLS_OUT_OF_INDEXES) {
+    int error = last_error();
+    HeapFree(heap, 0, record);
+    return error;
+  }
+  record->destroy = destroy;
+  // Tags are process-lifetime objects. Publish an immutable list so a
+  // destructor can create another key without taking a registry lock.
+  void* head = read_slot(&tls_records);
+  while (true) {
+    record->next = static_cast<tls_record*>(head);
+    void* observed = __libcpp_win95_compare_exchange(&tls_records, record, head);
+    if (observed == head)
+      break;
+    head = observed;
+  }
+  *key = static_cast<__libcpp_tls_key>(reinterpret_cast<uintptr_t>(record));
+  return 0;
+}
+
+void* __libcpp_tls_get(__libcpp_tls_key key) {
+  auto* record = reinterpret_cast<tls_record*>(static_cast<uintptr_t>(key));
+  return TlsGetValue(record->slot);
+}
+
+int __libcpp_tls_set(__libcpp_tls_key key, void* value) {
+  auto* record = reinterpret_cast<tls_record*>(static_cast<uintptr_t>(key));
+  return TlsSetValue(record->slot, value) ? 0 : last_error();
 }
 
 _LIBCPP_END_EXPLICIT_ABI_ANNOTATIONS
