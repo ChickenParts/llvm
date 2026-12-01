@@ -12,7 +12,8 @@ add_library(chicago-msvcrt STATIC
   mingw-snprintf.c
   msvcrt.c
   startup.c
-  stdio-offsets.c)
+  stdio-offsets.c
+  thread-tls.c)
 set_target_properties(chicago-msvcrt PROPERTIES
   C_STANDARD 23
   C_STANDARD_REQUIRED YES)

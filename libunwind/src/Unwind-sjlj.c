@@ -78,6 +78,10 @@ struct _Unwind_FunctionContext {
 
 #if defined(__APPLE__)
 #include <System/pthread_machdep.h>
+#elif defined(_LIBUNWIND_CHICAGO_TLS)
+extern void *__llvm_chicago_tls_get(volatile long *);
+extern void __llvm_chicago_tls_set(volatile long *, void *);
+static volatile long stack_key = -1;
 #else
 static _LIBUNWIND_THREAD_LOCAL struct _Unwind_FunctionContext *stack = NULL;
 #endif
@@ -86,6 +90,8 @@ static struct _Unwind_FunctionContext *
 __Unwind_SjLj_GetTopOfFunctionStack(void) {
 #if defined(__APPLE__)
   return _pthread_getspecific_direct(__PTK_LIBC_DYLD_Unwind_SjLj_Key);
+#elif defined(_LIBUNWIND_CHICAGO_TLS)
+  return __llvm_chicago_tls_get(&stack_key);
 #else
   return stack;
 #endif
@@ -95,6 +101,8 @@ static void
 __Unwind_SjLj_SetTopOfFunctionStack(struct _Unwind_FunctionContext *fc) {
 #if defined(__APPLE__)
   _pthread_setspecific_direct(__PTK_LIBC_DYLD_Unwind_SjLj_Key, fc);
+#elif defined(_LIBUNWIND_CHICAGO_TLS)
+  __llvm_chicago_tls_set(&stack_key, fc);
 #else
   stack = fc;
 #endif

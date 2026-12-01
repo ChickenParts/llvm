@@ -14,7 +14,45 @@
 
 #include <__thread/support.h>
 
-#if defined(_LIBCXXABI_HAS_NO_THREADS)
+#if defined(_LIBCXXABI_CHICAGO_TLS)
+
+#include "abort_message.h"
+#include <cstdlib>
+
+namespace __cxxabiv1 {
+extern "C" {
+void *__llvm_chicago_tls_get(volatile long *);
+void __llvm_chicago_tls_set(volatile long *, void *);
+void __llvm_chicago_eh_thread_cleanup();
+
+static volatile long eh_globals_key = -1;
+
+__cxa_eh_globals *__cxa_get_globals_fast() {
+    return static_cast<__cxa_eh_globals *>(__llvm_chicago_tls_get(&eh_globals_key));
+}
+
+__cxa_eh_globals *__cxa_get_globals() {
+    if (auto *globals = __cxa_get_globals_fast())
+        return globals;
+    auto *globals =
+        static_cast<__cxa_eh_globals *>(std::calloc(1, sizeof(__cxa_eh_globals)));
+    if (!globals)
+        __abort_message("cannot allocate Chicago exception state");
+    __llvm_chicago_tls_set(&eh_globals_key, globals);
+    return globals;
+}
+
+// Call only after the thread has returned from its final C++ frame.
+void __llvm_chicago_eh_thread_cleanup() {
+    if (auto *globals = __cxa_get_globals_fast()) {
+        __llvm_chicago_tls_set(&eh_globals_key, nullptr);
+        std::free(globals);
+    }
+}
+} // extern "C"
+} // namespace __cxxabiv1
+
+#elif defined(_LIBCXXABI_HAS_NO_THREADS)
 
 namespace __cxxabiv1 {
 extern "C" {

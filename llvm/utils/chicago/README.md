@@ -106,3 +106,20 @@ Ship the generated Clang resource headers under `lib/clang/24/include`
 relative to the directory above `bin/clang.exe`. The gate above uses
 `-nostdinc` and covers the compiler driver, frontend, assembler and linker.
 Hosted SDK headers and automatic driver linking need separate qualification.
+
+The threaded exception bootstrap uses the runtime's Win32 TLS keys in place
+of compiler-generated PE TLS. Compile libunwind's SJLJ object with
+`_LIBUNWIND_CHICAGO_TLS` and libc++abi's exception storage object with
+`_LIBCXXABI_CHICAGO_TLS`, then link those objects against the Chicago
+runtime archive. The native thread wrapper must call
+`__llvm_chicago_eh_thread_cleanup` after the final C++ frame returns.
+This provides per-thread exception state. It does not enable the libc++
+threading API or make a threadless build of the other runtime components
+thread-safe.
+
+`thread-tls-smoke.c` uses only the pinned KERNEL32 imports. It checks a
+common TLS index with independent values on the main thread and two live
+workers. `thread-sjlj-smoke.cpp` expects exit 24 against the threadless
+exception runtime. With the two TLS-aware exception objects and
+`CHICAGO_THREAD_EH_CLEANUP`, it expects exit 37 after two concurrent typed
+throws, cross-frame destruction and explicit exception-state cleanup.
