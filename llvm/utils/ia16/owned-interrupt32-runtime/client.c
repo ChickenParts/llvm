@@ -22,6 +22,17 @@ static unsigned mix(unsigned value, unsigned salt) {
   return value ^ salt;
 }
 
+#ifdef OWNED32_FAR_ENTRY
+static volatile unsigned far_site_placeholder;
+
+// The debugger replaces the first eight bytes with a real LCALL and a near
+// return. Give the site its own function and room for both instructions.
+[[gnu::noinline, clang::optnone]] void client_far_site(void) {
+  far_site_placeholder = 0x385a385a;
+  far_site_placeholder = 0x385b385b;
+}
+#endif
+
 static unsigned check_one(unsigned iteration, unsigned error_case) {
   unsigned tag = iteration * 0x101u;
   unsigned input_eax = 0x12340020u + iteration * 0x100u + error_case;
@@ -71,6 +82,10 @@ static unsigned check_one(unsigned iteration, unsigned error_case) {
 
 [[noreturn, gnu::section(".client.entry")]] void client_entry(void) {
   unsigned ok = 1;
+#ifdef OWNED32_FAR_ENTRY
+  for (unsigned visit = 0; visit < 4; ++visit)
+    client_far_site();
+#endif
   for (unsigned iteration = 0; iteration < 2; ++iteration) {
     ok &= check_one(iteration, 0);
     ok &= check_one(iteration, 1);

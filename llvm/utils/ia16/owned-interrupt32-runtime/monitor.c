@@ -43,6 +43,11 @@ static ia16_descriptor_table_t old_gdt, old_idt;
 static ia16_mode_segments_t original;
 static unsigned old_flags;
 
+#ifdef OWNED32_FAR_ENTRY
+extern unsigned char provider_far_hits_low[];
+static unsigned char old_pic_master, old_pic_slave;
+#endif
+
 static void put_hex(unsigned value, unsigned digits) {
   static const char hex[] = "0123456789abcdef";
   while (digits) {
@@ -112,6 +117,10 @@ static volatile unsigned long *near_dword(unsigned char *offset) {
       restored.es != original.es || restored.ss != original.ss)
     fail(4);
 
+#ifdef OWNED32_FAR_ENTRY
+  __builtin_ia16_outb(0x21, old_pic_master);
+  __builtin_ia16_outb(0xa1, old_pic_slave);
+#endif
   __builtin_ia16_outb(0x70, 0);
   __ia16_write_flags(old_flags);
   if ((__ia16_read_flags() & 0x200) != (old_flags & 0x200))
@@ -158,6 +167,11 @@ static volatile unsigned long *near_dword(unsigned char *offset) {
 
   if (stack_hi - stack_lo != PROVIDER_STACK_SIZE - PROVIDER_STACK_TOP_SLACK)
     fail(10);
+
+#ifdef OWNED32_FAR_ENTRY
+  if (*near_word(provider_far_hits_low) != 4)
+    fail(13);
+#endif
 
 #ifdef OWNED32_NEGATIVE
   /* The negative lane alters a client-side expected result. The monitor must
@@ -221,6 +235,12 @@ static volatile unsigned long *near_dword(unsigned char *offset) {
   original = __ia16_read_mode_segments();
   old_flags = __ia16_read_flags();
   __builtin_ia16_cli();
+#ifdef OWNED32_FAR_ENTRY
+  old_pic_master = __builtin_ia16_inb(0x21);
+  old_pic_slave = __builtin_ia16_inb(0xa1);
+  __builtin_ia16_outb(0x21, 0xff);
+  __builtin_ia16_outb(0xa1, 0xff);
+#endif
   __builtin_ia16_outb(0x70, 0x80);
   __ia16_sgdt(&old_gdt);
   __ia16_sidt(&old_idt);

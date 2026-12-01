@@ -54,6 +54,31 @@ volatile unsigned provider_live_flags[PROVIDER_ENTRY_COUNT];
 volatile unsigned long provider_stack_offsets[PROVIDER_ENTRY_COUNT];
 volatile unsigned long provider_stack_values[PROVIDER_ENTRY_COUNT];
 
+#ifdef OWNED32_FAR_ENTRY
+volatile unsigned provider_far_hits;
+
+[[clang::x86_owned_far_entry32(provider_stack_top, SEL_PROVIDER_DATA,
+                              SEL_PROVIDER_SS)]]
+void provider_far_entry(x86_owned_far_entry32_state_t const *state) {
+  unsigned visit = provider_far_hits++;
+  unsigned expected_flags = (visit & 1u) ? 0x481u : 0x440u;
+  if (visit < 2)
+    expected_flags |= 0x200u;
+  if (visit >= 4 || state->eax != 0xa8410000u + (visit & 1u) ||
+      state->ebx != 0xb8521020u || state->ecx != 0xc8632030u ||
+      state->edx != 0xd8743040u || state->esi != 0xe9854050u ||
+      state->edi != 0x15018u || state->ebp != 0xf1965060u ||
+      state->ds != SEL_CLIENT_DATA || state->fs != SEL_CLIENT_DATA ||
+      state->gs != SEL_CLIENT_SS ||
+      state->es != SEL_CLIENT_SS || state->ss != SEL_CLIENT_SS ||
+      state->cs != 64 || state->return_cs != SEL_CLIENT_CODE ||
+      state->return_eip < 0x10000u || state->esp < 0x11000u ||
+      (state->eflags & 0xed5u) != expected_flags ||
+      (__builtin_ia32_readeflags_u32() & 0x600u))
+    provider_bad = 1;
+}
+#endif
+
 /* The C body takes the address of a volatile local. The monitor later reads
  * that exact physical word through its real-mode DS to verify SS translation. */
 [[gnu::noinline]] void provider_probe(void) {

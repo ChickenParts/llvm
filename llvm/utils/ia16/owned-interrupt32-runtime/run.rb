@@ -10,11 +10,12 @@ require 'shellwords'
 require_relative 'debugger'
 
 negative = ARGV.delete('--negative')
+far_entry = ARGV.delete('--far-entry')
 opt_arg = ARGV.find { |arg| arg.start_with?('--opt=') }
 ARGV.delete(opt_arg) if opt_arg
 opt = opt_arg ? opt_arg.delete_prefix('--opt=') : 'O2'
 unless ARGV.size == 3 && %w[O0 O2 Oz].include?(opt)
-  abort 'Usage: run.rb [--negative] [--opt=O0|O2|Oz] TOOLCHAIN DOS_IMAGE NEW_OUTPUT'
+  abort 'Usage: run.rb [--negative] [--far-entry] [--opt=O0|O2|Oz] TOOLCHAIN DOS_IMAGE NEW_OUTPUT'
 end
 
 toolchain, image, out = ARGV.map { |path| File.expand_path(path) }
@@ -82,6 +83,8 @@ client_flags = [clang, '--target=i386-unknown-none-elf', '-march=i486',
                 "-#{opt}", '-nostdinc', "-I#{include_dir}"]
 monitor_flags << '-DOWNED32_NEGATIVE' if negative
 client_flags << '-DOWNED32_NEGATIVE' if negative
+monitor_flags << '-DOWNED32_FAR_ENTRY' if far_entry
+client_flags << '-DOWNED32_FAR_ENTRY' if far_entry
 finish_flags = [clang, '--target=ia16-pc-msdos', '-march=i386',
                 '-mmemory-model=tiny', '-std=gnu23', '-ffreestanding',
                 '-fno-builtin', '-fno-stack-protector', '-fno-pic', '-fno-pie',
@@ -206,10 +209,20 @@ begin
 
   cs, ds, probe_low, release_low, stack_low, stack_top_low =
     ready.captures.map { |value| value.to_i(16) }
+  far_call_layout = nil
+  if far_entry
+    map = File.read(File.join(out, 'probe.map'))
+    offsets = %w[client_far_site provider_far_entry].map do |name|
+      address = map[/^\s*([0-9a-f]+)\s+[^\n]*\s#{name}\s*$/i, 1]
+      abort "Missing far-call symbol #{name}" unless address
+      Integer(address, 16)
+    end
+    far_call_layout = offsets + [(cs << 4) - 0xf000, (ds << 4) - 0xe000]
+  end
   provider_rows = OwnedInterrupt32Debugger.capture(
     tools.fetch('gdb'), socket, (cs << 4) + probe_low, (ds << 4) + release_low,
     5, stack_low, stack_top_low, out,
-    allow_terminal_disconnect: !!negative
+    allow_terminal_disconnect: !!negative, far_call_layout: far_call_layout
   )
   receipt[:provider_observations] = provider_rows
   _, status = Process.wait2(pid)
@@ -335,5 +348,10 @@ receipt[:assertions] = [
   'client AH=4Ch INT21 transfers to 16-bit DOS recovery and batch sentinel'
 ]
 receipt[:assertions] << 'altered expected register result was rejected' if negative
+if far_entry
+  receipt[:assertions] << 'four 32-bit LCALL/RETF pairs preserve GPRs, selectors, FLAGS, the caller stack and the untouched far frame'
+  receipt[:assertions] << 'each AL operation and IF state reaches C with high EDI and intact scratch-floor canaries'
+end
 File.write(File.join(out, 'receipt.json'), JSON.pretty_generate(receipt))
-puts(negative ? 'PASS expected negative rejection' : "PASS owned interrupt32 at -#{opt}")
+mode = far_entry ? 'owned far entry32' : 'owned interrupt32'
+puts(negative ? 'PASS expected negative rejection' : "PASS #{mode} at -#{opt}")

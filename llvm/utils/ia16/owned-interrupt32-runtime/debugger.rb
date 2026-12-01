@@ -6,9 +6,66 @@ require 'open3'
 
 module OwnedInterrupt32Debugger
   REGISTER_FIELDS = %w[eip cs ds es ss fs gs esp eflags].freeze
+  FAR_GPRS = {
+    eax: 0xa8410000, ebx: 0xb8521020, ecx: 0xc8632030, edx: 0xd8743040,
+    esi: 0xe9854050, edi: 0x15018, ebp: 0xf1965060
+  }.freeze
+
+  def self.far_calls(site, gate, code_base, stack_base)
+    site_linear = code_base + site
+    commands = [
+      "set {unsigned char}#{site_linear} = 0x9a",
+      "set {unsigned int}#{site_linear + 1} = #{gate}",
+      "set {unsigned short}#{site_linear + 5} = 64",
+      "set {unsigned char}#{site_linear + 7} = 0xc3"
+    ]
+    4.times do |visit|
+      commands.concat(["hbreak *#{site_linear}", 'continue', 'delete $bpnum'])
+      commands << 'set $initial_flags = $eflags'
+      commands << 'set $initial_es = $es'
+      commands << 'set $initial_esp = $esp'
+      commands << "set $client_stack_linear = #{stack_base} + (unsigned int)$esp"
+      commands << 'set $near_return = *(unsigned int *)$client_stack_linear'
+      commands << 'set {unsigned int}($client_stack_linear - 48) = 0xa3855cce'
+      FAR_GPRS.each do |name, value|
+        value += visit & 1 if name == :eax
+        commands << "set $initial_#{name} = (unsigned int)$#{name}"
+        commands << "set $#{name} = #{value}"
+      end
+      flags = visit.odd? ? 0x481 : 0x440
+      flags |= 0x200 if visit < 2
+      commands << 'set $es = 56'
+      commands << "set $eflags = ($eflags & ~0xed5) | #{flags}"
+      commands.concat(["hbreak *#{site_linear + 7}", 'continue', 'delete $bpnum'])
+      checks = [
+        "(unsigned int)$eip == #{site + 7}", '$cs == 40', '$ds == 48',
+        '$es == 56', '$fs == 48', '$gs == 56', '$ss == 56',
+        '$esp == $initial_esp', "($eflags & 0xed5) == #{flags}",
+        '*(unsigned int *)$client_stack_linear == $near_return',
+        "*(unsigned int *)($client_stack_linear - 8) == #{site + 7}",
+        '*(unsigned short *)($client_stack_linear - 4) == 40',
+        '*(unsigned int *)($client_stack_linear - 48) == 0xa3855cce'
+      ]
+      FAR_GPRS.each do |name, value|
+        value += visit & 1 if name == :eax
+        checks << "(unsigned int)$#{name} == #{value}"
+      end
+      commands << "if !(#{checks.map { |check| "(#{check})" }.join(' && ')})"
+      commands << '  info registers'
+      commands << '  echo Protected LCALL/RETF restoration check failed\n'
+      commands << '  quit 1'
+      commands << 'end'
+      commands << %(printf "OWNED385_RETF #{visit} %08x %08x\\n", $esp, $eflags)
+      FAR_GPRS.each_key { |name| commands << "set $#{name} = $initial_#{name}" }
+      commands << 'set $es = $initial_es'
+      commands << 'set $eflags = $initial_flags'
+    end
+    commands
+  end
 
   def self.capture(gdb, socket, probe_linear, release_linear, count, stack_low,
-                   stack_top, output, allow_terminal_disconnect: false)
+                   stack_top, output, allow_terminal_disconnect: false,
+                   far_call_layout: nil)
     raise 'Unsupported debugger socket path' if socket.match?(/\s/)
     script = File.join(output, 'provider-oracle.gdb')
     fields = REGISTER_FIELDS.map { |name| "(unsigned int)$#{name}" }
@@ -18,21 +75,24 @@ module OwnedInterrupt32Debugger
       'set pagination off',
       'set architecture i386',
       "target remote #{socket}",
-      Kernel.format('hbreak *0x%x', probe_linear),
-      Kernel.format('set {unsigned char}0x%x = 1', release_linear),
-      'continue'
+      Kernel.format('set {unsigned char}0x%x = 1', release_linear)
     ]
+    commands.concat(far_calls(*far_call_layout)) if far_call_layout
+    commands.concat([Kernel.format('hbreak *0x%x', probe_linear), 'continue'])
     count.times do |index|
       commands << 'info registers'
       commands << %(printf "OWNED374_PROVIDER #{format}\\n", #{fields.join(', ')})
       unless index == count - 1
-        commands.concat(['disable 1', 'stepi', 'enable 1', 'continue'])
+        commands.concat(['disable $bpnum', 'stepi', 'enable $bpnum', 'continue'])
       end
     end
     commands.concat(['detach', 'quit'])
     File.write(script, commands.join("\n") + "\n")
     text, status = Open3.capture2e(gdb, '--batch', '-nx', '-x', script)
     File.write(File.join(output, 'provider-oracle.log'), text)
+    if far_call_layout && text.lines.grep(/^OWNED385_RETF /).length != 4
+      raise 'Expected four real protected far returns'
+    end
     rows = text.lines.grep(/^OWNED374_PROVIDER /).map do |line|
       line.split.drop(1).map { |value| Integer(value, 16) }
     end

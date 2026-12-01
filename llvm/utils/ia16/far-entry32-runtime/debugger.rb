@@ -52,7 +52,8 @@ module IA16FarEntryDebugger
       HIGH_WORDS.each do |reg, upper|
         commands << format('set $%s = ((unsigned int)$%s & 0xffff) | 0x%08x', reg, reg, upper << 16)
       end
-      failure = outcomes && outcomes[index] == :failure
+      transparent = outcomes && outcomes[index] == :transparent
+      failure = outcomes && (outcomes[index] == :failure || transparent)
       segment_words = failure ? failure_segments : success_segments
       caller_segments = failure ? (segment_words.keys & %i[ds es]) : []
       caller_segments.each do |reg|
@@ -60,6 +61,11 @@ module IA16FarEntryDebugger
       end
       segment_words.each do |reg, value|
         commands << format('set $%s = 0x%04x', reg, value)
+      end
+      if transparent
+        flags = index.zero? ? '0x440' : '0x481'
+        commands << "set $eflags = ($eflags & ~0x8d5) | #{flags}"
+        commands << 'set {unsigned short}($return_frame - 36) = 0xa55a'
       end
       commands << 'set $return_ip = *(unsigned short *)$return_frame'
       commands << 'set $return_cs = *(unsigned short *)($return_frame + 2)'
@@ -73,6 +79,13 @@ module IA16FarEntryDebugger
       commands << 'hbreak *$return_linear'
       commands << 'continue'
       commands << print_registers('FAR373_RETURN', ['(unsigned int)$cr0'])
+      if transparent
+        commands << 'if *(unsigned short *)($return_frame - 36) != 0xa55a'
+        commands << '  echo Far-entry scratch floor canary changed\n'
+        commands << '  quit 1'
+        commands << 'end'
+        commands << 'set $eflags = $eflags & ~0x400'
+      end
       # The debugger has observed the compiler restoring the seeded values.
       # Return the fixture's DS/ES before resuming the ordinary C caller.
       caller_segments.each do |reg|
@@ -123,14 +136,15 @@ module IA16FarEntryDebugger
     raise 'Wrong caller continuation offset' unless after.fetch(:pc) == return_ip
 
     post_call_sp = (before.fetch(:esp) + 4) & 0xffff
-    if outcome == :failure
+    if outcome == :failure || outcome == :transparent
       raise 'Expected real-mode failure RETF' unless (cr0 & 1).zero? && after.fetch(:cs) == return_cs
       raise 'Failure return changed a segment' unless
         %i[ds es fs gs ss].all? { |reg| before.fetch(reg) == after.fetch(reg) }
       raise 'Failure RETF changed ESP' unless
         after.fetch(:esp) == ((before.fetch(:esp) & 0xffff0000) | post_call_sp)
-      raise 'Failure RETF did not preserve FLAGS with CF set' unless
-        (after.fetch(:eflags) & 0xffff) == ((before.fetch(:eflags) & 0xffff) | 1)
+      carry = outcome == :failure ? 1 : 0
+      raise 'Real-mode RETF did not restore expected FLAGS' unless
+        (after.fetch(:eflags) & 0xffff) == ((before.fetch(:eflags) & 0xffff) | carry)
     elsif outcome == :success
       raise 'Expected successful protected transfer' unless (cr0 & 1) == 1 && (after.fetch(:eflags) & 1).zero?
       raise 'Protected continuation retained upper ESP, FS or GS' unless
