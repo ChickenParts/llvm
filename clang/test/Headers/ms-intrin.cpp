@@ -83,6 +83,8 @@ static_assert(__is_same(decltype(&__writecr8), void (*)(unsigned int)), "");
 static_assert(__is_same(decltype(&__writedr),
                         void (*)(unsigned int, unsigned int)),
               "");
+static_assert(__is_same(decltype(__readdr(0)), unsigned int), "");
+static_assert(__is_same(decltype(__writedr(0, 0)), void), "");
 static_assert(__is_same(decltype(&__writeeflags), void (*)(unsigned int)), "");
 static_assert(__is_same(decltype(&__writemsr),
                         void (*)(unsigned long, unsigned __int64)),

@@ -7244,6 +7244,26 @@ constexpr int x = sizeof(x);
 auto x = x;
 ```
 
+## X86 debug-register intrinsics
+
+On i386 targets, Clang implements the `__readdr` and `__writedr` intrinsics in
+`<intrin.h>` to read and write the architectural debug registers. The register
+argument must be an integer constant naming DR0, DR1, DR2, DR3, DR6, or DR7.
+DR4 and DR5 are reserved and are rejected, as are nonconstant register
+arguments.
+
+```c
+unsigned int __readdr(unsigned int register_number);
+void __writedr(unsigned int register_number, unsigned int value);
+```
+
+These intrinsics emit the corresponding `mov` instruction directly. They are
+privileged operations and must only execute in ring 0. Each operation also
+acts as a compiler memory barrier, so ordinary memory accesses cannot move
+across a debug-register access. This lets monitor code arm a data breakpoint
+before the watched C store. The intrinsics do not save, restore, or otherwise
+manage debug-register state.
+
 ## IA-16 FLAGS and EFLAGS intrinsics
 
 The IA-16 `<ia16intrin.h>` header provides `__ia16_read_flags` and
