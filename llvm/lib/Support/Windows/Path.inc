@@ -50,6 +50,83 @@ using llvm::sys::windows::UTF16ToUTF8;
 using llvm::sys::windows::UTF8ToUTF16;
 using llvm::sys::windows::widenPath;
 
+#ifdef LLVM_LEGACY_WIN32
+static bool toLegacyPath(const wchar_t *Path, SmallVectorImpl<char> &Bytes) {
+  BOOL UsedDefault = FALSE;
+  int Length = ::WideCharToMultiByte(CP_ACP, 0, Path, -1,
+                                     nullptr, 0, nullptr, &UsedDefault);
+  if (!Length)
+    return false;
+  if (UsedDefault) {
+    ::SetLastError(ERROR_NO_UNICODE_TRANSLATION);
+    return false;
+  }
+  Bytes.resize_for_overwrite(Length);
+  if (!::WideCharToMultiByte(CP_ACP, 0, Path, -1,
+                             Bytes.data(), Length, nullptr, &UsedDefault))
+    return false;
+  SmallVector<wchar_t, MAX_PATH> RoundTrip;
+  if (!UsedDefault &&
+      !CurCPToUTF16(StringRef(Bytes.data(), Length - 1), RoundTrip) &&
+      ::wcscmp(Path, RoundTrip.data()) == 0)
+    return true;
+  ::SetLastError(ERROR_NO_UNICODE_TRANSLATION);
+  return false;
+}
+
+static std::error_code legacyNameToUTF8(StringRef Name,
+                                         SmallVectorImpl<char> &Result) {
+  SmallVector<wchar_t, MAX_PATH> Wide;
+  if (auto EC = CurCPToUTF16(Name, Wide))
+    return EC;
+  return UTF16ToUTF8(Wide.data(), Wide.size(), Result);
+}
+
+static std::error_code legacyAbsolutePath(const Twine &Path,
+                                           SmallVectorImpl<char> &Result) {
+  SmallVector<wchar_t, MAX_PATH> Wide;
+  if (auto EC = widenPath(Path, Wide))
+    return EC;
+  SmallVector<char, MAX_PATH> Bytes;
+  if (!toLegacyPath(Wide.data(), Bytes))
+    return mapWindowsError(::GetLastError());
+  char FullPath[MAX_PATH];
+  DWORD Size = ::GetFullPathNameA(Bytes.data(), sizeof(FullPath), FullPath,
+                                   nullptr);
+  if (!Size)
+    return mapWindowsError(::GetLastError());
+  if (Size >= sizeof(FullPath))
+    return errc::filename_too_long;
+  return legacyNameToUTF8(StringRef(FullPath, Size), Result);
+}
+#endif
+
+static HANDLE openWin32File(const wchar_t *Path, DWORD Access, DWORD Sharing,
+                            SECURITY_ATTRIBUTES *Security, DWORD Disposition,
+                            DWORD Flags, HANDLE Template) {
+#ifdef LLVM_LEGACY_WIN32
+  SmallVector<char, MAX_PATH> Bytes;
+  if (!toLegacyPath(Path, Bytes))
+    return INVALID_HANDLE_VALUE;
+  return ::CreateFileA(Bytes.data(), Access, Sharing, Security, Disposition,
+                       Flags, Template);
+#else
+  return ::CreateFileW(Path, Access, Sharing, Security, Disposition, Flags,
+                       Template);
+#endif
+}
+
+static DWORD getWin32FileAttributes(const wchar_t *Path) {
+#ifdef LLVM_LEGACY_WIN32
+  SmallVector<char, MAX_PATH> Bytes;
+  if (!toLegacyPath(Path, Bytes))
+    return INVALID_FILE_ATTRIBUTES;
+  return ::GetFileAttributesA(Bytes.data());
+#else
+  return ::GetFileAttributesW(Path);
+#endif
+}
+
 static bool is_separator(const wchar_t value) {
   switch (value) {
   case L'\\':
@@ -112,6 +189,11 @@ std::error_code widenPath(const Twine &Path8, SmallVectorImpl<wchar_t> &Path16,
   if (std::error_code EC = UTF8ToUTF16(Path8Str, Path16))
     return EC;
 
+#ifdef LLVM_LEGACY_WIN32
+  if (Path8Str.starts_with(LongPathPrefix8) || Path16.size() >= MaxPathLen)
+    return errc::filename_too_long;
+  return std::error_code();
+#else
   const bool IsAbsolute = llvm::sys::path::is_absolute(Path8);
   size_t CurPathLen;
   if (IsAbsolute)
@@ -152,6 +234,7 @@ std::error_code widenPath(const Twine &Path8, SmallVectorImpl<wchar_t> &Path16,
   }
 
   return UTF8ToUTF16(FullPath, Path16);
+#endif
 }
 
 std::error_code makeLongFormPath(const Twine &Path8,
@@ -207,6 +290,17 @@ const file_t kInvalidFile = INVALID_HANDLE_VALUE;
 std::string getMainExecutable(const char *argv0, void *MainExecAddr) {
   auto BypassSandbox = sandbox::scopedDisable();
 
+#ifdef LLVM_LEGACY_WIN32
+  char PathName[MAX_PATH];
+  DWORD Size = ::GetModuleFileNameA(nullptr, PathName, sizeof(PathName));
+  if (!Size || Size >= sizeof(PathName))
+    return "";
+  SmallString<MAX_PATH> Name;
+  if (legacyNameToUTF8(StringRef(PathName, Size), Name))
+    return "";
+  llvm::sys::path::make_preferred(Name);
+  return std::string(Name);
+#else
   SmallVector<wchar_t, MAX_PATH> PathName;
   PathName.resize_for_overwrite(PathName.capacity());
   DWORD Size = ::GetModuleFileNameW(NULL, PathName.data(), PathName.size());
@@ -236,6 +330,7 @@ std::string getMainExecutable(const char *argv0, void *MainExecAddr) {
   if (RealPath.size())
     return std::string(RealPath);
   return std::string(PathNameUTF8.data());
+#endif
 }
 
 UniqueID file_status::getUniqueID() const {
@@ -279,6 +374,16 @@ uint32_t file_status::getLinkCount() const { return NumLinks; }
 std::error_code current_path(SmallVectorImpl<char> &result) {
   sandbox::violationIfEnabled();
 
+#ifdef LLVM_LEGACY_WIN32
+  char Path[MAX_PATH];
+  DWORD Size = ::GetCurrentDirectoryA(sizeof(Path), Path);
+  if (!Size)
+    return mapWindowsError(::GetLastError());
+  if (Size >= sizeof(Path))
+    return errc::filename_too_long;
+  if (auto EC = legacyNameToUTF8(StringRef(Path, Size), result))
+    return EC;
+#else
   SmallVector<wchar_t, MAX_PATH> cur_path;
   DWORD len = MAX_PATH;
 
@@ -301,6 +406,7 @@ std::error_code current_path(SmallVectorImpl<char> &result) {
   if (std::error_code EC =
           UTF16ToUTF8(cur_path.begin(), cur_path.size(), result))
     return EC;
+#endif
 
   llvm::sys::path::make_preferred(result);
   return std::error_code();
@@ -314,7 +420,13 @@ std::error_code set_current_path(const Twine &path) {
   if (std::error_code ec = widenPath(path, wide_path))
     return ec;
 
+#ifdef LLVM_LEGACY_WIN32
+  SmallVector<char, MAX_PATH> Bytes;
+  if (!toLegacyPath(wide_path.data(), Bytes) ||
+      !::SetCurrentDirectoryA(Bytes.data()))
+#else
   if (!::SetCurrentDirectoryW(wide_path.begin()))
+#endif
     return mapWindowsError(::GetLastError());
 
   return std::error_code();
@@ -329,7 +441,15 @@ std::error_code create_directory(const Twine &path, bool IgnoreExisting,
   if (std::error_code ec = widenPath(path, path_utf16, MAX_PATH - 12))
     return ec;
 
-  if (!::CreateDirectoryW(path_utf16.begin(), NULL)) {
+#ifdef LLVM_LEGACY_WIN32
+  SmallVector<char, MAX_PATH> Bytes;
+  if (!toLegacyPath(path_utf16.data(), Bytes))
+    return mapWindowsError(::GetLastError());
+  BOOL Created = ::CreateDirectoryA(Bytes.data(), nullptr);
+#else
+  BOOL Created = ::CreateDirectoryW(path_utf16.data(), nullptr);
+#endif
+  if (!Created) {
     DWORD LastError = ::GetLastError();
     if (LastError != ERROR_ALREADY_EXISTS || !IgnoreExisting)
       return mapWindowsError(LastError);
@@ -368,7 +488,7 @@ std::error_code create_symlink(const Twine &to, const Twine &from) {
     AttrPath = &WideResolved;
   }
   DWORD Flags = 0;
-  DWORD Attr = ::GetFileAttributesW(AttrPath->begin());
+  DWORD Attr = getWin32FileAttributes(AttrPath->begin());
   if (Attr == INVALID_FILE_ATTRIBUTES) {
     DWORD Err = ::GetLastError();
     if (Err != ERROR_FILE_NOT_FOUND && Err != ERROR_PATH_NOT_FOUND)
@@ -425,6 +545,21 @@ std::error_code remove(const Twine &path, bool IgnoreNonExisting) {
   if (std::error_code ec = widenPath(path, path_utf16))
     return ec;
 
+#ifdef LLVM_LEGACY_WIN32
+  SmallVector<char, MAX_PATH> Bytes;
+  if (!toLegacyPath(path_utf16.data(), Bytes))
+    return mapWindowsError(::GetLastError());
+  DWORD Attributes = ::GetFileAttributesA(Bytes.data());
+  if (Attributes != INVALID_FILE_ATTRIBUTES &&
+      ((Attributes & FILE_ATTRIBUTE_DIRECTORY)
+           ? ::RemoveDirectoryA(Bytes.data())
+           : ::DeleteFileA(Bytes.data())))
+    return {};
+  auto EC = mapWindowsError(::GetLastError());
+  return IgnoreNonExisting && EC == errc::no_such_file_or_directory
+             ? std::error_code()
+             : EC;
+#else
   // We don't know whether this is a file or a directory, and remove() can
   // accept both. The usual way to delete a file or directory is to use one of
   // the DeleteFile or RemoveDirectory functions, but that requires you to know
@@ -435,7 +570,7 @@ std::error_code remove(const Twine &path, bool IgnoreNonExisting) {
   // file to be deleted once it is closed. We also use the flags
   // FILE_FLAG_BACKUP_SEMANTICS (which allows us to open directories), and
   // FILE_FLAG_OPEN_REPARSE_POINT (don't follow symlinks).
-  ScopedFileHandle h(::CreateFileW(
+  ScopedFileHandle h(openWin32File(
       c_str(path_utf16), DELETE,
       FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, NULL,
       OPEN_EXISTING,
@@ -449,6 +584,7 @@ std::error_code remove(const Twine &path, bool IgnoreNonExisting) {
   }
 
   return std::error_code();
+#endif
 }
 
 static std::error_code is_local_internal(SmallVectorImpl<wchar_t> &Path,
@@ -512,6 +648,9 @@ std::error_code is_local(const Twine &path, bool &result) {
 static std::error_code realPathFromHandle(HANDLE H,
                                           SmallVectorImpl<wchar_t> &Buffer,
                                           DWORD flags = VOLUME_NAME_DOS) {
+#ifdef LLVM_LEGACY_WIN32
+  return errc::not_supported;
+#else
   Buffer.resize_for_overwrite(Buffer.capacity());
   DWORD CountChars = ::GetFinalPathNameByHandleW(
       H, Buffer.begin(), Buffer.capacity(), FILE_NAME_NORMALIZED | flags);
@@ -526,8 +665,10 @@ static std::error_code realPathFromHandle(HANDLE H,
   if (CountChars == 0)
     return mapWindowsError(GetLastError());
   return std::error_code();
+#endif
 }
 
+#ifndef LLVM_LEGACY_WIN32
 static std::error_code realPathFromHandle(HANDLE H,
                                           SmallVectorImpl<char> &RealPath) {
   RealPath.clear();
@@ -548,6 +689,7 @@ static std::error_code realPathFromHandle(HANDLE H,
   llvm::sys::path::make_preferred(RealPath);
   return std::error_code();
 }
+#endif
 
 std::error_code is_local(int FD, bool &Result) {
   sandbox::violationIfEnabled();
@@ -658,7 +800,7 @@ static std::error_code rename_handle(HANDLE FromHandle, const Twine &To) {
     // to arrange for the destination file to be deleted when the other process
     // closes it.
     ScopedFileHandle ToHandle(
-        ::CreateFileW(WideTo.begin(), GENERIC_READ | DELETE,
+        openWin32File(WideTo.begin(), GENERIC_READ | DELETE,
                       FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
                       NULL, OPEN_EXISTING,
                       FILE_ATTRIBUTE_NORMAL | FILE_FLAG_DELETE_ON_CLOSE, NULL));
@@ -685,7 +827,7 @@ static std::error_code rename_handle(HANDLE FromHandle, const Twine &To) {
           // before we could move it. Check whether this is the case, as it
           // might have caused the permission denied error. If that was the
           // case, we don't need to move it ourselves.
-          ScopedFileHandle ToHandle2(::CreateFileW(
+          ScopedFileHandle ToHandle2(openWin32File(
               WideTo.begin(), 0,
               FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, NULL,
               OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL));
@@ -733,7 +875,7 @@ std::error_code rename(const Twine &From, const Twine &To) {
     // `FILE_FLAG_BACKUP_SEMANTICS` must be used to create a handle to a
     // directory.
     FromHandle =
-        ::CreateFileW(WideFrom.begin(), GENERIC_READ | DELETE,
+        openWin32File(WideFrom.begin(), GENERIC_READ | DELETE,
                       FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
                       NULL, OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS, NULL);
     if (FromHandle)
@@ -751,15 +893,27 @@ std::error_code rename(const Twine &From, const Twine &To) {
 }
 
 std::error_code resize_file(int FD, uint64_t Size) {
+#ifdef LLVM_LEGACY_WIN32
+  if (Size > static_cast<uint64_t>(std::numeric_limits<long>::max()))
+    return errc::file_too_large;
+  if (::_chsize(FD, static_cast<long>(Size)) != 0)
+    return std::error_code(errno, std::generic_category());
+  return {};
+#else
 #ifdef HAVE__CHSIZE_S
   errno_t error = ::_chsize_s(FD, Size);
 #else
   errno_t error = ::_chsize(FD, Size);
 #endif
   return std::error_code(error, std::generic_category());
+#endif
 }
 
 std::error_code resize_file_sparse(int FD, uint64_t Size) {
+#ifdef LLVM_LEGACY_WIN32
+  if (Size > static_cast<uint64_t>(std::numeric_limits<long>::max()))
+    return errc::file_too_large;
+#endif
   HANDLE hFile = reinterpret_cast<HANDLE>(::_get_osfhandle(FD));
   DWORD temp;
   if (!DeviceIoControl(hFile, FSCTL_SET_SPARSE, NULL, 0, NULL, 0, &temp,
@@ -768,8 +922,16 @@ std::error_code resize_file_sparse(int FD, uint64_t Size) {
   }
   LARGE_INTEGER liSize;
   liSize.QuadPart = Size;
-  if (!SetFilePointerEx(hFile, liSize, NULL, FILE_BEGIN) ||
-      !SetEndOfFile(hFile)) {
+#ifdef LLVM_LEGACY_WIN32
+  ::SetLastError(NO_ERROR);
+  DWORD Position = ::SetFilePointer(hFile, liSize.LowPart, &liSize.HighPart,
+                                    FILE_BEGIN);
+  bool Repositioned = Position != INVALID_SET_FILE_POINTER ||
+                      ::GetLastError() == NO_ERROR;
+#else
+  bool Repositioned = SetFilePointerEx(hFile, liSize, NULL, FILE_BEGIN);
+#endif
+  if (!Repositioned || !SetEndOfFile(hFile)) {
     return mapWindowsError(GetLastError());
   }
   return std::error_code();
@@ -783,7 +945,7 @@ std::error_code access(const Twine &Path, AccessMode Mode) {
   if (std::error_code EC = widenPath(Path, PathUtf16))
     return EC;
 
-  DWORD Attributes = ::GetFileAttributesW(PathUtf16.begin());
+  DWORD Attributes = getWin32FileAttributes(PathUtf16.begin());
 
   if (Attributes == INVALID_FILE_ATTRIBUTES) {
     // Avoid returning unexpected error codes when querying for existence.
@@ -950,7 +1112,7 @@ std::error_code status(const Twine &path, file_status &result, bool Follow) {
 
   DWORD Flags = FILE_FLAG_BACKUP_SEMANTICS;
   if (!Follow) {
-    DWORD attr = ::GetFileAttributesW(path_utf16.begin());
+    DWORD attr = getWin32FileAttributes(path_utf16.begin());
     if (attr == INVALID_FILE_ATTRIBUTES)
       return getStatus(INVALID_HANDLE_VALUE, result);
 
@@ -960,7 +1122,7 @@ std::error_code status(const Twine &path, file_status &result, bool Follow) {
   }
 
   ScopedFileHandle h(
-      ::CreateFileW(path_utf16.begin(), 0, // Attributes only.
+      openWin32File(path_utf16.begin(), 0, // Attributes only.
                     FILE_SHARE_DELETE | FILE_SHARE_READ | FILE_SHARE_WRITE,
                     NULL, OPEN_EXISTING, Flags, 0));
   if (!h)
@@ -989,7 +1151,7 @@ std::error_code setPermissions(const Twine &Path, perms Permissions) {
   if (std::error_code EC = widenPath(Path, PathUTF16))
     return EC;
 
-  DWORD Attributes = ::GetFileAttributesW(PathUTF16.begin());
+  DWORD Attributes = getWin32FileAttributes(PathUTF16.begin());
   if (Attributes == INVALID_FILE_ATTRIBUTES)
     return mapWindowsError(GetLastError());
 
@@ -1224,7 +1386,41 @@ int mapped_file_region::alignment() {
   return SysInfo.dwAllocationGranularity;
 }
 
-static basic_file_status status_from_find_data(WIN32_FIND_DATAW *FindData) {
+#ifdef LLVM_LEGACY_WIN32
+using DirectoryFindData = WIN32_FIND_DATAA;
+using DirectoryFindChar = char;
+static HANDLE findFirstDirectoryEntry(const wchar_t *Path,
+                                       DirectoryFindData &Data) {
+  SmallVector<char, MAX_PATH> Bytes;
+  if (!toLegacyPath(Path, Bytes))
+    return INVALID_HANDLE_VALUE;
+  return ::FindFirstFileA(Bytes.data(), &Data);
+}
+static BOOL findNextDirectoryEntry(HANDLE Handle, DirectoryFindData &Data) {
+  return ::FindNextFileA(Handle, &Data);
+}
+static std::error_code directoryEntryName(const DirectoryFindData &Data,
+                                          SmallVectorImpl<char> &Name) {
+  return legacyNameToUTF8(Data.cFileName, Name);
+}
+#else
+using DirectoryFindData = WIN32_FIND_DATAW;
+using DirectoryFindChar = wchar_t;
+static HANDLE findFirstDirectoryEntry(const wchar_t *Path,
+                                       DirectoryFindData &Data) {
+  return ::FindFirstFileExW(Path, FindExInfoBasic, &Data, FindExSearchNameMatch,
+                           nullptr, FIND_FIRST_EX_LARGE_FETCH);
+}
+static BOOL findNextDirectoryEntry(HANDLE Handle, DirectoryFindData &Data) {
+  return ::FindNextFileW(Handle, &Data);
+}
+static std::error_code directoryEntryName(const DirectoryFindData &Data,
+                                          SmallVectorImpl<char> &Name) {
+  return UTF16ToUTF8(Data.cFileName, ::wcslen(Data.cFileName), Name);
+}
+#endif
+
+static basic_file_status status_from_find_data(DirectoryFindData *FindData) {
   return basic_file_status(file_type_from_attrs(FindData->dwFileAttributes),
                            perms_from_attrs(FindData->dwFileAttributes),
                            FindData->ftLastAccessTime.dwHighDateTime,
@@ -1255,32 +1451,31 @@ std::error_code detail::directory_iterator_construct(detail::DirIterState &IT,
   }
 
   //  Get the first directory entry.
-  WIN32_FIND_DATAW FirstFind;
-  ScopedFindHandle FindHandle(::FindFirstFileExW(
-      c_str(PathUTF16), FindExInfoBasic, &FirstFind, FindExSearchNameMatch,
-      NULL, FIND_FIRST_EX_LARGE_FETCH));
+  DirectoryFindData FirstFind;
+  ScopedFindHandle FindHandle(
+      findFirstDirectoryEntry(c_str(PathUTF16), FirstFind));
   if (!FindHandle)
     return mapWindowsError(::GetLastError());
 
-  size_t FilenameLen = ::wcslen(FirstFind.cFileName);
+  size_t FilenameLen =
+      std::char_traits<DirectoryFindChar>::length(FirstFind.cFileName);
   while ((FilenameLen == 1 && FirstFind.cFileName[0] == L'.') ||
          (FilenameLen == 2 && FirstFind.cFileName[0] == L'.' &&
           FirstFind.cFileName[1] == L'.'))
-    if (!::FindNextFileW(FindHandle, &FirstFind)) {
+    if (!findNextDirectoryEntry(FindHandle, FirstFind)) {
       DWORD LastError = ::GetLastError();
       // Check for end.
       if (LastError == ERROR_NO_MORE_FILES)
         return detail::directory_iterator_destruct(IT);
       return mapWindowsError(LastError);
     } else {
-      FilenameLen = ::wcslen(FirstFind.cFileName);
+      FilenameLen =
+          std::char_traits<DirectoryFindChar>::length(FirstFind.cFileName);
     }
 
   // Construct the current directory entry.
   SmallString<128> DirectoryEntryNameUTF8;
-  if (std::error_code EC =
-          UTF16ToUTF8(FirstFind.cFileName, ::wcslen(FirstFind.cFileName),
-                      DirectoryEntryNameUTF8))
+  if (std::error_code EC = directoryEntryName(FirstFind, DirectoryEntryNameUTF8))
     return EC;
 
   IT.IterationHandle = intptr_t(FindHandle.take());
@@ -1306,8 +1501,8 @@ std::error_code detail::directory_iterator_destruct(detail::DirIterState &IT) {
 std::error_code detail::directory_iterator_increment(detail::DirIterState &IT) {
   sandbox::violationIfEnabled();
 
-  WIN32_FIND_DATAW FindData;
-  if (!::FindNextFileW(HANDLE(IT.IterationHandle), &FindData)) {
+  DirectoryFindData FindData;
+  if (!findNextDirectoryEntry(HANDLE(IT.IterationHandle), FindData)) {
     DWORD LastError = ::GetLastError();
     // Check for end.
     if (LastError == ERROR_NO_MORE_FILES)
@@ -1315,16 +1510,15 @@ std::error_code detail::directory_iterator_increment(detail::DirIterState &IT) {
     return mapWindowsError(LastError);
   }
 
-  size_t FilenameLen = ::wcslen(FindData.cFileName);
+  size_t FilenameLen =
+      std::char_traits<DirectoryFindChar>::length(FindData.cFileName);
   if ((FilenameLen == 1 && FindData.cFileName[0] == L'.') ||
       (FilenameLen == 2 && FindData.cFileName[0] == L'.' &&
        FindData.cFileName[1] == L'.'))
     return directory_iterator_increment(IT);
 
   SmallString<128> DirectoryEntryPathUTF8;
-  if (std::error_code EC =
-          UTF16ToUTF8(FindData.cFileName, ::wcslen(FindData.cFileName),
-                      DirectoryEntryPathUTF8))
+  if (std::error_code EC = directoryEntryName(FindData, DirectoryEntryPathUTF8))
     return EC;
 
   IT.CurrentEntry.replace_filename(
@@ -1414,7 +1608,7 @@ static std::error_code openNativeFileInternal(const Twine &Name,
   SA.bInheritHandle = Inherit;
 
   HANDLE H =
-      ::CreateFileW(PathUTF16.begin(), Access,
+      openWin32File(PathUTF16.begin(), Access,
                     FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, &SA,
                     Disp, Flags, NULL);
   if (H == INVALID_HANDLE_VALUE) {
@@ -1486,6 +1680,7 @@ std::error_code openFile(const Twine &Name, int &ResultFD,
   return nativeFileToFd(*Result, ResultFD, Flags);
 }
 
+#ifndef LLVM_LEGACY_WIN32
 static std::error_code directoryRealPath(const Twine &Name,
                                          SmallVectorImpl<char> &RealPath) {
   file_t File;
@@ -1498,6 +1693,7 @@ static std::error_code directoryRealPath(const Twine &Name,
   ::CloseHandle(File);
   return EC;
 }
+#endif
 
 std::error_code openFileForRead(const Twine &Name, int &ResultFD,
                                 OpenFlags Flags,
@@ -1516,8 +1712,13 @@ Expected<file_t> openNativeFileForRead(const Twine &Name, OpenFlags Flags,
       openNativeFile(Name, CD_OpenExisting, FA_Read, Flags);
 
   // Fetch the real name of the file, if the user asked
-  if (Result && RealPath)
+  if (Result && RealPath) {
+#ifdef LLVM_LEGACY_WIN32
+    legacyAbsolutePath(Name, *RealPath);
+#else
     realPathFromHandle(*Result, *RealPath);
+#endif
+  }
 
   return Result;
 }
@@ -1614,6 +1815,10 @@ std::error_code closeFile(file_t &F) {
 }
 
 std::error_code remove_directories(const Twine &path, bool IgnoreErrors) {
+#ifdef LLVM_LEGACY_WIN32
+  return IgnoreErrors ? std::error_code()
+                      : make_error_code(errc::not_supported);
+#else
   SmallString<128> NativePath;
   llvm::sys::path::native(path, NativePath, path::Style::windows_backslash);
   // Convert to utf-16.
@@ -1661,6 +1866,7 @@ std::error_code remove_directories(const Twine &path, bool IgnoreErrors) {
   if (FAILED(HR) && !IgnoreErrors)
     return mapWindowsError(HRESULT_CODE(HR));
   return std::error_code();
+#endif
 }
 
 static void expandTildeExpr(SmallVectorImpl<char> &Path) {
@@ -1715,6 +1921,12 @@ std::error_code real_path(const Twine &path, SmallVectorImpl<char> &dest,
     return real_path(Storage, dest, false);
   }
 
+#ifdef LLVM_LEGACY_WIN32
+  file_status Status;
+  if (auto EC = status(path, Status))
+    return EC;
+  return legacyAbsolutePath(path, dest);
+#else
   if (is_directory(path))
     return directoryRealPath(path, dest);
 
@@ -1724,6 +1936,7 @@ std::error_code real_path(const Twine &path, SmallVectorImpl<char> &dest,
     return EC;
   ::close(fd);
   return std::error_code();
+#endif
 }
 
 #if defined(__clang__)
@@ -1769,7 +1982,7 @@ std::error_code readlink(const Twine &path, SmallVectorImpl<char> &dest) {
     return EC;
 
   // Open the symlink without following it.
-  ScopedFileHandle H(::CreateFileW(
+  ScopedFileHandle H(openWin32File(
       c_str(PathUTF16), FILE_READ_ATTRIBUTES,
       FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, NULL,
       OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT,
@@ -1826,6 +2039,7 @@ std::error_code readlink(const Twine &path, SmallVectorImpl<char> &dest) {
 } // end namespace fs
 
 namespace path {
+#ifndef LLVM_LEGACY_WIN32
 static bool getKnownFolderPath(KNOWNFOLDERID folderId,
                                SmallVectorImpl<char> &result) {
   wchar_t *path = nullptr;
@@ -1838,19 +2052,28 @@ static bool getKnownFolderPath(KNOWNFOLDERID folderId,
     llvm::sys::path::make_preferred(result);
   return ok;
 }
+#endif
 
 bool home_directory(SmallVectorImpl<char> &result) {
+#ifdef LLVM_LEGACY_WIN32
+  return false;
+#else
   return getKnownFolderPath(FOLDERID_Profile, result);
+#endif
 }
 
 bool user_config_directory(SmallVectorImpl<char> &result) {
+#ifdef LLVM_LEGACY_WIN32
+  return false;
+#else
   // Either local or roaming appdata may be suitable in some cases, depending
   // on the data. Local is more conservative, Roaming may not always be correct.
   return getKnownFolderPath(FOLDERID_LocalAppData, result);
+#endif
 }
 
 bool cache_directory(SmallVectorImpl<char> &result) {
-  return getKnownFolderPath(FOLDERID_LocalAppData, result);
+  return user_config_directory(result);
 }
 
 static bool getTempDirEnvVar(const wchar_t *Var, SmallVectorImpl<char> &Res) {
@@ -1933,7 +2156,17 @@ std::error_code CodePageToUTF16(unsigned codepage, llvm::StringRef original,
 
 std::error_code UTF8ToUTF16(llvm::StringRef utf8,
                             llvm::SmallVectorImpl<wchar_t> &utf16) {
+#ifdef LLVM_LEGACY_WIN32
+  SmallVector<UTF16, MAX_PATH> Wide;
+  if (!convertUTF8ToUTF16String(utf8, Wide))
+    return errc::illegal_byte_sequence;
+  utf16.assign(Wide.begin(), Wide.end());
+  utf16.push_back(0);
+  utf16.pop_back();
+  return std::error_code();
+#else
   return CodePageToUTF16(CP_UTF8, utf8, utf16);
+#endif
 }
 
 std::error_code CurCPToUTF16(llvm::StringRef curcp,
@@ -1974,7 +2207,19 @@ static std::error_code UTF16ToCodePage(unsigned codepage, const wchar_t *utf16,
 
 std::error_code UTF16ToUTF8(const wchar_t *utf16, size_t utf16_len,
                             llvm::SmallVectorImpl<char> &utf8) {
+#ifdef LLVM_LEGACY_WIN32
+  std::string Converted;
+  ArrayRef<char> Bytes(reinterpret_cast<const char *>(utf16),
+                       utf16_len * sizeof(wchar_t));
+  if (!convertUTF16ToUTF8String(Bytes, Converted))
+    return errc::illegal_byte_sequence;
+  utf8.assign(Converted.begin(), Converted.end());
+  utf8.push_back(0);
+  utf8.pop_back();
+  return std::error_code();
+#else
   return UTF16ToCodePage(CP_UTF8, utf16, utf16_len, utf8);
+#endif
 }
 
 std::error_code UTF16ToCurCP(const wchar_t *utf16, size_t utf16_len,

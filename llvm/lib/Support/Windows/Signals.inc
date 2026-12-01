@@ -492,9 +492,16 @@ static void LocalPrintStackTrace(raw_ostream &OS, PCONTEXT C) {
   STACKFRAME64 StackFrame{};
   CONTEXT Context{};
   if (!C) {
+#ifdef LLVM_LEGACY_WIN32
+    return;
+#else
     ::RtlCaptureContext(&Context);
     C = &Context;
+#endif
   }
+#ifdef LLVM_LEGACY_WIN32
+  Context = *C;
+#endif
 #if defined(_M_X64)
   StackFrame.AddrPC.Offset = Context.Rip;
   StackFrame.AddrStack.Offset = Context.Rsp;
@@ -595,6 +602,7 @@ void llvm::sys::RunInterruptHandlers() {
 /// Find the Windows Registry Key for a given location.
 ///
 /// \returns a valid HKEY if the location exists, else NULL.
+#ifndef LLVM_LEGACY_WIN32
 static HKEY FindWERKey(const llvm::Twine &RegistryLocation) {
   HKEY Key;
   if (ERROR_SUCCESS != ::RegOpenKeyExA(HKEY_LOCAL_MACHINE,
@@ -782,6 +790,7 @@ WriteWindowsDumpFile(PMINIDUMP_EXCEPTION_INFORMATION ExceptionInfo) {
   llvm::errs() << "Wrote crash dump file \"" << DumpPath << "\"\n";
   return std::error_code();
 }
+#endif
 
 void sys::CleanupOnSignal(uintptr_t Context) {
   // Let's not interfere with stack trace symbolication and friends.
@@ -814,6 +823,7 @@ static LONG WINAPI LLVMUnhandledExceptionFilter(LPEXCEPTION_POINTERS ep) {
   // the nasty sorts of crashes that aren't 100% reproducible from a set of
   // inputs (or in the event that the user is unable or unwilling to provide a
   // reproducible case).
+#ifndef LLVM_LEGACY_WIN32
   if (!llvm::sys::Process::AreCoreFilesPrevented()) {
     MINIDUMP_EXCEPTION_INFORMATION ExceptionInfo;
     ExceptionInfo.ThreadId = ::GetCurrentThreadId();
@@ -824,6 +834,7 @@ static LONG WINAPI LLVMUnhandledExceptionFilter(LPEXCEPTION_POINTERS ep) {
       llvm::errs() << "Could not write crash dump file: " << EC.message()
                    << "\n";
   }
+#endif
 
   // Stack unwinding appears to modify the context. Copy it to preserve the
   // caller's context.

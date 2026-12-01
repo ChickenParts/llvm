@@ -38,6 +38,11 @@ if(LLVM_ENABLE_ZSTD)
   list(APPEND imported_libs ${zstd_target})
 endif()
 
+option(LLVM_ENABLE_LEGACY_WIN32 "Use the legacy Win32 host API subset" OFF)
+if(LLVM_ENABLE_LEGACY_WIN32 AND NOT WIN32)
+  message(FATAL_ERROR "LLVM_ENABLE_LEGACY_WIN32 requires a Windows host target")
+endif()
+
 if( WIN32 )
   # libuuid required for FOLDERID_Profile usage in lib/Support/Windows/Path.inc.
   # advapi32 required for CryptAcquireContextW in lib/Support/Windows/Path.inc.
@@ -422,6 +427,10 @@ if(LLVM_WITH_Z3)
     PRIVATE
     ${Z3_INCLUDE_DIR}
     )
+endif()
+
+if(LLVM_ENABLE_LEGACY_WIN32)
+  target_compile_definitions(LLVMSupport PRIVATE LLVM_LEGACY_WIN32)
 endif()
 
 target_include_directories(LLVMSupport

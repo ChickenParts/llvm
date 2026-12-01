@@ -176,6 +176,13 @@ static bool Execute(ProcessInfo &PI, StringRef Program,
                     ArrayRef<std::optional<StringRef>> Redirects,
                     unsigned MemoryLimit, std::string *ErrMsg,
                     BitVector *AffinityMask, bool DetachProcess) {
+#ifdef LLVM_LEGACY_WIN32
+  if (MemoryLimit || AffinityMask) {
+    ::SetLastError(ERROR_CALL_NOT_IMPLEMENTED);
+    MakeErrMsg(ErrMsg, "Process resource limits are unavailable");
+    return false;
+  }
+#endif
   if (!sys::fs::can_execute(Program)) {
     if (ErrMsg)
       *ErrMsg = "program not executable";
@@ -317,6 +324,7 @@ static bool Execute(ProcessInfo &PI, StringRef Program,
   // Make sure these get closed no matter what.
   ScopedCommonHandle hThread(pi.hThread);
 
+#ifndef LLVM_LEGACY_WIN32
   // Assign the process to a job if a memory limit is defined.
   ScopedJobHandle hJob;
   if (MemoryLimit != 0) {
@@ -348,6 +356,7 @@ static bool Execute(ProcessInfo &PI, StringRef Program,
                              (DWORD_PTR)AffinityMask->getData().front());
     ::ResumeThread(pi.hThread);
   }
+#endif
 
   return true;
 }
@@ -446,6 +455,7 @@ ProcessInfo sys::Wait(const ProcessInfo &PI,
     }
   }
 
+#ifndef LLVM_LEGACY_WIN32
   // Get process execution statistics.
   if (ProcStat) {
     FILETIME CreationTime, ExitTime, KernelTime, UserTime;
@@ -461,6 +471,7 @@ ProcessInfo sys::Wait(const ProcessInfo &PI,
       *ProcStat = ProcessStatistics{UserT + KernelT, UserT, PeakMemory};
     }
   }
+#endif
 
   // Get its exit status.
   DWORD status;

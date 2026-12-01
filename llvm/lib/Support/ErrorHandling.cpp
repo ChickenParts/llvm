@@ -292,6 +292,7 @@ extern "C" NTSYSAPI NTSTATUS NTAPI RtlGetLastNtStatus();
 // more specific error code than GetLastError.
 std::error_code llvm::mapLastWindowsError() {
   unsigned EV = ::GetLastError();
+#ifndef LLVM_LEGACY_WIN32
   // The mapping of NTSTATUS to Win32 error loses some information; special
   // case the generic ERROR_ACCESS_DENIED code to check the underlying
   // NTSTATUS and potentially return a more accurate error code.
@@ -301,6 +302,7 @@ std::error_code llvm::mapLastWindowsError() {
                           : errc::permission_denied;
     return make_error_code(code);
   }
+#endif
   return mapWindowsError(EV);
 }
 

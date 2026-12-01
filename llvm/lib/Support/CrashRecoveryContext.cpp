@@ -257,7 +257,7 @@ bool CrashRecoveryContext::RunSafely(function_ref<void()> Fn) {
 
 #else // !_MSC_VER
 
-#if defined(_WIN32)
+#if defined(_WIN32) && !defined(LLVM_LEGACY_WIN32)
 // This is a non-MSVC compiler, probably mingw gcc or clang without
 // -fms-extensions. Use vectored exception handling (VEH).
 //
@@ -346,10 +346,9 @@ static void uninstallExceptionOrSignalHandlers() {
   }
 }
 
-#elif defined(LLVM_ON_DOS)
+#elif defined(LLVM_ON_DOS) || defined(LLVM_LEGACY_WIN32)
 
-// DOS32 supports RunSafely with explicit Process::Exit. Processor exceptions
-// and Ctrl-Break are handled by the underlying DOS/DPMI host.
+// Explicit Process::Exit still works without process-wide fault handlers.
 static void installExceptionOrSignalHandlers(bool) {}
 static void uninstallExceptionOrSignalHandlers() {}
 
@@ -466,7 +465,7 @@ bool CrashRecoveryContext::RunSafely(function_ref<void()> Fn) {
 #endif // !_MSC_VER
 
 [[noreturn]] void CrashRecoveryContext::HandleExit(int RetCode) {
-#if defined(_WIN32)
+#if defined(_WIN32) && !defined(LLVM_LEGACY_WIN32)
   // Since the exception code is actually of NTSTATUS type, we use the
   // Microsoft-recommended 0xE prefix, to signify that this is a user error.
   // This value is a combination of the customer field (bit 29) and severity
@@ -504,7 +503,7 @@ bool CrashRecoveryContext::isCrash(int RetCode) {
 }
 
 bool CrashRecoveryContext::throwIfCrash(int RetCode) {
-#if defined(LLVM_ON_DOS)
+#if defined(LLVM_ON_DOS) || defined(LLVM_LEGACY_WIN32)
   return false;
 #else
   if (!isCrash(RetCode))

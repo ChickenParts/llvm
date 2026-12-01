@@ -52,7 +52,11 @@ static unsigned computePageSize() {
   // GetNativeSystemInfo() provides the physical page size which may differ
   // from GetSystemInfo() in 32-bit applications running under WOW64.
   SYSTEM_INFO info;
+#ifdef LLVM_LEGACY_WIN32
+  GetSystemInfo(&info);
+#else
   GetNativeSystemInfo(&info);
+#endif
   // FIXME: FileOffset in MapViewOfFile() should be aligned to not dwPageSize,
   // but dwAllocationGranularity.
   return static_cast<unsigned>(info.dwPageSize);

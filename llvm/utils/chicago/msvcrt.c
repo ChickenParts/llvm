@@ -11,6 +11,34 @@
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <time.h>
+
+#undef _sys_nerr
+extern __declspec(dllimport) int _sys_nerr;
+
+static_assert(sizeof(time_t) == 4, "Expected legacy MSVCRT time_t");
+
+static int *__cdecl legacy_sys_nerr(void) { return &_sys_nerr; }
+
+errno_t __cdecl chicago_localtime32_s(struct tm *result, const __time32_t *time) {
+  if (!result || !time)
+    return EINVAL;
+  const struct tm *converted = localtime(time);
+  if (!converted)
+    return EINVAL;
+  *result = *converted;
+  return 0;
+}
+
+errno_t __cdecl chicago_gmtime32_s(struct tm *result, const __time32_t *time) {
+  if (!result || !time)
+    return EINVAL;
+  const struct tm *converted = gmtime(time);
+  if (!converted)
+    return EINVAL;
+  *result = *converted;
+  return 0;
+}
 
 static_assert(sizeof(FILE) == 32, "Expected the legacy MSVCRT FILE layout");
 static_assert(offsetof(FILE, _file) == 16,
@@ -49,10 +77,15 @@ static void __cdecl bootstrap_aligned_free(void *ptr) {
     free(((void **)ptr)[-1]);
 }
 
-// Modern MinGW headers declare these three functions dllimport. Satisfy the
+// Modern MinGW headers declare these functions dllimport. Satisfy the
 // generated IAT references locally. The i386 C symbol prefix supplies the
 // first underscore of each COFF __imp_ name.
 FILE *(__cdecl *const _imp____acrt_iob_func)(unsigned) = legacy_stream;
 void *(__cdecl *const _imp___aligned_malloc)(size_t,
                                              size_t) = bootstrap_aligned_malloc;
 void(__cdecl *const _imp___aligned_free)(void *) = bootstrap_aligned_free;
+int *(__cdecl *const _imp____sys_nerr)(void) = legacy_sys_nerr;
+errno_t(__cdecl *const _imp___localtime32_s)(struct tm *, const __time32_t *) =
+    chicago_localtime32_s;
+errno_t(__cdecl *const _imp___gmtime32_s)(struct tm *, const __time32_t *) =
+    chicago_gmtime32_s;

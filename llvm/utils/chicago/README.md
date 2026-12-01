@@ -37,7 +37,7 @@ source-built archives and SDK imports.
 ```sh
 lld-link /lldmingw /machine:x86 /subsystem:console,4.0 /osversion:4.0 \
   /entry:mainCRTStartup /nodefaultlib /opt:ref /safeseh:no \
-  /alternatename:___strtod=_strtod /alternatename:___ms_vsnprintf=_vsnprintf \
+  @llvm/utils/chicago/legacy-symbols.rsp \
   /out:SMOKE.EXE SMOKE.OBJ "$cxx_build/lib/libc++.a" \
   "$cxx_build/lib/libc++abi.a" "$overlay_build/libc/lib/libllvmlibc.a" \
   "$startup_build/libchicago-msvcrt.a" "$compiler_rt_builtins" \
@@ -56,4 +56,11 @@ guest.
 
 To select the COFF-only dispatcher in the LLD build, configure with
 `-DLLD_COFF_ONLY=ON`. It retains the COFF PE and VxD output paths. The LLVM
-Win32 support library still needs a compatible import set to run on Chicago.
+support build can also use `-DLLVM_ENABLE_LEGACY_WIN32=ON` for ANSI file
+operations and the legacy Windows API subset. It rejects paths that cannot be
+represented in the active code page and excludes job limits, known-folder
+queries, and Windows Error Reporting dumps.
+
+The stack-probe aliases in `legacy-symbols.rsp` bind to the existing
+compiler-rt i386 implementations. The `chkstk_ms` variant only probes.
+`chkstk` and `alloca` probe and adjust the stack.

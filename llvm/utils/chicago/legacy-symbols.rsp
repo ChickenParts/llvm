@@ -1,0 +1,14 @@
+/alternatename:_read=__read
+/alternatename:_write=__write
+/alternatename:_close=__close
+/alternatename:_lseek64=__lseeki64
+/alternatename:__time32=_time
+/alternatename:__localtime32=_localtime
+/alternatename:__gmtime32=_gmtime
+/alternatename:__localtime32_s=_chicago_localtime32_s
+/alternatename:__gmtime32_s=_chicago_gmtime32_s
+/alternatename:___alloca=__alloca
+/alternatename:____chkstk=___chkstk
+/alternatename:____chkstk_ms=___chkstk_ms
+/alternatename:___strtod=_strtod
+/alternatename:___ms_vsnprintf=_vsnprintf
