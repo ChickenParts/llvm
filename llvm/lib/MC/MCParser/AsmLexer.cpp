@@ -21,7 +21,6 @@
 #include "llvm/Support/SaveAndRestore.h"
 #include "llvm/Support/raw_ostream.h"
 #include <cassert>
-#include <cctype>
 #include <cstdio>
 #include <cstring>
 #include <string>
@@ -405,7 +404,7 @@ AsmToken AsmLexer::LexDigit() {
   // MASM-flavor octal integer: [0-7]+[oOqQ]
   // MASM-flavor decimal integer: [0-9]+[tT] (if DefaultRadix < 16, [dDtT])
   // MASM-flavor hexadecimal integer: [0-9][0-9a-fA-F]*[hH]
-  if (LexMasmIntegers && isdigit(CurPtr[-1])) {
+  if (LexMasmIntegers && isDigit(CurPtr[-1])) {
     const char *FirstNonBinary =
         (CurPtr[-1] != '0' && CurPtr[-1] != '1') ? CurPtr - 1 : nullptr;
     const char *FirstNonDecimal =
@@ -868,7 +867,7 @@ AsmToken AsmLexer::LexToken() {
     // Whether or not the lexer accepts '$', '@', '#' and '?' at the start of
     // an identifier is target-dependent. These characters are handled in the
     // respective switch cases.
-    if (isalpha(CurChar) || CurChar == '_' || CurChar == '.')
+    if (isAlpha(CurChar) || CurChar == '_' || CurChar == '.')
       return LexIdentifier();
 
     // Unknown character, emit an error.
