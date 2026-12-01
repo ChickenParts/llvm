@@ -11774,6 +11774,8 @@ def err_ppc_invalid_arg_type : Error<
   "argument %0 must be of type %1">;
 def err_x86_builtin_invalid_rounding : Error<
   "invalid rounding argument">;
+def err_x86_builtin_invalid_debug_register : Error<
+  "debug-register index %0 is reserved; valid indices are 0, 1, 2, 3, 6, or 7">;
 def err_x86_builtin_invalid_scale : Error<
   "scale argument must be 1, 2, 4, or 8">;
 def err_x86_builtin_tile_arg_duplicate : Error<

@@ -57,6 +57,26 @@ translateX86ToMsvcIntrin(unsigned BuiltinID) {
   llvm_unreachable("must return from switch");
 }
 
+static StringRef getX86DebugRegisterAsm(unsigned Register, bool IsWrite) {
+  static constexpr const char *ReadTemplates[] = {
+      "$(movl\t%dr0, $0$|mov\t$0, dr0$)",
+      "$(movl\t%dr1, $0$|mov\t$0, dr1$)",
+      "$(movl\t%dr2, $0$|mov\t$0, dr2$)",
+      "$(movl\t%dr3, $0$|mov\t$0, dr3$)",
+      nullptr, nullptr, "$(movl\t%dr6, $0$|mov\t$0, dr6$)",
+      "$(movl\t%dr7, $0$|mov\t$0, dr7$)"};
+  static constexpr const char *WriteTemplates[] = {
+      "$(movl\t$0, %dr0$|mov\tdr0, $0$)",
+      "$(movl\t$0, %dr1$|mov\tdr1, $0$)",
+      "$(movl\t$0, %dr2$|mov\tdr2, $0$)",
+      "$(movl\t$0, %dr3$|mov\tdr3, $0$)",
+      nullptr, nullptr, "$(movl\t$0, %dr6$|mov\tdr6, $0$)",
+      "$(movl\t$0, %dr7$|mov\tdr7, $0$)"};
+  const char *Asm = (IsWrite ? WriteTemplates : ReadTemplates)[Register];
+  assert(Asm && "Sema must reject reserved debug-register numbers");
+  return Asm;
+}
+
 // Convert the mask from an integer type to a vector of i1.
 static Value *getMaskVecValue(CodeGenFunction &CGF, Value *Mask,
                               unsigned NumElts) {
@@ -1539,6 +1559,34 @@ Value *CodeGenFunction::EmitX86BuiltinExpr(unsigned BuiltinID,
 
   switch (BuiltinID) {
   default: return nullptr;
+  case X86::BI__readdr: {
+    unsigned Register = cast<ConstantInt>(Ops[0])->getZExtValue();
+    llvm::FunctionType *FTy =
+        llvm::FunctionType::get(ConvertType(E->getType()), false);
+    llvm::InlineAsm::AsmDialect AsmDialect =
+        CGM.getCodeGenOpts().getInlineAsmDialect() == CodeGenOptions::IAD_ATT
+            ? llvm::InlineAsm::AD_ATT
+            : llvm::InlineAsm::AD_Intel;
+    InlineAsm *IA = InlineAsm::get(FTy, getX86DebugRegisterAsm(Register,
+                                                               /*IsWrite=*/false),
+                                   "=r,~{memory}", /*hasSideEffects=*/true,
+                                   /*isAlignStack=*/false, AsmDialect);
+    return Builder.CreateCall(IA);
+  }
+  case X86::BI__writedr: {
+    unsigned Register = cast<ConstantInt>(Ops[0])->getZExtValue();
+    llvm::FunctionType *FTy =
+        llvm::FunctionType::get(VoidTy, {Ops[1]->getType()}, false);
+    llvm::InlineAsm::AsmDialect AsmDialect =
+        CGM.getCodeGenOpts().getInlineAsmDialect() == CodeGenOptions::IAD_ATT
+            ? llvm::InlineAsm::AD_ATT
+            : llvm::InlineAsm::AD_Intel;
+    InlineAsm *IA = InlineAsm::get(FTy, getX86DebugRegisterAsm(Register,
+                                                               /*IsWrite=*/true),
+                                   "r,~{memory}", /*hasSideEffects=*/true,
+                                   /*isAlignStack=*/false, AsmDialect);
+    return Builder.CreateCall(IA, Ops[1]);
+  }
   case X86::BI_mm_prefetch: {
     Value *Address = Ops[0];
     ConstantInt *C = cast<ConstantInt>(Ops[1]);

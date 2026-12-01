@@ -17,6 +17,8 @@
 #include "llvm/ADT/StringRef.h"
 #include "llvm/ADT/StringSwitch.h"
 #include "llvm/TargetParser/X86TargetParser.h"
+#include <algorithm>
+#include <array>
 #include <optional>
 
 namespace clang {
@@ -49,6 +51,24 @@ static constexpr Builtin::Info PrefixedBuiltinInfos[] = {
 static_assert((std::size(BuiltinInfos) + std::size(PrefixedBuiltinInfos)) ==
               NumX86Builtins);
 } // namespace X86
+
+// These debug-register builtins are available only on 32-bit x86. Keep the
+// x86-64 and IA-16 builtin ID ranges stable while making the names unavailable
+// on those targets.
+static llvm::ArrayRef<Builtin::Info> getX86Non32BuiltinInfos() {
+  static const auto Infos = [] {
+    std::array<Builtin::Info, std::size(X86::BuiltinInfos)> Infos;
+    std::copy(std::begin(X86::BuiltinInfos), std::end(X86::BuiltinInfos),
+              Infos.begin());
+    for (Builtin::Info &Info : Infos) {
+      llvm::StringRef Name = X86::BuiltinStrings[Info.Offsets.Name];
+      if (Name == "__readdr" || Name == "__writedr")
+        Info = {};
+    }
+    return Infos;
+  }();
+  return Infos;
+}
 
 namespace X86_64 {
 #define GET_BUILTIN_STR_TABLE
@@ -1892,7 +1912,7 @@ X86_32TargetInfo::getTargetBuiltins() const {
 llvm::SmallVector<Builtin::InfosShard>
 X86_64TargetInfo::getTargetBuiltins() const {
   return {
-      {&X86::BuiltinStrings, X86::BuiltinInfos},
+      {&X86::BuiltinStrings, getX86Non32BuiltinInfos()},
       {&X86::BuiltinStrings, X86::PrefixedBuiltinInfos, "__builtin_ia32_"},
       {&X86_64::BuiltinStrings, X86_64::BuiltinInfos},
       {&X86_64::BuiltinStrings, X86_64::PrefixedBuiltinInfos,
@@ -2106,7 +2126,7 @@ void IA16TargetInfo::fillValidCPUList(
 llvm::SmallVector<Builtin::InfosShard>
 IA16TargetInfo::getTargetBuiltins() const {
   return {
-      {&X86::BuiltinStrings, X86::BuiltinInfos},
+      {&X86::BuiltinStrings, getX86Non32BuiltinInfos()},
       {&X86::BuiltinStrings, X86::PrefixedBuiltinInfos, "__builtin_ia32_"},
   };
 }

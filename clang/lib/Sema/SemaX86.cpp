@@ -750,6 +750,8 @@ static bool isX86_32Builtin(unsigned BuiltinID) {
   switch (BuiltinID) {
   case X86::BI__builtin_ia32_readeflags_u32:
   case X86::BI__builtin_ia32_writeeflags_u32:
+  case X86::BI__readdr:
+  case X86::BI__writedr:
   case X86::BI__builtin_x86_interrupt_gprs:
   case X86::BI__builtin_x86_lldt:
   case X86::BI__builtin_x86_sldt:
@@ -1034,6 +1036,21 @@ bool SemaX86::CheckBuiltinFunctionCall(const TargetInfo &TI, unsigned BuiltinID,
   if (TT.getArch() != llvm::Triple::x86 && isX86_32Builtin(BuiltinID))
     return Diag(TheCall->getCallee()->getBeginLoc(),
                 diag::err_32_bit_builtin_64_bit_tgt);
+
+  if (BuiltinID == X86::BI__readdr || BuiltinID == X86::BI__writedr) {
+    // The register number is encoded in the instruction and the architecture
+    // reserves DR4 and DR5. Keep this diagnostic in Sema so invalid accesses
+    // are rejected even when the call is in dead or unevaluated code.
+    if (SemaRef.BuiltinConstantArgRange(TheCall, 0, 0, 7))
+      return true;
+    unsigned Register = TheCall->getArg(0)
+                            ->EvaluateKnownConstInt(getASTContext())
+                            .getZExtValue();
+    if (Register == 4 || Register == 5)
+      return Diag(TheCall->getArg(0)->getExprLoc(),
+                  diag::err_x86_builtin_invalid_debug_register)
+             << Register;
+  }
 
   // If the intrinsic has rounding or SAE make sure its valid.
   if (CheckBuiltinRoundingOrSAE(BuiltinID, TheCall))

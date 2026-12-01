@@ -345,12 +345,14 @@ public:
   }
 
   /// Determines whether this builtin can have its address taken with no
-  /// special action required.
+  /// special action required. Target builtins can opt in without being
+  /// treated as library calls by using the DirectlyAddressable attribute.
   bool isDirectlyAddressable(unsigned ID) const {
     // Most standard library functions can have their addresses taken. C++
     // standard library functions formally cannot in C++20 onwards, and when
     // we allow it, we need to ensure we instantiate a definition.
-    return isPredefinedLibFunction(ID) && !isInStdNamespace(ID);
+    return strchr(getAttributesString(ID), 'a') != nullptr ||
+           (isPredefinedLibFunction(ID) && !isInStdNamespace(ID));
   }
 
   /// Determines whether this builtin has custom typechecking.

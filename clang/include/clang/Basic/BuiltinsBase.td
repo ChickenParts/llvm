@@ -66,6 +66,10 @@ def FunctionWithBuiltinPrefix : Attribute<"F">;
 
 def FunctionWithoutBuiltinPrefix : Attribute<"f">;
 
+// Permit a function-like builtin to be referenced as a function pointer while
+// keeping direct calls eligible for target-specific code generation.
+def DirectlyAddressable : Attribute<"a">;
+
 // const, but only when -fno-math-errno and FP exceptions are ignored.
 def ConstIgnoringErrnoAndExceptions : Attribute<"e">;
 
