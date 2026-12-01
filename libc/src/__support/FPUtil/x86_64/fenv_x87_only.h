@@ -89,7 +89,9 @@ LIBC_INLINE static int get_env(fenv_t *env) {
     // When fenv_t is 28 bytes or more, we assume that the structure is simply
     // store the entire x87 fenv state descriptor (28 bytes) at the beginning of
     // the struct.
-    cpp::bit_copy(x87_state, *env);
+    const char *x87_state_ptr = reinterpret_cast<const char *>(&x87_state);
+    char *env_ptr = reinterpret_cast<char *>(env);
+    cpp::inline_copy<sizeof(x87_state)>(x87_state_ptr, env_ptr);
   } else {
     // When fenv_t is less than 28 bytes, we will assume that it is following
     // mxcsr structure, so we simply put x87 state descriptor to the first

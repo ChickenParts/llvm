@@ -1,0 +1,14 @@
+set(TARGET_LIBC_ENTRYPOINTS
+  libc.src.errno.errno
+  libc.src.stdlib.strtod
+  libc.src.stdlib.strtof
+  libc.src.stdlib.strtold
+  libc.src.stdlib.strtoll
+  libc.src.stdlib.strtoull
+  libc.src.stdio.vsnprintf
+  libc.src.wchar.wcstof
+  libc.src.wchar.wcstold
+  libc.src.wchar.wcstoll
+  libc.src.wchar.wcstoull
+)
+set(TARGET_LLVMLIBC_ENTRYPOINTS ${TARGET_LIBC_ENTRYPOINTS})
