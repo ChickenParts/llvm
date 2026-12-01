@@ -76,6 +76,7 @@
 #include "llvm/ADT/Twine.h"
 #include "llvm/ADT/iterator_range.h"
 #include "llvm/Bitstream/BitstreamWriter.h"
+#include "llvm/Config/llvm-config.h"
 #include "llvm/Support/Allocator.h"
 #include "llvm/Support/CrashRecoveryContext.h"
 #include "llvm/Support/DJB.h"
@@ -217,7 +218,11 @@ const unsigned DefaultPreambleRebuildInterval = 5;
 /// Tracks the number of ASTUnit objects that are currently active.
 ///
 /// Used for debugging purposes only.
+#ifdef LLVM_ENABLE_LEGACY_WIN32
+static unsigned ActiveASTUnitObjects;
+#else
 static std::atomic<unsigned> ActiveASTUnitObjects;
+#endif
 
 ASTUnit::ASTUnit(bool _MainFileIsAST)
     : CodeGenOpts(std::make_unique<CodeGenOptions>()),

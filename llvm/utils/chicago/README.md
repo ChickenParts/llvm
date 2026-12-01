@@ -77,3 +77,32 @@ compiler-rt i386 implementations. The `chkstk_ms` variant only probes.
 
 The stdio seek adapters preserve MSVCRT buffering and reject offsets outside
 the signed 32-bit range before calling the guest's `fseek`.
+
+The hosted Clang bootstrap uses the same legacy Win32 profile, source-built
+runtime, and guest import libraries as the linker. Build only the X86 backend
+and use `-march=i386 -mno-sse -mno-sse2` for both host C and C++ objects. Add
+the LLVM libc entry points `exp2`, `lround`, and `strnlen` to the hosted
+compiler link. The bootstrap also uses the private 64-bit atomic object from
+`lld/COFF/ChicagoThreadlessAtomics.cpp` for in-process counters and statistics
+in the threadless compiler executable.
+
+The profile uses the existing driver defaults or an explicit MSVC version when
+the host does not provide executable version resources. The compiler leaves
+eligible `erf` calls intact instead of folding them through a missing host
+libm entry point.
+
+The first in-guest gate is a freestanding C23 COFF compile and a native link
+using the separately bootstrapped `lld-link.exe`. The fixture defines
+`entry`, exercises C23 syntax, and exits with 37 through the pinned guest
+KERNEL32. Use fresh output paths.
+
+```bat
+CLANG.EXE --target=i386-w64-windows-gnu -march=i386 -mno-sse -mno-sse2 -x c -std=c23 -Oz -Werror -ffreestanding -fintegrated-cc1 -nostdinc -fno-stack-protector -c HELLO.C -o HELLO.OBJ
+LLD-LINK.EXE /machine:x86 /subsystem:console,4.0 /osversion:4.0 /entry:entry /nodefaultlib /safeseh:no /out:HELLO.EXE HELLO.OBJ KERNEL32.LIB
+HELLO.EXE
+```
+
+Ship the generated Clang resource headers under `lib/clang/24/include`
+relative to the directory above `bin/clang.exe`. The gate above uses
+`-nostdinc` and covers the compiler driver, frontend, assembler and linker.
+Hosted SDK headers and automatic driver linking need separate qualification.

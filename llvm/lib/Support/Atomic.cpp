@@ -13,6 +13,10 @@
 #include "llvm/Support/Atomic.h"
 #include "llvm/Config/llvm-config.h"
 
+#ifdef LLVM_LEGACY_WIN32
+#include "llvm/Support/Windows/WindowsSupport.h"
+#endif
+
 using namespace llvm;
 
 #if defined(_MSC_VER)
@@ -49,6 +53,9 @@ sys::cas_flag sys::CompareAndSwap(volatile sys::cas_flag* ptr,
   if (result == old_value)
     *ptr = new_value;
   return result;
+#elif defined(LLVM_LEGACY_WIN32)
+  return llvmLegacyCompareExchange(reinterpret_cast<volatile LONG *>(ptr),
+                                  new_value, old_value);
 #elif defined(GNU_ATOMICS)
   return __sync_val_compare_and_swap(ptr, old_value, new_value);
 #elif defined(_MSC_VER)

@@ -1154,6 +1154,27 @@ std::error_code status(const Twine &path, file_status &result, bool Follow) {
   if (std::error_code ec = widenPath(path8, path_utf16))
     return ec;
 
+#ifdef LLVM_LEGACY_WIN32
+  // Named directories may not be openable through CreateFileA, and some
+  // legacy hosts report only file attributes on opened handles.
+  DWORD Attr = getWin32FileAttributes(path_utf16.begin());
+  if (Attr == INVALID_FILE_ATTRIBUTES)
+    return getStatus(INVALID_HANDLE_VALUE, result);
+
+  // Legacy hosts may report the open handle as the file index. That value
+  // can be reused for the next file and is not an identity for named paths.
+  SmallString<MAX_PATH> Canonical;
+  if (auto EC = legacyAbsolutePath(path8, Canonical, /*FoldCase=*/true))
+    return EC;
+  sys::path::native(Canonical, sys::path::Style::windows_backslash);
+  uint64_t PathHash = hash_value(Canonical.str().lower());
+  if (Attr & FILE_ATTRIBUTE_DIRECTORY) {
+    result = file_status(file_type::directory_file, perms_from_attrs(Attr),
+                         0, 0, 0, 0, 0, 0, 0, 0, PathHash);
+    return {};
+  }
+#endif
+
   DWORD Flags = FILE_FLAG_BACKUP_SEMANTICS;
   if (!Follow) {
     DWORD attr = getWin32FileAttributes(path_utf16.begin());
@@ -1173,13 +1194,11 @@ std::error_code status(const Twine &path, file_status &result, bool Follow) {
     return getStatus(INVALID_HANDLE_VALUE, result);
 
 #ifdef LLVM_LEGACY_WIN32
-  // Legacy hosts may report the open handle as the file index. That value
-  // can be reused for the next file and is not an identity for named paths.
-  SmallString<MAX_PATH> Canonical;
-  if (auto EC = legacyAbsolutePath(path8, Canonical, /*FoldCase=*/true))
+  if (auto EC = getStatus(h, result, PathHash))
     return EC;
-  sys::path::native(Canonical, sys::path::Style::windows_backslash);
-  return getStatus(h, result, hash_value(Canonical.str().lower()));
+  if (result.type() == file_type::regular_file)
+    result.permissions(perms_from_attrs(Attr));
+  return {};
 #else
   return getStatus(h, result);
 #endif

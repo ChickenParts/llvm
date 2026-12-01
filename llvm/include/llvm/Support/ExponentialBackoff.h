@@ -17,7 +17,7 @@
 #include "llvm/Support/Compiler.h"
 #include "llvm/Support/Error.h"
 #include <chrono>
-#if !defined(LLVM_ON_DOS)
+#if !defined(LLVM_ON_DOS) && !defined(LLVM_ENABLE_LEGACY_WIN32)
 #include <random>
 #endif
 
@@ -60,7 +60,7 @@ private:
   duration MinWait;
   duration MaxWait;
   time_point EndTime;
-#if !defined(LLVM_ON_DOS)
+#if !defined(LLVM_ON_DOS) && !defined(LLVM_ENABLE_LEGACY_WIN32)
   std::random_device RandDev;
 #endif
   int64_t CurrentMultiplier = 1;

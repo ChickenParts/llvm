@@ -81,14 +81,6 @@ constexpr char EnableSymbolizerMarkupEnv[] = "LLVM_ENABLE_SYMBOLIZER_MARKUP";
 // Callbacks to run in signal handler must be lock-free because a signal handler
 // could be running as we add new callbacks. We don't add unbounded numbers of
 // callbacks, an array is therefore sufficient.
-#ifdef LLVM_LEGACY_WIN32
-// Import the 386-capable kernel routine instead of the compiler intrinsic,
-// which can lower to CMPXCHG even for an i386 target.
-extern "C" __declspec(dllimport) LONG WINAPI
-llvmLegacyCompareExchange(volatile LONG *, LONG, LONG)
-    __asm__("_InterlockedCompareExchange@12");
-#endif
-
 struct CallbackAndCookie {
   sys::SignalHandlerCallback Callback;
   void *Cookie;

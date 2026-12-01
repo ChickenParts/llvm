@@ -53,6 +53,13 @@
 
 namespace llvm {
 
+#ifdef LLVM_LEGACY_WIN32
+// Call the kernel import rather than emitting a post-386 CMPXCHG intrinsic.
+extern "C" __declspec(dllimport) LONG WINAPI
+llvmLegacyCompareExchange(volatile LONG *, LONG, LONG)
+    __asm__("_InterlockedCompareExchange@12");
+#endif
+
 /// Determines if the program is running on Windows 8 or newer. This
 /// reimplements one of the helpers in the Windows 8.1 SDK, which are intended
 /// to supercede raw calls to GetVersionEx. Old SDKs, Cygwin, and MinGW don't

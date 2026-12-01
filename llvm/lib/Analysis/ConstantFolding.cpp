@@ -30,6 +30,7 @@
 #include "llvm/Analysis/ValueTracking.h"
 #include "llvm/Analysis/VectorUtils.h"
 #include "llvm/Config/config.h"
+#include "llvm/Config/llvm-config.h"
 #include "llvm/IR/Constant.h"
 #include "llvm/IR/ConstantFold.h"
 #include "llvm/IR/Constants.h"
@@ -3198,7 +3199,8 @@ static Constant *ConstantFoldScalarCall1(StringRef Name,
       break;
     case LibFunc_logl:
       return nullptr;
-#if !defined(LLVM_ON_DOS) || defined(LLVM_HAVE_HOST_ERF)
+#if !defined(LLVM_ENABLE_LEGACY_WIN32) &&                                      \
+    (!defined(LLVM_ON_DOS) || defined(LLVM_HAVE_HOST_ERF))
     case LibFunc_erf:
     case LibFunc_erff:
       if (TLI->has(Func))

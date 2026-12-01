@@ -51,7 +51,8 @@ adjustScalarStorageOrderBitFieldInfo(const ASTContext &Context,
     const ASTContext *Context = nullptr;
     std::map<CacheKey, CGBitFieldInfo> Entries;
   };
-#if defined(LLVM_ON_DOS) && !LLVM_ENABLE_THREADS
+#if !LLVM_ENABLE_THREADS &&                                                  \
+    (defined(LLVM_ON_DOS) || defined(LLVM_ENABLE_LEGACY_WIN32))
   static CacheState Cache;
 #else
   static thread_local CacheState Cache;

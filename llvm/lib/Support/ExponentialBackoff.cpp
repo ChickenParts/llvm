@@ -21,10 +21,9 @@ bool ExponentialBackoff::waitForNextAttempt() {
     return false;
 
   duration CurMaxWait = std::min(MinWait * CurrentMultiplier, MaxWait);
-#if defined(LLVM_ON_DOS)
-  // Native DOS is single-threaded and has no configured random_device
-  // backend. Preserve exponential retry spacing without pretending to have
-  // random entropy or a thread sleep primitive.
+#if defined(LLVM_ON_DOS) || defined(LLVM_ENABLE_LEGACY_WIN32)
+  // These bootstrap runtimes have no random_device backend. Keep the
+  // exponential retry spacing without randomized jitter.
   duration WaitDuration = std::min(CurMaxWait, EndTime - Now);
 #else
   std::uniform_int_distribution<uint64_t> Dist(MinWait.count(),

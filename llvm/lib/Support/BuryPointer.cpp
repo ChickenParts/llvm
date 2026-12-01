@@ -7,6 +7,7 @@
 //===----------------------------------------------------------------------===//
 
 #include "llvm/Support/BuryPointer.h"
+#include "llvm/Config/llvm-config.h"
 #include "llvm/Support/Compiler.h"
 #include <atomic>
 
@@ -20,7 +21,11 @@ void BuryPointer(const void *Ptr) {
   // is what we want in such case.
   static const size_t kGraveYardMaxSize = 16;
   LLVM_ATTRIBUTE_USED static const void *GraveYard[kGraveYardMaxSize];
+#ifdef LLVM_ENABLE_LEGACY_WIN32
+  static unsigned GraveYardSize;
+#else
   static std::atomic<unsigned> GraveYardSize;
+#endif
   unsigned Idx = GraveYardSize++;
   if (Idx >= kGraveYardMaxSize)
     return;
