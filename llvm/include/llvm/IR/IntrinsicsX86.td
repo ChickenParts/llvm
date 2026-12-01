@@ -84,6 +84,8 @@ let TargetPrefix = "x86" in {
       [ImmArg<ArgIndex<1>>, ImmArg<ArgIndex<2>>]>;
   def int_x86_ia16_firmware_foreign_stack : Intrinsic<[],
       [llvm_i16_ty, llvm_i8_ty], [ImmArg<ArgIndex<1>>]>;
+  def int_x86_ia16_firmware_intrchain32_stack
+      : Intrinsic<[], [llvm_i16_ty]>;
   def int_x86_ia16_firmware_register_frame : Intrinsic<[],
       [llvm_i16_ty, llvm_i16_ty, llvm_i16_ty, llvm_i8_ty, llvm_i8_ty, llvm_i8_ty],
       [ImmArg<ArgIndex<3>>, ImmArg<ArgIndex<4>>, ImmArg<ArgIndex<5>>]>;

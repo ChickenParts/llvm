@@ -14597,3 +14597,8 @@ def err_ia16_mode_cpu : Error<
 def err_ia16_mode_model : Error<
   "IA16 mode-control builtin requires the tiny or small memory model">;
 }
+
+let Component = "Sema" in {
+def err_ia16_intrchain32_on_stack_cpu : Error<
+  "full-width IA16 interrupt reflection requires a function target of 80386 or later">;
+}

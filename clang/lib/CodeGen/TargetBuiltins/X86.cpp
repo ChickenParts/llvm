@@ -1143,6 +1143,67 @@ static Value *EmitIA16IntCall32(CodeGenFunction &CGF,
   return Call;
 }
 
+// Invoke a runtime-resolved real-mode interrupt handler on the caller's
+// foreign stack. The SS record contains its stack metadata, full register
+// image, packed target, and an executable return trampoline. The trampoline
+// returns to the instruction following the firmware pseudo after capturing
+// the handler's complete output image.
+static Value *EmitIA16IntrChain32OnStack(CodeGenFunction &CGF,
+                                         ArrayRef<Value *> Ops) {
+  auto &B = CGF.Builder;
+  auto *I16 = CGF.Int16Ty;
+  constexpr unsigned FrameWords = 64;
+  constexpr unsigned TargetWord = 24;
+  constexpr unsigned StubWord = 26;
+  constexpr unsigned ContinuationWord = 60;
+  constexpr unsigned RegisterPointerWord = 62;
+  RawAddress Frame = CGF.CreateTempAllocaWithoutCast(
+      llvm::ArrayType::get(I16, FrameWords), CharUnits::fromQuantity(2),
+      "ia16.intrchain32.stack");
+  Value *Stack = Frame.getPointer();
+  auto Slot = [&](unsigned I) { return B.CreateConstGEP1_32(I16, Stack, I); };
+  auto Store = [&](unsigned I, Value *V) {
+    B.CreateAlignedStore(V, Slot(I), llvm::Align(2));
+  };
+  auto Low = [&](Value *V) { return B.CreateTrunc(V, I16); };
+  auto High = [&](Value *V) {
+    return B.CreateTrunc(B.CreateLShr(V, 16), I16);
+  };
+
+  Store(0, Ops[1]);
+  Store(1, Ops[2]);
+  Store(2, Ops[4]);
+  Store(3, Low(Ops[3]));
+  Store(4, High(Ops[3]));
+
+  Store(RegisterPointerWord, Low(Ops[5]));
+  Store(RegisterPointerWord + 1, High(Ops[5]));
+
+  Store(TargetWord, Low(Ops[0]));
+  Store(TargetWord + 1, High(Ops[0]));
+
+  // Little-endian IA-16 machine code for the return stub. It saves the
+  // handler's full output state on the foreign stack, copies it back to the
+  // record, restores the monitor ESP, then jumps to the patched continuation.
+  static constexpr uint16_t Stub[] = {
+      0xfa9c, 0xa80f, 0xa00f, 0x1e06, 0x5566, 0x5766, 0x5666, 0x5266,
+      0x5166, 0x5366, 0x5066, 0x00e8, 0x5f00, 0xef83, 0x894d, 0x8ce5,
+      0x8ed0, 0x8cd8, 0x8ec8, 0x89c0, 0x83ee, 0x0ac7, 0x13b9, 0xfc00,
+      0xa5f3, 0xef83, 0x8c30, 0x8ec8, 0x66d0, 0x00bc, 0x0000, 0x2e00,
+      0x6dff, 0x9078};
+  for (unsigned I = 0; I != sizeof(Stub) / sizeof(Stub[0]); ++I)
+    Store(StubWord + I, B.getInt16(Stub[I]));
+  Store(ContinuationWord, B.getInt16(0));
+  Store(ContinuationWord + 1, B.getInt16(0));
+
+  CallInst *Call = EmitIA16FirmwareCall(
+      CGF, Intrinsic::x86_ia16_firmware_intrchain32_stack,
+      {B.CreatePtrToInt(Stack, I16)}, 96);
+  Call->setDoesNotThrow();
+
+  return Call;
+}
+
 // Lower register-frame firmware calls in one opaque operation so register
 // allocation never sees the transient firmware DS, ES, BP or stack contents.
 static Value *EmitIA16RegisterCall(CodeGenFunction &CGF, bool FarCall,
@@ -3987,6 +4048,8 @@ Value *CodeGenFunction::EmitX86BuiltinExpr(unsigned BuiltinID,
     return EmitIA16IntCallAXFlags(*this, Ops);
   case X86::BI__builtin_ia16_intcall32:
     return EmitIA16IntCall32(*this, Ops);
+  case X86::BI__builtin_ia16_intrchain32_on_stack:
+    return EmitIA16IntrChain32OnStack(*this, Ops);
   case X86::BI__builtin_x86_intcall32: {
     Value *Vector = Builder.CreateTrunc(Ops[0], Int8Ty);
     return Builder.CreateCall(

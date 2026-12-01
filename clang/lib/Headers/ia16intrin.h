@@ -42,6 +42,30 @@ typedef struct {
 } __ia16_regs32;
 typedef __ia16_regs32 ia16_regs32_t;
 
+/* A full register image for reflected real-mode interrupt handlers. FLAGS
+ * supplies the synthetic IRET return frame and captures the handler's
+ * returned FLAGS. */
+typedef struct {
+  __ia16_u32 eax, ebx, ecx, edx, esi, edi, ebp;
+  unsigned short ds, es, fs, gs, flags;
+} ia16_realmode_regs32_t;
+
+_Static_assert(sizeof(ia16_realmode_regs32_t) == 38,
+               "IA16 reflected full-width image must be 38 bytes");
+_Static_assert(__builtin_offsetof(ia16_realmode_regs32_t, eax) == 0 &&
+                   __builtin_offsetof(ia16_realmode_regs32_t, ebx) == 4 &&
+                   __builtin_offsetof(ia16_realmode_regs32_t, ecx) == 8 &&
+                   __builtin_offsetof(ia16_realmode_regs32_t, edx) == 12 &&
+                   __builtin_offsetof(ia16_realmode_regs32_t, esi) == 16 &&
+                   __builtin_offsetof(ia16_realmode_regs32_t, edi) == 20 &&
+                   __builtin_offsetof(ia16_realmode_regs32_t, ebp) == 24 &&
+                   __builtin_offsetof(ia16_realmode_regs32_t, ds) == 28 &&
+                   __builtin_offsetof(ia16_realmode_regs32_t, es) == 30 &&
+                   __builtin_offsetof(ia16_realmode_regs32_t, fs) == 32 &&
+                   __builtin_offsetof(ia16_realmode_regs32_t, gs) == 34 &&
+                   __builtin_offsetof(ia16_realmode_regs32_t, flags) == 36,
+               "bad IA16 reflected full-width image layout");
+
 _Static_assert(sizeof(__ia16_regs32) == 28,
                "IA16 full-width INT frame must contain fourteen words");
 _Static_assert(__builtin_offsetof(__ia16_regs32, eax) == 0 &&
@@ -316,6 +340,27 @@ _Static_assert(__builtin_offsetof(ia16_context_t, flags) == 26,
  */
 #define ia16_intrchain32(address, regs)                                        \
   __builtin_ia16_intrchain32((address), (regs))
+
+/* Reflect an interrupt handler at a runtime packed far address onto the
+ * caller-supplied real-mode SS:SP. target must be a valid non-null packed
+ * far address. Copy count words from words to begin at SP.
+ * regs supplies the initial GPR and DS/ES/FS/GS image; its flags field seeds
+ * the synthetic return frame. The compiler places the 36-byte register image
+ * and two IRET frames immediately below SP. The 48-byte bootstrap and count
+ * words must fit in the 64KB stack-offset ring. The target enters with IF and
+ * TF clear and must return through its IRET frame without changing SS:SP. Its
+ * GPRs, DS/ES/FS/GS, and returned FLAGS are copied to regs. The caller's
+ * registers, SS:SP, and IF are restored; DF is clear on return. Pointers may be
+ * far in any data model.
+ */
+#define __ia16_intrchain32_on_stack(target, segment, sp, words, count, regs)    \
+  __builtin_ia16_intrchain32_on_stack(                                         \
+      (target), (segment), (sp),                                               \
+      (unsigned long)(const unsigned short                                       \
+                          __attribute__((address_space(3))) *)(words),        \
+      (count),                                                                 \
+      (unsigned long)(ia16_realmode_regs32_t                                   \
+                          __attribute__((address_space(3))) *)(regs))
 
 /* Terminal saved-vector chain, only in an IA16 private-stack interrupt.
  * address is evaluated once and names a valid, non-null packed segment:offset.

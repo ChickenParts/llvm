@@ -82,6 +82,28 @@ class X86IA16FirmwareEmitter {
     store(DWord ? X86::MOV32mr : X86::MOV16mr, Dst, DstOffset, Scratch);
   }
 
+  // Both foreign-stack records begin with SS, SP, the word count, and the
+  // packed source pointer. Leave ES addressing the foreign stack.
+  void emitForeignStackArguments() {
+    MCSymbol *Copy = Context.createTempSymbol();
+    MCSymbol *Done = Context.createTempSymbol();
+    load(X86::MOV16rm, X86::AX, X86::SI, 0);
+    regs(X86::MOV16sr, X86::ES, X86::AX);
+    load(X86::MOV16rm, X86::DI, X86::SI, 2);
+    load(X86::MOV16rm, X86::BX, X86::SI, 6);
+    load(X86::MOV16rm, X86::AX, X86::SI, 8);
+    regs(X86::MOV16sr, X86::DS, X86::AX);
+    load(X86::MOV16rm, X86::CX, X86::SI, 4);
+    branch(X86::JCXZ, Done);
+    Streamer.emitLabel(Copy);
+    load(X86::MOV16rm, X86::AX, X86::BX, 0, 0);
+    store(X86::MOV16mr, X86::DI, 0, X86::AX, X86::ES);
+    wordImm(X86::ADD16ri8, X86::BX, 2);
+    wordImm(X86::ADD16ri8, X86::DI, 2);
+    branch(X86::LOOP, Copy);
+    Streamer.emitLabel(Done);
+  }
+
 public:
   X86IA16FirmwareEmitter(MCContext &Context, MCStreamer &Streamer,
                          function_ref<void(const MCInst &)> Emit)
@@ -307,9 +329,6 @@ public:
     unsigned Pop = Has386 ? X86::POP32r : X86::POP16r;
     MCSymbol *Returned = Context.createTempSymbol();
     MCSymbol *FloorDone = Context.createTempSymbol();
-    MCSymbol *Copy = Context.createTempSymbol();
-    MCSymbol *CopyDone = Context.createTempSymbol();
-
     op(X86::PUSHF16);
     op(X86::CLI);
     for (MCRegister Reg : Saved)
@@ -340,21 +359,7 @@ public:
     store(X86::MOV16mr, X86::DI, 2, X86::BX, X86::ES);
     Streamer.emitLabel(FloorDone);
 
-    load(X86::MOV16rm, X86::AX, X86::SI, 0);
-    regs(X86::MOV16sr, X86::ES, X86::AX);
-    load(X86::MOV16rm, X86::DI, X86::SI, 2);
-    load(X86::MOV16rm, X86::BX, X86::SI, 6);
-    load(X86::MOV16rm, X86::AX, X86::SI, 8);
-    regs(X86::MOV16sr, X86::DS, X86::AX);
-    load(X86::MOV16rm, X86::CX, X86::SI, 4);
-    branch(X86::JCXZ, CopyDone);
-    Streamer.emitLabel(Copy);
-    load(X86::MOV16rm, X86::AX, X86::BX, 0, 0);
-    store(X86::MOV16mr, X86::DI, 0, X86::AX, X86::ES);
-    wordImm(X86::ADD16ri8, X86::BX, 2);
-    wordImm(X86::ADD16ri8, X86::DI, 2);
-    branch(X86::LOOP, Copy);
-    Streamer.emitLabel(CopyDone);
+    emitForeignStackArguments();
 
     load(X86::MOV16rm, X86::DI, X86::SI, 2);
     wordImm(X86::SUB16ri8, X86::DI, 24);
@@ -400,6 +405,111 @@ public:
     op(X86::POPDS16);
     for (MCRegister Reg : llvm::reverse(Saved))
       reg(Pop, Reg);
+    op(X86::POPF16);
+    op(X86::CLD);
+  }
+
+  void emitIntrChain32Stack() {
+    static constexpr MCPhysReg Saved[] = {
+        X86::EAX, X86::EBX, X86::ECX, X86::EDX, X86::ESI, X86::EDI, X86::EBP};
+    // Record layout and stub patch points match EmitIA16IntrChain32OnStack.
+    constexpr unsigned RegisterImage = 10, InputFlags = 46, Target = 48;
+    constexpr unsigned ReturnStub = 52, Continuation = 120;
+    constexpr unsigned StubStack = ReturnStub + 59;
+    constexpr unsigned UserRegisters = 124;
+    constexpr unsigned RegisterBytes = 36, BootstrapBytes = RegisterBytes + 12;
+    MCSymbol *Returned = Context.createTempSymbol();
+    auto CopyRegisterImage = [&] {
+      setWord(X86::CX, RegisterBytes / 2 + 1);
+      op(X86::CLD);
+      op(X86::REP_MOVSW_16);
+    };
+
+    op(X86::PUSHF16);
+    op(X86::CLI);
+    for (MCRegister Reg : Saved)
+      reg(X86::PUSH32r, Reg);
+    for (unsigned Opcode : {X86::PUSHDS16, X86::PUSHES16, X86::PUSHFS16,
+                            X86::PUSHGS16})
+      op(Opcode);
+
+    // Bind the executable return record to this invocation's monitor stack
+    // and to the continuation in the monitor's current code segment.
+    store(X86::MOV32mr, X86::SI, StubStack, X86::ESP);
+    Emit(mem(MCInstBuilder(X86::MOV16mi), X86::SI, Continuation)
+             .addExpr(MCSymbolRefExpr::create(Returned, Context)));
+    regs(X86::MOV16rs, X86::AX, X86::CS);
+    store(X86::MOV16mr, X86::SI, Continuation + 2, X86::AX);
+
+    // Access the user's far image inside the pseudo so the copy itself
+    // cannot expose segment-register changes to the C caller.
+    regs(X86::MOV16rr, X86::BX, X86::SI);
+    load(X86::LEA16r, X86::DI, X86::BX, RegisterImage, 0);
+    op(X86::PUSHSS16);
+    op(X86::POPES16);
+    load(X86::MOV16rm, X86::AX, X86::BX, UserRegisters + 2);
+    regs(X86::MOV16sr, X86::DS, X86::AX);
+    load(X86::MOV16rm, X86::SI, X86::BX, UserRegisters);
+    CopyRegisterImage();
+    regs(X86::MOV16rr, X86::SI, X86::BX);
+
+    emitForeignStackArguments();
+    load(X86::MOV16rm, X86::DI, X86::SI, 2);
+    wordImm(X86::SUB16ri8, X86::DI, BootstrapBytes);
+    regs(X86::MOV16rr, X86::BX, X86::SI);
+    load(X86::LEA16r, X86::SI, X86::BX, RegisterImage, 0);
+    op(X86::PUSHSS16);
+    op(X86::POPDS16);
+    setWord(X86::CX, RegisterBytes / 2);
+    op(X86::CLD);
+    op(X86::REP_MOVSW_16);
+    regs(X86::MOV16rr, X86::SI, X86::BX);
+
+    // DI now follows the 36-byte register image. The first IRET frame
+    // enters the target. The target sees only its return frame and C's
+    // supplied word image.
+    for (int Offset : {0, 2}) {
+      load(X86::MOV16rm, X86::AX, X86::SI, Target + Offset);
+      store(X86::MOV16mr, X86::DI, Offset, X86::AX, X86::ES);
+    }
+    load(X86::MOV16rm, X86::AX, X86::SI, InputFlags);
+    wordImm(X86::AND16ri, X86::AX, 0x0fd5);
+    wordImm(X86::OR16ri8, X86::AX, 2);
+    store(X86::MOV16mr, X86::DI, 10, X86::AX, X86::ES);
+    wordImm(X86::AND16ri, X86::AX, 0xfcff);
+    store(X86::MOV16mr, X86::DI, 4, X86::AX, X86::ES);
+    load(X86::LEA16r, X86::AX, X86::SI, ReturnStub, 0);
+    store(X86::MOV16mr, X86::DI, 6, X86::AX, X86::ES);
+    regs(X86::MOV16rs, X86::AX, X86::SS);
+    store(X86::MOV16mr, X86::DI, 8, X86::AX, X86::ES);
+
+    wordImm(X86::SUB16ri8, X86::DI, RegisterBytes);
+    load(X86::MOV16rm, X86::DX, X86::SI, 0);
+    regs(X86::MOV16sr, X86::SS, X86::DX);
+    regs(X86::MOV16rr, X86::SP, X86::DI);
+    for (MCRegister Reg : Saved)
+      reg(X86::POP32r, Reg);
+    for (unsigned Opcode : {X86::POPDS16, X86::POPES16, X86::POPFS16,
+                            X86::POPGS16})
+      op(Opcode);
+    op(X86::IRET16);
+
+    // The stub restored the monitor's stack and left DI pointing at the
+    // record containing the handler's captured state.
+    Streamer.emitLabel(Returned);
+    regs(X86::MOV16rr, X86::BX, X86::DI);
+    load(X86::LEA16r, X86::SI, X86::BX, RegisterImage, 0);
+    op(X86::PUSHSS16);
+    op(X86::POPDS16);
+    load(X86::MOV16rm, X86::AX, X86::BX, UserRegisters + 2);
+    regs(X86::MOV16sr, X86::ES, X86::AX);
+    load(X86::MOV16rm, X86::DI, X86::BX, UserRegisters);
+    CopyRegisterImage();
+    for (unsigned Opcode : {X86::POPGS16, X86::POPFS16, X86::POPES16,
+                            X86::POPDS16})
+      op(Opcode);
+    for (MCRegister Reg : llvm::reverse(Saved))
+      reg(X86::POP32r, Reg);
     op(X86::POPF16);
     op(X86::CLD);
   }

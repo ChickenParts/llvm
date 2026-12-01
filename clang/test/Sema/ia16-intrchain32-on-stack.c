@@ -1,0 +1,34 @@
+// RUN: %clang_cc1 -triple ia16-none-elf -target-cpu 8086 -mmemory-model=small -I %S/../../lib/Headers -std=c23 -fwatcom-compat -verify %s
+#include <ia16intrin.h>
+
+__attribute__((target("arch=i386,no-x87")))
+static void accepted(unsigned short ss, unsigned short sp,
+                     const unsigned short __far *words, unsigned short count,
+                     ia16_realmode_regs32_t __far *regs, __ia16_u32 target) {
+  __ia16_intrchain32_on_stack(target, ss, sp, words, count, regs);
+}
+
+__attribute__((target("arch=8086,no-x87")))
+static void rejected_cpu(unsigned short ss, unsigned short sp,
+                         const unsigned short __far *words,
+                         unsigned short count,
+                         ia16_realmode_regs32_t __far *regs,
+                         __ia16_u32 target) {
+  __ia16_intrchain32_on_stack(target, ss, sp, words, count, regs); // expected-error {{full-width IA16 interrupt reflection requires a function target of 80386 or later}}
+}
+
+__attribute__((target("arch=i386,no-x87")))
+static void maximum_count(unsigned short ss, unsigned short sp,
+                          const unsigned short __far *words,
+                          ia16_realmode_regs32_t __far *regs,
+                          __ia16_u32 target) {
+  __ia16_intrchain32_on_stack(target, ss, sp, words, 32744, regs);
+}
+
+__attribute__((target("arch=i386,no-x87")))
+static void oversized_count(unsigned short ss, unsigned short sp,
+                            const unsigned short __far *words,
+                            ia16_realmode_regs32_t __far *regs,
+                            __ia16_u32 target) {
+  __ia16_intrchain32_on_stack(target, ss, sp, words, 32745, regs); // expected-error {{outside the valid range}}
+}

@@ -560,3 +560,40 @@ handler-visible image, all word results, edited FLAGS, distinct CS/DS/SS,
 SP=0, recursive entry at the same intrinsic site, hardretn-style abandonment
 and a fresh subsequent call. It is compiler real-mode acceptance, not a claim
 that every DOS kernel's process-exit or critical-error policy is qualified.
+
+### Reflect a caller-selected real-mode interrupt on a supplied stack
+
+`__ia16_intrchain32_on_stack(target, ss, sp, image, image_words, regs)` is a
+foreground real-mode operation for 386 or later. Resolve the IVT entry in the
+caller and pass its packed segment:offset address, with the segment in the
+upper word. The target can vary between calls. The intrinsic does not read
+the IVT.
+
+The register image `ia16_realmode_regs32_t` contains EAX, EBX, ECX, EDX, ESI,
+EDI, and EBP as 32-bit values, followed by DS, ES, FS, GS, and FLAGS as 16-bit
+values. All 38 bytes are used for input and output. The handler runs on the
+supplied SS, with an ordinary 16-bit IRET frame immediately below `sp`. The
+saved FLAGS word is `(flags & 0x0fd5) | 2`. At entry the live flags match
+that word with IF and TF cleared. The return IP and CS name an executable
+continuation in the suspended monitor stack.
+
+The image words are copied in ascending order starting at the supplied
+`ss:sp`. A zero count permits a null image pointer. The caller supplies an
+even SP and disjoint physical memory for the image, register object, and
+foreign stack. There must be room for 48 bytes below SP for the entry
+bootstrap and for any additional stack space consumed by the handler. The
+word count must fit the image and bootstrap in a 64 KB offset ring (32744
+words maximum before accounting for additional handler use). Offset arithmetic
+wraps at 16 bits. Explicit SS-qualified pointers can describe image and
+register objects stored on a monitor stack whose SS differs from DS.
+
+The handler must return with IRET and restore the supplied SS:SP as it
+consumes its frame. The intrinsic captures the resulting GPRs, segments,
+and FLAGS, restores the monitor's stack, registers, segments, and IF, and
+clears DF before returning to C. Keep the monitor stack intact and executable
+until the call returns. The caller owns IRQ, debug, and NMI policy for both
+stacks, including any events enabled by the FLAGS restored by the handler's
+IRET. The qualified contract covers synchronous, non-nested reflection and
+does not expose a suspended-stack floor for callbacks. This is the interrupt
+reflection primitive for DPMI function 0300h. Procedure reflection and the
+callback lifecycle are outside this contract.

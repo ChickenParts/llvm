@@ -28656,6 +28656,7 @@ static SDValue LowerINTRINSIC_W_CHAIN(SDValue Op, const X86Subtarget &Subtarget,
 
     case Intrinsic::x86_ia16_firmware_frame32:
     case Intrinsic::x86_ia16_firmware_foreign_stack:
+    case Intrinsic::x86_ia16_firmware_intrchain32_stack:
     case Intrinsic::x86_ia16_firmware_register_frame:
     case Intrinsic::x86_ia16_firmware_scalar_int: {
       if (!Subtarget.isIA16())
@@ -28692,6 +28693,11 @@ static SDValue LowerINTRINSIC_W_CHAIN(SDValue Op, const X86Subtarget &Subtarget,
       case Intrinsic::x86_ia16_firmware_foreign_stack:
         Opcode = X86::IA16_FIRMWARE_FOREIGN_STACK;
         Operands = {Immediate(3)};
+        break;
+      case Intrinsic::x86_ia16_firmware_intrchain32_stack:
+        if (!Subtarget.hasISA386())
+          report_fatal_error("IA16 interrupt reflection requires ISA-386");
+        Opcode = X86::IA16_FIRMWARE_INTRCHAIN32_STACK;
         break;
       case Intrinsic::x86_ia16_firmware_register_frame: {
         // Layout bits describe far call, chain, pushed word, direct image,
