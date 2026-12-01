@@ -8,6 +8,10 @@
 #include <Windows.h>
 #endif
 
+#if defined(BLAKE3_FORCE_PORTABLE)
+#undef IS_X86
+#endif
+
 #if defined(IS_X86)
 #if defined(_MSC_VER)
 #include <intrin.h>

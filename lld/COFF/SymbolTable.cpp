@@ -1531,6 +1531,7 @@ std::string SymbolTable::printSymbol(Symbol *sym) const {
   return name;
 }
 
+#ifndef LLD_COFF_NO_LTO
 void SymbolTable::compileBitcodeFiles() {
   if (bitcodeFileInstances.empty())
     return;
@@ -1577,4 +1578,5 @@ void SymbolTable::waitForLTOCleanup() {
   if (lto)
     lto->waitForLTOCleanup();
 }
+#endif
 } // namespace lld::coff

@@ -13,6 +13,10 @@
 
 #include "llvm/Support/Signals.h"
 
+#ifdef LLVM_LEGACY_WIN32
+#include "llvm/Support/Windows/WindowsSupport.h"
+#endif
+
 #include "DebugOptions.h"
 
 #include "llvm/ADT/StringRef.h"
@@ -77,11 +81,41 @@ constexpr char EnableSymbolizerMarkupEnv[] = "LLVM_ENABLE_SYMBOLIZER_MARKUP";
 // Callbacks to run in signal handler must be lock-free because a signal handler
 // could be running as we add new callbacks. We don't add unbounded numbers of
 // callbacks, an array is therefore sufficient.
+#ifdef LLVM_LEGACY_WIN32
+// Import the 386-capable kernel routine instead of the compiler intrinsic,
+// which can lower to CMPXCHG even for an i386 target.
+extern "C" __declspec(dllimport) LONG WINAPI
+llvmLegacyCompareExchange(volatile LONG *, LONG, LONG)
+    __asm__("_InterlockedCompareExchange@12");
+#endif
+
 struct CallbackAndCookie {
   sys::SignalHandlerCallback Callback;
   void *Cookie;
   enum class Status { Empty, Initializing, Initialized, Executing };
+#ifdef LLVM_LEGACY_WIN32
+  volatile LONG Flag = static_cast<LONG>(Status::Empty);
+#else
   std::atomic<Status> Flag;
+#endif
+
+  bool transition(Status Expected, Status Desired) {
+#ifdef LLVM_LEGACY_WIN32
+    return llvmLegacyCompareExchange(&Flag, static_cast<LONG>(Desired),
+                                     static_cast<LONG>(Expected)) ==
+           static_cast<LONG>(Expected);
+#else
+    return Flag.compare_exchange_strong(Expected, Desired);
+#endif
+  }
+
+  void set(Status Value) {
+#ifdef LLVM_LEGACY_WIN32
+    ::InterlockedExchange(&Flag, static_cast<LONG>(Value));
+#else
+    Flag.store(Value);
+#endif
+  }
 };
 
 static constexpr size_t MaxSignalHandlerCallbacks = 8;
@@ -102,12 +136,12 @@ void sys::RunSignalHandlers() {
   for (CallbackAndCookie &RunMe : CallBacksToRun()) {
     auto Expected = CallbackAndCookie::Status::Initialized;
     auto Desired = CallbackAndCookie::Status::Executing;
-    if (!RunMe.Flag.compare_exchange_strong(Expected, Desired))
+    if (!RunMe.transition(Expected, Desired))
       continue;
     (*RunMe.Callback)(RunMe.Cookie);
     RunMe.Callback = nullptr;
     RunMe.Cookie = nullptr;
-    RunMe.Flag.store(CallbackAndCookie::Status::Empty);
+    RunMe.set(CallbackAndCookie::Status::Empty);
   }
 }
 
@@ -117,11 +151,11 @@ static void insertSignalHandler(sys::SignalHandlerCallback FnPtr,
   for (CallbackAndCookie &SetMe : CallBacksToRun()) {
     auto Expected = CallbackAndCookie::Status::Empty;
     auto Desired = CallbackAndCookie::Status::Initializing;
-    if (!SetMe.Flag.compare_exchange_strong(Expected, Desired))
+    if (!SetMe.transition(Expected, Desired))
       continue;
     SetMe.Callback = FnPtr;
     SetMe.Cookie = Cookie;
-    SetMe.Flag.store(CallbackAndCookie::Status::Initialized);
+    SetMe.set(CallbackAndCookie::Status::Initialized);
     return;
   }
   report_fatal_error("too many signal callbacks already registered");

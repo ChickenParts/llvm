@@ -219,15 +219,18 @@ static bool compatibleMachineType(COFFLinkerContext &ctx, MachineTypes mt) {
 void LinkerDriver::addFile(InputFile *file) {
   Log(ctx) << "Reading " << toString(file);
   if (file->lazy) {
+#ifndef LLD_COFF_NO_LTO
     if (auto *f = dyn_cast<BitcodeFile>(file))
       f->parseLazy();
     else
+#endif
       cast<ObjFile>(file)->parseLazy();
   } else {
     ctx.consumedInputsSize += file->mb.getBufferSize();
     file->parse();
     if (auto *f = dyn_cast<ObjFile>(file)) {
       ctx.objFileInstances.push_back(f);
+#ifndef LLD_COFF_NO_LTO
     } else if (auto *f = dyn_cast<BitcodeFile>(file)) {
       if (ltoCompilationDone) {
         Err(ctx) << "LTO object file " << toString(file)
@@ -235,6 +238,7 @@ void LinkerDriver::addFile(InputFile *file) {
                     "doing LTO compilation.";
       }
       f->symtab.bitcodeFileInstances.push_back(f);
+#endif
     } else if (auto *f = dyn_cast<ImportFile>(file)) {
       ctx.importFileInstances.push_back(f);
     }
@@ -294,6 +298,7 @@ InputFile *LinkerDriver::addObjectFile(COFFLinkerContext &ctx,
     }
   }
 
+#ifndef LLD_COFF_NO_LTO
   if (ctx.config.fatLTOObjects) {
     Expected<MemoryBufferRef> fatLTOData =
         IRObjectFile::findBitcodeInObject(*coffObj);
@@ -303,6 +308,7 @@ InputFile *LinkerDriver::addObjectFile(COFFLinkerContext &ctx,
                                 lazy);
     }
   }
+#endif
 
   if (!obj)
     obj = ObjFile::create(ctx, coffObj.release(), lazy);
@@ -351,7 +357,11 @@ void LinkerDriver::addBuffer(std::unique_ptr<MemoryBuffer> mb,
     break;
   }
   case file_magic::bitcode:
+#ifdef LLD_COFF_NO_LTO
+    Err(ctx) << filename << ": LLVM bitcode requires a linker built with LTO";
+#else
     addFile(BitcodeFile::create(ctx, mbref, "", 0, lazy));
+#endif
     break;
   case file_magic::coff_object: {
     addObjectFile(ctx, mbref, "", 0, lazy);
@@ -494,9 +504,15 @@ void LinkerDriver::addArchiveBuffer(MemoryBufferRef mb, StringRef symName,
   if (magic == file_magic::coff_object) {
     obj = addObjectFile(ctx, mb, parentName, offsetInArchive, lazy);
   } else if (magic == file_magic::bitcode) {
+#ifdef LLD_COFF_NO_LTO
+    Err(ctx) << mb.getBufferIdentifier()
+             << ": LLVM bitcode requires a linker built with LTO";
+    return;
+#else
     obj = BitcodeFile::create(ctx, mb, parentName, offsetInArchive, lazy);
     obj->parentName = parentName;
     addFile(obj);
+#endif
   } else if (magic == file_magic::coff_cl_gl_object) {
     Err(ctx) << mb.getBufferIdentifier()
              << ": is not a native COFF file. Recompile without /GL?";
@@ -1658,12 +1674,14 @@ void LinkerDriver::linkerMain(ArrayRef<const char *> argsArr) {
   ScopedTimer rootTimer(ctx.rootTimer);
   Configuration *config = &ctx.config;
 
+#ifndef LLD_COFF_NO_LTO
   // Needed for LTO.
   InitializeAllTargetInfos();
   InitializeAllTargets();
   InitializeAllTargetMCs();
   InitializeAllAsmParsers();
   InitializeAllAsmPrinters();
+#endif
 
   // If the first command line argument is "/lib", link.exe acts like lib.exe.
   // We call our own implementation of lib.exe that understands bitcode files.
@@ -1678,6 +1696,21 @@ void LinkerDriver::linkerMain(ArrayRef<const char *> argsArr) {
   // Parse command line options.
   ArgParser parser(ctx);
   opt::InputArgList args = parser.parse(argsArr);
+#ifdef LLD_COFF_NO_LTO
+  if (args.hasArg(OPT_ltcg, OPT_ltcg_opt, OPT_ltcgout, OPT_fat_lto_objects,
+                  OPT_lldltocache, OPT_lldltocachepolicy, OPT_thinlto_index_only,
+                  OPT_thinlto_index_only_arg, OPT_thinlto_distributor,
+                  OPT_thinlto_distributor_arg, OPT_thinlto_remote_compiler,
+                  OPT_thinlto_remote_compiler_prepend_arg,
+                  OPT_thinlto_remote_compiler_arg, OPT_lto_obj_path,
+                  OPT_lto_cs_profile_generate, OPT_lto_cs_profile_file,
+                  OPT_lto_sample_profile, OPT_lto_pgo_warn_mismatch,
+                  OPT_lto_pgo_warn_mismatch_no, OPT_thinlto_emit_imports_files,
+                  OPT_thinlto_prefix_replace, OPT_thinlto_object_suffix_replace)) {
+    Err(ctx) << "LTO options require a linker built with LTO";
+    return;
+  }
+#endif
 
   // Initialize time trace profiler.
   config->timeTraceEnabled = args.hasArg(OPT_time_trace_eq);
@@ -2177,6 +2210,13 @@ void LinkerDriver::linkerMain(ArrayRef<const char *> argsArr) {
     SmallVector<StringRef, 1> vec;
     StringRef(str).split(vec, ',');
     for (StringRef s : vec) {
+#ifdef LLD_COFF_NO_LTO
+      if (s.starts_with("lldlto") || s == "ltodebugpassmanager" ||
+          s == "noltodebugpassmanager") {
+        Err(ctx) << "LTO options require a linker built with LTO";
+        return;
+      }
+#endif
       if (s == "ref") {
         doGC = true;
       } else if (s == "noref") {
@@ -2896,12 +2936,14 @@ void LinkerDriver::linkerMain(ArrayRef<const char *> argsArr) {
         // file's symbol table. If any of those library functions are defined in
         // a bitcode file in an archive member, we need to arrange to use LTO to
         // compile those archive members by adding them to the link beforehand.
+#ifndef LLD_COFF_NO_LTO
         if (!symtab.bitcodeFileInstances.empty()) {
           llvm::Triple TT(
               symtab.bitcodeFileInstances.front()->obj->getTargetTriple());
           for (auto *s : lto::LTO::getRuntimeLibcallSymbols(TT))
             symtab.addLibcall(s);
         }
+#endif
 
         // Windows specific -- if __load_config_used can be resolved, resolve
         // it.
@@ -2981,8 +3023,10 @@ void LinkerDriver::linkerMain(ArrayRef<const char *> argsArr) {
   // Do LTO by compiling bitcode input files to a set of native COFF files then
   // link those files (unless -thinlto-index-only was given, in which case we
   // resolve symbols and write indices, but don't generate native code or link).
+#ifndef LLD_COFF_NO_LTO
   ltoCompilationDone = true;
   ctx.forEachSymtab([](SymbolTable &symtab) { symtab.compileBitcodeFiles(); });
+#endif
 
   ctx.forEachSymtab([&](SymbolTable &symtab) {
     if (Defined *d =
@@ -3188,7 +3232,9 @@ void LinkerDriver::linkerMain(ArrayRef<const char *> argsArr) {
   writeResult(ctx);
   // LTO cleanup may create time trace events. Wait for it to complete before
   // writing the time trace data.
+#ifndef LLD_COFF_NO_LTO
   ctx.forEachSymtab([](SymbolTable &symtab) { symtab.waitForLTOCleanup(); });
+#endif
 
   // Stop early so we can print the results.
   rootTimer.stop();

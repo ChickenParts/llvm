@@ -83,7 +83,8 @@ static std::error_code legacyNameToUTF8(StringRef Name,
 }
 
 static std::error_code legacyAbsolutePath(const Twine &Path,
-                                           SmallVectorImpl<char> &Result) {
+                                           SmallVectorImpl<char> &Result,
+                                           bool FoldCase = false) {
   SmallVector<wchar_t, MAX_PATH> Wide;
   if (auto EC = widenPath(Path, Wide))
     return EC;
@@ -97,6 +98,13 @@ static std::error_code legacyAbsolutePath(const Twine &Path,
     return mapWindowsError(::GetLastError());
   if (Size >= sizeof(FullPath))
     return errc::filename_too_long;
+  if (FoldCase) {
+    char Lower[MAX_PATH];
+    int LowerSize = ::LCMapStringA(LOCALE_USER_DEFAULT, LCMAP_LOWERCASE,
+                                  FullPath, Size, Lower, sizeof(Lower));
+    if (LowerSize > 0)
+      return legacyNameToUTF8(StringRef(Lower, LowerSize), Result);
+  }
   return legacyNameToUTF8(StringRef(FullPath, Size), Result);
 }
 #endif
@@ -459,6 +467,9 @@ std::error_code create_directory(const Twine &path, bool IgnoreExisting,
 }
 
 std::error_code create_symlink(const Twine &to, const Twine &from) {
+#ifdef LLVM_LEGACY_WIN32
+  return errc::not_supported;
+#else
   // The Win32 API normally allows forward slashes, but under some cases it does
   // not correctly handle them in the target of a symlink.
   SmallString<128> ToStr;
@@ -515,6 +526,7 @@ std::error_code create_symlink(const Twine &to, const Twine &from) {
   }
 
   return mapWindowsError(Err);
+#endif
 }
 
 std::error_code create_link(const Twine &to, const Twine &from) {
@@ -525,6 +537,9 @@ std::error_code create_link(const Twine &to, const Twine &from) {
 }
 
 std::error_code create_hard_link(const Twine &to, const Twine &from) {
+#ifdef LLVM_LEGACY_WIN32
+  return errc::not_supported;
+#else
   // Convert to utf-16.
   SmallVector<wchar_t, 128> wide_from;
   SmallVector<wchar_t, 128> wide_to;
@@ -537,6 +552,7 @@ std::error_code create_hard_link(const Twine &to, const Twine &from) {
     return mapWindowsError(::GetLastError());
 
   return std::error_code();
+#endif
 }
 
 std::error_code remove(const Twine &path, bool IgnoreNonExisting) {
@@ -589,6 +605,16 @@ std::error_code remove(const Twine &path, bool IgnoreNonExisting) {
 
 static std::error_code is_local_internal(SmallVectorImpl<wchar_t> &Path,
                                          bool &Result) {
+#ifdef LLVM_LEGACY_WIN32
+  SmallVector<char, MAX_PATH> Bytes;
+  if (!toLegacyPath(Path.data(), Bytes))
+    return mapWindowsError(::GetLastError());
+  if (Bytes.size() < 4 || Bytes[1] != ':' ||
+      (Bytes[2] != '\\' && Bytes[2] != '/'))
+    return errc::not_supported;
+  const char Root[] = {Bytes[0], ':', '\\', '\0'};
+  UINT Type = ::GetDriveTypeA(Root);
+#else
   SmallVector<wchar_t, 128> VolumePath;
   size_t Len = 128;
   while (true) {
@@ -613,6 +639,7 @@ static std::error_code is_local_internal(SmallVectorImpl<wchar_t> &Path,
   const wchar_t *P = VolumePath.data();
 
   UINT Type = ::GetDriveTypeW(P);
+#endif
   switch (Type) {
   case DRIVE_FIXED:
     Result = true;
@@ -703,6 +730,7 @@ std::error_code is_local(int FD, bool &Result) {
   return is_local_internal(FinalPath, Result);
 }
 
+#ifndef LLVM_LEGACY_WIN32
 static std::error_code setDeleteDisposition(HANDLE Handle, bool Delete) {
   // Clear the FILE_DISPOSITION_INFO flag first, before checking if it's a
   // network file. On Windows 7 the function realPathFromHandle() below fails
@@ -860,6 +888,7 @@ static std::error_code rename_handle(HANDLE FromHandle, const Twine &To) {
   // The most likely root cause.
   return errc::permission_denied;
 }
+#endif
 
 std::error_code rename(const Twine &From, const Twine &To) {
   // Convert to utf-16.
@@ -867,6 +896,17 @@ std::error_code rename(const Twine &From, const Twine &To) {
   if (std::error_code EC = widenPath(From, WideFrom))
     return EC;
 
+#ifdef LLVM_LEGACY_WIN32
+  SmallVector<wchar_t, 128> WideTo;
+  if (auto EC = widenPath(To, WideTo))
+    return EC;
+  SmallVector<char, MAX_PATH> FromBytes, ToBytes;
+  if (!toLegacyPath(WideFrom.data(), FromBytes) ||
+      !toLegacyPath(WideTo.data(), ToBytes) ||
+      !::MoveFileA(FromBytes.data(), ToBytes.data()))
+    return mapWindowsError(::GetLastError());
+  return {};
+#else
   ScopedFileHandle FromHandle;
   // Retry this a few times to defeat badly behaved file system scanners.
   for (unsigned Retry = 0; Retry != 200; ++Retry) {
@@ -890,6 +930,7 @@ std::error_code rename(const Twine &From, const Twine &To) {
     return mapWindowsError(GetLastError());
 
   return rename_handle(FromHandle, To);
+#endif
 }
 
 std::error_code resize_file(int FD, uint64_t Size) {
@@ -1022,7 +1063,8 @@ static perms perms_from_attrs(DWORD Attrs) {
   return (Attrs & FILE_ATTRIBUTE_READONLY) ? (all_read | all_exe) : all_all;
 }
 
-static std::error_code getStatus(HANDLE FileHandle, file_status &Result) {
+static std::error_code getStatus(HANDLE FileHandle, file_status &Result,
+                                 std::optional<uint64_t> NamedPathHash = {}) {
   SmallVector<wchar_t, MAX_PATH> ntPath;
   if (FileHandle == INVALID_HANDLE_VALUE)
     goto handle_status_error;
@@ -1062,7 +1104,9 @@ static std::error_code getStatus(HANDLE FileHandle, file_status &Result) {
   // drivers, such as ImDisk. (See
   // https://github.com/rust-lang/rust/pull/86447.)
   uint64_t PathHash;
-  if (std::error_code EC =
+  if (NamedPathHash) {
+    PathHash = *NamedPathHash;
+  } else if (std::error_code EC =
           realPathFromHandle(FileHandle, ntPath, VOLUME_NAME_NT)) {
     // If realPathFromHandle failed, fall back on the fields
     // nFileIndex{High,Low} instead. They're not necessarily stable on all file
@@ -1128,7 +1172,17 @@ std::error_code status(const Twine &path, file_status &result, bool Follow) {
   if (!h)
     return getStatus(INVALID_HANDLE_VALUE, result);
 
+#ifdef LLVM_LEGACY_WIN32
+  // Legacy hosts may report the open handle as the file index. That value
+  // can be reused for the next file and is not an identity for named paths.
+  SmallString<MAX_PATH> Canonical;
+  if (auto EC = legacyAbsolutePath(path8, Canonical, /*FoldCase=*/true))
+    return EC;
+  sys::path::native(Canonical, sys::path::Style::windows_backslash);
+  return getStatus(h, result, hash_value(Canonical.str().lower()));
+#else
   return getStatus(h, result);
+#endif
 }
 
 std::error_code status(int FD, file_status &Result) {
@@ -1759,10 +1813,33 @@ Expected<size_t> readNativeFileSlice(file_t FileHandle,
                                      uint64_t Offset) {
   sandbox::violationIfEnabled();
 
+#ifdef LLVM_LEGACY_WIN32
+  // The legacy synchronous file service does not accept OVERLAPPED offsets.
+  // Retain the caller's file position in this threadless host profile.
+  constexpr DWORD MaxOffset = std::numeric_limits<LONG>::max();
+  if (Offset > MaxOffset)
+    return errorCodeToError(make_error_code(errc::result_out_of_range));
+  ::SetLastError(NO_ERROR);
+  DWORD Original = ::SetFilePointer(FileHandle, 0, nullptr, FILE_CURRENT);
+  if (Original == INVALID_SET_FILE_POINTER && ::GetLastError() != NO_ERROR)
+    return errorCodeToError(mapWindowsError(::GetLastError()));
+  if (Original > MaxOffset)
+    return errorCodeToError(make_error_code(errc::result_out_of_range));
+  if (::SetFilePointer(FileHandle, static_cast<LONG>(Offset), nullptr,
+                       FILE_BEGIN) == INVALID_SET_FILE_POINTER)
+    return errorCodeToError(mapWindowsError(::GetLastError()));
+  auto Result = readNativeFileImpl(FileHandle, Buf, nullptr);
+  if (::SetFilePointer(FileHandle, static_cast<LONG>(Original), nullptr,
+                       FILE_BEGIN) == INVALID_SET_FILE_POINTER)
+    return joinErrors(Result.takeError(),
+                      errorCodeToError(mapWindowsError(::GetLastError())));
+  return Result;
+#else
   OVERLAPPED Overlapped = {};
   Overlapped.Offset = uint32_t(Offset);
   Overlapped.OffsetHigh = uint32_t(Offset >> 32);
   return readNativeFileImpl(FileHandle, Buf, &Overlapped);
+#endif
 }
 
 std::error_code tryLockFile(int FD, std::chrono::milliseconds Timeout,

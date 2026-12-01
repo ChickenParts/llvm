@@ -2,6 +2,7 @@
 /alternatename:_write=__write
 /alternatename:_close=__close
 /alternatename:_lseek64=__lseeki64
+/alternatename:_strdup=__strdup
 /alternatename:__time32=_time
 /alternatename:__localtime32=_localtime
 /alternatename:__gmtime32=_gmtime

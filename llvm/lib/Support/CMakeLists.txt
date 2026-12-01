@@ -39,8 +39,9 @@ if(LLVM_ENABLE_ZSTD)
 endif()
 
 option(LLVM_ENABLE_LEGACY_WIN32 "Use the legacy Win32 host API subset" OFF)
-if(LLVM_ENABLE_LEGACY_WIN32 AND NOT WIN32)
-  message(FATAL_ERROR "LLVM_ENABLE_LEGACY_WIN32 requires a Windows host target")
+if(LLVM_ENABLE_LEGACY_WIN32 AND
+   (NOT MINGW OR NOT LLVM_HOST_TRIPLE MATCHES "^i[3-6]86-" OR LLVM_ENABLE_THREADS))
+  message(FATAL_ERROR "LLVM_ENABLE_LEGACY_WIN32 requires a threadless i386 GNU Windows host")
 endif()
 
 if( WIN32 )

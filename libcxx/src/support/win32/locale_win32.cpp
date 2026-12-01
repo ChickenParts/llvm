@@ -241,6 +241,9 @@ const char* __codepage_name(unsigned int __codepage) {
 
 const char* __get_locale_encoding(__locale_t loc) {
   const char* locale_name = loc.__get_locale();
+#ifdef _LIBCPP_CHICAGO_BOOTSTRAP
+  return !locale_name || std::string_view(locale_name) == "C" ? "ASCII" : nullptr;
+#else
   if (locale_name == nullptr) {
     return __codepage_name(::GetACP());
   }
@@ -293,6 +296,7 @@ const char* __get_locale_encoding(__locale_t loc) {
 
   unsigned int acp = std::wcstoul(number_buffer, nullptr, 10);
   return __codepage_name(acp);
+#endif
 }
 
 //

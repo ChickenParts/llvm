@@ -1364,7 +1364,7 @@ static Error publishDOSFile(StringRef From, const Twine &To, bool &Published) {
 Error TempFile::keep(const Twine &Name) {
   assert(!Done);
   Done = true;
-#ifdef LLVM_ON_DOS
+#if defined(LLVM_ON_DOS) || defined(LLVM_LEGACY_WIN32)
   // DOS can rename an open file without committing its size or preserving
   // the open handle. Close the temporary file before publishing it.
   if (close(FD) == -1) {
@@ -1373,6 +1373,14 @@ Error TempFile::keep(const Twine &Name) {
     return joinErrors(errorCodeToError(CloseEC), discard());
   }
   FD = -1;
+#ifdef LLVM_LEGACY_WIN32
+  // MoveFileA preserves an existing destination on failure.
+  if (std::error_code EC = fs::rename(TmpName, Name))
+    return joinErrors(errorCodeToError(EC), discard());
+  sys::DontRemoveFileOnSignal(TmpName);
+  TmpName.clear();
+  return Error::success();
+#else
   bool Published = false;
   Error PublishError = publishDOSFile(TmpName, Name, Published);
   if (!Published)
@@ -1380,6 +1388,7 @@ Error TempFile::keep(const Twine &Name) {
   sys::DontRemoveFileOnSignal(TmpName);
   TmpName = "";
   return PublishError;
+#endif
 #else
   // Always try to close and rename.
 #ifdef _WIN32
@@ -1434,7 +1443,7 @@ Error TempFile::keep() {
   assert(!Done);
   Done = true;
 
-#ifdef _WIN32
+#if defined(_WIN32) && !defined(LLVM_LEGACY_WIN32)
   auto H = reinterpret_cast<HANDLE>(_get_osfhandle(FD));
   if (std::error_code EC = setDeleteDisposition(H, false))
     return errorCodeToError(EC);
@@ -1454,12 +1463,19 @@ Expected<TempFile> TempFile::create(const Twine &Model, unsigned Mode,
                                     OpenFlags ExtraFlags) {
   int FD;
   SmallString<128> ResultPath;
+#ifdef LLVM_LEGACY_WIN32
+  if (std::error_code EC = createUniqueFile(Model, FD, ResultPath, ExtraFlags, Mode))
+#else
   if (std::error_code EC =
           createUniqueFile(Model, FD, ResultPath, OF_Delete | ExtraFlags, Mode))
+#endif
     return errorCodeToError(EC);
 
   TempFile Ret(ResultPath, FD);
-#ifdef _WIN32
+#ifdef LLVM_LEGACY_WIN32
+  Ret.RemoveOnClose = true;
+  bool SetSignalHandler = true;
+#elif defined(_WIN32)
   auto H = reinterpret_cast<HANDLE>(_get_osfhandle(FD));
   bool SetSignalHandler = false;
   if (std::error_code EC = setDeleteDisposition(H, true)) {

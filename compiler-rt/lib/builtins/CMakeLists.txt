@@ -446,6 +446,8 @@ if (NOT MSVC)
     )
   endif()
 
+  option(COMPILER_RT_I386_BASELINE
+    "Use generic floating conversions for pre-SSE2 i386 builtins" OFF)
   set(i386_SOURCES
     ${GENERIC_SOURCES}
     ${x86_ARCH_SOURCES}
@@ -477,6 +479,13 @@ if (NOT MSVC)
       i386/chkstk.S
       i386/chkstk2.S
     )
+  endif()
+
+  if(COMPILER_RT_I386_BASELINE)
+    list(REMOVE_ITEM i386_SOURCES
+      i386/floatdidf.S i386/floatdisf.S
+      i386/floatundidf.S i386/floatundisf.S
+      i386/floatdixf.S i386/floatundixf.S)
   endif()
 
   if(NOT ANDROID AND NOT (WIN32 AND NOT MINGW))

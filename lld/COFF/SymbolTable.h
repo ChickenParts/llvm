@@ -219,7 +219,9 @@ private:
   std::vector<Symbol *> getSymsWithPrefix(StringRef prefix);
 
   llvm::DenseMap<llvm::CachedHashStringRef, Symbol *> symMap;
+#ifndef LLD_COFF_NO_LTO
   std::unique_ptr<BitcodeCompiler> lto;
+#endif
   std::vector<std::pair<Symbol *, Symbol *>> entryThunks;
   llvm::DenseMap<Symbol *, Symbol *> exitThunks;
 

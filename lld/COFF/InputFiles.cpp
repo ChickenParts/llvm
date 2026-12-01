@@ -204,9 +204,14 @@ void ArchiveFile::parse() {
           machine = MachineTypes(COFFImportFile(mb).getMachine());
           break;
         case file_magic::bitcode: {
+#ifdef LLD_COFF_NO_LTO
+          Err(ctx) << mb.getBufferIdentifier()
+                   << ": LLVM bitcode requires a linker built with LTO";
+#else
           std::unique_ptr<lto::InputFile> obj =
               check(lto::InputFile::create(mb));
           machine = BitcodeFile::getMachineType(obj.get());
+#endif
           break;
         }
         default:
@@ -1384,6 +1389,7 @@ void ImportFile::parse() {
   }
 }
 
+#ifndef LLD_COFF_NO_LTO
 BitcodeFile::BitcodeFile(SymbolTable &symtab, MemoryBufferRef mb,
                          std::unique_ptr<lto::InputFile> &o, bool lazy)
     : InputFile(symtab, BitcodeKind, mb, lazy) {
@@ -1509,6 +1515,7 @@ MachineTypes BitcodeFile::getMachineType(const llvm::lto::InputFile *obj) {
     return IMAGE_FILE_MACHINE_UNKNOWN;
   }
 }
+#endif
 
 std::string lld::coff::replaceThinLTOSuffix(StringRef path, StringRef suffix,
                                             StringRef repl) {

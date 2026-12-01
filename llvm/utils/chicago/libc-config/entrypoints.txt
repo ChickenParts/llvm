@@ -11,4 +11,18 @@ set(TARGET_LIBC_ENTRYPOINTS
   libc.src.wchar.wcstoll
   libc.src.wchar.wcstoull
 )
-set(TARGET_LLVMLIBC_ENTRYPOINTS ${TARGET_LIBC_ENTRYPOINTS})
+set(TARGET_LIBM_ENTRYPOINTS
+  libc.src.fenv.feclearexcept
+  libc.src.fenv.fetestexcept
+  libc.src.math.ceilf
+  libc.src.math.log1p
+  libc.src.math.log2
+  libc.src.math.log2f
+  libc.src.math.logb
+  libc.src.math.rint
+  libc.src.math.round
+)
+set(TARGET_LLVMLIBC_ENTRYPOINTS
+  ${TARGET_LIBC_ENTRYPOINTS}
+  ${TARGET_LIBM_ENTRYPOINTS}
+)

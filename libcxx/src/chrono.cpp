@@ -73,7 +73,7 @@ namespace chrono {
 
 #ifdef _WIN32
 
-#  if _WIN32_WINNT < _WIN32_WINNT_WIN8
+#  if _WIN32_WINNT < _WIN32_WINNT_WIN8 && !defined(_LIBCPP_CHICAGO_BOOTSTRAP)
 
 namespace {
 
@@ -106,7 +106,9 @@ static system_clock::time_point __libcpp_system_clock_now() {
   static constexpr const seconds nt_to_unix_epoch{11644473600};
 
   FILETIME ft;
-#  if (_WIN32_WINNT >= _WIN32_WINNT_WIN8 && WINAPI_FAMILY_PARTITION(WINAPI_PARTITION_DESKTOP)) ||                      \
+#  if defined(_LIBCPP_CHICAGO_BOOTSTRAP)
+  GetSystemTimeAsFileTime(&ft);
+#  elif (_WIN32_WINNT >= _WIN32_WINNT_WIN8 && WINAPI_FAMILY_PARTITION(WINAPI_PARTITION_DESKTOP)) ||                    \
       (_WIN32_WINNT >= _WIN32_WINNT_WIN10)
   GetSystemTimePreciseAsFileTime(&ft);
 #  elif !WINAPI_FAMILY_PARTITION(WINAPI_PARTITION_DESKTOP)

@@ -2764,7 +2764,11 @@ void vfs::collectVFSEntries(RedirectingFileSystem &VFS,
 }
 
 UniqueID vfs::getNextVirtualUniqueID() {
+#if defined(LLVM_LEGACY_WIN32) && !LLVM_ENABLE_THREADS
+  static unsigned UID;
+#else
   static std::atomic<unsigned> UID;
+#endif
   unsigned ID = ++UID;
   // The following assumes that uint64_t max will never collide with a real
   // dev_t value from the OS.

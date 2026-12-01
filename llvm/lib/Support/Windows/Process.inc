@@ -122,6 +122,32 @@ std::optional<std::string> Process::GetEnv(StringRef Name) {
   if (windows::UTF8ToUTF16(Name, NameUTF16))
     return std::nullopt;
 
+#ifdef LLVM_LEGACY_WIN32
+  SmallVector<char, 128> NameACP;
+  if (windows::UTF16ToCurCP(NameUTF16.data(), NameUTF16.size(), NameACP))
+    return std::nullopt;
+  SmallVector<wchar_t, 128> RoundTrip;
+  if (windows::CurCPToUTF16(StringRef(NameACP.data(), NameACP.size()), RoundTrip) ||
+      ArrayRef<wchar_t>(RoundTrip) != ArrayRef<wchar_t>(NameUTF16))
+    return std::nullopt;
+
+  SmallVector<char, MAX_PATH> Buffer;
+  DWORD Size = MAX_PATH;
+  do {
+    Buffer.resize_for_overwrite(Size);
+    ::SetLastError(NO_ERROR);
+    Size = ::GetEnvironmentVariableA(NameACP.data(), Buffer.data(),
+                                      Buffer.size());
+    if (!Size && ::GetLastError() != NO_ERROR)
+      return std::nullopt;
+  } while (Size >= Buffer.size());
+  SmallVector<wchar_t, MAX_PATH> Wide;
+  SmallVector<char, MAX_PATH> UTF8;
+  if (windows::CurCPToUTF16(StringRef(Buffer.data(), Size), Wide) ||
+      windows::UTF16ToUTF8(Wide.data(), Wide.size(), UTF8))
+    return std::nullopt;
+  return std::string(UTF8.data(), UTF8.size());
+#else
   // Environment variable can be encoded in non-UTF8 encoding, and there's no
   // way to know what the encoding is. The only reliable way to look up
   // multibyte environment variable is to use GetEnvironmentVariableW().
@@ -143,6 +169,7 @@ std::optional<std::string> Process::GetEnv(StringRef Name) {
   if (windows::UTF16ToUTF8(Buf.data(), Size, Res))
     return std::nullopt;
   return std::string(Res.data());
+#endif
 }
 
 /// Perform wildcard expansion of Arg, or just push it into Args if it doesn't
@@ -202,6 +229,14 @@ static std::error_code WildcardExpand(StringRef Arg,
 }
 
 static std::error_code GetExecutableName(SmallVectorImpl<char> &Filename) {
+#ifdef LLVM_LEGACY_WIN32
+  std::string Path = sys::fs::getMainExecutable(nullptr, nullptr);
+  if (Path.empty())
+    return mapWindowsError(::GetLastError());
+  StringRef Base = sys::path::filename(Path);
+  Filename.assign(Base.begin(), Base.end());
+  return {};
+#else
   // The first argument may contain just the name of the executable (e.g.,
   // "clang") rather than the full path, so swap it with the full path.
   wchar_t ModuleName[MAX_PATH];
@@ -231,13 +266,24 @@ static std::error_code GetExecutableName(SmallVectorImpl<char> &Filename) {
   std::string Base = sys::path::filename(Filename.data()).str();
   Filename.assign(Base.begin(), Base.end());
   return std::error_code();
+#endif
 }
 
 std::error_code
 windows::GetCommandLineArguments(SmallVectorImpl<const char *> &Args,
                                  BumpPtrAllocator &Alloc) {
+#ifdef LLVM_LEGACY_WIN32
+  SmallVector<wchar_t, MAX_PATH> WideCommandLine;
+  const char *CmdA = ::GetCommandLineA();
+  if (!CmdA)
+    return mapWindowsError(::GetLastError());
+  if (auto EC = windows::CurCPToUTF16(CmdA, WideCommandLine))
+    return EC;
+  const wchar_t *CmdW = WideCommandLine.data();
+#else
   const wchar_t *CmdW = GetCommandLineW();
   assert(CmdW);
+#endif
   std::error_code EC;
   SmallString<MAX_PATH> Cmd;
   EC = windows::UTF16ToUTF8(CmdW, wcslen(CmdW), Cmd);
@@ -480,6 +526,18 @@ typedef NTSTATUS(WINAPI *RtlGetVersionPtr)(PRTL_OSVERSIONINFOW);
 
 static RTL_OSVERSIONINFOEXW GetWindowsVer() {
   auto getVer = []() -> RTL_OSVERSIONINFOEXW {
+#ifdef LLVM_LEGACY_WIN32
+    OSVERSIONINFOA Legacy{};
+    Legacy.dwOSVersionInfoSize = sizeof(Legacy);
+    RTL_OSVERSIONINFOEXW Info{};
+    if (::GetVersionExA(&Legacy)) {
+      Info.dwMajorVersion = Legacy.dwMajorVersion;
+      Info.dwMinorVersion = Legacy.dwMinorVersion;
+      Info.dwBuildNumber = Legacy.dwBuildNumber;
+      Info.dwPlatformId = Legacy.dwPlatformId;
+    }
+    return Info;
+#else
     HMODULE hMod = ::GetModuleHandleW(L"ntdll.dll");
     assert(hMod);
 
@@ -494,6 +552,7 @@ static RTL_OSVERSIONINFOEXW GetWindowsVer() {
     assert(r == STATUS_SUCCESS);
 
     return info;
+#endif
   };
   static RTL_OSVERSIONINFOEXW info = getVer();
   return info;

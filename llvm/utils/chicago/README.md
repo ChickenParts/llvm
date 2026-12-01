@@ -55,11 +55,21 @@ code 37. An executable instruction audit must include the DLLs loaded in the
 guest.
 
 To select the COFF-only dispatcher in the LLD build, configure with
-`-DLLD_COFF_ONLY=ON`. It retains the COFF PE and VxD output paths. The LLVM
-support build can also use `-DLLVM_ENABLE_LEGACY_WIN32=ON` for ANSI file
+`-DLLD_COFF_ONLY=ON -DLLD_COFF_ENABLE_LTO=OFF`. This profile links native
+COFF objects as PE or VxD and diagnoses requests requiring LTO. The LLVM
+support build uses `-DLLVM_ENABLE_LEGACY_WIN32=ON` for ANSI file
 operations and the legacy Windows API subset. It rejects paths that cannot be
 represented in the active code page and excludes job limits, known-folder
-queries, and Windows Error Reporting dumps.
+queries, and Windows Error Reporting dumps. Output publication uses
+`MoveFileA` with a new destination and preserves existing output on failure.
+
+For the threadless linker, enable `-DLLD_CHICAGO_THREADLESS_ATOMICS=ON` with
+`-DLLVM_ENABLE_THREADS=OFF`. The private 64-bit entry points assume a
+single-threaded process. Build libc++ with `-D_LIBCPP_CHICAGO_BOOTSTRAP`
+and the bootstrap archive. The runtime is limited to the C locale.
+
+Build compiler-rt with `-DCOMPILER_RT_I386_BASELINE=ON` to select the
+generic floating conversions for the 80386.
 
 The stack-probe aliases in `legacy-symbols.rsp` bind to the existing
 compiler-rt i386 implementations. The `chkstk_ms` variant only probes.
