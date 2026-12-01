@@ -171,6 +171,26 @@ across normal return. As in the other entries, the stack pointer, segment
 selectors and non-arithmetic flags are not editable through the state record.
 The provider owns descriptor validity and fault policy.
 
+## Runtime-indexed no-error vector table
+
+`clang::x86_owned_interrupt32_table(stack_top, data_selector, stack_selector)`
+declares `void handler(x86_owned_interrupt32_state_t *, unsigned int vector)`.
+Its function symbol is the CS-relative base of 256 consecutive entries. Entry
+`vector` is at `base + vector * X86_OWNED_INTERRUPT32_TABLE_STRIDE`; the
+stride is seven bytes and the index must be in the range 0 through 255. A
+mixed-width linker can reference this same symbol when constructing the IDT.
+Each entry pushes a private tag and jumps to a shared owned-interrupt bridge.
+The second argument is the unsigned vector number, including values above 127.
+
+The #374 owned interrupt contract applies, including its no-error, same-CPL,
+ring-0, SS.B=1 restrictions and single active entry. The tag uses four more
+writable bytes below the hardware frame, for a total of 56 bytes of scratch;
+the snapshot's ESP still identifies the original hardware-frame address. The
+tag is removed before IRETD. These entries can also be reached by a compatible
+32-bit PUSHFD followed by a far CALL, whose return frame has the same layout.
+Such a caller must keep IF clear through the transfer and bridge. Do not use
+the table for processor-error-code exceptions or SS.B=0 stacks.
+
 ## Local descriptor table register
 
 On i386, include `<x86contextintrin.h>` and call `x86_lldt(selector)` and

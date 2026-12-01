@@ -13,6 +13,9 @@ typedef struct x86_intcall32_regs {
 
 #define x86_intcall32(vector, regs) __builtin_x86_intcall32((vector), (regs))
 
+/* Byte stride of entries in an x86_owned_interrupt32_table. */
+#define X86_OWNED_INTERRUPT32_TABLE_STRIDE 7
+
 /* This image belongs to the active interrupt handler. The saved ESP slot
  * exists for the hardware save order and must be left alone. */
 typedef struct x86_interrupt32_gprs {

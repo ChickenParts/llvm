@@ -1183,6 +1183,8 @@ void X86_32TargetCodeGenInfo::setTargetAttributes(
       llvm::Function *Fn = cast<llvm::Function>(GV);
       if (StringRef(Owned->getSpelling()).ends_with("_stack16"))
         Fn->addFnAttr("x86-owned-interrupt32-stack16");
+      if (StringRef(Owned->getSpelling()).ends_with("_table"))
+        Fn->addFnAttr("x86-owned-interrupt32-vector-table");
       Fn->addFnAttr("x86-owned-interrupt32-stack-top",
                     getX86OwnedInterrupt32OperandName(CGM,
                                                        Owned->getStackTop()));

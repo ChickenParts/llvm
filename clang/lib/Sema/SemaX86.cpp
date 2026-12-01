@@ -2257,12 +2257,16 @@ void SemaX86::handleX86OwnedInterrupt32Attr(Decl *D,
     return;
   }
 
+  bool IsTable = AL.getAttrName()->getName() == "x86_owned_interrupt32_table";
   auto *FD = dyn_cast<FunctionDecl>(D);
   if (!FD || !FD->getReturnType()->isVoidType() || FD->isVariadic() ||
-      FD->getNumParams() != 1 ||
+      FD->getNumParams() != (IsTable ? 2u : 1u) ||
       !isX86OwnedInterrupt32StateType(Context,
-                                      FD->getParamDecl(0)->getType())) {
-    Diag(AL.getLoc(), diag::err_x86_owned_interrupt32_signature);
+                                      FD->getParamDecl(0)->getType()) ||
+      (IsTable && !Context.hasSameType(FD->getParamDecl(1)->getType(),
+                                       Context.UnsignedIntTy))) {
+    Diag(AL.getLoc(), IsTable ? diag::err_x86_owned_interrupt32_table_signature
+                              : diag::err_x86_owned_interrupt32_signature);
     return;
   }
 
@@ -2548,8 +2552,9 @@ bool SemaX86::checkX86OwnedInterrupt32Attributes(
       FT->getExtInfo().getHasRegParm())
     return Diagnose(diag::err_x86_owned_interrupt32_calling_convention);
 
+  bool IsTable = StringRef(Owned->getSpelling()).ends_with("_table");
   if (FD->isVariadic() || !FD->getReturnType()->isVoidType() ||
-      FD->getNumParams() != 1 || FD->isCXXInstanceMember() ||
+      FD->getNumParams() != (IsTable ? 2u : 1u) || FD->isCXXInstanceMember() ||
       FD->isNoReturn() || FD->hasAttr<NakedAttr>() ||
       FD->hasAttr<AlwaysInlineAttr>() || FD->hasAttr<ReturnsTwiceAttr>() ||
       FD->hasAttr<AnyX86InterruptAttr>() ||
@@ -2560,8 +2565,11 @@ bool SemaX86::checkX86OwnedInterrupt32Attributes(
     return Diagnose(diag::err_x86_owned_interrupt32_function);
 
   if (!isX86OwnedInterrupt32StateType(Context,
-                                      FD->getParamDecl(0)->getType()))
-    return Diagnose(diag::err_x86_owned_interrupt32_signature);
+                                      FD->getParamDecl(0)->getType()) ||
+      (IsTable && !Context.hasSameType(FD->getParamDecl(1)->getType(),
+                                       Context.UnsignedIntTy)))
+    return Diagnose(IsTable ? diag::err_x86_owned_interrupt32_table_signature
+                            : diag::err_x86_owned_interrupt32_signature);
 
   const llvm::Triple &Triple = Context.getTargetInfo().getTriple();
   if (Triple.getArch() != llvm::Triple::x86 || !Triple.isOSBinFormatELF() ||
