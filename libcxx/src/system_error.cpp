@@ -146,7 +146,13 @@ namespace {
 
 string do_strerror_r(int ev);
 
-#  ifdef _WIN32
+#  if defined(_WIN32) && defined(_LIBCPP_CHICAGO_BOOTSTRAP)
+string do_strerror_r(int ev) {
+  // Chicago's pinned MSVCRT returns pointers to immutable error strings.
+  const char* message = ::strerror(ev);
+  return message ? string(message) : string();
+}
+#  elif defined(_WIN32)
 string do_strerror_r(int ev) {
   constexpr size_t strerror_buff_size = 1024;
   char buffer[strerror_buff_size];

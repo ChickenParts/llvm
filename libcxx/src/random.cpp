@@ -97,16 +97,23 @@ unsigned random_device::operator()() {
 random_device::random_device(const string& __token) {
   if (__token != "/dev/urandom")
     std::__throw_system_error(ENOENT, ("random device not supported " + __token).c_str());
+#  if defined(_LIBCPP_CHICAGO_BOOTSTRAP)
+  std::__throw_system_error(ENOSYS, "Chicago does not provide a secure random device");
+#  endif
 }
 
 random_device::~random_device() {}
 
 unsigned random_device::operator()() {
+#  if defined(_LIBCPP_CHICAGO_BOOTSTRAP)
+  std::__throw_system_error(ENOSYS, "Chicago does not provide a secure random device");
+#  else
   unsigned r;
   errno_t err = rand_s(&r);
   if (err)
     std::__throw_system_error(err, "random_device rand_s failed.");
   return r;
+#  endif
 }
 
 #elif defined(_LIBCPP_USING_FUCHSIA_CPRNG)
