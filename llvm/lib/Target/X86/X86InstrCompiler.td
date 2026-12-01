@@ -1560,6 +1560,9 @@ let isPseudo = 1, isCodeGenOnly = 1, isTerminator = 1, isBarrier = 1,
 def IA16_FAR_ENTRY32_EPILOGUE :
     PseudoI<(outs), (ins variable_ops), []>,
     Requires<[IsIA16Target, Has386]>;
+def IA16_FAR_ENTRY32_TRANSPARENT_EPILOGUE :
+    PseudoI<(outs), (ins variable_ops), []>,
+    Requires<[IsIA16Target, Has386]>;
 }
 
 // Ordered IA16 mode-control operations. The mode switch pseudo remains opaque

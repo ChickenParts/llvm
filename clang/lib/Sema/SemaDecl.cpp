@@ -4145,7 +4145,8 @@ bool Sema::MergeFunctionDecl(FunctionDecl *New, NamedDecl *&OldD, Scope *S,
                          NewTypeInfo.getCC() == CC_IA16InterruptService32 ||
                          NewTypeInfo.getCC() == CC_X86OwnedInterrupt32 ||
                          NewTypeInfo.getCC() == CC_IA16FarJumpEntry32 ||
-                         NewTypeInfo.getCC() == CC_X86OwnedFarJump32;
+                         NewTypeInfo.getCC() == CC_X86OwnedFarJump32 ||
+                         NewTypeInfo.getCC() == CC_X86OwnedFarEntry32;
     if (!NewCCExplicit) {
       // Inherit the CC from the previous declaration if it was specified
       // there but not here.
@@ -4170,7 +4171,8 @@ bool Sema::MergeFunctionDecl(FunctionDecl *New, NamedDecl *&OldD, Scope *S,
                              FI.getCC() == CC_IA16InterruptService32 ||
                              FI.getCC() == CC_X86OwnedInterrupt32 ||
                              FI.getCC() == CC_IA16FarJumpEntry32 ||
-                             FI.getCC() == CC_X86OwnedFarJump32;
+                             FI.getCC() == CC_X86OwnedFarJump32 ||
+                             FI.getCC() == CC_X86OwnedFarEntry32;
       Diag(New->getLocation(), diag::err_cconv_change)
         << FunctionType::getNameForCallConv(NewTypeInfo.getCC())
         << !FirstCCExplicit
@@ -11317,6 +11319,7 @@ Sema::ActOnFunctionDeclarator(Scope *S, Declarator &D, DeclContext *DC,
   X86().checkX86OwnedInterrupt32Attributes(NewFD, PreviousFD);
   X86().checkX86OwnedException32Attributes(NewFD, PreviousFD);
   X86().checkX86OwnedFarJump32Attributes(NewFD, PreviousFD);
+  X86().checkX86OwnedFarEntry32Attributes(NewFD, PreviousFD);
   addImplicitCallingConvAbiTag(NewFD);
   const auto *NewTVA = NewFD->getAttr<TargetVersionAttr>();
   if (Context.getTargetInfo().getTriple().isAArch64() && NewTVA &&

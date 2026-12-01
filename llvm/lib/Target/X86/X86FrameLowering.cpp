@@ -3663,8 +3663,12 @@ void X86FrameLowering::emitEpilogue(MachineFunction &MF,
     const StringRef StackTop =
         Fn.getFnAttribute("ia16-far-entry32-stack-top").getValueAsString();
     const GlobalValue *StackTopGV = Fn.getParent()->getNamedValue(StackTop);
+    const unsigned EpilogueOpcode =
+        Fn.hasFnAttribute("ia16-far-entry32-transparent")
+            ? X86::IA16_FAR_ENTRY32_TRANSPARENT_EPILOGUE
+            : X86::IA16_FAR_ENTRY32_EPILOGUE;
     MachineInstrBuilder Epilogue =
-        BuildMI(MBB, Terminator, DL, TII.get(X86::IA16_FAR_ENTRY32_EPILOGUE));
+        BuildMI(MBB, Terminator, DL, TII.get(EpilogueOpcode));
     if (StackTopGV)
       Epilogue.addGlobalAddress(StackTopGV, 0, X86II::MO_NO_FLAG);
     else

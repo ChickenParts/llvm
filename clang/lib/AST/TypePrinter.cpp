@@ -1226,6 +1226,9 @@ void TypePrinter::printFunctionAfter(const FunctionType::ExtInfo &Info,
     case CC_X86OwnedFarJump32:
       OS << " __attribute__((x86_owned_far_jump32_foreign))";
       break;
+    case CC_X86OwnedFarEntry32:
+      OS << " __attribute__((x86_owned_far_entry32_foreign))";
+      break;
     case CC_RISCVVectorCall:
       OS << "__attribute__((riscv_vector_cc))";
       break;

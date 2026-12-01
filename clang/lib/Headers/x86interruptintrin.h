@@ -49,6 +49,18 @@ typedef struct __attribute__((packed)) x86_owned_far_jump32_state {
   unsigned int eflags;
 } x86_owned_far_jump32_state_t;
 
+/* Read-only state captured at a returning same-CPL protected far-CALL entry.
+ * ESP points at the untouched EIP/CS frame pushed by LCALL. `cs` and `eip`
+ * identify the provider entry; `return_eip`, `return_cs`, and `reserved` copy
+ * the complete eight-byte caller frame, including its padded CS word. */
+typedef struct __attribute__((packed)) x86_owned_far_entry32_state {
+  unsigned int eax, ebx, ecx, edx, esi, edi, ebp, esp;
+  unsigned short ds, es, fs, gs, ss, cs;
+  unsigned int eip, return_eip;
+  unsigned short return_cs, reserved;
+  unsigned int eflags;
+} x86_owned_far_entry32_state_t;
+
 #ifdef __cplusplus
 #define __X86_INTERRUPT32_STATIC_ASSERT static_assert
 #else
@@ -103,6 +115,29 @@ __X86_INTERRUPT32_STATIC_ASSERT(
         __builtin_offsetof(x86_owned_far_jump32_state_t, cs) == 42 &&
         __builtin_offsetof(x86_owned_far_jump32_state_t, eflags) == 44,
     "bad x86 owned far-jump state layout");
+__X86_INTERRUPT32_STATIC_ASSERT(sizeof(x86_owned_far_entry32_state_t) == 60,
+                                "bad x86 owned far-entry state size");
+__X86_INTERRUPT32_STATIC_ASSERT(
+    __builtin_offsetof(x86_owned_far_entry32_state_t, eax) == 0 &&
+        __builtin_offsetof(x86_owned_far_entry32_state_t, ebx) == 4 &&
+        __builtin_offsetof(x86_owned_far_entry32_state_t, ecx) == 8 &&
+        __builtin_offsetof(x86_owned_far_entry32_state_t, edx) == 12 &&
+        __builtin_offsetof(x86_owned_far_entry32_state_t, esi) == 16 &&
+        __builtin_offsetof(x86_owned_far_entry32_state_t, edi) == 20 &&
+        __builtin_offsetof(x86_owned_far_entry32_state_t, ebp) == 24 &&
+        __builtin_offsetof(x86_owned_far_entry32_state_t, esp) == 28 &&
+        __builtin_offsetof(x86_owned_far_entry32_state_t, ds) == 32 &&
+        __builtin_offsetof(x86_owned_far_entry32_state_t, es) == 34 &&
+        __builtin_offsetof(x86_owned_far_entry32_state_t, fs) == 36 &&
+        __builtin_offsetof(x86_owned_far_entry32_state_t, gs) == 38 &&
+        __builtin_offsetof(x86_owned_far_entry32_state_t, ss) == 40 &&
+        __builtin_offsetof(x86_owned_far_entry32_state_t, cs) == 42 &&
+        __builtin_offsetof(x86_owned_far_entry32_state_t, eip) == 44 &&
+        __builtin_offsetof(x86_owned_far_entry32_state_t, return_eip) == 48 &&
+        __builtin_offsetof(x86_owned_far_entry32_state_t, return_cs) == 52 &&
+        __builtin_offsetof(x86_owned_far_entry32_state_t, reserved) == 54 &&
+        __builtin_offsetof(x86_owned_far_entry32_state_t, eflags) == 56,
+    "bad x86 owned far-entry state layout");
 #undef __X86_INTERRUPT32_STATIC_ASSERT
 
 #endif

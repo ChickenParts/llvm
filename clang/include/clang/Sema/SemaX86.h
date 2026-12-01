@@ -51,11 +51,15 @@ public:
   void handleX86OwnedFarJump32Attr(Decl *D, const ParsedAttr &AL);
   bool checkX86OwnedFarJump32Attributes(
       FunctionDecl *FD, const FunctionDecl *Previous = nullptr);
+  void handleX86OwnedFarEntry32Attr(Decl *D, const ParsedAttr &AL);
+  bool checkX86OwnedFarEntry32Attributes(
+      FunctionDecl *FD, const FunctionDecl *Previous = nullptr);
   void handleX86OwnedException32Attr(Decl *D, const ParsedAttr &AL);
   bool checkX86OwnedException32Attributes(
       FunctionDecl *FD, const FunctionDecl *Previous = nullptr);
   void handleIA16RawEntryAttr(Decl *D, const ParsedAttr &AL);
   void handleIA16FarEntry32Attr(Decl *D, const ParsedAttr &AL);
+  void handleIA16FarEntry32TransparentAttr(Decl *D, const ParsedAttr &AL);
   bool checkIA16FarEntry32Attributes(FunctionDecl *FD,
                                      const FunctionDecl *Previous);
   void handleIA16FarJumpEntry32Attr(Decl *D, const ParsedAttr &AL);

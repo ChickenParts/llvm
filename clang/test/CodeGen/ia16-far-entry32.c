@@ -19,6 +19,7 @@ extern unsigned char __far_entry_stack_top[] __attribute__((aligned(2)));
 // IR-DAG: attributes #[[ENTRY_ATTR]] = {{.*}}noipa{{.*}}noinline{{.*}}"disable-tail-calls"="true"{{.*}}"ia16-far-entry32-stack-top"="__far_entry_stack_top"
 // ASM-LABEL: foreign_entry:
 // ASM: movw $__far_entry_stack_top, %di
+// ASM: orw $1, %ax
 // ASM: lretw
 // ASM-LABEL: local_entry:
 // ASM: movw $__far_entry_stack_top, %di

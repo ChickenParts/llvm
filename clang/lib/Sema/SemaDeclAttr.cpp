@@ -7776,6 +7776,9 @@ ProcessDeclAttribute(Sema &S, Decl *D, const ParsedAttr &AL,
   case ParsedAttr::AT_IA16FarEntry32:
     S.X86().handleIA16FarEntry32Attr(D, AL);
     break;
+  case ParsedAttr::AT_IA16FarEntry32Transparent:
+    S.X86().handleIA16FarEntry32TransparentAttr(D, AL);
+    break;
   case ParsedAttr::AT_IA16FarJumpEntry32:
     S.X86().handleIA16FarJumpEntry32Attr(D, AL);
     break;
@@ -7784,6 +7787,9 @@ ProcessDeclAttribute(Sema &S, Decl *D, const ParsedAttr &AL,
     break;
   case ParsedAttr::AT_X86OwnedFarJump32:
     S.X86().handleX86OwnedFarJump32Attr(D, AL);
+    break;
+  case ParsedAttr::AT_X86OwnedFarEntry32:
+    S.X86().handleX86OwnedFarEntry32Attr(D, AL);
     break;
   case ParsedAttr::AT_X86OwnedException32:
     S.X86().handleX86OwnedException32Attr(D, AL);
