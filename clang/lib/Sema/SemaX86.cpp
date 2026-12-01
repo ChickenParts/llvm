@@ -803,6 +803,8 @@ bool SemaX86::CheckBuiltinFunctionCall(const TargetInfo &TI, unsigned BuiltinID,
       BuiltinID == X86::BI__builtin_x86_context_transfer32;
   const bool IntrChain32OnStack =
       BuiltinID == X86::BI__builtin_ia16_intrchain32_on_stack;
+  const bool FarCall32OnStack =
+      BuiltinID == X86::BI__builtin_ia16_farcall32_on_stack;
   if (ContextTransfer32 && TI.getTriple().getArch() != llvm::Triple::ia16 &&
       TI.getTriple().getArch() != llvm::Triple::x86)
     return Diag(TheCall->getBeginLoc(), diag::err_builtin_target_unsupported);
@@ -815,7 +817,8 @@ bool SemaX86::CheckBuiltinFunctionCall(const TargetInfo &TI, unsigned BuiltinID,
   if (IA16ModeBuiltin && TI.getTargetOpts().IA16MemoryModel != "tiny" &&
       TI.getTargetOpts().IA16MemoryModel != "small")
     return Diag(TheCall->getBeginLoc(), diag::err_ia16_mode_model);
-  if (IntrChain32OnStack && TI.getTriple().getArch() != llvm::Triple::ia16)
+  if ((IntrChain32OnStack || FarCall32OnStack) &&
+      TI.getTriple().getArch() != llvm::Triple::ia16)
     return Diag(TheCall->getBeginLoc(), diag::err_builtin_target_unsupported);
   if (BuiltinID == X86::BI__builtin_ia16_mode_switch &&
       SemaRef.BuiltinConstantArgRange(TheCall, 4, 0, 1))
@@ -830,6 +833,7 @@ bool SemaX86::CheckBuiltinFunctionCall(const TargetInfo &TI, unsigned BuiltinID,
        BuiltinID == X86::BI__builtin_ia16_intcall_ax_flags ||
        BuiltinID == X86::BI__builtin_ia16_intcall32 ||
        IntrChain32OnStack ||
+       FarCall32OnStack ||
        BuiltinID == X86::BI__builtin_ia16_farcall ||
        BuiltinID == X86::BI__builtin_ia16_intrchain ||
        BuiltinID == X86::BI__builtin_ia16_intrchain32 ||
@@ -876,9 +880,17 @@ bool SemaX86::CheckBuiltinFunctionCall(const TargetInfo &TI, unsigned BuiltinID,
       return true;
   }
 
+  if (FarCall32OnStack &&
+      TheCall->getArg(4)->getIntegerConstantExpr(getASTContext())) {
+    // The 36-byte register image and 10-byte entry/RETF frames occupy the
+    // 46 bytes immediately below the caller's words in the 64KB stack ring.
+    if (SemaRef.BuiltinConstantArgRange(TheCall, 4, 0, 32745))
+      return true;
+  }
+
   if (BuiltinID == X86::BI__builtin_ia16_intcall32 || IA16ModeBuiltin ||
       (ContextTransfer32 && TI.getTriple().getArch() == llvm::Triple::ia16) ||
-      IntrChain32OnStack) {
+      IntrChain32OnStack || FarCall32OnStack) {
     // The inline sequence contains 32-bit pushes and moves even when the
     // translation unit keeps its 8086 baseline. Require the enclosing
     // function's effective feature set to include ISA-386 so a dispatcher
@@ -914,9 +926,11 @@ bool SemaX86::CheckBuiltinFunctionCall(const TargetInfo &TI, unsigned BuiltinID,
     if (!GPR32) {
       unsigned DiagID = IntrChain32OnStack
                             ? diag::err_ia16_intrchain32_on_stack_cpu
-                            : IA16ModeBuiltin || ContextTransfer32
-                                  ? diag::err_ia16_mode_cpu
-                                  : diag::err_ia16_intcall32_cpu;
+                            : FarCall32OnStack
+                                  ? diag::err_ia16_farcall32_on_stack_cpu
+                                  : IA16ModeBuiltin || ContextTransfer32
+                                        ? diag::err_ia16_mode_cpu
+                                        : diag::err_ia16_intcall32_cpu;
       return Diag(TheCall->getBeginLoc(), DiagID);
     }
   }

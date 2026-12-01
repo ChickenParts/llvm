@@ -5200,4 +5200,6 @@ let Attributes = [NoThrow] in {
 let Attributes = [NoThrow] in {
   def __builtin_ia16_intrchain32_on_stack : X86NoPrefixBuiltin<
       "void(unsigned long int, unsigned short, unsigned short, unsigned long int, unsigned short, unsigned long int)">;
+  def __builtin_ia16_farcall32_on_stack : X86NoPrefixBuiltin<
+      "void(unsigned long int, unsigned short, unsigned short, unsigned long int, unsigned short, unsigned long int)">;
 }

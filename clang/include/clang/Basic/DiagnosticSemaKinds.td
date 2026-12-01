@@ -14643,4 +14643,6 @@ def err_ia16_mode_model : Error<
 let Component = "Sema" in {
 def err_ia16_intrchain32_on_stack_cpu : Error<
   "full-width IA16 interrupt reflection requires a function target of 80386 or later">;
+def err_ia16_farcall32_on_stack_cpu : Error<
+  "full-width IA16 far procedure call requires a function target of 80386 or later">;
 }

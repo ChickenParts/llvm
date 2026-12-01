@@ -2311,7 +2311,7 @@ bool Sema::CheckTSBuiltinFunctionCall(const TargetInfo &TI, unsigned BuiltinID,
   case llvm::Triple::systemz:
     return SystemZ().CheckSystemZBuiltinFunctionCall(BuiltinID, TheCall);
   case llvm::Triple::ia16:
-    // INT and register-frame calls share X86's immediate-operand checking.
+    // IA16 INT and firmware stack calls share X86's immediate-operand checking.
     // EFLAGS builtins also need its 32-bit-target check: their unsigned-int
     // signatures are 16 bits on IA16 and cannot match the i32 intrinsics.
     // Other IA16 builtins do not yet share the x86-32/x86-64 validation
@@ -2326,6 +2326,7 @@ bool Sema::CheckTSBuiltinFunctionCall(const TargetInfo &TI, unsigned BuiltinID,
         BuiltinID == clang::X86::BI__builtin_ia16_intcall_ax_flags ||
         BuiltinID == clang::X86::BI__builtin_ia16_intcall32 ||
         BuiltinID == clang::X86::BI__builtin_ia16_intrchain32_on_stack ||
+        BuiltinID == clang::X86::BI__builtin_ia16_farcall32_on_stack ||
         BuiltinID == clang::X86::BI__builtin_ia16_farcall ||
         BuiltinID == clang::X86::BI__builtin_ia16_intrchain ||
         BuiltinID == clang::X86::BI__builtin_ia16_intrchain32 ||

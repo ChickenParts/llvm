@@ -409,15 +409,22 @@ public:
     op(X86::CLD);
   }
 
-  void emitIntrChain32Stack() {
+  void emitIntrChain32Stack() { emitFirmware32Stack(/*IsFarCall=*/false); }
+
+  void emitFarCall32Stack() { emitFirmware32Stack(/*IsFarCall=*/true); }
+
+private:
+  void emitFirmware32Stack(bool IsFarCall) {
     static constexpr MCPhysReg Saved[] = {
         X86::EAX, X86::EBX, X86::ECX, X86::EDX, X86::ESI, X86::EDI, X86::EBP};
-    // Record layout and stub patch points match EmitIA16IntrChain32OnStack.
+    // The call record and stub patch points match the Clang IA16 stack-call
+    // staging record for both IRET and RETF variants.
     constexpr unsigned RegisterImage = 10, InputFlags = 46, Target = 48;
     constexpr unsigned ReturnStub = 52, Continuation = 120;
     constexpr unsigned StubStack = ReturnStub + 59;
     constexpr unsigned UserRegisters = 124;
-    constexpr unsigned RegisterBytes = 36, BootstrapBytes = RegisterBytes + 12;
+    constexpr unsigned RegisterBytes = 36;
+    const unsigned BootstrapBytes = RegisterBytes + (IsFarCall ? 10 : 12);
     MCSymbol *Returned = Context.createTempSymbol();
     auto CopyRegisterImage = [&] {
       setWord(X86::CX, RegisterBytes / 2 + 1);
@@ -465,9 +472,10 @@ public:
     op(X86::REP_MOVSW_16);
     regs(X86::MOV16rr, X86::SI, X86::BX);
 
-    // DI now follows the 36-byte register image. The first IRET frame
-    // enters the target. The target sees only its return frame and C's
-    // supplied word image.
+    // DI now follows the full register image. Both operations use a hidden
+    // six-byte IRET entry frame to establish input FLAGS. The interrupt
+    // variant then exposes its ordinary three-word IRET return frame. The
+    // procedure variant exposes only the two-word RETF return frame.
     for (int Offset : {0, 2}) {
       load(X86::MOV16rm, X86::AX, X86::SI, Target + Offset);
       store(X86::MOV16mr, X86::DI, Offset, X86::AX, X86::ES);
@@ -475,9 +483,14 @@ public:
     load(X86::MOV16rm, X86::AX, X86::SI, InputFlags);
     wordImm(X86::AND16ri, X86::AX, 0x0fd5);
     wordImm(X86::OR16ri8, X86::AX, 2);
-    store(X86::MOV16mr, X86::DI, 10, X86::AX, X86::ES);
-    wordImm(X86::AND16ri, X86::AX, 0xfcff);
-    store(X86::MOV16mr, X86::DI, 4, X86::AX, X86::ES);
+    if (IsFarCall) {
+      wordImm(X86::AND16ri, X86::AX, 0xfcff);
+      store(X86::MOV16mr, X86::DI, 4, X86::AX, X86::ES);
+    } else {
+      store(X86::MOV16mr, X86::DI, 10, X86::AX, X86::ES);
+      wordImm(X86::AND16ri, X86::AX, 0xfcff);
+      store(X86::MOV16mr, X86::DI, 4, X86::AX, X86::ES);
+    }
     load(X86::LEA16r, X86::AX, X86::SI, ReturnStub, 0);
     store(X86::MOV16mr, X86::DI, 6, X86::AX, X86::ES);
     regs(X86::MOV16rs, X86::AX, X86::SS);
@@ -514,6 +527,7 @@ public:
     op(X86::CLD);
   }
 
+public:
   void emitRealModeContext32(MCRegister ContextRegister) {
     // Keep the physical 386 registers inside MC emission. IA16 register
     // allocation and machine verification do not expose the GR32 class.

@@ -1446,6 +1446,7 @@ let Uses = [SI, SP, SS], Defs = [EFLAGS, DF, FPSW] in {
 def IA16_FIRMWARE_FRAME32 : PseudoI<(outs), (ins i8imm:$vector, i8imm:$chain), []>;
 def IA16_FIRMWARE_FOREIGN_STACK : PseudoI<(outs), (ins i8imm:$axonly), []>;
 def IA16_FIRMWARE_INTRCHAIN32_STACK : PseudoI<(outs), (ins), []>;
+def IA16_FIRMWARE_FARCALL32_STACK : PseudoI<(outs), (ins), []>;
 }
 let Defs = [EFLAGS, DF, FPSW] in {
 multiclass IA16RegisterFrame<list<Register> Inputs> {

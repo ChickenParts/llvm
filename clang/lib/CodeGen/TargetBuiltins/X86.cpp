@@ -1148,8 +1148,9 @@ static Value *EmitIA16IntCall32(CodeGenFunction &CGF,
 // image, packed target, and an executable return trampoline. The trampoline
 // returns to the instruction following the firmware pseudo after capturing
 // the handler's complete output image.
-static Value *EmitIA16IntrChain32OnStack(CodeGenFunction &CGF,
-                                         ArrayRef<Value *> Ops) {
+static Value *EmitIA16Firmware32OnStack(CodeGenFunction &CGF,
+                                        ArrayRef<Value *> Ops,
+                                        bool IsFarCall) {
   auto &B = CGF.Builder;
   auto *I16 = CGF.Int16Ty;
   constexpr unsigned FrameWords = 64;
@@ -1159,7 +1160,7 @@ static Value *EmitIA16IntrChain32OnStack(CodeGenFunction &CGF,
   constexpr unsigned RegisterPointerWord = 62;
   RawAddress Frame = CGF.CreateTempAllocaWithoutCast(
       llvm::ArrayType::get(I16, FrameWords), CharUnits::fromQuantity(2),
-      "ia16.intrchain32.stack");
+      IsFarCall ? "ia16.farcall32.stack" : "ia16.intrchain32.stack");
   Value *Stack = Frame.getPointer();
   auto Slot = [&](unsigned I) { return B.CreateConstGEP1_32(I16, Stack, I); };
   auto Store = [&](unsigned I, Value *V) {
@@ -1197,7 +1198,8 @@ static Value *EmitIA16IntrChain32OnStack(CodeGenFunction &CGF,
   Store(ContinuationWord + 1, B.getInt16(0));
 
   CallInst *Call = EmitIA16FirmwareCall(
-      CGF, Intrinsic::x86_ia16_firmware_intrchain32_stack,
+      CGF, IsFarCall ? Intrinsic::x86_ia16_firmware_farcall32_stack
+                     : Intrinsic::x86_ia16_firmware_intrchain32_stack,
       {B.CreatePtrToInt(Stack, I16)}, 96);
   Call->setDoesNotThrow();
 
@@ -4082,7 +4084,9 @@ Value *CodeGenFunction::EmitX86BuiltinExpr(unsigned BuiltinID,
   case X86::BI__builtin_ia16_intcall32:
     return EmitIA16IntCall32(*this, Ops);
   case X86::BI__builtin_ia16_intrchain32_on_stack:
-    return EmitIA16IntrChain32OnStack(*this, Ops);
+    return EmitIA16Firmware32OnStack(*this, Ops, /*IsFarCall=*/false);
+  case X86::BI__builtin_ia16_farcall32_on_stack:
+    return EmitIA16Firmware32OnStack(*this, Ops, /*IsFarCall=*/true);
   case X86::BI__builtin_x86_intcall32: {
     Value *Vector = Builder.CreateTrunc(Ops[0], Int8Ty);
     return Builder.CreateCall(

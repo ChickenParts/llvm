@@ -415,6 +415,31 @@ _Static_assert(__builtin_offsetof(ia16_context_t, flags) == 26,
       (unsigned long)(ia16_realmode_regs32_t                                   \
                           __attribute__((address_space(3))) *)(regs))
 
+/* Call a runtime packed real-mode far procedure on the supplied SS:SP.
+ * The words are copied in ascending order to SS:[SP+2*i]. A 386+ IRET entry
+ * frame below SP sets arithmetic flags and DF from regs->flags, forces bit 1,
+ * and clears IF/TF. The procedure sees only its two-word RETF frame at
+ * SS:[SP-4] (IP) and SS:[SP-2] (CS); its first argument is at callee SP+4.
+ * The RETF continuation captures live FLAGS before any cleanup instruction.
+ * The compiler uses 46 bytes below SP for register and entry state; the
+ * argument image and scratch must fit without wrapping or overlap in the
+ * 64KB SS offset ring. The procedure must RETF and leave SS:SP unchanged.
+ * Its GPRs, DS/ES/FS/GS, and live returned FLAGS are copied to regs. The
+ * monitor's registers, segments, SS:SP, and IF are restored, and DF is clear
+ * on return. Keep the executable monitor stack resident until this call
+ * returns; interrupt/NMI behavior remains the caller's responsibility.
+ * A null words pointer is valid when count is zero. Pointers may be far in
+ * any data model.
+ */
+#define __ia16_farcall32_on_stack(target, segment, sp, words, count, regs)     \
+  __builtin_ia16_farcall32_on_stack(                                          \
+      (target), (segment), (sp),                                               \
+      (unsigned long)(const unsigned short                                       \
+                          __attribute__((address_space(3))) *)(words),        \
+      (count),                                                                 \
+      (unsigned long)(ia16_realmode_regs32_t                                   \
+                          __attribute__((address_space(3))) *)(regs))
+
 /* Terminal saved-vector chain, only in an IA16 private-stack interrupt.
  * address is evaluated once and names a valid, non-null packed segment:offset.
  * Restore edited registers and the original hardware-frame address, then JMP

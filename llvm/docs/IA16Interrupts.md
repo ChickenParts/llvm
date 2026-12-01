@@ -561,6 +561,39 @@ SP=0, recursive entry at the same intrinsic site, hardretn-style abandonment
 and a fresh subsequent call. It is compiler real-mode acceptance, not a claim
 that every DOS kernel's process-exit or critical-error policy is qualified.
 
+### Call a caller-selected real-mode far procedure
+
+`__ia16_farcall32_on_stack(target, ss, sp, words, count, regs)` is the
+procedure-call companion to `__ia16_intrchain32_on_stack`. It is available
+only in a function targeted to 80386 or later. `target` is a non-null packed
+CS:IP address. The operation copies `count` words in ascending order to
+`ss:[sp + 2*i]`; a zero count permits a null `words` pointer. `regs` uses the
+same 38-byte `ia16_realmode_regs32_t` image.
+
+The operation uses 46 bytes below `sp`: 36 bytes for the register image, a
+six-byte compiler-owned IRET entry frame at `sp-10`, then the target-visible
+two-word far-return frame at `sp-4`. The target sees the return IP at
+`ss:[sp-4]`, CS at `ss:[sp-2]`, and its first supplied word at entry `SP+4`.
+There is no FLAGS word in the target-visible return frame. The hidden IRET
+frame loads `((regs->flags & 0x0fd5) | 2) & 0xfcff`, which preserves the
+arithmetic flags and DF, forces bit 1, and clears IF and TF as this compiler
+interface's entry policy. That IF/TF policy is not a requirement of DPMI 0.9
+function 0301h; the DPMI caller and host still own service-specific interrupt
+policy.
+
+The target must return with a plain 16-bit RETF that consumes exactly the IP
+and CS words, without changing SS:SP. The continuation's first instruction is
+PUSHF, which captures live returned FLAGS before CLI, CLD, or arithmetic. The
+operation copies the returned GPRs, DS/ES/FS/GS, and FLAGS to `regs`, then
+restores the monitor's registers, segments, SS:SP, and IF and clears DF before
+ordinary C resumes.
+
+The argument image and 46-byte bootstrap must fit without wrapping in the
+64KB SS offset ring; at most 32745 words fit before accounting for stack space
+used by the procedure. Keep the monitor stack resident and executable until
+the operation returns. The initial contract is synchronous and non-nested;
+the caller remains responsible for IRQ, debug, and NMI behavior.
+
 ### Reflect a caller-selected real-mode interrupt on a supplied stack
 
 `__ia16_intrchain32_on_stack(target, ss, sp, image, image_words, regs)` is a
