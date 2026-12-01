@@ -458,6 +458,7 @@ static unsigned GetPseudoRandomNumber() {
 }
 
 unsigned Process::GetRandomNumber() {
+#ifndef LLVM_LEGACY_WIN32
   // Try to use CryptGenRandom.
   HCRYPTPROV HCPC;
   if (::CryptAcquireContextW(&HCPC, NULL, NULL, PROV_RSA_FULL,
@@ -469,7 +470,8 @@ unsigned Process::GetRandomNumber() {
       return Ret;
   }
 
-  // If that fails, fall back to pseudo-random numbers.
+#endif
+  // This API permits a process-local pseudo-random generator.
   return GetPseudoRandomNumber();
 }
 
