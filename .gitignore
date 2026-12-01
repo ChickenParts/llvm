@@ -31,6 +31,9 @@
 # Nested build directory
 /build*
 
+# Local source worktrees are separate checkouts, not files in this tree.
+/.worktrees/
+
 #==============================================================================#
 # Explicit files to ignore (only matches one).
 #==============================================================================#
