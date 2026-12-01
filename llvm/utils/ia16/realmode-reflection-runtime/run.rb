@@ -90,13 +90,14 @@ gdb_socket = File.join(out, 'gdb.sock')
 command.concat(['-chardev', "socket,id=gdb0,path=#{gdb_socket},server=on,wait=off",
                 '-gdb', 'chardev:gdb0']) if oracle
 log = File.join(out, 'qemu.log')
-pid = Process.spawn(*command, out: log, err: [:child, :out])
 receipt_path = File.join(out, 'receipt.json')
-receipt = { pid: pid, state: 'running', command: command, inputs: hashes,
+receipt = { state: 'running', command: command, inputs: hashes,
             binary_sha256: Digest::SHA256.file(File.join(out, 'REFLECT.COM')).hexdigest,
             optimization: opt, negative: !!negative, debugger_oracle: !!oracle }
 taken = false
+pid = Process.spawn(*command, out: log, err: [:child, :out])
 begin
+  receipt[:pid] = pid
   File.write(receipt_path, JSON.pretty_generate(receipt) + "\n")
   oracle_ready = nil
   if oracle
