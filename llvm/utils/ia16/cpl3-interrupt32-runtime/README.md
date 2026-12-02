@@ -36,3 +36,10 @@ continued breakpoint arming and DOS recovery.
 
 Combine `--exception --stack16` to exercise the alias-backed error return.
 Use `--wrong-error` with the exception profile as a negative control.
+
+Pass `--chain` for the protected default chain fixture, or
+`--chain --stack16` for its 16-bit counterpart. A minimal provider answers
+INT31 0204h queries for 00h, 7Fh, 80h and FFh. The client far-calls those
+addresses using real PUSHF/CALL frames and verifies returned GPR and carry
+values. This fixture exercises the compiler-generated client table and
+gateway contract. The complete CHKDPMI policy has its own consumer tests.

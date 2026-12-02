@@ -16,6 +16,18 @@ typedef struct x86_intcall32_regs {
 /* Byte stride of entries in an x86_owned_interrupt32_table. */
 #define X86_OWNED_INTERRUPT32_TABLE_STRIDE 7
 
+/* Add the returned offset to the corresponding chain-table symbol's linked
+ * code offset. Vector must be in the range 0 through 255. */
+static __inline__ unsigned int
+x86_cpl3_interrupt_chain16_offset(unsigned int vector) {
+  return vector * 4 + (vector / 32) * 9;
+}
+
+static __inline__ unsigned int
+x86_cpl3_interrupt_chain32_offset(unsigned int vector) {
+  return vector * 4 + (vector / 32) * 11;
+}
+
 /* This image belongs to the active interrupt handler. The saved ESP slot
  * exists for the hardware save order and must be left alone. */
 typedef struct x86_interrupt32_gprs {

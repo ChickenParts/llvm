@@ -15,6 +15,7 @@ SECTIONS {
   .client (DEFINED(stack16) ? 0x1000 : 0x10000) : AT(0x1000) {
     client.o(.client.entry)
     client.o(.text* .rodata* .data* .bss*)
+    gate.o(.client_chain)
   }
   .client_stack (DEFINED(stack16) ? 0x3000 : 0x12000) : AT(0x3000) { client.o(.client_stack) }
   client_callback_offset = DEFINED(client_callback) ? client_callback : 0;

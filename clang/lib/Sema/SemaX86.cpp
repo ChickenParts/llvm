@@ -2355,7 +2355,8 @@ void SemaX86::handleX86CPL3InterruptThunkAttr(Decl *D, const ParsedAttr &AL) {
   }
 
   if (const auto *Old = FD->getAttr<X86CPL3InterruptThunkAttr>()) {
-    if (Old->getVector() != Vector)
+    if (Old->getVector() != Vector ||
+        !StringRef(AL.getNormalizedFullName()).ends_with(Old->getSpelling()))
       Diag(AL.getLoc(), diag::err_x86_cpl3_interrupt_thunk_redecl);
     return;
   }
@@ -2382,7 +2383,9 @@ void SemaX86::checkX86CPL3InterruptThunkAttributes(
   if (!Thunk)
     return;
 
-  if (Previous && (!Old || Old->getVector() != Thunk->getVector())) {
+  if (Previous &&
+      (!Old || Old->getVector() != Thunk->getVector() ||
+       StringRef(Old->getSpelling()) != Thunk->getSpelling())) {
     Diag(FD->getLocation(), diag::err_x86_cpl3_interrupt_thunk_redecl);
     FD->setInvalidDecl();
     return;

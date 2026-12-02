@@ -1205,6 +1205,11 @@ void X86_32TargetCodeGenInfo::setTargetAttributes(
       auto *Fn = cast<llvm::Function>(GV);
       Fn->addFnAttr("x86-cpl3-interrupt-thunk",
                     llvm::utostr(Thunk->getVector()));
+      StringRef Spelling = Thunk->getSpelling();
+      if (Spelling.ends_with("_table16"))
+        Fn->addFnAttr("x86-cpl3-interrupt-chain-width", "16");
+      else if (Spelling.ends_with("_table32"))
+        Fn->addFnAttr("x86-cpl3-interrupt-chain-width", "32");
       Fn->addFnAttr(llvm::Attribute::NoIPA);
     }
 
