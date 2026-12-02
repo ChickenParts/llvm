@@ -14,7 +14,7 @@ static ia16_regs32_t request;
   // The DS load in the interrupt primitive faults before it executes INT31.
   // The exception handler skips that load and leaves the original DS intact.
   request = (ia16_regs32_t){.eax = 0x12345678UL,
-                             .ds = 0x5b,
+                             .ds = 0x63,
                              .es = ClientData};
   __ia16_intcall32(0x31, &request);
   client_result = request.eax == 0xabcdef01UL && (request.flags & 1)

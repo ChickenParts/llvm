@@ -2436,7 +2436,7 @@ void SemaX86::handleX86OwnedCPL3Interrupt32Attr(Decl *D,
   }
   std::string Spelling = AL.getNormalizedFullName();
   bool Stack16 = StringRef(Spelling).ends_with("_stack16");
-  bool HasError = StringRef(Spelling).ends_with("_exception32");
+  bool HasError = StringRef(Spelling).contains("_exception32");
   bool MixedDebug = StringRef(Spelling).ends_with("_mixed_debug32");
   if (!AL.checkExactlyNumArgs(SemaRef, Stack16 || MixedDebug ? 3 : 2))
     return;
@@ -2898,7 +2898,7 @@ bool SemaX86::checkX86OwnedCPL3Interrupt32Attributes(
       return Diagnose();
   }
 
-  bool HasError = StringRef(Owned->getSpelling()).ends_with("_exception32");
+  bool HasError = StringRef(Owned->getSpelling()).contains("_exception32");
   const FunctionType *FT = FD->getType()->getAs<FunctionType>();
   if (!FT || FT->getCallConv() != CC_X86OwnedInterrupt32 ||
       FT->getExtInfo().getHasRegParm() || FD->isVariadic() ||

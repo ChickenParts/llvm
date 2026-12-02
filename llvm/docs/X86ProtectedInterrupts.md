@@ -192,6 +192,17 @@ restore full ESP from the frame, the frame contains the same client value.
 Keep the B=0 gate separate from the B=1 gate. Error-code and vector-table
 forms are separate contracts.
 
+### CPL3 error-code exceptions on 16-bit stacks
+
+The same error-code state and edit rules apply to
+`clang::x86_owned_cpl3_exception32_stack16(provider_ds, provider_es, return_ss)`.
+Use the 16-bit alias contract above. The provider POPAD image, one error dword
+and the outer IRETD frame together occupy 56 contiguous bytes in the alias
+window. After restoring the saved GPRs, the bridge advances the alias's low SP
+past the error dword and leaves the seeded upper ESP unchanged through IRETD.
+The ring-0 provider stack still has B=1. This form is qualified for B=0 client
+stacks.
+
 ### CPL3 return continuations
 
 A provider can give an i386 protected-mode callback a same-privilege

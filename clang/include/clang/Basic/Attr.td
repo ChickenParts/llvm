@@ -4247,6 +4247,8 @@ def X86OwnedCPL3Interrupt32 : InheritableAttr,
   let Spellings = [Clang<"x86_owned_cpl3_interrupt32">,
                    Clang<"x86_owned_cpl3_interrupt32_stack16">,
                    Clang<"x86_owned_cpl3_exception32">,
+                   CXX11<"clang", "x86_owned_cpl3_exception32_stack16">,
+                   C23<"clang", "x86_owned_cpl3_exception32_stack16">,
                    Clang<"x86_owned_mixed_debug32">];
   let Args = [ExprArgument<"DataSelector">, ExprArgument<"ExtraSelector">,
               ExprArgument<"ReturnStackSelector", 1>,

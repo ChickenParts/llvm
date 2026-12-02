@@ -25,7 +25,7 @@ same guest on the strict Bochs i386 CPU model instead of QEMU.
 
 Pass `--exception` for a CPL3 CS.D=0/SS.B=1 client at IOPL 0. It runs
 actual CLI and STI (#GP 0), then loads a non-present DPL3 selector
-(#NP 0x58). The C gate verifies the error, adjusts the return EIP, tests
+(#NP 0x60). The C gate verifies the error, adjusts the return EIP, tests
 GPR/CF edits and original SS:ESP, and checks DOS recovery. This mode also
 supports `--bochs`.
 
@@ -33,3 +33,6 @@ Pass `--mixed-debug` for strict Bochs i386 qualification of a single vector-1
 gate using real provider execute breakpoints and a data watchpoint, followed
 by a CPL3 single-step trap. The guest verifies normal returns, the TF clear,
 continued breakpoint arming and DOS recovery.
+
+Combine `--exception --stack16` to exercise the alias-backed error return.
+Use `--wrong-error` with the exception profile as a negative control.

@@ -19,3 +19,15 @@ void fault(x86_owned_cpl3_exception32_state_t *state, unsigned error) {
 // CHECK: popal
 // CHECK-NEXT: addl $4, %esp
 // CHECK-NEXT: iretl
+
+[[clang::x86_owned_cpl3_exception32_stack16(0x48, 0x48, 0x58)]]
+void fault16(x86_owned_cpl3_exception32_state_t *state, unsigned error) {
+  ++state->eip;
+  state->eax = error;
+}
+
+// CHECK-LABEL: fault16:
+// CHECK: lssl %ss:(%esi), %esp
+// CHECK-NEXT: popal
+// CHECK-NEXT: addw $4, %sp
+// CHECK-NEXT: iretl

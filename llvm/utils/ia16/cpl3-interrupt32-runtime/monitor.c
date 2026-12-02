@@ -15,7 +15,7 @@ extern unsigned char client_result_low[], provider_result_low[];
 extern unsigned char provider_client_esps_low[];
 extern unsigned char monitor_stack_top[];
 
-static unsigned char gdt[((CPL3_STACK16 || CPL3_EXCEPTION) ? 12 : 11) * 8] __attribute__((aligned(8)));
+static unsigned char gdt[(CPL3_EXCEPTION ? 13 : CPL3_STACK16 ? 12 : 11) * 8] __attribute__((aligned(8)));
 static unsigned char idt[0x32 * 8] __attribute__((aligned(8)));
 static volatile unsigned char tss[104] __attribute__((aligned(4)));
 unsigned char monitor_stack[1024] __attribute__((section(".monitor_stack")));
@@ -112,11 +112,13 @@ static void descriptor(unsigned index, unsigned long base, unsigned long limit,
   descriptor(5, code, 0xffff, 0xfb, 0);
   descriptor(6, data, 0xffff, 0xf3, 0);
   descriptor(7, data, 0xffff, 0xf3, 0x40);
-  descriptor(11, data, 0xffff, 0x73, 0);
 #else
   descriptor(5, code - 0xf000UL, 0x1ffffUL, 0xfb, 0x40);
   descriptor(6, data - 0xf000UL, 0x1ffffUL, 0xf3, 0x40);
   descriptor(7, data - 0xe000UL, 0x1ffffUL, 0xf3, 0x40);
+#endif
+#if CPL3_EXCEPTION
+  descriptor(12, data, 0xffff, 0x73, 0);
 #endif
   descriptor(8, code - 0x10000UL, 0x1ffffUL, 0x9b, 0x40);
   descriptor(9, data - 0x10000UL, 0x1ffffUL, 0x93, 0x40);

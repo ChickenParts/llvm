@@ -13,10 +13,12 @@ stack16 = !!ARGV.delete('--stack16')
 bochs_model = ARGV.delete('--bochs')
 exception = !!ARGV.delete('--exception')
 mixed_debug = !!ARGV.delete('--mixed-debug')
-abort 'Choose only one guest profile' if [stack16, exception, mixed_debug].count(true) > 1
+wrong_error = !!ARGV.delete('--wrong-error')
+abort 'Mixed debug requires its own guest profile' if mixed_debug && (stack16 || exception)
+abort 'Wrong-error control requires the exception profile' if wrong_error && !exception
 bochs_model ||= mixed_debug
 ia16_client = stack16 || exception
-abort 'Usage: run.rb [--build-only] [--stack16 | --exception | --mixed-debug] [--bochs] TOOLCHAIN DOS_FLOPPY NEW_OUTPUT' unless ARGV.size == 3
+abort 'Usage: run.rb [--build-only] [--stack16] [--exception [--wrong-error]] [--mixed-debug] [--bochs] TOOLCHAIN DOS_FLOPPY NEW_OUTPUT' unless ARGV.size == 3
 toolchain, image, out = ARGV.map { |arg| File.expand_path(arg) }
 root = File.realpath(File.join(__dir__, '../../../..'))
 abort 'Paths with whitespace are unsupported' if [root, toolchain, image, out].any? { |p| p.match?(/\s/) }
@@ -51,7 +53,7 @@ common = [clang, '-std=gnu23', '-ffreestanding', '-fno-builtin', '-fno-pic', '-f
           '-fno-stack-protector', '-fno-asynchronous-unwind-tables', '-Werror',
           '-nostdinc', "-I#{inc}", '-O2', '-march=i386',
           "-DCPL3_STACK16=#{stack16 ? 1 : 0}", "-DCPL3_EXCEPTION=#{exception ? 1 : 0}",
-          "-DCPL3_MIXED_DEBUG=#{mixed_debug ? 1 : 0}"]
+          "-DCPL3_MIXED_DEBUG=#{mixed_debug ? 1 : 0}", "-DCPL3_WRONG_ERROR=#{wrong_error ? 1 : 0}"]
 ia16 = Shellwords.join(common + %w[--target=ia16-pc-msdos -mmemory-model=tiny])
 i386 = Shellwords.join(common + %w[--target=i386-unknown-none-elf -mgeneral-regs-only -fomit-frame-pointer])
 File.write(File.join(out, 'build.ninja'), <<~NINJA)
@@ -114,8 +116,14 @@ if bochs_model
   begin
     loop do
       markers = File.read(debugcon)
-      abort 'Bochs guest reported a failed assertion' if markers.include?('CPL3_GUEST_FAIL')
+      if markers.include?('CPL3_GUEST_FAIL')
+        abort 'Bochs guest failed unexpectedly' unless
+          wrong_error && markers.include?('CPL3_GUEST_FAIL 00000004')
+        receipt[:expected_failure] = true
+        break
+      end
       if markers.include?('CPL3_DOS_RECOVERY') && markers.include?('DOS_SENTINEL')
+        abort 'Wrong-error control unexpectedly recovered DOS' if wrong_error
         receipt[:passed] = true
         break
       end
@@ -135,11 +143,15 @@ if bochs_model
     end
     File.write(File.join(out, 'receipt.json'), JSON.pretty_generate(receipt))
   end
+  if wrong_error
+    puts 'PASS expected rejection of wrong exception error on Bochs i386'
+    exit
+  end
   if mixed_debug
     puts 'PASS one mixed-CPL #DB gate for execute, data and single-step on Bochs i386'
     exit
   end
-  puts "PASS CPL3 #{exception ? "error-code gate" : stack16 ? '16-bit stack' : '32-bit stack'} on Bochs i386"
+  puts "PASS CPL3 #{exception && stack16 ? "B=0 error-code gate" : exception ? "error-code gate" : stack16 ? '16-bit stack' : '32-bit stack'} on Bochs i386"
   exit
 end
 
@@ -168,6 +180,13 @@ ensure
   end
   File.write(receipt_file, JSON.pretty_generate(receipt))
 end
+if wrong_error
+  markers = File.read(debugcon)
+  abort 'Wrong-error control did not reach the expected rejection' unless
+    receipt[:exit_status] == 9 && markers.include?('CPL3_GUEST_FAIL 00000004')
+  puts 'PASS expected rejection of wrong exception error on QEMU'
+  exit
+end
 abort "Guest did not exit through DOS sentinel (#{receipt[:exit_status]})" unless receipt[:exit_status] == 1
 markers = File.read(debugcon)
 abort 'Missing DOS recovery or batch sentinel' unless
@@ -178,7 +197,7 @@ if exception
     event[/\A\s*\d+: v=(0[bd] e=[0-9a-f]{4})[^\n]*cpl=3\s+IP=002b:/i, 1]
   end
   abort "Expected real #GP, #GP, #NP frames, saw #{faults.inspect}" unless
-    faults == ['0d e=0000', '0d e=0000', '0b e=0058']
+    faults == ['0d e=0000', '0d e=0000', '0b e=0060']
 end
 events = trace_events.select do |event|
   event.match?(/\A\s*\d+: v=31\s[^\n]*cpl=3\s+IP=002b:/i)
@@ -201,7 +220,11 @@ abort 'Handler snapshot did not match hardware client ESP' unless
   saved_esps && saved_esps.split == hardware_esps
 if stack16
   abort 'Lost high ESP in a 16-bit stack transition' unless hardware_esps.all? { |esp| esp.start_with?('a5c3') }
-  puts 'PASS CPL3 16-bit stack launch, two normal INT31 returns and DOS recovery'
+  if exception
+    puts 'PASS CPL3 B=0 error-code returns, full ESP and DOS recovery'
+  else
+    puts 'PASS CPL3 16-bit stack launch, two normal INT31 returns and DOS recovery'
+  end
 elsif exception
   puts 'PASS CPL3 CLI/STI and selector-error return, then DOS recovery'
 else

@@ -1223,7 +1223,7 @@ void X86_32TargetCodeGenInfo::setTargetAttributes(
       Fn->addFnAttr("x86-owned-cpl3-interrupt32-extra-selector",
                     getX86OwnedInterrupt32OperandName(
                         CGM, Owned->getExtraSelector()));
-      if (StringRef(Owned->getSpelling()).ends_with("_exception32"))
+      if (StringRef(Owned->getSpelling()).contains("_exception32"))
         Fn->addFnAttr("x86-owned-cpl3-exception32");
       if (const Expr *Policy = Owned->getDebugPolicy())
         Fn->addFnAttr("x86-owned-mixed-debug32",

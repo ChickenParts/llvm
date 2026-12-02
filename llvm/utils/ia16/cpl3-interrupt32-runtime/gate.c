@@ -24,18 +24,28 @@ static unsigned exception_visits;
 static unsigned exception_client_esp;
 static unsigned exception_client_ebx;
 
+#if CPL3_STACK16
+[[clang::x86_owned_cpl3_exception32_stack16(ProviderData, ProviderData,
+                                           ReturnStack)]]
+#else
 [[clang::x86_owned_cpl3_exception32(ProviderData, ProviderData)]]
+#endif
 void provider_exception(x86_owned_cpl3_exception32_state_t *state,
                         unsigned error) {
   volatile unsigned check = error;
   unsigned top = (unsigned)client_stack_top_offset;
+  unsigned sp = state->esp;
+#if CPL3_STACK16
+  failure |= (sp >> 16) != 0xa5c3;
+  sp &= 0xffff;
+#endif
   unsigned local = (unsigned)&check;
   failure |= local <= (unsigned)provider_stack ||
              local >= (unsigned)provider_stack + ProviderStackSize - 16;
   failure |= state->cs != ClientCode || state->ss != ClientStack ||
              state->ds != ClientData || state->es != ClientData ||
              state->fs != ClientData || state->gs != ClientStack ||
-             state->esp > top || state->esp < top - 256 ||
+             sp > top || sp < top - 256 ||
              (state->eflags & 0x3000) != 0 ||
              state->eip < (unsigned)client_entry || state->eip >= 0x1800;
   const unsigned char *instruction =
@@ -55,7 +65,7 @@ void provider_exception(x86_owned_cpl3_exception32_state_t *state,
                (state->eflags & 1u) == 0;
     ++state->eip;
   } else {
-    failure |= exception_visits != 2 || error != 0x58 ||
+    failure |= exception_visits != 2 || error != (CPL3_WRONG_ERROR ? 0x68 : 0x60) ||
                instruction[0] != 0x36 || instruction[1] != 0x8e ||
                instruction[2] != 0x5c || instruction[3] != 22 ||
                state->eax != 0x12345678u;
@@ -167,6 +177,10 @@ static void exercise_provider_debug(void) {
                             .eflags = 2};
 #if CPL3_STACK16
   client.esp |= 0xa5c30000u;
+#if CPL3_EXCEPTION
+  client.eax = 0xabcd0123u;
+  client.ebx = 0x12345678u;
+#endif
   client.esi = 0x56780000u;
   client.edi = 0x67890000u;
   client.ebp = 0x789a0000u;

@@ -1013,8 +1013,14 @@ public:
       imm(X86::ADD32ri8, X86::ESP, X86::ESP, 16);
     }
     op(X86::POPA32);
-    if (HasErrorCode)
-      imm(X86::ADD32ri8, X86::ESP, X86::ESP, 4);
+    if (HasErrorCode) {
+      // When using the B=0 alias, adjust only SP and retain the seeded upper
+      // half of ESP even though the discarded error word is 32 bits.
+      if (ReturnStack)
+        imm(X86::ADD16ri8, X86::SP, X86::SP, 4);
+      else
+        imm(X86::ADD32ri8, X86::ESP, X86::ESP, 4);
+    }
     op(X86::IRET32);
   }
 };
@@ -1589,10 +1595,6 @@ void X86AsmPrinter::emitOwnedCPL3Interrupt32Entry() {
   if (!DataSelectorAttr.isStringAttribute() ||
       !ExtraSelectorAttr.isStringAttribute()) {
     fail("requires provider data and extra selectors");
-    return;
-  }
-  if (HasErrorCode && ReturnStackAttr.isValid()) {
-    fail("requires a 32-bit client stack");
     return;
   }
   std::optional<unsigned> DebugPolicy;
