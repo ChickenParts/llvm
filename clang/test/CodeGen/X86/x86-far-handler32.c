@@ -48,4 +48,5 @@ void *handler_address = (void *)&handler;
 // OPT: popl %ebp
 // OPT: lretl
 // OPT-NOT: retl
+// OPT: .size handler,
 // UNWIND: error: x86 far-handler function requires unwind tables disabled
