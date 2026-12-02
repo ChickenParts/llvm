@@ -217,7 +217,7 @@ if bochs_model
   end
   if vector_table
     stack_mode = ' across live B=1/B=0/B=1 transitions' if mixed_stack
-    puts "PASS 256-vector CPL3 IDT table, software INTs and real IRQ0#{stack_mode} on Bochs i386"
+    puts "PASS 256-vector CPL3 IDT table, software INTs and repeated IRQ0#{stack_mode} on Bochs i386"
     exit
   end
   if chain
@@ -314,7 +314,7 @@ if vector_table
   end
   software = vectors.filter_map { |vector, source| vector if source == '1' }
   abort "Unexpected hardware/software vector events #{vectors.inspect}" unless
-    software == %w[00 7f 80 ff] && vectors.count { |vector, source| vector == '08' && source == '0' } == 1
+    software == %w[00 7f 80 ff] && vectors.count { |vector, source| vector == '08' && source == '0' } == 2
   if mixed_stack
     stacks = trace_events.filter_map do |event|
       next unless event.match?(/\A\s*\d+: v=(00|7f|80|ff|31) [^\n]*i=1 cpl=3/i)
@@ -329,7 +329,7 @@ if vector_table
                  ['003b', 1, 0], ['003b', 1, 0]]
     puts 'PASS single alias-backed IDT table across live B=1/B=0/B=1 transitions'
   end
-  puts 'PASS 256-vector CPL3 IDT table, software INTs and real IRQ0'
+  puts 'PASS 256-vector CPL3 IDT table, software INTs and repeated IRQ0'
 elsif chain
   abort 'Lost high ESP in B=0 chaining' if stack16 && hardware_esps.any? { |esp| !esp.start_with?('a5c3') }
   puts "PASS CPL3 #{stack16 ? 16 : 32}-bit default chain and DOS recovery"
