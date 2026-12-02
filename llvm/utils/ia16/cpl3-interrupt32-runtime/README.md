@@ -33,3 +33,9 @@ Pass `--mixed-debug` for strict Bochs i386 qualification of a single vector-1
 gate using real provider execute breakpoints and a data watchpoint, followed
 by a CPL3 single-step trap. The guest verifies normal returns, the TF clear,
 continued breakpoint arming and DOS recovery.
+
+Pass `--far-return` to call `[[clang::x86_far_return32]]` from a CPL3, IOPL 0
+client using two real same-privilege 32-bit `LCALL`s. The caller tests AL=0
+and AL=1 and checks all GPRs, EFLAGS, segment selectors, the returned CS:EIP
+continuation marker and exact ESP restoration before the existing INT 31h and
+DOS batch-recovery checks. This profile supports QEMU and `--bochs`.

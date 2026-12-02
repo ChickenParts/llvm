@@ -1,4 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+#ifndef CPL3_FAR_RETURN
+#define CPL3_FAR_RETURN 0
+#endif
+
 enum {
   MonitorCode = 8,
   MonitorData = 16,
