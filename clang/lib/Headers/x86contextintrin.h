@@ -13,6 +13,25 @@ typedef struct x86_context32 {
   unsigned long eflags, esp;
   unsigned short ss;
 } x86_context32_t;
+#if defined(__cplusplus)
+static_assert(sizeof(x86_context32_t) == 56 &&
+                  __builtin_offsetof(x86_context32_t, ds) == 28 &&
+                  __builtin_offsetof(x86_context32_t, eip) == 36 &&
+                  __builtin_offsetof(x86_context32_t, cs) == 40 &&
+                  __builtin_offsetof(x86_context32_t, eflags) == 44 &&
+                  __builtin_offsetof(x86_context32_t, esp) == 48 &&
+                  __builtin_offsetof(x86_context32_t, ss) == 52,
+              "bad x86 context32 layout");
+#else
+_Static_assert(sizeof(x86_context32_t) == 56 &&
+                   __builtin_offsetof(x86_context32_t, ds) == 28 &&
+                   __builtin_offsetof(x86_context32_t, eip) == 36 &&
+                   __builtin_offsetof(x86_context32_t, cs) == 40 &&
+                   __builtin_offsetof(x86_context32_t, eflags) == 44 &&
+                   __builtin_offsetof(x86_context32_t, esp) == 48 &&
+                   __builtin_offsetof(x86_context32_t, ss) == 52,
+               "bad x86 context32 layout");
+#endif
 static __inline__ __attribute__((__always_inline__, __nodebug__)) void
 x86_lldt(unsigned short __selector) {
   __builtin_x86_lldt(__selector);
@@ -20,6 +39,26 @@ x86_lldt(unsigned short __selector) {
 static __inline__ __attribute__((__always_inline__, __nodebug__)) unsigned short
 x86_sldt(void) {
   return __builtin_x86_sldt();
+}
+/* Control-register reads are privileged and require caller CPL 0. CR4 is not
+ * implemented on the 386; callers must establish that the running CPU
+ * implements CR4 before calling x86_read_cr4(), which otherwise raises #UD.
+ * The compiler target does not perform this runtime CPU check. */
+static __inline__ __attribute__((__always_inline__, __nodebug__)) unsigned long
+x86_read_cr0(void) {
+  return __builtin_x86_read_cr0();
+}
+static __inline__ __attribute__((__always_inline__, __nodebug__)) unsigned long
+x86_read_cr4(void) {
+  return __builtin_x86_read_cr4();
+}
+static __inline__ __attribute__((__always_inline__, __nodebug__)) void
+x86_ltr(unsigned short __selector) {
+  __builtin_x86_ltr(__selector);
+}
+static __inline__ __attribute__((__always_inline__, __nodebug__)) unsigned short
+x86_str(void) {
+  return __builtin_x86_str();
 }
 #define x86_context_transfer32(...)                                            \
   do {                                                                         \
@@ -33,5 +72,14 @@ x86_sldt(void) {
         __x86_context32_value__.gs, __x86_context32_value__.eip,               \
         __x86_context32_value__.cs, __x86_context32_value__.eflags,            \
         __x86_context32_value__.esp, __x86_context32_value__.ss);              \
+  } while (0)
+
+/* Enter a ring-3 protected context using the current ring-0 stack. IOPL, NT,
+ * VM, VIF and VIP are cleared by the compiler; ordinary status, TF, IF and DF
+ * bits follow the requested context. */
+#define x86_enter_cpl3_32(...)                                                  \
+  do {                                                                         \
+    const x86_context32_t __x86_cpl3_context__ = (__VA_ARGS__);                  \
+    __builtin_x86_enter_cpl3_32(&__x86_cpl3_context__);                          \
   } while (0)
 #endif

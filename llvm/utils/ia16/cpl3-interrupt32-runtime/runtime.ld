@@ -1,0 +1,40 @@
+OUTPUT_FORMAT(binary)
+ENTRY(_start)
+SECTIONS {
+  . = 0x100;
+  .monitor : {
+    monitor.o(.start)
+    monitor.o(.text* .rodata* .data* .bss*)
+  }
+  .monitor_stack 0x4000 : AT(0x4000) {
+    monitor.o(.monitor_stack)
+  }
+  monitor_stack_top = monitor_stack + 1008;
+  monitor_resume_offset = monitor_resume;
+
+  .client 0x10000 : AT(0x1000) {
+    client.o(.client.entry)
+    client.o(.text* .rodata* .data* .bss*)
+  }
+  .client_stack 0x12000 : AT(0x3000) { client.o(.client_stack) }
+  client_stack_low = client_stack - 0xf000;
+  client_stack_top_offset = client_stack - 0x1000 + 1008;
+  client_result_low = client_result - 0xf000;
+
+  .provider 0x18000 : AT(0x8000) {
+    gate.o(.text* .rodata* .data* .bss*)
+  }
+  provider_start_low = provider_start - 0x10000;
+  provider_gate_low = provider_gate - 0x10000;
+  provider_stack_low = provider_stack - 0x10000;
+  provider_result_low = provider_result - 0x10000;
+  provider_client_esps_low = provider_client_esps - 0x10000;
+  launch_top_low = launch_stack + 1008 - 0x10000;
+  interrupt_top_low = provider_stack + 2032 - 0x10000;
+
+  /DISCARD/ : { *(.eh_frame*) *(.comment*) *(.note*) }
+  ASSERT(_start == 0x100, "the COM must begin at the monitor entry")
+  ASSERT(ADDR(.monitor) + SIZEOF(.monitor) <= 0x1000, "monitor overlaps client")
+  ASSERT(ADDR(.client) + SIZEOF(.client) <= 0x12000, "client overlaps stack")
+  ASSERT(LOADADDR(.provider) + SIZEOF(.provider) < 0xf000, "oversized COM")
+}

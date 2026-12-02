@@ -1,12 +1,9 @@
 # C interfaces for 32-bit x86 protected interrupts
 
 Include `<x86interruptintrin.h>` in a freestanding i386 translation unit.
-The initial contract covers a 32-bit interrupt gate with no error-code word,
-executing at ring 0 with no privilege change. The active stack must be a
-writable 32-bit stack, and DS and SS must have compatible bases for ordinary
-C pointers. The monitor owns the descriptors, interrupt policy and stack
-capacity. Build the handler and every routine it calls with
-`-mgeneral-regs-only`.
+Each entry form specifies its hardware frame and stack requirements. The
+monitor owns the descriptors, interrupt policy and stack capacity. Build
+the handler and every routine it calls with `-mgeneral-regs-only`.
 
 ## Foreground call
 
@@ -24,6 +21,91 @@ returned GPRs and observed EFLAGS into the image before restoring the
 foreground C ABI state, including its original IF and DF. Inspect the image
 for a service's carry or error result. The handler must return normally to
 the issuing code on its original stack.
+
+## Reading control registers
+
+`x86_read_cr0()` and `x86_read_cr4()` from `<x86contextintrin.h>` read live
+processor state. Each call performs a privileged MOV at the point where it
+executes, including when its result is discarded. The caller must run at
+CPL0 and must qualify CR4 support before reading CR4. The original 80386
+provides CR0 but does not implement CR4.
+
+## Entering a ring-3 context
+
+Include `<x86contextintrin.h>` in a freestanding i386 ELF translation unit.
+`x86_ltr(selector)` loads the task register from a valid GDT TSS descriptor and
+`x86_str()` reads its visible selector. The provider must install a valid TSS
+before enabling privilege transitions.
+
+```c
+x86_context32_t client = {
+    .eax = 0,
+    .ds = 0x2b,
+    .es = 0x2b,
+    .eip = 0x1234,
+    .cs = 0x23,
+    .eflags = 0x202,
+    .esp = 0x700000,
+    .ss = 0x2b,
+};
+x86_enter_cpl3_32(client); /* does not return */
+```
+
+`x86_enter_cpl3_32` copies and stages the supplied `x86_context32_t` on the
+current ring-0 stack, constructs the outer-privilege five-dword IRETD frame,
+and enters CPL3 without writing to the client stack. The compiler preserves
+the requested CF, PF, AF, ZF, SF, TF, IF, DF and OF flags and sets reserved
+bit 1. Other EFLAGS bits are cleared, including IOPL, NT, VM, VIF and VIP, so
+the initial IOPL policy is zero. The code and stack selectors must name valid
+ring-3 descriptors; CS may have D=0 or D=1, and the writable SS descriptor must
+have B=1. DS, ES, FS and GS must also be valid selectors when nonzero. The
+current provider stack and data segment must address the context object.
+
+The transition is terminal. It requires protected mode, a loaded task register
+with a valid SS0:ESP0 pair, and does not configure the TSS, IDT, paging,
+interrupt policy, or client descriptors. Invalid descriptors fault according
+to the processor architecture.
+
+## CPL3 interrupt entry on the TSS stack
+
+`clang::x86_owned_cpl3_interrupt32(provider_ds, provider_es)` declares an
+owned no-error-code interrupt entry reached from CPL3 through a 32-bit
+interrupt gate. It is available only to freestanding i386 ELF code.
+
+```c
+[[clang::x86_owned_cpl3_interrupt32(0x20, 0x28)]]
+void client_service(x86_owned_cpl3_interrupt32_state_t *state) {
+  state->eax = (state->eax & 0xffff0000u) | 0x27u;
+  state->eflags &= ~1u;
+}
+```
+
+The processor switches to the active TSS's SS0:ESP0 and pushes the five-dword
+outer-privilege frame. The compiler saves client GPRs and data selectors only
+on that provider stack; it does not use client-stack scratch. It captures
+`ss`, `esp`, `eip`, `cs` and `eflags` from the hardware frame, switches DS and
+ES to the supplied ring-0 selectors, nulls FS and GS, clears DF, disables
+interrupts, and calls the ordinary i386 C body. SS remains the TSS-selected
+ring-0 stack selector. Provider DS and SS must have compatible bases for C
+stack and data accesses. Provider ES must be a suitable ring-0 data selector.
+
+The body must be reached by the hardware interrupt gate, not called from C.
+Normal return applies only the seven GPR edits and EFLAGS arithmetic-bit mask
+`0x8d5`; it restores the original client DS, ES, FS and GS and executes IRETD
+using the original hardware EIP, CS, ESP, SS and non-arithmetic EFLAGS. Writes to
+`state->ss`, `state->esp`, `state->eip` or `state->cs` do not redirect return.
+The handler may instead use `x86_context_transfer32` for a terminal handoff to
+a provider continuation.
+
+The gate must be an interrupt gate and the client stack must use SS.B=1. The
+provider owns the TSS, descriptors,
+IDT, IRQ routing and fault policy. The C body and its callees must use
+`-mgeneral-regs-only`, the ordinary stack ABI without `-mregparm`, and disabled
+unwind tables and stack protectors. Because FS and GS are null during the body,
+it must not use TLS or other FS/GS-based addressing. Nested asynchronous entry,
+error-code exception entry and stock Doom's ring-3 CLI/STI behavior are outside
+this initial contract. The user context should be entered through
+`x86_enter_cpl3_32`, which enforces IOPL=0.
 
 ## Interrupt entry
 
@@ -87,6 +169,14 @@ Normal return applies edits to the seven GPRs and the CF, PF, AF, ZF, SF and
 OF flags. It restores the original selectors, stack, EIP and other flags and
 resumes the client with IRETD. A terminal service can instead call
 `x86_context_transfer32` to resume a provider continuation on another stack.
+
+An execute-breakpoint handler can opt in to setting EFLAGS.RF by adding
+`[[clang::x86_owned_interrupt32_resume_flag]]` to this no-error entry. With
+the opt-in, setting bit 16 in `state->eflags` sets RF in the interrupted frame.
+A clear staged bit leaves the original RF value unchanged, as does an entry
+without the opt-in. The bridge never permits the state record to clear RF or
+edit other control flags through this option. This lets a #DB handler resume
+past an execute breakpoint while leaving the debug-address slot armed.
 
 The bridge clears DF and sets FS and GS to null before invoking C. Keep IF
 clear until the terminal transfer or the original interrupt return. Compile

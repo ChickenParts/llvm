@@ -1514,6 +1514,14 @@ def CONTEXT_TRANSFER32 : PseudoI<(outs), (ins GR32:$ctx),
     [(int_x86_context_transfer32 GR32:$ctx)]>, Requires<[In32BitMode]>;
 }
 
+let isPseudo = 1, isCodeGenOnly = 1, isTerminator = 1, isBarrier = 1,
+    hasSideEffects = 1, mayLoad = 1, mayStore = 1, hasNoSchedulingInfo = 1,
+    Defs = [EAX, EBX, ECX, EDX, ESI, EDI, EBP, ESP, SS, DS, ES, FS, GS, CS, EFLAGS, DF],
+    Uses = [ESP, SS, DS] in {
+def ENTER_CPL3_32 : PseudoI<(outs), (ins GR32:$ctx),
+    [(int_x86_enter_cpl3_32 GR32:$ctx)]>, Requires<[In32BitMode]>;
+}
+
 // This opaque same-CPL software interrupt preserves the calling C register,
 // selector, and control-flag state while returning the interrupt's GPR and
 // EFLAGS image through the caller-owned record.
@@ -3028,6 +3036,16 @@ def : Pat<(cttz_zero_poison GR64:$src), (BSF64rr (i64 (IMPLICIT_DEF)), GR64:$src
 def : Pat<(cttz_zero_poison (loadi16 addr:$src)), (BSF16rm (i16 (IMPLICIT_DEF)), addr:$src)>;
 def : Pat<(cttz_zero_poison (loadi32 addr:$src)), (BSF32rm (i32 (IMPLICIT_DEF)), addr:$src)>;
 def : Pat<(cttz_zero_poison (loadi64 addr:$src)), (BSF64rm (i64 (IMPLICIT_DEF)), addr:$src)>;
+
+// Keep i386 control-register reads opaque and ordered until final MC emission.
+// The printer expands these directly to the existing MOV32rc instruction.
+let isPseudo = 1, isCodeGenOnly = 1, hasSideEffects = 1, mayLoad = 1,
+    mayStore = 1, hasNoSchedulingInfo = 1 in {
+def X86_READ_CR0 : PseudoI<(outs GR32:$dst), (ins),
+    [(set GR32:$dst, (int_x86_read_cr0))]>, Requires<[Not64BitMode]>;
+def X86_READ_CR4 : PseudoI<(outs GR32:$dst), (ins),
+    [(set GR32:$dst, (int_x86_read_cr4))]>, Requires<[Not64BitMode]>;
+}
 
 // When HasMOVBE is enabled it is possible to get a non-legalized
 // register-register 16 bit bswap. This maps it to a ROL instruction.

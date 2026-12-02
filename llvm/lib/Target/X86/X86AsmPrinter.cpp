@@ -202,6 +202,9 @@ void X86AsmPrinter::emitFunctionBodyStart() {
       F.hasFnAttribute("x86-owned-exception32-data-selector") ||
       F.hasFnAttribute("x86-owned-exception32-stack-selector"))
     emitOwnedException32Entry();
+  else if (F.hasFnAttribute("x86-owned-cpl3-interrupt32-data-selector") ||
+           F.hasFnAttribute("x86-owned-cpl3-interrupt32-extra-selector"))
+    emitOwnedCPL3Interrupt32Entry();
   else if (F.hasFnAttribute("x86-owned-interrupt32-stack-top") ||
            F.hasFnAttribute("x86-owned-interrupt32-data-selector") ||
            F.hasFnAttribute("x86-owned-interrupt32-stack-selector"))

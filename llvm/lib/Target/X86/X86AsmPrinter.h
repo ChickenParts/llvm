@@ -114,6 +114,7 @@ private:
   void LowerTlsAddr(X86MCInstLower &MCInstLowering, const MachineInstr &MI);
   void emitOwnedFarEntry32();
   void emitOwnedFarJump32Entry();
+  void emitOwnedCPL3Interrupt32Entry();
   void emitOwnedInterrupt32Entry();
   void emitOwnedException32Entry();
   void emitOwnedEntry(bool HasErrorCode);

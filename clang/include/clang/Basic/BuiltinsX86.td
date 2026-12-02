@@ -5202,6 +5202,12 @@ let Attributes = [NoThrow] in {
   def __builtin_x86_sldt : X86NoPrefixBuiltin<"unsigned short()">;
   def __builtin_ia16_lldt : X86NoPrefixBuiltin<"void(unsigned short)">;
   def __builtin_ia16_sldt : X86NoPrefixBuiltin<"unsigned short()">;
+  def __builtin_x86_ltr : X86NoPrefixBuiltin<"void(unsigned short)">;
+  def __builtin_x86_str : X86NoPrefixBuiltin<"unsigned short()">;
+}
+
+let Attributes = [NoThrow, NoReturn] in {
+  def __builtin_x86_enter_cpl3_32 : X86NoPrefixBuiltin<"void(void const *)">;
 }
 
 let Attributes = [NoThrow] in {
@@ -5209,4 +5215,11 @@ let Attributes = [NoThrow] in {
       "void(unsigned long int, unsigned short, unsigned short, unsigned long int, unsigned short, unsigned long int)">;
   def __builtin_ia16_farcall32_on_stack : X86NoPrefixBuiltin<
       "void(unsigned long int, unsigned short, unsigned short, unsigned long int, unsigned short, unsigned long int)">;
+}
+
+// Freestanding i386 control-register reads. Their ordering and side effects
+// are modeled by the corresponding LLVM intrinsics.
+let Attributes = [NoThrow] in {
+  def __builtin_x86_read_cr0 : X86NoPrefixBuiltin<"unsigned long int()">;
+  def __builtin_x86_read_cr4 : X86NoPrefixBuiltin<"unsigned long int()">;
 }

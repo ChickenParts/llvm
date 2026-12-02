@@ -1185,6 +1185,8 @@ void X86_32TargetCodeGenInfo::setTargetAttributes(
         Fn->addFnAttr("x86-owned-interrupt32-stack16");
       if (StringRef(Owned->getSpelling()).ends_with("_table"))
         Fn->addFnAttr("x86-owned-interrupt32-vector-table");
+      if (FD->hasAttr<X86OwnedInterrupt32ResumeFlagAttr>())
+        Fn->addFnAttr("x86-owned-interrupt32-resume-flag");
       Fn->addFnAttr("x86-owned-interrupt32-stack-top",
                     getX86OwnedInterrupt32OperandName(CGM,
                                                        Owned->getStackTop()));
@@ -1194,6 +1196,26 @@ void X86_32TargetCodeGenInfo::setTargetAttributes(
       Fn->addFnAttr("x86-owned-interrupt32-stack-selector",
                     getX86OwnedInterrupt32OperandName(
                         CGM, Owned->getStackSelector()));
+      Fn->addFnAttr("disable-tail-calls", "true");
+      Fn->addFnAttr(llvm::Attribute::NoInline);
+      Fn->addFnAttr(llvm::Attribute::NoIPA);
+    }
+
+    if (const auto *Owned = FD->getAttr<X86OwnedCPL3Interrupt32Attr>()) {
+      if (CGM.getCodeGenOpts().NumRegisterParameters != 0)
+        CGM.Error(FD->getLocation(),
+                  "x86 owned CPL3 interrupt entry does not support -mregparm");
+      if (CGM.getCodeGenOpts().UnwindTables != 0)
+        CGM.Error(FD->getLocation(),
+                  "x86 owned CPL3 interrupt entry requires unwind tables disabled");
+
+      llvm::Function *Fn = cast<llvm::Function>(GV);
+      Fn->addFnAttr("x86-owned-cpl3-interrupt32-data-selector",
+                    getX86OwnedInterrupt32OperandName(
+                        CGM, Owned->getDataSelector()));
+      Fn->addFnAttr("x86-owned-cpl3-interrupt32-extra-selector",
+                    getX86OwnedInterrupt32OperandName(
+                        CGM, Owned->getExtraSelector()));
       Fn->addFnAttr("disable-tail-calls", "true");
       Fn->addFnAttr(llvm::Attribute::NoInline);
       Fn->addFnAttr(llvm::Attribute::NoIPA);

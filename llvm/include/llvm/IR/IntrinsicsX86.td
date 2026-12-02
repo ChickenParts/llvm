@@ -52,6 +52,12 @@ let TargetPrefix = "x86" in {
   // that state.
   def int_x86_lldt : Intrinsic<[], [llvm_i16_ty], [IntrHasSideEffects]>;
   def int_x86_sldt : Intrinsic<[llvm_i16_ty], [], [IntrHasSideEffects]>;
+  // Control-register reads observe live processor state. Keep them ordered
+  // against arbitrary memory and other side effects, even if the result dies.
+  def int_x86_read_cr0 : Intrinsic<[llvm_i32_ty], [], [IntrHasSideEffects]>;
+  def int_x86_read_cr4 : Intrinsic<[llvm_i32_ty], [], [IntrHasSideEffects]>;
+  def int_x86_ltr : Intrinsic<[], [llvm_i16_ty], [IntrHasSideEffects]>;
+  def int_x86_str : Intrinsic<[llvm_i16_ty], [], [IntrHasSideEffects]>;
 
   // All mode operations are ordered against arbitrary memory and each other.
   def int_x86_ia16_sgdt : Intrinsic<[], [llvm_ptr_ty], [IntrHasSideEffects]>;
@@ -101,6 +107,8 @@ let TargetPrefix = "x86" in {
   // form carries a constant IP/CS/FLAGS triple and expands to the direct
   // far-jump sequence when FLAGS does not request single-step tracing.
   def int_x86_context_transfer32 :
+      Intrinsic<[], [llvm_ptr_ty], [IntrNoReturn, IntrHasSideEffects]>;
+  def int_x86_enter_cpl3_32 :
       Intrinsic<[], [llvm_ptr_ty], [IntrNoReturn, IntrHasSideEffects]>;
   def int_x86_ia16_context_transfer32 :
       Intrinsic<[], [LLVMQualPointerType<2>],

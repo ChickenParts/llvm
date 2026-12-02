@@ -604,6 +604,8 @@ def err_x86_owned_interrupt32_selector : Error<
   "x86 owned interrupt entry %0 selector must be a nonzero 16-bit ring-0 GDT selector constant">;
 def err_x86_owned_interrupt32_redecl : Error<
   "x86 owned interrupt entry redeclaration does not match its previous entry declaration">;
+def err_x86_owned_interrupt32_resume_flag : Error<
+  "x86 owned interrupt resume-flag opt-in requires a no-error SS.B=1 x86_owned_interrupt32 entry">;
 def err_x86_owned_interrupt32_ordinary_call : Error<
   "x86 owned interrupt entry function cannot be called as an ordinary C function">;
 def err_x86_owned_far_jump32_target : Error<

@@ -1418,6 +1418,117 @@ bool X86ExpandPseudoImpl::expandMI(MachineBasicBlock &MBB,
     MBB.erase(MBBI);
     return true;
   }
+  case X86::ENTER_CPL3_32: {
+    // The context is an x86_context32_t in provider memory. Normalize it into
+    // sixteen dwords on the ring-0 stack before loading any client segment,
+    // then build the five-dword outer-privilege IRETD frame below it.
+    Register Context = MBBI->getOperand(0).getReg();
+    BuildMI(MBB, MBBI, DL, TII->get(X86::CLI));
+    BuildMI(MBB, MBBI, DL, TII->get(X86::MOV32rr), X86::EBP).addReg(Context);
+    BuildMI(MBB, MBBI, DL, TII->get(X86::SUB32ri8), X86::ESP)
+        .addReg(X86::ESP)
+        .addImm(84);
+
+    auto Load32 = [&](unsigned Dst, unsigned Base, unsigned Offset,
+                      unsigned Segment) {
+      BuildMI(MBB, MBBI, DL, TII->get(X86::MOV32rm), Dst)
+          .addReg(Base)
+          .addImm(1)
+          .addReg(0)
+          .addImm(Offset)
+          .addReg(Segment);
+    };
+    auto LoadWordZeroExtend = [&](unsigned Dst, unsigned Base,
+                                  unsigned Offset, unsigned Segment) {
+      BuildMI(MBB, MBBI, DL, TII->get(X86::MOVZX32rm16), Dst)
+          .addReg(Base)
+          .addImm(1)
+          .addReg(0)
+          .addImm(Offset)
+          .addReg(Segment);
+    };
+    auto Store32 = [&](unsigned Src, unsigned Offset) {
+      BuildMI(MBB, MBBI, DL, TII->get(X86::MOV32mr))
+          .addReg(X86::ESP)
+          .addImm(1)
+          .addReg(0)
+          .addImm(Offset)
+          .addReg(X86::SS)
+          .addReg(Src);
+    };
+    auto LoadStack32 = [&](unsigned Dst, unsigned Offset) {
+      BuildMI(MBB, MBBI, DL, TII->get(X86::MOV32rm), Dst)
+          .addReg(X86::ESP)
+          .addImm(1)
+          .addReg(0)
+          .addImm(Offset)
+          .addReg(X86::SS);
+    };
+    auto LoadStackWord = [&](unsigned Dst, unsigned Offset) {
+      BuildMI(MBB, MBBI, DL, TII->get(X86::MOV16rm), Dst)
+          .addReg(X86::ESP)
+          .addImm(1)
+          .addReg(0)
+          .addImm(Offset)
+          .addReg(X86::SS);
+    };
+
+    for (unsigned Offset = 0; Offset != 28; Offset += 4) {
+      Load32(X86::EAX, X86::EBP, Offset, X86::DS);
+      Store32(X86::EAX, 20 + Offset);
+    }
+    for (unsigned I = 0; I != 4; ++I) {
+      LoadWordZeroExtend(X86::EAX, X86::EBP, 28 + I * 2, X86::DS);
+      Store32(X86::EAX, 20 + 28 + I * 4);
+    }
+    Load32(X86::EAX, X86::EBP, 36, X86::DS);
+    Store32(X86::EAX, 64);
+    LoadWordZeroExtend(X86::EAX, X86::EBP, 40, X86::DS);
+    Store32(X86::EAX, 68);
+    Load32(X86::EAX, X86::EBP, 44, X86::DS);
+    Store32(X86::EAX, 72);
+    Load32(X86::EAX, X86::EBP, 48, X86::DS);
+    Store32(X86::EAX, 76);
+    LoadWordZeroExtend(X86::EAX, X86::EBP, 52, X86::DS);
+    Store32(X86::EAX, 80);
+
+    // Outer IRETD can restore ordinary user flags but must not hand the client
+    // IOPL, nested-task, virtual-8086, or virtual-interrupt control bits.
+    // The mask retains status, TF, IF and DF and sets the architectural bit 1.
+    for (auto [SourceOffset, DestinationOffset] :
+         {std::pair{64, 0}, std::pair{68, 4}, std::pair{76, 12},
+          std::pair{80, 16}}) {
+      LoadStack32(X86::EAX, SourceOffset);
+      Store32(X86::EAX, DestinationOffset);
+    }
+    LoadStack32(X86::EAX, 72);
+    BuildMI(MBB, MBBI, DL, TII->get(X86::AND32ri), X86::EAX)
+        .addReg(X86::EAX)
+        .addImm(0x0fd5);
+    BuildMI(MBB, MBBI, DL, TII->get(X86::OR32ri8), X86::EAX)
+        .addReg(X86::EAX)
+        .addImm(2);
+    Store32(X86::EAX, 8);
+
+    for (auto [Offset, Segment] :
+         {std::pair{20 + 28, X86::DS}, std::pair{20 + 32, X86::ES},
+          std::pair{20 + 36, X86::FS}, std::pair{20 + 40, X86::GS}}) {
+      LoadStackWord(X86::AX, Offset);
+      BuildMI(MBB, MBBI, DL, TII->get(X86::MOV16sr), Segment)
+          .addReg(X86::AX);
+    }
+
+    for (auto [Reg, Offset] :
+         {std::pair{X86::EAX, 20}, std::pair{X86::EBX, 24},
+          std::pair{X86::ECX, 28}, std::pair{X86::EDX, 32},
+          std::pair{X86::ESI, 36}, std::pair{X86::EDI, 40},
+          std::pair{X86::EBP, 44}})
+      LoadStack32(Reg, Offset);
+
+    BuildMI(MBB, MBBI, DL, TII->get(X86::IRET32));
+    MBB.erase(MBBI);
+    return true;
+  }
   case X86::IA16_CONTEXT_TRANSFER_IMMEDIATE: {
     auto Word = [&](unsigned Index) {
       return static_cast<uint16_t>(MBBI->getOperand(Index).getImm());

@@ -540,6 +540,7 @@ class X86OwnedInterrupt32Emitter {
   bool HasErrorCode;
   bool Stack16;
   bool VectorTable;
+  bool ResumeFlag;
 
   void op(unsigned Opcode) { Emit(MCInstBuilder(Opcode)); }
 
@@ -598,10 +599,11 @@ public:
                              const MCExpr *StackTop, MCSymbol *Body,
                              unsigned DataSelector,
                              unsigned StackSelector, bool HasErrorCode,
-                             bool Stack16, bool VectorTable)
+                             bool Stack16, bool VectorTable, bool ResumeFlag)
       : Emit(Emit), OS(OS), Ctx(Ctx), StackTop(StackTop), Body(Body),
         DataSelector(DataSelector), StackSelector(StackSelector),
-        HasErrorCode(HasErrorCode), Stack16(Stack16), VectorTable(VectorTable) {}
+        HasErrorCode(HasErrorCode), Stack16(Stack16), VectorTable(VectorTable),
+        ResumeFlag(ResumeFlag) {}
 
   void emit() {
     if (VectorTable) {
@@ -710,7 +712,8 @@ public:
     // Merge the editable arithmetic flags into the original hardware frame;
     // all control and reserved bits remain exactly as captured.
     load32(X86::EAX, X86::EDI, 60, X86::DS);
-    imm(X86::AND32ri, X86::EAX, X86::EAX, 0x8d5);
+    imm(X86::AND32ri, X86::EAX, X86::EAX,
+        ResumeFlag ? 0x108d5 : 0x8d5);
     load32(X86::EDX, X86::EBX, 60 + ErrorFrameOffset, X86::FS);
     imm(X86::AND32ri, X86::EDX, X86::EDX,
         static_cast<int32_t>(~0x8d5u));
@@ -718,6 +721,9 @@ public:
              .addReg(X86::EDX)
              .addReg(X86::EDX)
              .addReg(X86::EAX));
+    // RF is otherwise preserved from the captured frame. With the opt-in,
+    // including the staged RF bit in EAX permits setting it; the original
+    // frame mask still prevents a clear staged bit from clearing RF.
     store32(X86::EBX, 60 + ErrorFrameOffset, X86::EDX, X86::FS);
 
     // Restore the client selectors only from the guarded original scratch.
@@ -776,6 +782,166 @@ struct NoAutoPaddingScope {
       OS.emitRawComment("autopadding");
     else
       OS.emitRawComment("noautopadding");
+  }
+};
+
+/// Emit a user-to-kernel interrupt entry using the TSS-selected SS0:ESP0.
+/// Unlike the same-CPL entries above, the processor has already saved the
+/// complete outer-privilege frame, so this bridge performs no client-stack
+/// writes and returns through the original five-dword IRETD frame.
+class X86OwnedCPL3Interrupt32Emitter {
+  function_ref<void(const MCInst &)> Emit;
+  MCContext &Ctx;
+  MCSymbol *Body;
+  unsigned DataSelector;
+  unsigned ExtraSelector;
+
+  void op(unsigned Opcode) { Emit(MCInstBuilder(Opcode)); }
+  void reg(unsigned Opcode, MCRegister Reg) {
+    Emit(MCInstBuilder(Opcode).addReg(Reg));
+  }
+  void regs(unsigned Opcode, MCRegister Dst, MCRegister Src) {
+    Emit(MCInstBuilder(Opcode).addReg(Dst).addReg(Src));
+  }
+  void imm(unsigned Opcode, MCRegister Dst, MCRegister Src, int64_t Value) {
+    Emit(MCInstBuilder(Opcode).addReg(Dst).addReg(Src).addImm(Value));
+  }
+  static MCInstBuilder mem(MCInstBuilder Insn, MCRegister Base, int Offset,
+                           MCRegister Segment) {
+    return Insn.addReg(Base)
+        .addImm(1)
+        .addReg(X86::NoRegister)
+        .addImm(Offset)
+        .addReg(Segment);
+  }
+  void load32(MCRegister Dst, MCRegister Base, int Offset,
+              MCRegister Segment) {
+    Emit(mem(MCInstBuilder(X86::MOV32rm).addReg(Dst), Base, Offset, Segment));
+  }
+  void loadWordZeroExtend(MCRegister Dst, MCRegister Base, int Offset,
+                          MCRegister Segment) {
+    Emit(mem(MCInstBuilder(X86::MOVZX32rm16).addReg(Dst), Base, Offset,
+             Segment));
+  }
+  void store32(MCRegister Base, int Offset, MCRegister Src,
+               MCRegister Segment) {
+    Emit(mem(MCInstBuilder(X86::MOV32mr), Base, Offset, Segment).addReg(Src));
+  }
+  void saveSelector(MCRegister Selector) {
+    Emit(MCInstBuilder(X86::MOV32ri).addReg(X86::EAX).addImm(0));
+    regs(X86::MOV16rs, X86::AX, Selector);
+    reg(X86::PUSH32r, X86::EAX);
+  }
+  void loadClientSelector(int Offset, MCRegister Selector) {
+    loadWordZeroExtend(X86::EAX, X86::ESI, Offset, X86::SS);
+    regs(X86::MOV16sr, Selector, X86::AX);
+  }
+
+public:
+  X86OwnedCPL3Interrupt32Emitter(function_ref<void(const MCInst &)> Emit,
+                                 MCContext &Ctx, MCSymbol *Body,
+                                 unsigned DataSelector,
+                                 unsigned ExtraSelector)
+      : Emit(Emit), Ctx(Ctx), Body(Body),
+        DataSelector(DataSelector), ExtraSelector(ExtraSelector) {}
+
+  void emit() {
+    // The hardware frame at entry ESP is EIP, CS, EFLAGS, old ESP, old SS.
+    // Save all client GPRs and selectors on the TSS stack before touching DS
+    // or ES; the user stack and its descriptors are never used as scratch.
+    op(X86::PUSHA32);
+    op(X86::CLI);
+    saveSelector(X86::DS);
+    saveSelector(X86::ES);
+    saveSelector(X86::FS);
+    saveSelector(X86::GS);
+    regs(X86::MOV32rr, X86::ESI, X86::ESP);
+    regs(X86::MOV32rr, X86::EBP, X86::ESI);
+    imm(X86::ADD32ri8, X86::EBP, X86::EBP, 48);
+
+    Emit(MCInstBuilder(X86::MOV32ri).addReg(X86::EAX).addImm(DataSelector));
+    regs(X86::MOV16sr, X86::DS, X86::AX);
+    Emit(MCInstBuilder(X86::MOV32ri).addReg(X86::EAX).addImm(ExtraSelector));
+    regs(X86::MOV16sr, X86::ES, X86::AX);
+
+    // The C stack is aligned independently of ESP0's interrupt-frame offset.
+    // State and outgoing arguments remain below the private register image.
+    Emit(MCInstBuilder(X86::AND32ri)
+             .addReg(X86::ESP)
+             .addReg(X86::ESP)
+             .addImm(static_cast<int32_t>(~15u)));
+    imm(X86::SUB32ri8, X86::ESP, X86::ESP, 64);
+    regs(X86::MOV32rr, X86::EDI, X86::ESP);
+
+    // State layout matches x86_owned_interrupt32_state_t. SS:ESP identify
+    // the user values from the outer-privilege hardware frame; they are
+    // descriptive and remain unchanged even if C writes those fields.
+    loadWordZeroExtend(X86::EAX, X86::EBP, 16, X86::SS);
+    store32(X86::EDI, 0, X86::EAX, X86::DS);
+    for (auto [SourceOffset, DestinationOffset] :
+         {std::pair{0, 4}, std::pair{4, 8}, std::pair{8, 12},
+          std::pair{12, 16}, std::pair{16, 20}, std::pair{20, 24},
+          std::pair{24, 28}}) {
+      if (SourceOffset <= 12)
+        loadWordZeroExtend(X86::EAX, X86::ESI, SourceOffset, X86::SS);
+      else
+        load32(X86::EAX, X86::ESI, SourceOffset, X86::SS);
+      store32(X86::EDI, DestinationOffset, X86::EAX, X86::DS);
+    }
+    load32(X86::EAX, X86::EBP, 12, X86::SS);
+    store32(X86::EDI, 32, X86::EAX, X86::DS);
+    for (auto [SourceOffset, DestinationOffset] :
+         {std::pair{32, 36}, std::pair{36, 40}, std::pair{40, 44},
+          std::pair{44, 48}}) {
+      load32(X86::EAX, X86::ESI, SourceOffset, X86::SS);
+      store32(X86::EDI, DestinationOffset, X86::EAX, X86::DS);
+    }
+    load32(X86::EAX, X86::EBP, 0, X86::SS);
+    store32(X86::EDI, 52, X86::EAX, X86::DS);
+    loadWordZeroExtend(X86::EAX, X86::EBP, 4, X86::SS);
+    store32(X86::EDI, 56, X86::EAX, X86::DS);
+    load32(X86::EAX, X86::EBP, 8, X86::SS);
+    store32(X86::EDI, 60, X86::EAX, X86::DS);
+
+    // Null FS/GS, clear DF, and keep IF disabled while executing provider C.
+    Emit(MCInstBuilder(X86::MOV32ri).addReg(X86::EAX).addImm(0));
+    regs(X86::MOV16sr, X86::FS, X86::AX);
+    regs(X86::MOV16sr, X86::GS, X86::AX);
+    op(X86::CLD);
+    imm(X86::SUB32ri8, X86::ESP, X86::ESP, 16);
+    store32(X86::ESP, 0, X86::EDI, X86::SS);
+    Emit(MCInstBuilder(X86::CALLpcrel32)
+             .addExpr(MCSymbolRefExpr::create(Body, Ctx)));
+    imm(X86::ADD32ri8, X86::ESP, X86::ESP, 16);
+
+    // Apply only the documented GPR and arithmetic-flag edits. All structural
+    // IRETD fields stay in the hardware frame and cannot be redirected by C.
+    for (auto [StateOffset, SavedOffset] :
+         {std::pair{20, 16}, std::pair{24, 20}, std::pair{28, 24},
+          std::pair{36, 32}, std::pair{40, 36}, std::pair{44, 40},
+          std::pair{48, 44}}) {
+      load32(X86::EAX, X86::EDI, StateOffset, X86::DS);
+      store32(X86::ESI, SavedOffset, X86::EAX, X86::SS);
+    }
+    load32(X86::EAX, X86::EDI, 60, X86::DS);
+    imm(X86::AND32ri, X86::EAX, X86::EAX, 0x8d5);
+    load32(X86::EDX, X86::EBP, 8, X86::SS);
+    imm(X86::AND32ri, X86::EDX, X86::EDX,
+        static_cast<int32_t>(~0x8d5u));
+    Emit(MCInstBuilder(X86::OR32rr)
+             .addReg(X86::EDX)
+             .addReg(X86::EDX)
+             .addReg(X86::EAX));
+    store32(X86::EBP, 8, X86::EDX, X86::SS);
+
+    loadClientSelector(12, X86::DS);
+    loadClientSelector(8, X86::ES);
+    loadClientSelector(4, X86::FS);
+    loadClientSelector(0, X86::GS);
+    regs(X86::MOV32rr, X86::ESP, X86::ESI);
+    imm(X86::ADD32ri8, X86::ESP, X86::ESP, 16);
+    op(X86::POPA32);
+    op(X86::IRET32);
   }
 };
 
@@ -1329,6 +1495,93 @@ void X86AsmPrinter::emitOwnedException32Entry() {
   emitOwnedEntry(/*HasErrorCode=*/true);
 }
 
+void X86AsmPrinter::emitOwnedCPL3Interrupt32Entry() {
+  const Function &F = MF->getFunction();
+  constexpr StringLiteral EntryName("x86-owned-cpl3-interrupt32");
+  Attribute DataSelectorAttr =
+      F.getFnAttribute("x86-owned-cpl3-interrupt32-data-selector");
+  Attribute ExtraSelectorAttr =
+      F.getFnAttribute("x86-owned-cpl3-interrupt32-extra-selector");
+  auto fail = [&](const Twine &Message) {
+    OutContext.reportError(
+        {}, Twine("invalid ") + EntryName + " function '" + F.getName() +
+                 "': " + Message);
+  };
+
+  if (!DataSelectorAttr.isStringAttribute() ||
+      !ExtraSelectorAttr.isStringAttribute()) {
+    fail("requires provider data and extra selectors");
+    return;
+  }
+  const Triple &TT = TM.getTargetTriple();
+  if (TT.getArch() != Triple::x86 || !TT.isOSBinFormatELF() ||
+      !Subtarget->is32Bit() || Subtarget->is16Bit() || Subtarget->is64Bit() ||
+      Subtarget->isIA16()) {
+    fail("is supported only for 32-bit x86 ELF targets");
+    return;
+  }
+  if (Subtarget->getStackAlignment() > Align(16) || TM.isPositionIndependent()) {
+    fail("requires a static image and a stack alignment no greater than 16 bytes");
+    return;
+  }
+  if (F.getCallingConv() != CallingConv::C ||
+      !F.getFunctionType()->getReturnType()->isVoidTy() ||
+      F.getFunctionType()->isVarArg() || F.arg_size() != 1 ||
+      !F.getArg(0)->getType()->isPointerTy() ||
+      cast<PointerType>(F.getArg(0)->getType())->getAddressSpace() != 0 ||
+      F.getParent()->getDataLayout().getPointerSizeInBits(0) != 32) {
+    fail("requires the C ABI signature void (ptr addrspace(0))");
+    return;
+  }
+  if (F.hasStackProtectorFnAttr()) {
+    fail("does not support stack-protector instrumentation");
+    return;
+  }
+  if (!F.doesNotThrow() || F.hasUWTable() || F.hasPersonalityFn()) {
+    fail("does not support exceptions or unwind tables");
+    return;
+  }
+  if (F.hasFnAttribute(Attribute::Naked) || F.hasFnAttribute("interrupt") ||
+      F.hasFnAttribute("x86-interrupt-gprs") ||
+      F.hasParamAttribute(0, Attribute::ByVal) ||
+      F.hasParamAttribute(0, Attribute::InAlloca) ||
+      F.hasParamAttribute(0, Attribute::InReg) ||
+      F.hasParamAttribute(0, Attribute::Nest) ||
+      F.hasParamAttribute(0, Attribute::Preallocated) ||
+      F.hasParamAttribute(0, Attribute::StructRet) ||
+      F.hasParamAttribute(0, Attribute::SwiftAsync) ||
+      F.hasParamAttribute(0, Attribute::SwiftSelf)) {
+    fail("has an unsupported interrupt or non-default parameter ABI attribute");
+    return;
+  }
+
+  auto parseSelector = [](StringRef Text, unsigned &Value) {
+    if (Text.empty() ||
+        !llvm::all_of(Text, [](char C) { return C >= '0' && C <= '9'; }) ||
+        Text.getAsInteger(10, Value))
+      return false;
+    return Value != 0 && Value <= 0xffff && (Value & 7) == 0;
+  };
+  unsigned DataSelector = 0;
+  unsigned ExtraSelector = 0;
+  if (!parseSelector(DataSelectorAttr.getValueAsString(), DataSelector) ||
+      !parseSelector(ExtraSelectorAttr.getValueAsString(), ExtraSelector)) {
+    fail("requires nonzero ring-0 GDT selectors in unsigned decimal");
+    return;
+  }
+
+  MCSymbol *Body = OutContext.createTempSymbol();
+  NoAutoPaddingScope NoPadding(*OutStreamer);
+  auto Emit = [&](const MCInst &Inst) {
+    MCInst Copy = Inst;
+    EmitAndCountInstruction(Copy);
+  };
+  X86OwnedCPL3Interrupt32Emitter Emitter(Emit, OutContext, Body, DataSelector,
+                                        ExtraSelector);
+  Emitter.emit();
+  OutStreamer->emitLabel(Body);
+}
+
 void X86AsmPrinter::emitOwnedEntry(bool HasErrorCode) {
   const Function &F = MF->getFunction();
   StringRef EntryName = HasErrorCode ? "x86-owned-exception32"
@@ -1351,6 +1604,14 @@ void X86AsmPrinter::emitOwnedEntry(bool HasErrorCode) {
   if (IsVectorTable &&
       (HasErrorCode || F.hasFnAttribute("x86-owned-interrupt32-stack16"))) {
     fail("vector tables require a 32-bit client stack and no error code");
+    return;
+  }
+  const bool ResumeFlag =
+      F.hasFnAttribute("x86-owned-interrupt32-resume-flag");
+  if (ResumeFlag &&
+      (HasErrorCode || IsVectorTable ||
+       F.hasFnAttribute("x86-owned-interrupt32-stack16"))) {
+    fail("resume-flag opt-in requires a no-error SS.B=1 interrupt entry");
     return;
   }
   if (!StackTopAttr.isStringAttribute() ||
@@ -1446,7 +1707,7 @@ void X86AsmPrinter::emitOwnedEntry(bool HasErrorCode) {
                                      StackTopExpr, Body, DataSelector,
                                      StackSelector, HasErrorCode,
                                      F.hasFnAttribute((EntryName + "-stack16").str()),
-                                     IsVectorTable);
+                                     IsVectorTable, ResumeFlag);
   Emitter.emit();
 }
 
@@ -3730,6 +3991,15 @@ void X86AsmPrinter::emitInstruction(const MachineInstr *MI) {
   bool IsTailJump = false;
 
   switch (MI->getOpcode()) {
+  case X86::X86_READ_CR0:
+  case X86::X86_READ_CR4: {
+    Register Dst = MI->getOperand(0).getReg();
+    Register ControlReg = MI->getOpcode() == X86::X86_READ_CR0 ? X86::CR0
+                                                              : X86::CR4;
+    EmitAndCountInstruction(
+        MCInstBuilder(X86::MOV32rc).addReg(Dst).addReg(ControlReg));
+    return;
+  }
   case X86::X86_INTCALL32: {
     NoAutoPaddingScope NoPadding(*OutStreamer);
     auto Emit = [&](const MCInst &Inst) {

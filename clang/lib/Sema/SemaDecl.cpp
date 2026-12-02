@@ -11317,6 +11317,7 @@ Sema::ActOnFunctionDeclarator(Scope *S, Declarator &D, DeclContext *DC,
     PreviousFD = dyn_cast<FunctionDecl>(Previous.getRepresentativeDecl());
   X86().checkIA16FunctionAttributes(NewFD, PreviousFD);
   X86().checkX86OwnedInterrupt32Attributes(NewFD, PreviousFD);
+  X86().checkX86OwnedCPL3Interrupt32Attributes(NewFD, PreviousFD);
   X86().checkX86OwnedException32Attributes(NewFD, PreviousFD);
   X86().checkX86OwnedFarJump32Attributes(NewFD, PreviousFD);
   X86().checkX86OwnedFarEntry32Attributes(NewFD, PreviousFD);

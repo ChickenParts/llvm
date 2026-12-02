@@ -4085,6 +4085,16 @@ Value *CodeGenFunction::EmitX86BuiltinExpr(unsigned BuiltinID,
     return Call;
   }
 
+  case X86::BI__builtin_x86_enter_cpl3_32: {
+    CallInst *Call = Builder.CreateCall(
+        CGM.getIntrinsic(Intrinsic::x86_enter_cpl3_32), {Ops[0]});
+    Call->setDoesNotReturn();
+    Call->setDoesNotThrow();
+    Builder.CreateUnreachable();
+    EmitBlock(createBasicBlock("x86.enter.cpl3.cont"));
+    return Call;
+  }
+
   case X86::BI__builtin_ia16_context_transfer:
     return EmitIA16ContextTransfer(*this, E, Ops);
 
@@ -4176,6 +4186,14 @@ Value *CodeGenFunction::EmitX86BuiltinExpr(unsigned BuiltinID,
   case X86::BI__builtin_ia16_sldt:
   case X86::BI__builtin_x86_sldt:
     return Builder.CreateCall(CGM.getIntrinsic(Intrinsic::x86_sldt));
+  case X86::BI__builtin_x86_read_cr0:
+    return Builder.CreateCall(CGM.getIntrinsic(Intrinsic::x86_read_cr0));
+  case X86::BI__builtin_x86_read_cr4:
+    return Builder.CreateCall(CGM.getIntrinsic(Intrinsic::x86_read_cr4));
+  case X86::BI__builtin_x86_ltr:
+    return Builder.CreateCall(CGM.getIntrinsic(Intrinsic::x86_ltr), {Ops[0]});
+  case X86::BI__builtin_x86_str:
+    return Builder.CreateCall(CGM.getIntrinsic(Intrinsic::x86_str));
   case X86::BI__builtin_ia16_sgdt:
   case X86::BI__builtin_ia16_sidt:
   case X86::BI__builtin_ia16_lgdt:

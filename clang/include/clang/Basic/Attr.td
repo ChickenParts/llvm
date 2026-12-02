@@ -4239,6 +4239,29 @@ def X86OwnedInterrupt32 : InheritableAttr,
   let Documentation = [Undocumented];
 }
 
+// A user-to-kernel protected-mode interrupt gate enters on SS0:ESP0 supplied
+// by the active TSS. The compiler captures the outer-privilege frame and
+// establishes the provider's data selectors before calling ordinary C.
+def X86OwnedCPL3Interrupt32 : InheritableAttr,
+    TargetSpecificAttr<TargetX86> {
+  let Spellings = [Clang<"x86_owned_cpl3_interrupt32">];
+  let Args = [ExprArgument<"DataSelector">, ExprArgument<"ExtraSelector">];
+  let Subjects = SubjectList<[HasFunctionProto], ErrorDiag>;
+  let HasCustomParsing = 1;
+  let Documentation = [Undocumented];
+}
+
+// Permit an owned no-error i386 interrupt entry to set RF in its original
+// hardware EFLAGS frame by setting state->eflags bit 16. A clear state bit
+// never clears the interrupted RF value.
+def X86OwnedInterrupt32ResumeFlag : InheritableAttr,
+    TargetSpecificAttr<TargetX86> {
+  let Spellings = [Clang<"x86_owned_interrupt32_resume_flag">];
+  let Subjects = SubjectList<[Function], ErrorDiag>;
+  let Documentation = [Undocumented];
+  let SimpleHandler = 1;
+}
+
 // A same-CPL protected far JMP entry has no interrupt or CALL frame. It
 // captures the client state before switching to provider-owned data and stack
 // selectors, then runs a nonreturning C body.
