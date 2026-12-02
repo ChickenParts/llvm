@@ -73,3 +73,11 @@ selector use on QEMU's 486. It does not qualify restoration of a non-null
 pre-existing LDTR, faults from malformed descriptors, privilege changes,
 physical hardware or production DPMI services. The guest C files use the
 public context-transfer and LLDT/SLDT APIs without inline assembly.
+
+## Live control-register reads
+
+Run `ruby run.rb --control-reads TOOLCHAIN DOS_IMAGE NEW_OUTPUT` with the
+installed x86 context headers. The headless Pentium guest enters protected
+mode twice. The C client reads CR0 and CR4 while GDB checks live values,
+toggles CR0.NE, and restores the original value in each visit. The runner
+checks the MOV encodings, source and tool hashes, and DOS batch completion.

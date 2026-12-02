@@ -8,6 +8,21 @@ extern unsigned char client_entry_low[], client_handler_low[],
 #else
 #define CLIENT_VECTOR 3
 #endif
+#ifdef IA16_TRANSFER_CONTROL_READS
+volatile unsigned char control_start;
+extern volatile unsigned control_bad_low, control_visits_low;
+static void wait_for_control_start(unsigned ds) {
+  static const char ready[] = "CONTROL_READY ";
+  static const char hex[] = "0123456789abcdef";
+  for (unsigned n = 0; n < sizeof(ready) - 1; ++n)
+    __builtin_ia16_outb(0xe9, ready[n]);
+  for (unsigned n = 4; n != 0; --n)
+    __builtin_ia16_outb(0xe9, hex[(ds >> ((n - 1) * 4)) & 15]);
+  __builtin_ia16_outb(0xe9, '\n');
+  while (!control_start) {
+  }
+}
+#endif
 #ifdef IA16_TRANSFER_LDT
 #define LDT_GDT_SELECTOR 56
 #define LDT_ALIAS_DELTA 0x1000UL
@@ -35,6 +50,7 @@ static volatile unsigned visits;
 static ia16_descriptor_table_t old_gdt, old_idt;
 static ia16_mode_segments_t original;
 static unsigned short old_flags;
+[[noreturn]] void monitor_fail(void);
 
 static void write_descriptor(unsigned char *table, unsigned n,
                              unsigned long base, unsigned long limit,
@@ -114,6 +130,10 @@ static void gate(unsigned n, unsigned long offset, unsigned cs) {
     __builtin_ia16_hlt();
 }
 [[noreturn]] void monitor_resume(void) {
+#ifdef IA16_TRANSFER_CONTROL_READS
+  if (control_bad_low || control_visits_low != visits + 1)
+    monitor_fail();
+#endif
   if (client_stack[0] != 0x3c || client_stack[1023] != 0xa5 ||
       monitor_stack[0] != 0x69 || monitor_stack[2047] != 0x96)
     __builtin_ia16_outb(0xf4, 1);
@@ -213,7 +233,9 @@ static void gate(unsigned n, unsigned long offset, unsigned cs) {
                     (unsigned short)ldt_storage.entries,
              sizeof(ldt_storage.entries) - 1, 0x82, 0);
 #endif
+#ifndef IA16_TRANSFER_CONTROL_READS
   gate(CLIENT_VECTOR, 0x10000UL + (unsigned short)client_handler_low, 40);
+#endif
   g.limit = sizeof(gdt) - 1;
   g.base = ((unsigned long)original.ds << 4) + (unsigned short)gdt;
   i.limit = sizeof(idt) - 1;
@@ -229,6 +251,9 @@ static void gate(unsigned n, unsigned long offset, unsigned cs) {
   __ia16_lldt(LDT_GDT_SELECTOR);
   if (__ia16_sldt() != LDT_GDT_SELECTOR)
     monitor_fail();
+#endif
+#ifdef IA16_TRANSFER_CONTROL_READS
+  wait_for_control_start(original.ds);
 #endif
   enter_client();
 }
