@@ -1144,7 +1144,7 @@ static void maybeShuffle(Ctx &ctx,
       // reliably.
       std::reverse(matched.begin(), matched.end());
     } else {
-#ifdef LLVM_ON_DOS
+#if defined(LLVM_ON_DOS) || defined(LLVM_ENABLE_LEGACY_WIN32)
       std::mt19937 g(seed ? seed : sys::Process::GetRandomNumber());
 #else
       std::mt19937 g(seed ? seed : std::random_device()());

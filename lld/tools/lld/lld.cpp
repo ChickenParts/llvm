@@ -71,7 +71,7 @@ static unsigned inTestVerbosity() {
 LLD_HAS_DRIVER(coff)
 #else
 LLD_HAS_DRIVER(elf)
-#ifndef LLVM_ON_DOS
+#if !defined(LLVM_ON_DOS) && !defined(LLD_ELF_ONLY)
 LLD_HAS_DRIVER(coff)
 LLD_HAS_DRIVER(mingw)
 LLD_HAS_DRIVER(macho)
@@ -82,7 +82,7 @@ LLD_HAS_DRIVER(wasm)
 int lld_main(int argc, char **argv, const llvm::ToolContext &) {
 #if defined(LLD_COFF_ONLY)
   constexpr DriverDef Drivers[] = {{lld::WinLink, &lld::coff::link}};
-#elif defined(LLVM_ON_DOS)
+#elif defined(LLVM_ON_DOS) || defined(LLD_ELF_ONLY)
   constexpr DriverDef Drivers[] = {{lld::Gnu, &lld::elf::link}};
 #else
   constexpr DriverDef Drivers[] = LLD_ALL_DRIVERS;
