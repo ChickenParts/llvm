@@ -9,14 +9,15 @@ data for a caller that constructs a far call.
 
 The compiler emits the function as a naked, non-inlined leaf containing only
 `LRET32`. It does not create a stack frame or modify GPRs, segment registers,
-or flags. The caller supplies the ordinary four-byte far return frame and
-controls the stack descriptor width. The instruction consumes the 32-bit EIP
-and CS frame and returns to that caller. Unwind tables are not supported for
-this entry.
+or flags. A 32-bit LCALL supplies an eight-byte far return frame with a
+32-bit EIP and a four-byte CS slot. LRET32 consumes both slots and returns
+using the current stack descriptor. Disable unwind tables for this entry.
 
 This interface is intended for a no-op procedure such as the save/restore
-procedure returned to a 32-bit DPMI client. It cannot implement a procedure
-whose body performs C work; such a function requires a separate far-call ABI.
+procedure returned to a 32-bit DPMI client. A procedure whose body performs C
+work requires a far-call ABI that defines the handler's register and frame
+semantics. Casting through an untyped pointer and tail-calling the leaf uses
+the ordinary C call ABI and cannot establish those semantics.
 
 Clang's CodeGen tests check the exact one-instruction body at `-O0` and `-Oz`,
 and Sema tests cover the empty-body, signature, target, and foreign-call rules.
