@@ -86,7 +86,7 @@ def : Pat<(debugtrap),
 //===----------------------------------------------------------------------===//
 //  Input/Output Instructions.
 //
-let SchedRW = [WriteSystem] in {
+let SchedRW = [WriteSystem], hasSideEffects = 1 in {
 let Defs = [AL], Uses = [DX] in
 def IN8rr  : I<0xEC, RawFrm, (outs), (ins), "in{b}\t{%dx, %al|al, dx}", []>;
 let Defs = [AX], Uses = [DX] in

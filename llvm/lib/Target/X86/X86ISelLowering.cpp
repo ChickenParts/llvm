@@ -39724,27 +39724,67 @@ X86TargetLowering::EmitInstrWithCustomInserter(MachineInstr &MI,
   switch (MI.getOpcode()) {
   default:
     llvm_unreachable("Unexpected instr type to insert");
-  case X86::IA16_INB:
-  case X86::IA16_INW: {
-    bool Is8 = MI.getOpcode() == X86::IA16_INB;
+  case X86::X86_PORT_INB_DX:
+  case X86::X86_PORT_INW_DX:
+  case X86::X86_PORT_INL_DX:
+  case X86::X86_PORT_INB_IMM:
+  case X86::X86_PORT_INW_IMM:
+  case X86::X86_PORT_INL_IMM: {
+    unsigned Opcode = MI.getOpcode();
+    bool IsByte =
+        Opcode == X86::X86_PORT_INB_DX || Opcode == X86::X86_PORT_INB_IMM;
+    bool IsWord =
+        Opcode == X86::X86_PORT_INW_DX || Opcode == X86::X86_PORT_INW_IMM;
+    bool IsImmediate = Opcode == X86::X86_PORT_INB_IMM ||
+                       Opcode == X86::X86_PORT_INW_IMM ||
+                       Opcode == X86::X86_PORT_INL_IMM;
     Register Dst = MI.getOperand(0).getReg();
-    Register Port = MI.getOperand(1).getReg();
-    BuildMI(*BB, MI, MIMD, TII->get(X86::COPY), X86::DX).addReg(Port);
-    BuildMI(*BB, MI, MIMD, TII->get(Is8 ? X86::IN8rr : X86::IN16rr));
-    BuildMI(*BB, MI, MIMD, TII->get(X86::COPY), Dst)
-        .addReg(Is8 ? X86::AL : X86::AX);
+    Register InputReg = IsByte ? X86::AL : IsWord ? X86::AX : X86::EAX;
+    unsigned InRR = IsByte ? X86::IN8rr : IsWord ? X86::IN16rr : X86::IN32rr;
+    unsigned InRI = IsByte ? X86::IN8ri : IsWord ? X86::IN16ri : X86::IN32ri;
+    if (IsImmediate) {
+      BuildMI(*BB, MI, MIMD, TII->get(InRI)).addImm(MI.getOperand(1).getImm());
+    } else {
+      Register Port = MI.getOperand(1).getReg();
+      BuildMI(*BB, MI, MIMD, TII->get(X86::COPY), X86::DX).addReg(Port);
+      BuildMI(*BB, MI, MIMD, TII->get(InRR));
+    }
+    BuildMI(*BB, MI, MIMD, TII->get(X86::COPY), Dst).addReg(InputReg);
     MI.eraseFromParent();
     return BB;
   }
-  case X86::IA16_OUTB:
-  case X86::IA16_OUTW: {
-    bool Is8 = MI.getOpcode() == X86::IA16_OUTB;
-    Register Port = MI.getOperand(0).getReg();
-    Register Val = MI.getOperand(1).getReg();
-    BuildMI(*BB, MI, MIMD, TII->get(X86::COPY), X86::DX).addReg(Port);
-    BuildMI(*BB, MI, MIMD, TII->get(X86::COPY), Is8 ? X86::AL : X86::AX)
-        .addReg(Val);
-    BuildMI(*BB, MI, MIMD, TII->get(Is8 ? X86::OUT8rr : X86::OUT16rr));
+  case X86::X86_PORT_OUTB_DX:
+  case X86::X86_PORT_OUTW_DX:
+  case X86::X86_PORT_OUTL_DX:
+  case X86::X86_PORT_OUTB_IMM:
+  case X86::X86_PORT_OUTW_IMM:
+  case X86::X86_PORT_OUTL_IMM: {
+    unsigned Opcode = MI.getOpcode();
+    bool IsByte =
+        Opcode == X86::X86_PORT_OUTB_DX || Opcode == X86::X86_PORT_OUTB_IMM;
+    bool IsWord =
+        Opcode == X86::X86_PORT_OUTW_DX || Opcode == X86::X86_PORT_OUTW_IMM;
+    bool IsImmediate = Opcode == X86::X86_PORT_OUTB_IMM ||
+                       Opcode == X86::X86_PORT_OUTW_IMM ||
+                       Opcode == X86::X86_PORT_OUTL_IMM;
+    Register ValueReg = IsByte ? X86::AL : IsWord ? X86::AX : X86::EAX;
+    unsigned OutRR = IsByte   ? X86::OUT8rr
+                     : IsWord ? X86::OUT16rr
+                              : X86::OUT32rr;
+    unsigned OutRI = IsByte   ? X86::OUT8ir
+                     : IsWord ? X86::OUT16ir
+                              : X86::OUT32ir;
+    if (IsImmediate) {
+      Register Val = MI.getOperand(1).getReg();
+      BuildMI(*BB, MI, MIMD, TII->get(X86::COPY), ValueReg).addReg(Val);
+      BuildMI(*BB, MI, MIMD, TII->get(OutRI)).addImm(MI.getOperand(0).getImm());
+    } else {
+      Register Port = MI.getOperand(0).getReg();
+      Register Val = MI.getOperand(1).getReg();
+      BuildMI(*BB, MI, MIMD, TII->get(X86::COPY), X86::DX).addReg(Port);
+      BuildMI(*BB, MI, MIMD, TII->get(X86::COPY), ValueReg).addReg(Val);
+      BuildMI(*BB, MI, MIMD, TII->get(OutRR));
+    }
     MI.eraseFromParent();
     return BB;
   }
