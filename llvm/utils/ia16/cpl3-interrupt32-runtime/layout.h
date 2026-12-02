@@ -9,6 +9,7 @@ enum {
   ProviderData = 0x48,
   TaskSelector = 0x50,
   ReturnStack = 0x58,
+  ClientStack16 = 0x6b,
   ClientStackSize = 1024,
   ProviderStackSize = 2048,
   ClientStackTop = ClientStackSize - 16

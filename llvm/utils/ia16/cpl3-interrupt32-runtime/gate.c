@@ -46,11 +46,19 @@ void provider_default_table(x86_owned_cpl3_interrupt32_state_t *state,
 #if CPL3_VECTOR
   unsigned client_top = (unsigned)client_stack_top_offset;
   unsigned sp = state->esp;
-#if CPL3_STACK16
+#if CPL3_MIXED_STACK
+  unsigned incoming_stack = state->ss;
+  failure |= incoming_stack != ClientStack && incoming_stack != ClientStack16;
+  failure |= (sp >> 16) != (incoming_stack == ClientStack16 ? 0xa5c3 : 0);
+  sp &= 0xffff;
+#elif CPL3_STACK16
+  unsigned incoming_stack = ClientStack;
   failure |= (sp >> 16) != 0xa5c3;
   sp &= 0xffff;
+#else
+  unsigned incoming_stack = ClientStack;
 #endif
-  failure |= state->cs != ClientCode || state->ss != ClientStack ||
+  failure |= state->cs != ClientCode || state->ss != incoming_stack ||
              state->ds != ClientData || state->es != ClientData ||
              state->fs != ClientData || state->gs != ClientStack ||
              sp > client_top || sp < client_top - 256 ||
@@ -64,6 +72,9 @@ void provider_default_table(x86_owned_cpl3_interrupt32_state_t *state,
   }
   static const unsigned char expected[] = {0, 0x7f, 0x80, 0xff};
   unsigned hit = vector_hits++;
+#if CPL3_MIXED_STACK
+  failure |= incoming_stack != (hit == 1 || hit == 2 ? ClientStack16 : ClientStack);
+#endif
   failure |= hit >= sizeof(expected) || vector != expected[hit] ||
              state->eax != 0x39300000u + vector ||
              state->ebx != 0x31415926u;
@@ -280,7 +291,9 @@ static void exercise_provider_debug(void) {
                             .eip = (unsigned long)client_entry,
                             .esp = (unsigned long)client_stack_top_offset,
                             .eflags = CPL3_VECTOR ? 0x202 : 2};
-#if CPL3_STACK16
+#if CPL3_MIXED_STACK
+  x86_enter_cpl3_32(client);
+#elif CPL3_STACK16
   client.esp |= 0xa5c30000u;
 #if CPL3_EXCEPTION
   client.eax = 0xabcd0123u;
@@ -350,7 +363,7 @@ void provider_gate(x86_owned_cpl3_interrupt32_state_t *state)
   unsigned stack = (unsigned)provider_stack;
   unsigned client_top = (unsigned)client_stack_top_offset;
   unsigned client_sp = state->esp;
-#if CPL3_STACK16
+#if CPL3_STACK16 && !CPL3_MIXED_STACK
   failure |= (client_sp >> 16) != 0xa5c3;
   client_sp &= 0xffff;
 #endif

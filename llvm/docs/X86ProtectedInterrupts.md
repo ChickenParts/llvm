@@ -234,18 +234,20 @@ The optional third selector selects the #389 SS.B=0 return alias:
 
 ```c
 [[clang::x86_owned_cpl3_interrupt32_table(0x20, 0x28, 0x30)]]
-void client_vector16(x86_owned_cpl3_interrupt32_state_t *state,
-                     unsigned int vector);
+void client_vector_mixed(x86_owned_cpl3_interrupt32_state_t *state,
+                        unsigned int vector);
 ```
 
-Omit it for the #387 SS.B=1 return. Supplying it enables the same alias-backed
-IRETD path and descriptor constraints described above for SS.B=0 clients. The
-selected return mode applies to every entry in that table; install the table
-that matches the interrupted client stack width. The provider remains
-responsible for the TSS and ESP0, IDT descriptors, vector policy, masking and
-interrupt ownership. Include `<x86interruptintrin.h>` for the stride macro;
-IA16 code that indexes the table can use the same macro from
-`<ia16intrin.h>`.
+Omit the third argument for clients restricted to SS.B=1. Supply it when a
+client may use either width or reload SS with a descriptor of the other
+width. One alias-backed table handles both widths without changing the IDT.
+The bridge applies the same return sequence for every entry. IRETD loads the
+full saved ESP for SS.B=1 and preserves the seeded upper half for an SS.B=0
+return on CPUs that only load SP in that case. The alias descriptor constraints
+above apply, with a 56-byte contiguous return window for POPAD, the vector
+tag and IRETD. The provider owns the TSS and ESP0, IDT descriptors, vector
+policy, masking and interrupt ownership. Both `<x86interruptintrin.h>` and
+`<ia16intrin.h>` provide the stride macro.
 
 ### CPL3 return continuations
 
