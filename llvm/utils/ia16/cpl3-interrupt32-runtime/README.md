@@ -47,9 +47,10 @@ tests.
 
 Pass `--vector-table` to install entries from the provider table for
 software INTs 00h, 7Fh, 80h and FFh, and for the hardware timer IRQ. The
-client checks register and carry edits and waits for the actual timer
-interrupt. The provider checks the interrupted state, acknowledges and
-masks the IRQ, and restores the original PIC mask on return to DOS. Use
+client checks register and carry edits and waits for two actual timer
+interrupts. The provider checks the interrupted state, acknowledges both
+IRQs, masks IRQ0 after the second, and restores the original PIC mask on
+return to DOS. The second IRQ verifies that the first EOI reached the PIC. Use
 `--stack16` for the alias-backed return and `--bochs` for strict i386.
 Use `--vector-table --mixed-stack` to install one alias-backed table and
 keep it active while the client switches SS from B=1 to B=0 and back to B=1.

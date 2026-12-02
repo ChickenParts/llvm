@@ -65,9 +65,12 @@ void provider_default_table(x86_owned_cpl3_interrupt32_state_t *state,
              (state->eflags & 0x3200u) != 0x200u;
   if (vector == 8) {
     ++irq_hits;
-    x86_outb(0x21, 0xff);
+    // A second timer interrupt shows that the first EOI reached the PIC.
+    if (irq_hits == 2) {
+      x86_outb(0x21, 0xff);
+      *(volatile unsigned char *)client_signal_provider_offset = 1;
+    }
     x86_outb(0x20, 0x20);
-    *(volatile unsigned char *)client_signal_provider_offset = 1;
     return;
   }
   static const unsigned char expected[] = {0, 0x7f, 0x80, 0xff};
@@ -386,7 +389,7 @@ void provider_gate(x86_owned_cpl3_interrupt32_state_t *state)
 
 #if CPL3_VECTOR
   if (state->eax == 0xdec04c00u) {
-    failure |= irq_hits != 1 || vector_hits != 4;
+    failure |= irq_hits != 2 || vector_hits != 4;
 #elif CPL3_CHAIN
   if (state->eax == 0xdec04c00u) {
     failure |= visits != 8;
