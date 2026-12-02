@@ -41,5 +41,13 @@ Pass `--chain` for the protected default chain fixture, or
 `--chain --stack16` for its 16-bit counterpart. A minimal provider answers
 INT31 0204h queries for 00h, 7Fh, 80h and FFh. The client far-calls those
 addresses using real PUSHF/CALL frames and verifies returned GPR and carry
-values. This fixture exercises the compiler-generated client table and
-gateway contract. The complete CHKDPMI policy has its own consumer tests.
+values. The query and chain gateway both enter through the provider's
+compiler-generated table. The complete CHKDPMI policy has its own consumer
+tests.
+
+Pass `--vector-table` to install entries from the provider table for
+software INTs 00h, 7Fh, 80h and FFh, and for the hardware timer IRQ. The
+client checks register and carry edits and waits for the actual timer
+interrupt. The provider checks the interrupted state, acknowledges and
+masks the IRQ, and restores the original PIC mask on return to DOS. Use
+`--stack16` for the alias-backed return and `--bochs` for strict i386.

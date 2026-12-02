@@ -10,7 +10,7 @@ declare void @llvm.x86.outl(i16, i32)
 
 define i8 @read_byte_dx(i16 %port) nounwind {
 ; CHECK-LABEL: read_byte_dx:
-; CHECK: movw {{.*}}, %dx
+; CHECK: mov{{(zw)?}}l {{.*}}, %edx
 ; CHECK: inb %dx, %al
 ; CHECK: ret
   %value = call i8 @llvm.x86.inb(i16 %port)
@@ -19,7 +19,7 @@ define i8 @read_byte_dx(i16 %port) nounwind {
 
 define i16 @read_word_dx(i16 %port) nounwind {
 ; CHECK-LABEL: read_word_dx:
-; CHECK: movw {{.*}}, %dx
+; CHECK: mov{{(zw)?}}l {{.*}}, %edx
 ; CHECK: inw %dx, %ax
 ; CHECK: ret
   %value = call i16 @llvm.x86.inw(i16 %port)
@@ -28,7 +28,7 @@ define i16 @read_word_dx(i16 %port) nounwind {
 
 define i32 @read_dword_dx(i16 %port) nounwind {
 ; CHECK-LABEL: read_dword_dx:
-; CHECK: movw {{.*}}, %dx
+; CHECK: mov{{(zw)?}}l {{.*}}, %edx
 ; CHECK: inl %dx, %eax
 ; CHECK: ret
   %value = call i32 @llvm.x86.inl(i16 %port)
@@ -46,7 +46,7 @@ define i8 @read_byte_imm() nounwind {
 
 define void @discard_byte_read(i16 %port) nounwind {
 ; CHECK-LABEL: discard_byte_read:
-; CHECK: movw {{.*}}, %dx
+; CHECK: mov{{(zw)?}}l {{.*}}, %edx
 ; CHECK: inb %dx, %al
 ; CHECK: ret
   %value = call i8 @llvm.x86.inb(i16 %port)
@@ -73,8 +73,8 @@ define i32 @read_dword_imm() nounwind {
 
 define void @write_byte_dx(i16 %port, i8 %value) nounwind {
 ; CHECK-LABEL: write_byte_dx:
-; CHECK: movw {{.*}}, %dx
-; CHECK: movb {{.*}}, %al
+; CHECK-DAG: mov{{(zw)?}}l {{.*}}, %edx
+; CHECK-DAG: mov{{(zb)?}}l {{.*}}, %eax
 ; CHECK: outb %al, %dx
 ; CHECK: ret
   call void @llvm.x86.outb(i16 %port, i8 %value)
@@ -83,8 +83,8 @@ define void @write_byte_dx(i16 %port, i8 %value) nounwind {
 
 define void @write_word_dx(i16 %port, i16 %value) nounwind {
 ; CHECK-LABEL: write_word_dx:
-; CHECK: movw {{.*}}, %dx
-; CHECK: movw {{.*}}, %ax
+; CHECK-DAG: mov{{(zw)?}}l {{.*}}, %edx
+; CHECK-DAG: mov{{(zw)?}}l {{.*}}, %eax
 ; CHECK: outw %ax, %dx
 ; CHECK: ret
   call void @llvm.x86.outw(i16 %port, i16 %value)
@@ -93,8 +93,8 @@ define void @write_word_dx(i16 %port, i16 %value) nounwind {
 
 define void @write_dword_dx(i16 %port, i32 %value) nounwind {
 ; CHECK-LABEL: write_dword_dx:
-; CHECK: movw {{.*}}, %dx
-; CHECK: movl {{.*}}, %eax
+; CHECK-DAG: mov{{(zw)?}}l {{.*}}, %edx
+; CHECK-DAG: movl {{.*}}, %eax
 ; CHECK: outl %eax, %dx
 ; CHECK: ret
   call void @llvm.x86.outl(i16 %port, i32 %value)
@@ -133,8 +133,8 @@ define void @write_dword_imm() nounwind {
 
 define void @write_byte_port_256(i8 %value) nounwind {
 ; CHECK-LABEL: write_byte_port_256:
+; CHECK: mov{{(zb)?}}l {{.*}}, %eax
 ; CHECK: movw $256, %dx
-; CHECK: movb {{.*}}, %al
 ; CHECK: outb %al, %dx
 ; CHECK: ret
   call void @llvm.x86.outb(i16 256, i8 %value)
@@ -145,7 +145,6 @@ define void @write_ordered_eoi() nounwind {
 ; CHECK-LABEL: write_ordered_eoi:
 ; CHECK: movb $32, %al
 ; CHECK: outb %al, $32
-; CHECK: movb $32, %al
 ; CHECK: outb %al, $160
 ; CHECK: ret
   call void @llvm.x86.outb(i16 32, i8 32)

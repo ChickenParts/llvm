@@ -1,4 +1,4 @@
-// RUN: %clang_cc1 -triple ia16-pc-msdos -target-cpu i386 -mmemory-model small -std=c23 -ffreestanding -fsyntax-only %s
+// RUN: %clang --target=ia16-pc-msdos -march=i386 -mmemory-model=small -std=c23 -ffreestanding -fsyntax-only %s
 // REQUIRES: x86-registered-target
 
 #include <ia16intrin.h>
