@@ -28,6 +28,10 @@ SECTIONS {
   client_stack_provider_offset = client_stack + 0x1000;
   client_stack_low = client_stack - (DEFINED(stack16) ? 0 : 0xf000);
   client_stack_top_offset = client_stack - (DEFINED(stack16) ? 0 : 0x1000) + 1008;
+  far_handler_iret_frame_offset = client_stack_top_offset - 512;
+  far_handler_lcall_stack_offset = client_stack_top_offset - 512;
+  far_handler_resume_stack_offset = client_stack_top_offset - 64;
+  far_handler_guard_offset = client_stack_top_offset - 1004;
   client_result_low = client_result - (DEFINED(stack16) ? 0 : 0xf000);
 
   .provider 0x18000 : AT(0x8000) {

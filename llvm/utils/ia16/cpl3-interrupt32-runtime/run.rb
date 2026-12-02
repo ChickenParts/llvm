@@ -30,15 +30,22 @@ mixed_debug = !!ARGV.delete('--mixed-debug')
 chain = !!ARGV.delete('--chain')
 vector_table = !!ARGV.delete('--vector-table')
 far_return = !!ARGV.delete('--far-return')
+far_handler = !!ARGV.delete('--far-handler')
 wrong_error = !!ARGV.delete('--wrong-error')
-abort 'Choose only one guest profile' if [exception, mixed_debug, chain, vector_table, far_return].count(true) > 1
+opt_level_arg = ARGV.find { |arg| arg.start_with?('--opt-level=') }
+opt_level = opt_level_arg&.split('=', 2)&.last
+ARGV.delete(opt_level_arg) if opt_level_arg
+opt_level ||= 'O2'
+abort '--opt-level must be O0, O2 or Oz' unless %w[O0 O2 Oz].include?(opt_level)
+abort '--opt-level is only supported with --far-handler' if opt_level_arg && !far_handler
+abort 'Choose only one guest profile' if [exception, mixed_debug, chain, vector_table, far_return, far_handler].count(true) > 1
 abort '--mixed-stack requires --vector-table and already selects the alias' if mixed_stack && (!vector_table || stack16)
-abort '--stack16 is unavailable for the mixed debug and far return profiles' if stack16 && (mixed_debug || far_return)
+abort '--stack16 is unavailable for the mixed debug and far return profiles' if stack16 && (mixed_debug || far_return || far_handler)
 abort 'Wrong-error control requires the exception profile' if wrong_error && !exception
 stack16 ||= mixed_stack
 bochs_model ||= mixed_debug
 ia16_client = stack16 || exception
-abort 'Usage: run.rb [--build-only] [--stack16] [--exception [--wrong-error]] [--mixed-debug] [--chain] [--vector-table [--mixed-stack]] [--far-return] [--bochs] TOOLCHAIN DOS_FLOPPY NEW_OUTPUT' unless ARGV.size == 3
+abort 'Usage: run.rb [--build-only] [--stack16] [--exception [--wrong-error]] [--mixed-debug] [--chain] [--vector-table [--mixed-stack]] [--far-return] [--far-handler [--opt-level=O0|O2|Oz]] [--bochs] TOOLCHAIN DOS_FLOPPY NEW_OUTPUT' unless ARGV.size == 3
 toolchain, image, out = ARGV.map { |arg| File.expand_path(arg) }
 root = File.realpath(File.join(__dir__, '../../../..'))
 abort 'Paths with whitespace are unsupported' if [root, toolchain, image, out].any? { |p| p.match?(/\s/) }
@@ -59,6 +66,7 @@ headers = header_names.map do |name|
 end
 client = case
          when vector_table then 'client_vector.c'
+         when far_handler then 'client_far_handler.c'
          when chain then 'client_chain.c'
          when exception then 'client_exception.c'
          when stack16 then 'client16.c'
@@ -68,6 +76,7 @@ client = case
 source_names = ['monitor.c', client, 'gate.c', 'layout.h', 'runtime.ld', 'run.rb']
 source_names << 'stack_switch.S' if mixed_stack
 source_names.concat(%w[far_return_test.c far_return_probe.S]) if far_return
+source_names.concat(%w[far_handler.c far_handler_probe.S]) if far_handler
 sources = source_names.to_h do |name|
   [name, File.join(__dir__, name)]
 end
@@ -94,9 +103,11 @@ common = [clang, '-std=gnu23', '-ffreestanding', '-fno-builtin', '-fno-pic', '-f
           "-DCPL3_STACK16=#{stack16 ? 1 : 0}", "-DCPL3_EXCEPTION=#{exception ? 1 : 0}",
           "-DCPL3_MIXED_DEBUG=#{mixed_debug ? 1 : 0}", "-DCPL3_WRONG_ERROR=#{wrong_error ? 1 : 0}",
           "-DCPL3_CHAIN=#{chain ? 1 : 0}", "-DCPL3_VECTOR=#{vector_table ? 1 : 0}",
-          "-DCPL3_MIXED_STACK=#{mixed_stack ? 1 : 0}", "-DCPL3_FAR_RETURN=#{far_return ? 1 : 0}"]
+          "-DCPL3_MIXED_STACK=#{mixed_stack ? 1 : 0}", "-DCPL3_FAR_RETURN=#{far_return ? 1 : 0}",
+          "-DCPL3_FAR_HANDLER=#{far_handler ? 1 : 0}"]
 ia16 = Shellwords.join(common + %w[--target=ia16-pc-msdos -mmemory-model=tiny])
 i386 = Shellwords.join(common + %w[--target=i386-unknown-none-elf -mgeneral-regs-only -fomit-frame-pointer])
+handler_i386 = Shellwords.join((common - ['-O2']) + ["-#{opt_level}", '--target=i386-unknown-none-elf', '-mgeneral-regs-only', '-fomit-frame-pointer'])
 stack_switch = if mixed_stack
                  "build stack_switch.o: ia16_asm #{sources.fetch('stack_switch.S')}"
                end
@@ -104,6 +115,7 @@ assembler = Shellwords.join([clang, '--target=i386-unknown-none-elf', '-march=i3
 probe_objects = %w[monitor.o client.o gate.o]
 probe_objects << 'stack_switch.o' if mixed_stack
 probe_objects.concat(%w[far_return_test.o far_return_probe.o]) if far_return
+probe_objects.concat(%w[far_handler.o far_handler_probe.o]) if far_handler
 far_return_build = if far_return
                      <<~NINJA
                        build far_return_test.o: i386 #{sources.fetch('far_return_test.c')} | #{sources.fetch('layout.h')}
@@ -112,11 +124,21 @@ far_return_build = if far_return
                    else
                      ''
                    end
+far_handler_build = if far_handler
+                      <<~NINJA
+                        build far_handler.o: i386_handler #{sources.fetch('far_handler.c')} | #{sources.fetch('layout.h')}
+                        build far_handler_probe.o: i386_asm #{sources.fetch('far_handler_probe.S')}
+                      NINJA
+                    else
+                      ''
+                    end
 File.write(File.join(out, 'build.ninja'), <<~NINJA)
   rule ia16
     command = #{ia16} -c $in -o $out
   rule i386
     command = #{i386} -c $in -o $out
+  rule i386_handler
+    command = #{handler_i386} -c $in -o $out
   rule ia16_asm
     command = #{clang} --target=ia16-pc-msdos -march=i386 -c $in -o $out
   rule i386_asm
@@ -128,6 +150,7 @@ File.write(File.join(out, 'build.ninja'), <<~NINJA)
   build gate.o: i386 #{sources.fetch('gate.c')} | #{sources.fetch('layout.h')}
   #{stack_switch}
   #{far_return_build.rstrip}
+  #{far_handler_build.rstrip}
   build PROBE.COM: link #{probe_objects.join(' ')} | #{sources.fetch('runtime.ld')}
     script = #{sources.fetch('runtime.ld')}
     opts = #{ia16_client ? "--defsym=stack16=1" : ""}
@@ -140,6 +163,17 @@ gate_dump, status = Open3.capture2(objdump, '-d', File.join(out, 'gate.o'))
 abort 'Provider is missing LTR, STR or IRETD' unless status.success? &&
   [/\bltrw?\b/, /\bstrw?\b/, /\biret[ld]?\b/].all? { |instruction| gate_dump.match?(instruction) }
 File.write(File.join(out, 'gate.dis'), gate_dump)
+if far_handler
+  handler_dump, handler_status = Open3.capture2(objdump, '-dr', File.join(out, 'far_handler.o'))
+  abort 'Unable to disassemble far handler' unless handler_status.success?
+  helper_call = handler_dump.lines.each_cons(2).any? do |instruction, relocation|
+    instruction.match?(/\bcalll?\b/) &&
+      relocation.match?(/R_386_PC32\s+far_handler_edit_image\b/)
+  end
+  abort 'Far handler is missing its ordinary near helper call' unless helper_call
+  abort 'Far handler is missing the compiler far return' unless handler_dump.match?(/\blretl\b/)
+  File.write(File.join(out, 'far_handler.dis'), handler_dump)
+end
 exit if build_only
 
 disk = File.join(out, 'guest.img')
@@ -236,6 +270,8 @@ if bochs_model
               '16-bit stack'
             elsif far_return
               'IOPL0 LCALL/RETF leaf'
+            elsif far_handler
+              "IOPL0 nonempty C far handler (#{opt_level})"
             else
               '32-bit stack'
             end
@@ -291,7 +327,7 @@ end
 events = trace_events.select do |event|
   event.match?(/\A\s*\d+: v=31\s[^\n]*cpl=3\s+IP=002b:/i)
 end
-event_count = vector_table ? 1 : chain ? 9 : exception ? 2 : stack16 ? 3 : 4
+event_count = vector_table ? 1 : chain ? 9 : exception ? 2 : (stack16 || far_handler) ? 3 : 4
 abort "Expected #{event_count} actual CPL3 INT31 entries, found #{events.size}" unless events.size == event_count
 hardware_esps = events.map do |event|
   ds_base = event[/^DS\s*=0033\s+([0-9a-f]{8})/i, 1]
@@ -344,6 +380,8 @@ elsif exception
   puts 'PASS CPL3 CLI/STI and selector-error return, then DOS recovery'
 elsif far_return
   puts 'PASS CPL3 IOPL0 LCALL/RETF AL=0/1, GPR/flags/segments/ESP and DOS recovery'
+elsif far_handler
+  puts "PASS CPL3 nonempty C far handler (#{opt_level}), helper call, IRETD/LCALL/LRETL and DOS recovery"
 else
   puts 'PASS CPL3 INT31 return, callback IRETD and terminal DOS recovery'
 end

@@ -2,6 +2,9 @@
 #ifndef CPL3_FAR_RETURN
 #define CPL3_FAR_RETURN 0
 #endif
+#ifndef CPL3_FAR_HANDLER
+#define CPL3_FAR_HANDLER 0
+#endif
 
 enum {
   MonitorCode = 8,

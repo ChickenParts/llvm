@@ -62,3 +62,16 @@ client using two real same-privilege 32-bit `LCALL`s. The caller tests AL=0
 and AL=1 and checks all GPRs, EFLAGS, segment selectors, the returned CS:EIP
 continuation marker and exact ESP restoration before the existing INT 31h and
 DOS batch-recovery checks. This profile supports QEMU and `--bochs`.
+
+Pass `--far-handler --opt-level=O0|O2|Oz` to enter a nonempty
+`[[clang::x86_far_handler32]]` function at CPL3/IOPL0 through IRETD. The
+provider builds the exact 8-byte EIP:CS frame at the top of the client's SS
+stack, with a DPMI register image immediately above it. Client DS and SS have
+different bases; the handler and its ordinary near helper use an explicit
+`address_space(258)` pointer for the SS-relative image. The helper edits the
+image. A test-only assembly continuation records the exact LRETL destination,
+ESP, frame words, callee-saved GPRs, segment selectors and stack canaries. It
+then calls an ordinary C verifier, which also performs a genuine CPL3 LCALL to
+the same handler and checks its returned frame. Caller-saved registers and
+arithmetic flags are deliberately unconstrained. Each optimization choice is
+compiled separately; use QEMU and `--bochs` for guest qualification.

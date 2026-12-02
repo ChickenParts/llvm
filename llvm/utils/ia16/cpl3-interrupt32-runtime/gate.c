@@ -9,11 +9,15 @@
 extern unsigned char monitor_resume_offset[], monitor_stack_top[];
 extern unsigned char client_stack_top_offset[];
 extern void client_entry(void);
-#if !CPL3_STACK16 && !CPL3_EXCEPTION && !CPL3_MIXED_DEBUG && !CPL3_CHAIN && !CPL3_VECTOR
+#if !CPL3_STACK16 && !CPL3_EXCEPTION && !CPL3_MIXED_DEBUG && !CPL3_CHAIN && !CPL3_VECTOR && !CPL3_FAR_HANDLER
 [[clang::x86_cpl3_interrupt_thunk(0x31)]] void callback_return(void);
 #endif
 extern unsigned char client_callback_offset[];
 extern unsigned char client_stack_provider_offset[];
+#if CPL3_FAR_HANDLER
+extern unsigned char far_handler[], far_handler_iret_frame_offset[];
+extern void far_handler_iret_continuation(void);
+#endif
 
 unsigned char provider_stack[ProviderStackSize] __attribute__((aligned(16)));
 unsigned char launch_stack[1024] __attribute__((aligned(16)));
@@ -285,6 +289,33 @@ static void exercise_provider_debug(void) {
 #if CPL3_MIXED_DEBUG
   exercise_provider_debug();
 #endif
+#if CPL3_FAR_HANDLER
+  volatile unsigned *frame = (volatile unsigned *)(
+      client_stack_provider_offset + ClientStackTop - 512);
+  frame[0] = (unsigned)far_handler_iret_continuation;
+  frame[1] = ClientCode;
+  frame[2] = 0x11223344u;
+  frame[3] = 0x55667788u;
+  frame[4] = 0x99aabbccu;
+  frame[5] = 0xddeeff00u;
+  frame[6] = 0x6a7b8c9du;
+  *(volatile unsigned *)(client_stack_provider_offset + ClientStackTop - 1004) =
+      0x3c5aa5c3u;
+  x86_context32_t client = {.ebx = 0xb1b2b3b4u,
+                            .esi = 0xe1e2e3e4u,
+                            .edi = 0xf1f2f3f4u,
+                            .ebp = 0x13579bdfu,
+                            .cs = ClientCode,
+                            .ds = ClientData,
+                            .es = ClientData,
+                            .fs = ClientData,
+                            .gs = ClientStack,
+                            .ss = ClientStack,
+                            .eip = (unsigned long)far_handler,
+                            .esp = (unsigned long)far_handler_iret_frame_offset,
+                            .eflags = 2};
+  x86_enter_cpl3_32(client);
+#else
   x86_context32_t client = {.cs = ClientCode,
                             .ds = ClientData,
                             .es = ClientData,
@@ -317,9 +348,10 @@ static void exercise_provider_debug(void) {
 #else
   x86_enter_cpl3_32(client);
 #endif
+#endif
 }
 
-#if !CPL3_STACK16 && !CPL3_EXCEPTION && !CPL3_MIXED_DEBUG && !CPL3_CHAIN && !CPL3_VECTOR
+#if !CPL3_STACK16 && !CPL3_EXCEPTION && !CPL3_MIXED_DEBUG && !CPL3_CHAIN && !CPL3_VECTOR && !CPL3_FAR_HANDLER
 [[noreturn]] static void launch_callback(void) {
   // The DPL3 callback consumes this same-CPL IRETD frame. Its code and
   // stack selectors deliberately have different descriptor bases.
@@ -397,7 +429,7 @@ void provider_gate(x86_owned_cpl3_interrupt32_state_t *state)
   if (state->eax == 0xdec04c00u) {
     failure |= execute_events != 2 || watch_events != 1 || user_steps != 1 ||
                (state->eflags & 0x100u) != 0;
-#elif CPL3_STACK16 || CPL3_EXCEPTION
+#elif CPL3_STACK16 || CPL3_EXCEPTION || CPL3_FAR_HANDLER
   if (state->eax == 0xdec04c00u && visits == (CPL3_EXCEPTION ? 1u : 2u)) {
 #else
   if (state->eax == 0xdec04c00u && visits == 2) {
@@ -439,7 +471,7 @@ void provider_gate(x86_owned_cpl3_interrupt32_state_t *state)
              state->ecx != 0x34560203u || state->edx != 0x45670405u ||
              state->esi != 0x56780607u || state->edi != 0x67890809u ||
              state->ebp != 0x789a0a0bu;
-#if !CPL3_STACK16 && !CPL3_EXCEPTION && !CPL3_MIXED_DEBUG && !CPL3_CHAIN && !CPL3_VECTOR
+#if !CPL3_STACK16 && !CPL3_EXCEPTION && !CPL3_MIXED_DEBUG && !CPL3_CHAIN && !CPL3_VECTOR && !CPL3_FAR_HANDLER
   failure |= (state->eflags & 1u) == 0;
 #endif
   state->eax = 0x1234c001u + visits;
