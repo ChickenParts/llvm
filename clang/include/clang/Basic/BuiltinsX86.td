@@ -5225,3 +5225,17 @@ let Attributes = [NoThrow] in {
   def __builtin_x86_read_cr0 : X86NoPrefixBuiltin<"unsigned long int()">;
   def __builtin_x86_read_cr4 : X86NoPrefixBuiltin<"unsigned long int()">;
 }
+
+// Freestanding X86 port I/O. The public wrappers are in x86systemintrin.h;
+// lower these builtins to side-effecting X86 intrinsics.
+let Attributes = [NoThrow] in {
+  def __builtin_x86_inb : X86NoPrefixBuiltin<"unsigned char(unsigned short)">;
+  def __builtin_x86_inw : X86NoPrefixBuiltin<"unsigned short(unsigned short)">;
+  def __builtin_x86_inl : X86NoPrefixBuiltin<"unsigned int(unsigned short)">;
+  def __builtin_x86_outb : X86NoPrefixBuiltin<
+      "void(unsigned short, unsigned char)">;
+  def __builtin_x86_outw : X86NoPrefixBuiltin<
+      "void(unsigned short, unsigned short)">;
+  def __builtin_x86_outl : X86NoPrefixBuiltin<
+      "void(unsigned short, unsigned int)">;
+}

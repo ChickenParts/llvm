@@ -43,8 +43,10 @@ let TargetPrefix = "x86" in {
   // Port I/O — side-effecting (reads/writes hardware)
   def int_x86_inb : Intrinsic<[llvm_i8_ty], [llvm_i16_ty], []>;
   def int_x86_inw : Intrinsic<[llvm_i16_ty], [llvm_i16_ty], []>;
+  def int_x86_inl : Intrinsic<[llvm_i32_ty], [llvm_i16_ty], []>;
   def int_x86_outb : Intrinsic<[], [llvm_i16_ty, llvm_i8_ty], []>;
   def int_x86_outw : Intrinsic<[], [llvm_i16_ty, llvm_i16_ty], []>;
+  def int_x86_outl : Intrinsic<[], [llvm_i16_ty, llvm_i32_ty], []>;
 
   // LLDT and SLDT operate on the architectural 16-bit task-register selector.
   // They are ordered against arbitrary memory and each other because LLDT

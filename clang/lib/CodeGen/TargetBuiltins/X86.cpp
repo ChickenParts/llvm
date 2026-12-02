@@ -4184,6 +4184,21 @@ Value *CodeGenFunction::EmitX86BuiltinExpr(unsigned BuiltinID,
   case X86::BI__builtin_ia16_outw:
     return Builder.CreateCall(
         CGM.getIntrinsic(Intrinsic::x86_outw), {Ops[0], Ops[1]});
+  case X86::BI__builtin_x86_inb:
+    return Builder.CreateCall(CGM.getIntrinsic(Intrinsic::x86_inb), {Ops[0]});
+  case X86::BI__builtin_x86_inw:
+    return Builder.CreateCall(CGM.getIntrinsic(Intrinsic::x86_inw), {Ops[0]});
+  case X86::BI__builtin_x86_inl:
+    return Builder.CreateCall(CGM.getIntrinsic(Intrinsic::x86_inl), {Ops[0]});
+  case X86::BI__builtin_x86_outb:
+    return Builder.CreateCall(CGM.getIntrinsic(Intrinsic::x86_outb),
+                              {Ops[0], Ops[1]});
+  case X86::BI__builtin_x86_outw:
+    return Builder.CreateCall(CGM.getIntrinsic(Intrinsic::x86_outw),
+                              {Ops[0], Ops[1]});
+  case X86::BI__builtin_x86_outl:
+    return Builder.CreateCall(CGM.getIntrinsic(Intrinsic::x86_outl),
+                              {Ops[0], Ops[1]});
   case X86::BI__builtin_ia16_lldt:
   case X86::BI__builtin_x86_lldt:
     return Builder.CreateCall(CGM.getIntrinsic(Intrinsic::x86_lldt), {Ops[0]});

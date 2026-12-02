@@ -1863,21 +1863,48 @@ def : Pat<(int_x86_cli), (CLI)>;
 def : Pat<(int_x86_sti), (STI)>;
 def : Pat<(int_x86_hlt), (HLT)>;
 
-// Expand before register allocation so DX/AL/AX constraints and interference
-// are visible when assigning registers to the port, value, and live-throughs.
+// Port I/O uses a 16-bit port value. Select the immediate forms only when the
+// port is representable by the instruction's unsigned 8-bit immediate; all
+// other ports use DX. Keep the actual I/O instruction side-effecting so
+// multiple accesses remain ordered after custom insertion.
+def portio_u8 : ImmLeaf<i16, [{ return isUInt<8>(Imm); }]>;
+
+// Expand before register allocation so DX/AL/AX/EAX constraints and
+// interference are visible when assigning registers to the port, value, and
+// live-throughs.
 let usesCustomInserter = 1, hasSideEffects = 1, hasNoSchedulingInfo = 1 in {
-def IA16_INB : PseudoI<(outs GR8:$dst), (ins GR16:$port),
-    [(set GR8:$dst, (int_x86_inb GR16:$port))]>,
-    Requires<[In16BitMode]>;
-def IA16_INW : PseudoI<(outs GR16:$dst), (ins GR16:$port),
-    [(set GR16:$dst, (int_x86_inw GR16:$port))]>,
-    Requires<[In16BitMode]>;
-def IA16_OUTB : PseudoI<(outs), (ins GR16:$port, GR8:$val),
-    [(int_x86_outb GR16:$port, GR8:$val)]>,
-    Requires<[In16BitMode]>;
-def IA16_OUTW : PseudoI<(outs), (ins GR16:$port, GR16:$val),
-    [(int_x86_outw GR16:$port, GR16:$val)]>,
-    Requires<[In16BitMode]>;
+def X86_PORT_INB_DX : PseudoI<(outs GR8:$dst), (ins GR16:$port),
+    [(set GR8:$dst, (int_x86_inb GR16:$port))]>;
+def X86_PORT_INW_DX : PseudoI<(outs GR16:$dst), (ins GR16:$port),
+    [(set GR16:$dst, (int_x86_inw GR16:$port))]>;
+def X86_PORT_OUTB_DX : PseudoI<(outs), (ins GR16:$port, GR8:$val),
+    [(int_x86_outb GR16:$port, GR8:$val)]>;
+def X86_PORT_OUTW_DX : PseudoI<(outs), (ins GR16:$port, GR16:$val),
+    [(int_x86_outw GR16:$port, GR16:$val)]>;
+
+def X86_PORT_INB_IMM : PseudoI<(outs GR8:$dst), (ins i16u8imm:$port),
+    [(set GR8:$dst, (int_x86_inb portio_u8:$port))]>,
+    Requires<[Not16BitMode]>;
+def X86_PORT_INW_IMM : PseudoI<(outs GR16:$dst), (ins i16u8imm:$port),
+    [(set GR16:$dst, (int_x86_inw portio_u8:$port))]>,
+    Requires<[Not16BitMode]>;
+def X86_PORT_OUTB_IMM : PseudoI<(outs), (ins i16u8imm:$port, GR8:$val),
+    [(int_x86_outb portio_u8:$port, GR8:$val)]>,
+    Requires<[Not16BitMode]>;
+def X86_PORT_OUTW_IMM : PseudoI<(outs), (ins i16u8imm:$port, GR16:$val),
+    [(int_x86_outw portio_u8:$port, GR16:$val)]>,
+    Requires<[Not16BitMode]>;
+
+def X86_PORT_INL_DX : PseudoI<(outs GR32:$dst), (ins GR16:$port),
+    [(set GR32:$dst, (int_x86_inl GR16:$port))]>, Requires<[Has386]>;
+def X86_PORT_OUTL_DX : PseudoI<(outs), (ins GR16:$port, GR32:$val),
+    [(int_x86_outl GR16:$port, GR32:$val)]>, Requires<[Has386]>;
+def X86_PORT_INL_IMM : PseudoI<(outs GR32:$dst), (ins i16u8imm:$port),
+    [(set GR32:$dst, (int_x86_inl portio_u8:$port))]>,
+    Requires<[Has386, Not16BitMode]>;
+def X86_PORT_OUTL_IMM : PseudoI<(outs), (ins i16u8imm:$port, GR32:$val),
+    [(int_x86_outl portio_u8:$port, GR32:$val)]>,
+    Requires<[Has386, Not16BitMode]>;
 }
 
 // In kernel code model, we can get the address of a label
