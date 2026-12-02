@@ -4331,6 +4331,16 @@ def X86OwnedFarEntry32 : InheritableAttr,
   let Documentation = [Undocumented];
 }
 
+// A same-privilege DPMI client-callable i386 leaf has no ordinary C caller.
+// The only legal body is empty, and the compiler emits a single 32-bit far
+// return so the entry preserves every register, segment, and flag.
+def X86FarReturn32 : InheritableAttr, TargetSpecificAttr<TargetX86> {
+  let Spellings = [Clang<"x86_far_return32">];
+  let Subjects = SubjectList<[HasFunctionProto], ErrorDiag>;
+  let SimpleHandler = 1;
+  let Documentation = [Undocumented];
+}
+
 // A same-CPL protected exception entry with a processor-pushed error code.
 // It switches to provider-owned data and stack segments before invoking the C
 // body, which also receives the captured error code as its second argument.

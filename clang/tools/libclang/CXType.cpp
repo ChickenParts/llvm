@@ -723,6 +723,7 @@ CXCallingConv clang_getFunctionTypeCallingConv(CXType X) {
       case CC_X86OwnedInterrupt32:
       case CC_IA16FarJumpEntry32:
       case CC_X86OwnedFarJump32:
+      case CC_X86FarReturn32:
         return CXCallingConv_Unexposed;
       TCALLINGCONV(RISCVVectorCall);
       TCALLINGCONV(RISCVVLSCall_32);
