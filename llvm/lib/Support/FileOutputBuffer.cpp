@@ -15,6 +15,9 @@
 #include "llvm/Support/Errc.h"
 #include "llvm/Support/FileSystem.h"
 #include "llvm/Support/Memory.h"
+#if defined(LLVM_ENABLE_LEGACY_WIN32)
+#include "llvm/Support/MemoryBuffer.h"
+#endif
 #include "llvm/Support/TimeProfiler.h"
 #include <system_error>
 
@@ -28,7 +31,7 @@ using namespace llvm;
 using namespace llvm::sys;
 
 namespace {
-#ifndef LLVM_ON_DOS
+#if !defined(LLVM_ON_DOS) && !defined(LLVM_ENABLE_LEGACY_WIN32)
 // A FileOutputBuffer which creates a temporary file in the same directory
 // as the final output file. The final output file is atomically replaced
 // with the temporary file on commit().
@@ -74,26 +77,30 @@ private:
 };
 #endif
 
+#if defined(LLVM_ENABLE_LEGACY_WIN32)
+using OutputStorage = std::unique_ptr<WritableMemoryBuffer>;
+#else
+using OutputStorage = OwningMemoryBlock;
+#endif
+
 // A FileOutputBuffer which keeps data in memory and writes to the final
 // output file on commit(). This is used only when we cannot use OnDiskBuffer.
 class InMemoryBuffer : public FileOutputBuffer {
 public:
-  InMemoryBuffer(StringRef Path, MemoryBlock Buf, std::size_t BufSize,
-                 unsigned Mode)
-      : FileOutputBuffer(Path), Buffer(Buf), BufferSize(BufSize),
-        Mode(Mode) {}
+  InMemoryBuffer(StringRef Path, OutputStorage Buf, uint8_t *Start,
+                 std::size_t BufSize, unsigned Mode)
+      : FileOutputBuffer(Path), Buffer(std::move(Buf)), Start(Start),
+        BufferSize(BufSize), Mode(Mode) {}
 
-  uint8_t *getBufferStart() const override { return (uint8_t *)Buffer.base(); }
+  uint8_t *getBufferStart() const override { return Start; }
 
-  uint8_t *getBufferEnd() const override {
-    return (uint8_t *)Buffer.base() + BufferSize;
-  }
+  uint8_t *getBufferEnd() const override { return Start + BufferSize; }
 
   size_t getBufferSize() const override { return BufferSize; }
 
   Error commit() override {
     if (FinalPath == "-") {
-      llvm::outs() << StringRef((const char *)Buffer.base(), BufferSize);
+      llvm::outs() << StringRef(reinterpret_cast<const char *>(Start), BufferSize);
       llvm::outs().flush();
       return Error::success();
     }
@@ -105,13 +112,14 @@ public:
             openFileForWrite(FinalPath, FD, CD_CreateAlways, OF_Delete, Mode))
       return errorCodeToError(EC);
     raw_fd_ostream OS(FD, /*shouldClose=*/true, /*unbuffered=*/true);
-    OS << StringRef((const char *)Buffer.base(), BufferSize);
+    OS << StringRef(reinterpret_cast<const char *>(Start), BufferSize);
     return Error::success();
   }
 
 private:
   // Buffer may actually contain a larger memory block than BufferSize
-  OwningMemoryBlock Buffer;
+  OutputStorage Buffer;
+  uint8_t *Start;
   size_t BufferSize;
   unsigned Mode;
 };
@@ -119,15 +127,27 @@ private:
 
 static Expected<std::unique_ptr<InMemoryBuffer>>
 createInMemoryBuffer(StringRef Path, size_t Size, unsigned Mode) {
+#if defined(LLVM_ENABLE_LEGACY_WIN32)
+  // Use the CRT heap for ordinary non-executable output bytes.
+  auto Buffer = WritableMemoryBuffer::getNewMemBuffer(Size);
+  if (!Buffer)
+    return errorCodeToError(errc::not_enough_memory);
+  auto *Start = reinterpret_cast<uint8_t *>(Buffer->getBufferStart());
+  return std::make_unique<InMemoryBuffer>(Path, std::move(Buffer), Start, Size,
+                                          Mode);
+#else
   std::error_code EC;
   MemoryBlock MB = Memory::allocateMappedMemory(
       Size, nullptr, sys::Memory::MF_READ | sys::Memory::MF_WRITE, EC);
   if (EC)
     return errorCodeToError(EC);
-  return std::make_unique<InMemoryBuffer>(Path, MB, Size, Mode);
+  return std::make_unique<InMemoryBuffer>(Path, OwningMemoryBlock(MB),
+                                          static_cast<uint8_t *>(MB.base()),
+                                          Size, Mode);
+#endif
 }
 
-#ifndef LLVM_ON_DOS
+#if !defined(LLVM_ON_DOS) && !defined(LLVM_ENABLE_LEGACY_WIN32)
 static Expected<std::unique_ptr<FileOutputBuffer>>
 createOnDiskBuffer(StringRef Path, size_t Size, unsigned Mode) {
   Expected<fs::TempFile> FileOrErr =
@@ -191,8 +211,9 @@ FileOutputBuffer::create(StringRef Path, size_t Size, unsigned Flags) {
   case fs::file_type::regular_file:
   case fs::file_type::file_not_found:
   case fs::file_type::status_error:
-#ifdef LLVM_ON_DOS
-    // DOS has neither writable file mappings nor POSIX-style atomic replace.
+#if defined(LLVM_ON_DOS) || defined(LLVM_ENABLE_LEGACY_WIN32)
+    // The bootstrap hosts do not provide writable file mappings and atomic
+    // replacement. Buffer in memory and write the destination on commit.
     return createInMemoryBuffer(Path, Size, Mode);
 #else
     if (Flags & F_mmap)
