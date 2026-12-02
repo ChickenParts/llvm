@@ -1792,7 +1792,13 @@ bool X86ExpandPseudoImpl::expandMI(MachineBasicBlock &MBB,
     int64_t StackAdj = MBBI->getOperand(0).getImm();
     MachineInstrBuilder MIB;
     bool IsFarCall = isIA16FarFunction(MBB.getParent()->getFunction());
+    bool IsFarHandler32 =
+        MBB.getParent()->getFunction().hasFnAttribute("x86-far-handler32");
+    if (IsFarHandler32 && StackAdj != 0)
+      report_fatal_error("x86-far-handler32 return cannot pop stack arguments");
     auto getRetOpcode = [&]() {
+      if (IsFarHandler32)
+        return X86::LRET32;
       if (IsFarCall && STI->isIA16()) return X86::LRET16;
       if (STI->is64Bit()) return X86::RET64;
       if (STI->isIA16()) return X86::RET16;
@@ -1827,6 +1833,24 @@ bool X86ExpandPseudoImpl::expandMI(MachineBasicBlock &MBB,
     MBB.erase(MBBI);
     return true;
   }
+  case X86::RET32: {
+    if (!MBB.getParent()->getFunction().hasFnAttribute("x86-far-handler32"))
+      return false;
+    for (const MachineOperand &MO : MBBI->operands())
+      if (!MO.isImplicit())
+        report_fatal_error(
+            "x86-far-handler32 return unexpectedly has explicit operands");
+    MachineInstrBuilder MIB =
+        BuildMI(MBB, MBBI, DL, TII->get(X86::LRET32));
+    for (const MachineOperand &MO : MBBI->operands())
+      MIB.add(MO);
+    MBB.erase(MBBI);
+    return true;
+  }
+  case X86::RETI32:
+    if (MBB.getParent()->getFunction().hasFnAttribute("x86-far-handler32"))
+      report_fatal_error("x86-far-handler32 cannot return with stack cleanup");
+    return false;
   case X86::LCMPXCHG16B_SAVE_RBX: {
     // Perform the following transformation.
     // SaveRbx = pseudocmpxchg Addr, <4 opds for the address>, InArg, SaveRbx

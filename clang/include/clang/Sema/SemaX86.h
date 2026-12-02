@@ -66,6 +66,9 @@ public:
       FunctionDecl *FD, const FunctionDecl *Previous = nullptr);
   bool checkX86FarReturn32Attributes(
       FunctionDecl *FD, const FunctionDecl *Previous = nullptr);
+  bool checkX86FarHandler32Attributes(
+      FunctionDecl *FD, const FunctionDecl *Previous = nullptr);
+  void checkX86FarHandler32Body(FunctionDecl *FD, const Stmt *Body);
   void handleX86OwnedException32Attr(Decl *D, const ParsedAttr &AL);
   bool checkX86OwnedException32Attributes(
       FunctionDecl *FD, const FunctionDecl *Previous = nullptr);

@@ -1351,6 +1351,20 @@ void X86_32TargetCodeGenInfo::setTargetAttributes(
       Fn->addFnAttr(llvm::Attribute::NoIPA);
     }
 
+    if (FD->hasAttr<X86FarHandler32Attr>()) {
+      if (CGM.getCodeGenOpts().UnwindTables != 0)
+        CGM.Error(FD->getLocation(),
+                  "x86 far-handler function requires unwind tables disabled");
+
+      llvm::Function *Fn = cast<llvm::Function>(GV);
+      Fn->addFnAttr("x86-far-handler32");
+      Fn->addFnAttr("frame-pointer", "all");
+      Fn->addFnAttr("stackrealign");
+      Fn->addFnAttr("disable-tail-calls", "true");
+      Fn->addFnAttr(llvm::Attribute::NoInline);
+      Fn->addFnAttr(llvm::Attribute::NoIPA);
+    }
+
     if (FD->hasAttr<X86ForceAlignArgPointerAttr>()) {
       llvm::Function *Fn = cast<llvm::Function>(GV);
       Fn->addFnAttr("stackrealign");

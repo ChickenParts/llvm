@@ -11326,6 +11326,7 @@ Sema::ActOnFunctionDeclarator(Scope *S, Declarator &D, DeclContext *DC,
   X86().checkX86OwnedFarJump32Attributes(NewFD, PreviousFD);
   X86().checkX86OwnedFarEntry32Attributes(NewFD, PreviousFD);
   X86().checkX86FarReturn32Attributes(NewFD, PreviousFD);
+  X86().checkX86FarHandler32Attributes(NewFD, PreviousFD);
   addImplicitCallingConvAbiTag(NewFD);
   const auto *NewTVA = NewFD->getAttr<TargetVersionAttr>();
   if (Context.getTargetInfo().getTriple().isAArch64() && NewTVA &&
@@ -17836,6 +17837,8 @@ Decl *Sema::ActOnFinishFunctionBody(Decl *dcl, Stmt *Body, bool IsInstantiation,
           Diag(Body->getBeginLoc(), diag::err_x86_far_return32_body);
           FD->setInvalidDecl();
         }
+      } else if (FD && FD->hasAttr<X86FarHandler32Attr>()) {
+        X86().checkX86FarHandler32Body(FD, Body);
       } else if (FD && FD->hasAttr<NakedAttr>()) {
         for (const Stmt *S : Body->children()) {
           // Allow local register variables without initializer as they don't

@@ -4341,6 +4341,16 @@ def X86FarReturn32 : InheritableAttr, TargetSpecificAttr<TargetX86> {
   let Documentation = [Undocumented];
 }
 
+// A same-privilege DPMI i386 handler has an ordinary C body but is entered
+// with a genuine 32-bit far-return frame. Clang forces a frame pointer and
+// realigns its private C stack, then lowers every ordinary return to LRETL.
+def X86FarHandler32 : InheritableAttr, TargetSpecificAttr<TargetX86> {
+  let Spellings = [Clang<"x86_far_handler32">];
+  let Subjects = SubjectList<[HasFunctionProto], ErrorDiag>;
+  let SimpleHandler = 1;
+  let Documentation = [Undocumented];
+}
+
 // A same-CPL protected exception entry with a processor-pushed error code.
 // It switches to provider-owned data and stack segments before invoking the C
 // body, which also receives the captured error code as its second argument.
