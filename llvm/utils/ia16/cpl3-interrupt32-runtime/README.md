@@ -55,3 +55,9 @@ Use `--vector-table --mixed-stack` to install one alias-backed table and
 keep it active while the client switches SS from B=1 to B=0 and back to B=1.
 The guest checks each saved selector and the upper ESP sentinel in the B=0
 calls, as well as the usual register, carry and DOS recovery checks.
+
+Pass `--far-return` to call `[[clang::x86_far_return32]]` from a CPL3, IOPL 0
+client using two real same-privilege 32-bit `LCALL`s. The caller tests AL=0
+and AL=1 and checks all GPRs, EFLAGS, segment selectors, the returned CS:EIP
+continuation marker and exact ESP restoration before the existing INT 31h and
+DOS batch-recovery checks. This profile supports QEMU and `--bochs`.
