@@ -40,3 +40,13 @@ void wrong_alias(x86_owned_cpl3_interrupt32_state_t *);
 void bad_launch(x86_context32_t *state) {
   x86_enter_cpl3_16(*state, 49); // expected-error {{return stack alias selector must be a nonzero 16-bit ring-0 GDT selector constant}}
 }
+
+[[clang::x86_owned_cpl3_exception32(32, 40)]]
+void user_fault(x86_owned_cpl3_exception32_state_t *state, unsigned error);
+
+void call_fault(x86_owned_cpl3_exception32_state_t *state) {
+  user_fault(state, 0); // expected-error {{cannot be called as an ordinary C function}}
+}
+
+[[clang::x86_owned_cpl3_exception32(32, 40)]] // expected-error {{requires a void function}}
+void signed_error(x86_owned_cpl3_exception32_state_t *state, int error);

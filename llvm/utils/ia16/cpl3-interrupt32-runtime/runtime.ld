@@ -28,6 +28,7 @@ SECTIONS {
   }
   provider_start_low = provider_start - 0x10000;
   provider_gate_low = provider_gate - 0x10000;
+  provider_exception_low = DEFINED(provider_exception) ? provider_exception - 0x10000 : 0;
   provider_stack_low = provider_stack - 0x10000;
   provider_result_low = provider_result - 0x10000;
   provider_client_esps_low = provider_client_esps - 0x10000;

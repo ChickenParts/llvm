@@ -2434,7 +2434,9 @@ void SemaX86::handleX86OwnedCPL3Interrupt32Attr(Decl *D,
         << ExpectedFunctionWithProtoType;
     return;
   }
-  bool Stack16 = StringRef(AL.getNormalizedFullName()).ends_with("_stack16");
+  std::string Spelling = AL.getNormalizedFullName();
+  bool Stack16 = StringRef(Spelling).ends_with("_stack16");
+  bool HasError = StringRef(Spelling).ends_with("_exception32");
   if (!AL.checkExactlyNumArgs(SemaRef, Stack16 ? 3 : 2))
     return;
 
@@ -2457,10 +2459,13 @@ void SemaX86::handleX86OwnedCPL3Interrupt32Attr(Decl *D,
 
   auto *FD = dyn_cast<FunctionDecl>(D);
   if (!FD || !FD->getReturnType()->isVoidType() || FD->isVariadic() ||
-      FD->getNumParams() != 1 ||
+      FD->getNumParams() != (HasError ? 2u : 1u) ||
       !isX86OwnedInterrupt32StateType(Context,
-                                      FD->getParamDecl(0)->getType())) {
-    Diag(AL.getLoc(), diag::err_x86_owned_interrupt32_signature);
+                                      FD->getParamDecl(0)->getType()) ||
+      (HasError && !Context.hasSameType(FD->getParamDecl(1)->getType(),
+                                       Context.UnsignedIntTy))) {
+    Diag(AL.getLoc(), HasError ? diag::err_x86_owned_exception32_signature
+                              : diag::err_x86_owned_interrupt32_signature);
     return;
   }
 
@@ -2874,12 +2879,16 @@ bool SemaX86::checkX86OwnedCPL3Interrupt32Attributes(
       return Diagnose();
   }
 
+  bool HasError = StringRef(Owned->getSpelling()).ends_with("_exception32");
   const FunctionType *FT = FD->getType()->getAs<FunctionType>();
   if (!FT || FT->getCallConv() != CC_X86OwnedInterrupt32 ||
       FT->getExtInfo().getHasRegParm() || FD->isVariadic() ||
-      !FD->getReturnType()->isVoidType() || FD->getNumParams() != 1 ||
+      !FD->getReturnType()->isVoidType() ||
+      FD->getNumParams() != (HasError ? 2u : 1u) ||
       !isX86OwnedInterrupt32StateType(Context,
                                       FD->getParamDecl(0)->getType()) ||
+      (HasError && !Context.hasSameType(FD->getParamDecl(1)->getType(),
+                                       Context.UnsignedIntTy)) ||
       FD->isCXXInstanceMember() || FD->isNoReturn() ||
       FD->hasAttr<NakedAttr>() || FD->hasAttr<AlwaysInlineAttr>() ||
       FD->hasAttr<ReturnsTwiceAttr>() || FD->hasAttr<AnyX86InterruptAttr>() ||

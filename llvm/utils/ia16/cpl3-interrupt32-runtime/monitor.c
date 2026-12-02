@@ -3,13 +3,16 @@
 #include <ia16intrin.h>
 
 extern unsigned char provider_start_low[], provider_gate_low[];
+#if CPL3_EXCEPTION
+extern unsigned char provider_exception_low[];
+#endif
 extern unsigned char launch_top_low[], interrupt_top_low[];
 extern unsigned char provider_stack_low[], client_stack_low[];
 extern unsigned char client_result_low[], provider_result_low[];
 extern unsigned char provider_client_esps_low[];
 extern unsigned char monitor_stack_top[];
 
-static unsigned char gdt[(CPL3_STACK16 ? 12 : 11) * 8] __attribute__((aligned(8)));
+static unsigned char gdt[((CPL3_STACK16 || CPL3_EXCEPTION) ? 12 : 11) * 8] __attribute__((aligned(8)));
 static unsigned char idt[0x32 * 8] __attribute__((aligned(8)));
 static volatile unsigned char tss[104] __attribute__((aligned(4)));
 unsigned char monitor_stack[1024] __attribute__((section(".monitor_stack")));
@@ -55,7 +58,7 @@ static void descriptor(unsigned index, unsigned long base, unsigned long limit,
 }
 
 [[noreturn]] void monitor_resume(void) {
-  if (monitor_address(client_result_low)[0] != (CPL3_STACK16 ? 0x5a : 0x6b) ||
+  if (monitor_address(client_result_low)[0] != ((CPL3_STACK16 || CPL3_EXCEPTION) ? 0x5a : 0x6b) ||
       monitor_address(provider_result_low)[0] != 0xc3 ||
       monitor_address(client_stack_low)[0] != 0x39 ||
       monitor_address(client_stack_low)[ClientStackSize - 1] != 0x93 ||
@@ -66,7 +69,7 @@ static void descriptor(unsigned index, unsigned long base, unsigned long limit,
   const volatile unsigned long *client_esps =
       (const volatile unsigned long *)monitor_address(provider_client_esps_low);
   put_text("CPL3_SAVED_ESP");
-  for (unsigned i = 0; i < (CPL3_STACK16 ? 3 : 4); ++i) {
+  for (unsigned i = 0; i < (CPL3_EXCEPTION ? 2 : CPL3_STACK16 ? 3 : 4); ++i) {
     __builtin_ia16_outb(0xe9, ' ');
     put_hex32(client_esps[i]);
   }
@@ -102,6 +105,11 @@ static void descriptor(unsigned index, unsigned long base, unsigned long limit,
   descriptor(7, data, 0xffff, 0xf3, 0);
   // Provider ESP lies in its 0x10000–0x1ffff offset window.
   descriptor(11, data, 0xffff, 0x93, 0);
+#elif CPL3_EXCEPTION
+  descriptor(5, code, 0xffff, 0xfb, 0);
+  descriptor(6, data, 0xffff, 0xf3, 0);
+  descriptor(7, data, 0xffff, 0xf3, 0x40);
+  descriptor(11, data, 0xffff, 0x73, 0);
 #else
   descriptor(5, code - 0xf000UL, 0x1ffffUL, 0xfb, 0x40);
   descriptor(6, data - 0xf000UL, 0x1ffffUL, 0xf3, 0x40);
@@ -118,6 +126,18 @@ static void descriptor(unsigned index, unsigned long base, unsigned long limit,
     tss[4 + i] = esp0 >> (8 * i);
   tss[8] = ProviderData;
   tss[102] = sizeof(tss);
+#if CPL3_EXCEPTION
+  unsigned long fault = 0x10000UL + (unsigned short)provider_exception_low;
+  for (unsigned vector = 11; vector <= 13; vector += 2) {
+    unsigned char *exception = &idt[vector * 8];
+    exception[0] = fault;
+    exception[1] = fault >> 8;
+    exception[2] = ProviderCode;
+    exception[5] = 0x8e;
+    exception[6] = fault >> 16;
+    exception[7] = fault >> 24;
+  }
+#endif
   unsigned long gate = 0x10000UL + (unsigned short)provider_gate_low;
   unsigned char *out = &idt[0x31 * 8];
   out[0] = gate;

@@ -11,7 +11,10 @@ require 'shellwords'
 build_only = ARGV.delete('--build-only')
 stack16 = !!ARGV.delete('--stack16')
 bochs_model = ARGV.delete('--bochs')
-abort 'Usage: run.rb [--build-only] [--stack16] [--bochs] TOOLCHAIN DOS_FLOPPY NEW_OUTPUT' unless ARGV.size == 3
+exception = !!ARGV.delete('--exception')
+abort 'Choose either --stack16 or --exception' if stack16 && exception
+ia16_client = stack16 || exception
+abort 'Usage: run.rb [--build-only] [--stack16 | --exception] [--bochs] TOOLCHAIN DOS_FLOPPY NEW_OUTPUT' unless ARGV.size == 3
 toolchain, image, out = ARGV.map { |arg| File.expand_path(arg) }
 root = File.realpath(File.join(__dir__, '../../../..'))
 abort 'Paths with whitespace are unsupported' if [root, toolchain, image, out].any? { |p| p.match?(/\s/) }
@@ -28,7 +31,7 @@ headers = %w[ia16intrin.h x86contextintrin.h x86interruptintrin.h].map do |name|
   abort "Installed #{name} differs from source" unless FileUtils.compare_file(installed, source)
   installed
 end
-client = stack16 ? 'client16.c' : 'client.c'
+client = exception ? 'client_exception.c' : stack16 ? 'client16.c' : 'client.c'
 sources = ['monitor.c', client, 'gate.c', 'layout.h', 'runtime.ld', 'run.rb'].to_h do |name|
   [name, File.join(__dir__, name)]
 end
@@ -40,7 +43,7 @@ end
 common = [clang, '-std=gnu23', '-ffreestanding', '-fno-builtin', '-fno-pic', '-fno-pie',
           '-fno-stack-protector', '-fno-asynchronous-unwind-tables', '-Werror',
           '-nostdinc', "-I#{inc}", '-O2', '-march=i386',
-          "-DCPL3_STACK16=#{stack16 ? 1 : 0}"]
+          "-DCPL3_STACK16=#{stack16 ? 1 : 0}", "-DCPL3_EXCEPTION=#{exception ? 1 : 0}"]
 ia16 = Shellwords.join(common + %w[--target=ia16-pc-msdos -mmemory-model=tiny])
 i386 = Shellwords.join(common + %w[--target=i386-unknown-none-elf -mgeneral-regs-only -fomit-frame-pointer])
 File.write(File.join(out, 'build.ninja'), <<~NINJA)
@@ -51,11 +54,11 @@ File.write(File.join(out, 'build.ninja'), <<~NINJA)
   rule link
     command = #{ld} -m elf_ia16 $opts --oformat=binary -T $script -Map=$out.map $in -o $out
   build monitor.o: ia16 #{sources.fetch('monitor.c')} | #{sources.fetch('layout.h')}
-  build client.o: #{stack16 ? "ia16" : "i386"} #{sources.fetch(client)} | #{sources.fetch('layout.h')}
+  build client.o: #{ia16_client ? "ia16" : "i386"} #{sources.fetch(client)} | #{sources.fetch('layout.h')}
   build gate.o: i386 #{sources.fetch('gate.c')} | #{sources.fetch('layout.h')}
   build PROBE.COM: link monitor.o client.o gate.o | #{sources.fetch('runtime.ld')}
     script = #{sources.fetch('runtime.ld')}
-    opts = #{stack16 ? "--defsym=stack16=1" : ""}
+    opts = #{ia16_client ? "--defsym=stack16=1" : ""}
   build finish.o: ia16 #{finish}
   build PASS.COM: link finish.o | #{finish_ld}
     script = #{finish_ld}
@@ -124,7 +127,7 @@ if bochs_model
     end
     File.write(File.join(out, 'receipt.json'), JSON.pretty_generate(receipt))
   end
-  puts "PASS CPL3 #{stack16 ? '16-bit stack' : '32-bit stack'} on Bochs i386"
+  puts "PASS CPL3 #{exception ? "error-code gate" : stack16 ? '16-bit stack' : '32-bit stack'} on Bochs i386"
   exit
 end
 
@@ -157,16 +160,24 @@ abort "Guest did not exit through DOS sentinel (#{receipt[:exit_status]})" unles
 markers = File.read(debugcon)
 abort 'Missing DOS recovery or batch sentinel' unless
   %w[CPL3_DOS_RECOVERY DOS_SENTINEL].all? { |marker| markers.include?(marker) }
-events = File.read(trace).split(/(?=^\s*\d+: v=)/).select do |event|
+trace_events = File.read(trace).split(/(?=^\s*\d+: v=)/)
+if exception
+  faults = trace_events.filter_map do |event|
+    event[/\A\s*\d+: v=(0[bd] e=[0-9a-f]{4})[^\n]*cpl=3\s+IP=002b:/i, 1]
+  end
+  abort "Expected real #GP, #GP, #NP frames, saw #{faults.inspect}" unless
+    faults == ['0d e=0000', '0d e=0000', '0b e=0058']
+end
+events = trace_events.select do |event|
   event.match?(/\A\s*\d+: v=31\s[^\n]*cpl=3\s+IP=002b:/i)
 end
-event_count = stack16 ? 3 : 4
+event_count = exception ? 2 : stack16 ? 3 : 4
 abort "Expected #{event_count} actual CPL3 INT31 entries, found #{events.size}" unless events.size == event_count
 hardware_esps = events.map do |event|
   ds_base = event[/^DS\s*=0033\s+([0-9a-f]{8})/i, 1]
   ss_base = event[/^SS\s*=003b\s+([0-9a-f]{8})/i, 1]
   abort 'Unexpected client segment bases or inactive TSS' unless
-    ds_base && ss_base && (stack16 || ds_base != ss_base) && event.match?(/^TR\s*=0050\s/i)
+    ds_base && ss_base && (ia16_client || ds_base != ss_base) && event.match?(/^TR\s*=0050\s/i)
   if stack16
     abort 'Expected CS.D=0 and SS.B=0' unless
       event.match?(/^CS =002b .* CS16 /i) && event.match?(/^SS =003b [0-9a-f]{8} [0-9a-f]{8} 00[0-3][0-9a-f]f300\b/i)
@@ -179,6 +190,8 @@ abort 'Handler snapshot did not match hardware client ESP' unless
 if stack16
   abort 'Lost high ESP in a 16-bit stack transition' unless hardware_esps.all? { |esp| esp.start_with?('a5c3') }
   puts 'PASS CPL3 16-bit stack launch, two normal INT31 returns and DOS recovery'
+elsif exception
+  puts 'PASS CPL3 CLI/STI and selector-error return, then DOS recovery'
 else
   puts 'PASS CPL3 INT31 return, callback IRETD and terminal DOS recovery'
 end

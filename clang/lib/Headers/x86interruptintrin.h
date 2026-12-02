@@ -39,6 +39,7 @@ typedef struct x86_owned_interrupt32_state {
 /* The outer-privilege gate uses the same layout, with SS and ESP taken
  * directly from the CPU's five-dword return frame. */
 typedef x86_owned_interrupt32_state_t x86_owned_cpl3_interrupt32_state_t;
+typedef x86_owned_cpl3_interrupt32_state_t x86_owned_cpl3_exception32_state_t;
 
 /* Mutable exception image for an x86_owned_exception32 entry. The error code
  * is passed as the handler's second unsigned int argument. */

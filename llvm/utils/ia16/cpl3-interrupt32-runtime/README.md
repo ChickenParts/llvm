@@ -22,3 +22,9 @@ INT31 return, with upper half `a5c3`. The provider uses a ring-0 B=0 alias
 spanning its return stack window. It still verifies register and carry
 edits, stack guards and the DOS batch sentinel. Pass `--bochs` to run the
 same guest on the strict Bochs i386 CPU model instead of QEMU.
+
+Pass `--exception` for a CPL3 CS.D=0/SS.B=1 client at IOPL 0. It runs
+actual CLI and STI (#GP 0), then loads a non-present DPL3 selector
+(#NP 0x58). The C gate verifies the error, adjusts the return EIP, tests
+GPR/CF edits and original SS:ESP, and checks DOS recovery. This mode also
+supports `--bochs`.

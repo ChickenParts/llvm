@@ -6,7 +6,7 @@
 extern unsigned char monitor_resume_offset[], monitor_stack_top[];
 extern unsigned char client_stack_top_offset[];
 extern void client_entry(void);
-#if !CPL3_STACK16
+#if !CPL3_STACK16 && !CPL3_EXCEPTION
 [[clang::x86_cpl3_interrupt_thunk(0x31)]] void callback_return(void);
 #endif
 extern unsigned char client_callback_offset[];
@@ -18,6 +18,56 @@ volatile unsigned char provider_result;
 volatile unsigned provider_client_esps[4];
 static unsigned visits;
 static unsigned failure;
+
+#if CPL3_EXCEPTION
+static unsigned exception_visits;
+static unsigned exception_client_esp;
+static unsigned exception_client_ebx;
+
+[[clang::x86_owned_cpl3_exception32(ProviderData, ProviderData)]]
+void provider_exception(x86_owned_cpl3_exception32_state_t *state,
+                        unsigned error) {
+  volatile unsigned check = error;
+  unsigned top = (unsigned)client_stack_top_offset;
+  unsigned local = (unsigned)&check;
+  failure |= local <= (unsigned)provider_stack ||
+             local >= (unsigned)provider_stack + ProviderStackSize - 16;
+  failure |= state->cs != ClientCode || state->ss != ClientStack ||
+             state->ds != ClientData || state->es != ClientData ||
+             state->fs != ClientData || state->gs != ClientStack ||
+             state->esp > top || state->esp < top - 256 ||
+             (state->eflags & 0x3000) != 0 ||
+             state->eip < (unsigned)client_entry || state->eip >= 0x1800;
+  const unsigned char *instruction =
+      (const unsigned char *)(0x10000u + state->eip);
+  if (exception_visits == 0) {
+    failure |= error != 0 || *instruction != 0xfa ||
+               state->eax != 0xabcd0123u || (state->ebx >> 16) != 0x1234u;
+    exception_client_esp = state->esp;
+    exception_client_ebx = state->ebx;
+    state->eax = 0x9abc0456u;
+    state->eflags |= 1;
+    ++state->eip;
+  } else if (exception_visits == 1) {
+    failure |= error != 0 || *instruction != 0xfb ||
+               state->eax != 0x9abc0456u || state->ebx != exception_client_ebx ||
+               state->esp != exception_client_esp ||
+               (state->eflags & 1u) == 0;
+    ++state->eip;
+  } else {
+    failure |= exception_visits != 2 || error != 0x58 ||
+               instruction[0] != 0x36 || instruction[1] != 0x8e ||
+               instruction[2] != 0x5c || instruction[3] != 22 ||
+               state->eax != 0x12345678u;
+    state->eax = 0xabcdef01u;
+    state->eip += 4;
+  }
+  state->ss = 0xffff;
+  state->esp = 0xdeadbeefu;
+  state->cs = 0xffff;
+  ++exception_visits;
+}
+#endif
 
 [[noreturn]] void provider_start(void) {
   x86_ltr(TaskSelector);
@@ -38,12 +88,16 @@ static unsigned failure;
   client.edi = 0x67890000u;
   client.ebp = 0x789a0000u;
   x86_enter_cpl3_16(client, ReturnStack);
+#elif CPL3_EXCEPTION
+  client.eax = 0xabcd0123u;
+  client.ebx = 0x12345678u;
+  x86_enter_cpl3_32(client);
 #else
   x86_enter_cpl3_32(client);
 #endif
 }
 
-#if !CPL3_STACK16
+#if !CPL3_STACK16 && !CPL3_EXCEPTION
 [[noreturn]] static void launch_callback(void) {
   // The DPL3 callback consumes this same-CPL IRETD frame. Its code and
   // stack selectors deliberately have different descriptor bases.
@@ -100,8 +154,8 @@ void provider_gate(x86_owned_cpl3_interrupt32_state_t *state) {
              state->eip >= (unsigned)client_entry + 0x800 ||
              (state->eflags & 0x3000) != 0;
 
-#if CPL3_STACK16
-  if (state->eax == 0xdec04c00u && visits == 2) {
+#if CPL3_STACK16 || CPL3_EXCEPTION
+  if (state->eax == 0xdec04c00u && visits == (CPL3_EXCEPTION ? 1u : 2u)) {
 #else
   if (state->eax == 0xdec04c00u && visits == 2) {
     ++visits;
@@ -116,6 +170,9 @@ void provider_gate(x86_owned_cpl3_interrupt32_state_t *state) {
                state->esi != 0xe1121314 || state->edi != 0xf5161718 ||
                state->ebp != 0x091a1b1c;
 #endif
+#if CPL3_EXCEPTION
+    failure |= exception_visits != 3 || visits != 1;
+#endif
     provider_result = failure ? 0x33 : 0xc3;
     x86_context32_t monitor = {.cs = MonitorCode,
                                .ds = MonitorData,
@@ -127,15 +184,21 @@ void provider_gate(x86_owned_cpl3_interrupt32_state_t *state) {
     x86_context_transfer32(monitor);
   }
 
+#if CPL3_EXCEPTION
+  failure |= visits != 0 || exception_visits != 3 ||
+             state->eax != 0xabcdef01u;
+  state->eflags |= 1;
+#else
   failure |= state->eax != 0x12340006u + visits || state->ebx != 0x2345002bu ||
              state->ecx != 0x34560203u || state->edx != 0x45670405u ||
              state->esi != 0x56780607u || state->edi != 0x67890809u ||
              state->ebp != 0x789a0a0bu;
-#if !CPL3_STACK16
+#if !CPL3_STACK16 && !CPL3_EXCEPTION
   failure |= (state->eflags & 1u) == 0;
 #endif
   state->eax = 0x1234c001u + visits;
   state->eflags = (state->eflags & ~1u) | visits | 0x3000u;
+#endif
   state->ss = 0xffffu;
   state->esp = 0xdeadbeefu;
   state->cs = 0xffffu;

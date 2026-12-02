@@ -108,6 +108,24 @@ this initial contract. The user context should be entered through
 `x86_enter_cpl3_32`, which enforces IOPL=0.
 
 
+### CPL3 error-code exceptions
+
+```c
+[[clang::x86_owned_cpl3_exception32(0x20, 0x28)]]
+void client_fault(x86_owned_cpl3_exception32_state_t *state,
+                  unsigned int error_code);
+```
+
+Install this entry in a 32-bit interrupt gate for a CPU exception that
+pushes an error dword while transitioning from CPL3 to CPL0 through TSS
+SS0:ESP0. It has the same selector, stack, C ABI and instrumentation
+requirements as the B=1 no-error entry. The state layout and captured
+client SS:ESP are also identical. C receives the CPU error code by value.
+Normal return allows edits to EIP as well as the seven GPRs and arithmetic
+EFLAGS bits. The bridge discards exactly one error dword before IRETD and
+preserves the original CS, SS:ESP, data selectors and non-arithmetic flags.
+The entry can also use the ordinary nonreturning provider transfer.
+
 ### CPL3 clients with 16-bit stacks
 
 For an `SS.B=0` client, call `x86_enter_cpl3_16(context, return_ss)`

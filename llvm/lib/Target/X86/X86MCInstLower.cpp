@@ -796,6 +796,7 @@ class X86OwnedCPL3Interrupt32Emitter {
   unsigned DataSelector;
   unsigned ExtraSelector;
   unsigned ReturnStack;
+  bool HasErrorCode;
 
   void op(unsigned Opcode) { Emit(MCInstBuilder(Opcode)); }
   void reg(unsigned Opcode, MCRegister Reg) {
@@ -843,13 +844,14 @@ public:
                                  MCContext &Ctx, MCSymbol *Body,
                                  unsigned DataSelector,
                                  unsigned ExtraSelector,
-                                 unsigned ReturnStack)
+                                 unsigned ReturnStack, bool HasErrorCode)
       : Emit(Emit), Ctx(Ctx), Body(Body),
         DataSelector(DataSelector), ExtraSelector(ExtraSelector),
-        ReturnStack(ReturnStack) {}
+        ReturnStack(ReturnStack), HasErrorCode(HasErrorCode) {}
 
   void emit() {
-    // The hardware frame at entry ESP is EIP, CS, EFLAGS, old ESP, old SS.
+    // The IRETD frame is EIP, CS, EFLAGS, old ESP, old SS. An exception
+    // also pushes an error dword before EIP.
     // Save all client GPRs and selectors on the TSS stack before touching DS
     // or ES; the user stack and its descriptors are never used as scratch.
     op(X86::PUSHA32);
@@ -860,7 +862,7 @@ public:
     saveSelector(X86::GS);
     regs(X86::MOV32rr, X86::ESI, X86::ESP);
     regs(X86::MOV32rr, X86::EBP, X86::ESI);
-    imm(X86::ADD32ri8, X86::EBP, X86::EBP, 48);
+    imm(X86::ADD32ri8, X86::EBP, X86::EBP, HasErrorCode ? 52 : 48);
 
     Emit(MCInstBuilder(X86::MOV32ri).addReg(X86::EAX).addImm(DataSelector));
     regs(X86::MOV16sr, X86::DS, X86::AX);
@@ -913,18 +915,26 @@ public:
     op(X86::CLD);
     imm(X86::SUB32ri8, X86::ESP, X86::ESP, 16);
     store32(X86::ESP, 0, X86::EDI, X86::SS);
+    if (HasErrorCode) {
+      load32(X86::EAX, X86::EBP, -4, X86::SS);
+      store32(X86::ESP, 4, X86::EAX, X86::SS);
+    }
     Emit(MCInstBuilder(X86::CALLpcrel32)
              .addExpr(MCSymbolRefExpr::create(Body, Ctx)));
     imm(X86::ADD32ri8, X86::ESP, X86::ESP, 16);
 
-    // Apply only the documented GPR and arithmetic-flag edits. All structural
-    // IRETD fields stay in the hardware frame and cannot be redirected by C.
+    // Apply the documented GPR and arithmetic-flag edits. Only exception
+    // handlers may change the return EIP; the other frame fields stay intact.
     for (auto [StateOffset, SavedOffset] :
          {std::pair{20, 16}, std::pair{24, 20}, std::pair{28, 24},
           std::pair{36, 32}, std::pair{40, 36}, std::pair{44, 40},
           std::pair{48, 44}}) {
       load32(X86::EAX, X86::EDI, StateOffset, X86::DS);
       store32(X86::ESI, SavedOffset, X86::EAX, X86::SS);
+    }
+    if (HasErrorCode) {
+      load32(X86::EAX, X86::EDI, 52, X86::DS);
+      store32(X86::EBP, 0, X86::EAX, X86::SS);
     }
     load32(X86::EAX, X86::EDI, 60, X86::DS);
     imm(X86::AND32ri, X86::EAX, X86::EAX, 0x8d5);
@@ -965,6 +975,8 @@ public:
       imm(X86::ADD32ri8, X86::ESP, X86::ESP, 16);
     }
     op(X86::POPA32);
+    if (HasErrorCode)
+      imm(X86::ADD32ri8, X86::ESP, X86::ESP, 4);
     op(X86::IRET32);
   }
 };
@@ -1521,7 +1533,9 @@ void X86AsmPrinter::emitOwnedException32Entry() {
 
 void X86AsmPrinter::emitOwnedCPL3Interrupt32Entry() {
   const Function &F = MF->getFunction();
-  constexpr StringLiteral EntryName("x86-owned-cpl3-interrupt32");
+  bool HasErrorCode = F.hasFnAttribute("x86-owned-cpl3-exception32");
+  StringRef EntryName = HasErrorCode ? "x86-owned-cpl3-exception32"
+                                     : "x86-owned-cpl3-interrupt32";
   Attribute DataSelectorAttr =
       F.getFnAttribute("x86-owned-cpl3-interrupt32-data-selector");
   Attribute ExtraSelectorAttr =
@@ -1539,6 +1553,10 @@ void X86AsmPrinter::emitOwnedCPL3Interrupt32Entry() {
     fail("requires provider data and extra selectors");
     return;
   }
+  if (HasErrorCode && ReturnStackAttr.isValid()) {
+    fail("requires a 32-bit client stack");
+    return;
+  }
   const Triple &TT = TM.getTargetTriple();
   if (TT.getArch() != Triple::x86 || !TT.isOSBinFormatELF() ||
       !Subtarget->is32Bit() || Subtarget->is16Bit() || Subtarget->is64Bit() ||
@@ -1552,11 +1570,15 @@ void X86AsmPrinter::emitOwnedCPL3Interrupt32Entry() {
   }
   if (F.getCallingConv() != CallingConv::C ||
       !F.getFunctionType()->getReturnType()->isVoidTy() ||
-      F.getFunctionType()->isVarArg() || F.arg_size() != 1 ||
+      F.getFunctionType()->isVarArg() ||
+      F.arg_size() != (HasErrorCode ? 2u : 1u) ||
+      (HasErrorCode && !F.getArg(1)->getType()->isIntegerTy(32)) ||
       !F.getArg(0)->getType()->isPointerTy() ||
       cast<PointerType>(F.getArg(0)->getType())->getAddressSpace() != 0 ||
       F.getParent()->getDataLayout().getPointerSizeInBits(0) != 32) {
-    fail("requires the C ABI signature void (ptr addrspace(0))");
+    fail(HasErrorCode
+             ? "requires the C ABI signature void (ptr addrspace(0), i32)"
+             : "requires the C ABI signature void (ptr addrspace(0))");
     return;
   }
   if (F.hasStackProtectorFnAttr()) {
@@ -1576,7 +1598,10 @@ void X86AsmPrinter::emitOwnedCPL3Interrupt32Entry() {
       F.hasParamAttribute(0, Attribute::Preallocated) ||
       F.hasParamAttribute(0, Attribute::StructRet) ||
       F.hasParamAttribute(0, Attribute::SwiftAsync) ||
-      F.hasParamAttribute(0, Attribute::SwiftSelf)) {
+      F.hasParamAttribute(0, Attribute::SwiftSelf) ||
+      (HasErrorCode && (F.hasParamAttribute(1, Attribute::InReg) ||
+                        F.hasParamAttribute(1, Attribute::Nest) ||
+                        F.hasParamAttribute(1, Attribute::SwiftSelf)))) {
     fail("has an unsupported interrupt or non-default parameter ABI attribute");
     return;
   }
@@ -1607,7 +1632,7 @@ void X86AsmPrinter::emitOwnedCPL3Interrupt32Entry() {
     EmitAndCountInstruction(Copy);
   };
   X86OwnedCPL3Interrupt32Emitter Emitter(Emit, OutContext, Body, DataSelector,
-                                        ExtraSelector, ReturnStack);
+                                        ExtraSelector, ReturnStack, HasErrorCode);
   Emitter.emit();
   OutStreamer->emitLabel(Body);
 }
