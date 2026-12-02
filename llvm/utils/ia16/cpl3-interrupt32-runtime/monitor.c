@@ -9,7 +9,7 @@ extern unsigned char client_result_low[], provider_result_low[];
 extern unsigned char provider_client_esps_low[];
 extern unsigned char monitor_stack_top[];
 
-static unsigned char gdt[11 * 8] __attribute__((aligned(8)));
+static unsigned char gdt[(CPL3_STACK16 ? 12 : 11) * 8] __attribute__((aligned(8)));
 static unsigned char idt[0x32 * 8] __attribute__((aligned(8)));
 static volatile unsigned char tss[104] __attribute__((aligned(4)));
 unsigned char monitor_stack[1024] __attribute__((section(".monitor_stack")));
@@ -29,6 +29,9 @@ static void put_hex32(unsigned long value) {
 }
 
 [[noreturn]] static void fail(unsigned code) {
+  put_text("CPL3_GUEST_FAIL ");
+  put_hex32(code);
+  put_text("\r\n");
   __builtin_ia16_outb(0xf4, code);
   for (;;)
     __builtin_ia16_hlt();
@@ -52,7 +55,7 @@ static void descriptor(unsigned index, unsigned long base, unsigned long limit,
 }
 
 [[noreturn]] void monitor_resume(void) {
-  if (monitor_address(client_result_low)[0] != 0x6b ||
+  if (monitor_address(client_result_low)[0] != (CPL3_STACK16 ? 0x5a : 0x6b) ||
       monitor_address(provider_result_low)[0] != 0xc3 ||
       monitor_address(client_stack_low)[0] != 0x39 ||
       monitor_address(client_stack_low)[ClientStackSize - 1] != 0x93 ||
@@ -63,7 +66,7 @@ static void descriptor(unsigned index, unsigned long base, unsigned long limit,
   const volatile unsigned long *client_esps =
       (const volatile unsigned long *)monitor_address(provider_client_esps_low);
   put_text("CPL3_SAVED_ESP");
-  for (unsigned i = 0; i < 4; ++i) {
+  for (unsigned i = 0; i < (CPL3_STACK16 ? 3 : 4); ++i) {
     __builtin_ia16_outb(0xe9, ' ');
     put_hex32(client_esps[i]);
   }
@@ -93,9 +96,17 @@ static void descriptor(unsigned index, unsigned long base, unsigned long limit,
   unsigned long data = (unsigned long)real_segments.ds << 4;
   descriptor(1, code, 0xffff, 0x9b, 0);
   descriptor(2, data, 0xffff, 0x93, 0);
+#if CPL3_STACK16
+  descriptor(5, code, 0xffff, 0xfb, 0);
+  descriptor(6, data, 0xffff, 0xf3, 0);
+  descriptor(7, data, 0xffff, 0xf3, 0);
+  // Provider ESP lies in its 0x10000–0x1ffff offset window.
+  descriptor(11, data, 0xffff, 0x93, 0);
+#else
   descriptor(5, code - 0xf000UL, 0x1ffffUL, 0xfb, 0x40);
   descriptor(6, data - 0xf000UL, 0x1ffffUL, 0xf3, 0x40);
   descriptor(7, data - 0xe000UL, 0x1ffffUL, 0xf3, 0x40);
+#endif
   descriptor(8, code - 0x10000UL, 0x1ffffUL, 0x9b, 0x40);
   descriptor(9, data - 0x10000UL, 0x1ffffUL, 0x93, 0x40);
   descriptor(10, data + (unsigned short)tss, sizeof(tss) - 1, 0x89, 0);

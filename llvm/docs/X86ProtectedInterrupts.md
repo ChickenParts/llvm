@@ -108,6 +108,42 @@ this initial contract. The user context should be entered through
 `x86_enter_cpl3_32`, which enforces IOPL=0.
 
 
+### CPL3 clients with 16-bit stacks
+
+For an `SS.B=0` client, call `x86_enter_cpl3_16(context, return_ss)`
+with the existing `x86_context32_t` and a constant ring-0 GDT selector.
+Install a 32-bit, no-error DPL3 interrupt gate with:
+
+```c
+[[clang::x86_owned_cpl3_interrupt32_stack16(0x20, 0x28, 0x30)]]
+void client_service16(x86_owned_cpl3_interrupt32_state_t *state) {
+  state->eax &= 0xffff0000u;
+}
+```
+
+The two operations use the same register, flag and privilege policy as their
+32-bit-stack counterparts. The TSS stack remains 32-bit. CS may use D=0 or
+D=1. The state records all 32 bits of the interrupted ESP, and normal return
+preserves it. No client-stack scratch is used by the bridge.
+
+The launch selector and the gate's third argument each identify a present,
+writable, expand-up, DPL0 GDT stack descriptor with B=0 and limit 0xffff.
+Its base must equal the relevant provider SS base plus the 64 KB offset window
+containing the final return data. The launch's 20-byte IRETD frame or the
+gate's contiguous 32-byte POPAD image and 20-byte IRETD frame must fit entirely
+inside that window without wrapping. A provider can use one selector for both
+operations when their return frames use the same window. The provider owns the
+descriptor and must keep it valid, prevent reentry or NMI during the stack
+switch, and ensure sufficient space throughout the ordinary ring-0 stack use.
+
+The compiler switches to this alias just before returning to CPL3, using
+the client's high ESP and the low SP of the same ring-0 return location.
+This prevents processors that preserve the current high ESP during IRETD
+to B=0 from exposing part of the provider stack pointer. On processors that
+restore full ESP from the frame, the frame contains the same client value.
+Keep the B=0 gate separate from the B=1 gate. Error-code and vector-table
+forms are separate contracts.
+
 ### CPL3 return continuations
 
 A provider can give an i386 protected-mode callback a same-privilege

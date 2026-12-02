@@ -4085,9 +4085,13 @@ Value *CodeGenFunction::EmitX86BuiltinExpr(unsigned BuiltinID,
     return Call;
   }
 
+  case X86::BI__builtin_x86_enter_cpl3_16:
   case X86::BI__builtin_x86_enter_cpl3_32: {
+    bool Stack16 = BuiltinID == X86::BI__builtin_x86_enter_cpl3_16;
     CallInst *Call = Builder.CreateCall(
-        CGM.getIntrinsic(Intrinsic::x86_enter_cpl3_32), {Ops[0]});
+        CGM.getIntrinsic(Stack16 ? Intrinsic::x86_enter_cpl3_16
+                                 : Intrinsic::x86_enter_cpl3_32),
+        ArrayRef(Ops).take_front(Stack16 ? 2 : 1));
     Call->setDoesNotReturn();
     Call->setDoesNotThrow();
     Builder.CreateUnreachable();

@@ -26,3 +26,17 @@ void rpl_selector(x86_owned_cpl3_interrupt32_state_t *state);
 
 [[clang::x86_owned_cpl3_interrupt32(32, 40)]] // expected-error {{x86 owned interrupt entry requires a void function with one pointer to a complete 64-byte register state}}
 int wrong_return_type(x86_owned_cpl3_interrupt32_state_t *state);
+
+#include <x86contextintrin.h>
+
+[[clang::x86_owned_cpl3_interrupt32_stack16(32, 40, 48)]]
+void user_gate16(x86_owned_cpl3_interrupt32_state_t *state);
+[[clang::x86_owned_cpl3_interrupt32_stack16(32, 40, 56)]]
+void user_gate16(x86_owned_cpl3_interrupt32_state_t *state); // expected-error {{redeclaration does not match}}
+
+[[clang::x86_owned_cpl3_interrupt32_stack16(32, 40, 49)]] // expected-error {{return stack alias selector must be a nonzero 16-bit ring-0 GDT selector constant}}
+void wrong_alias(x86_owned_cpl3_interrupt32_state_t *);
+
+void bad_launch(x86_context32_t *state) {
+  x86_enter_cpl3_16(*state, 49); // expected-error {{return stack alias selector must be a nonzero 16-bit ring-0 GDT selector constant}}
+}

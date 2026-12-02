@@ -15,3 +15,10 @@ reach the no-frame thunk. The provider checks that the fourth INT 31h entry
 came from that thunk with the original callback registers, DF and CF, and
 exact post-IRETD ESP. The monitor checks both stack guards,
 returns to DOS, and requires a subsequent batch command to run.
+
+Pass `--stack16` to build the CPL3 client as IA-16 with CS.D=0/SS.B=0.
+This path checks the full captured ESP on launch and after each normal
+INT31 return, with upper half `a5c3`. The provider uses a ring-0 B=0 alias
+spanning its return stack window. It still verifies register and carry
+edits, stack guards and the DOS batch sentinel. Pass `--bochs` to run the
+same guest on the strict Bochs i386 CPU model instead of QEMU.

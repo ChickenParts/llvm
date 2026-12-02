@@ -1223,6 +1223,9 @@ void X86_32TargetCodeGenInfo::setTargetAttributes(
       Fn->addFnAttr("x86-owned-cpl3-interrupt32-extra-selector",
                     getX86OwnedInterrupt32OperandName(
                         CGM, Owned->getExtraSelector()));
+      if (const Expr *ReturnStack = Owned->getReturnStackSelector())
+        Fn->addFnAttr("x86-owned-cpl3-interrupt32-return-stack",
+                      getX86OwnedInterrupt32OperandName(CGM, ReturnStack));
       Fn->addFnAttr("disable-tail-calls", "true");
       Fn->addFnAttr(llvm::Attribute::NoInline);
       Fn->addFnAttr(llvm::Attribute::NoIPA);

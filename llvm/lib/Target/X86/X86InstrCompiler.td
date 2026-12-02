@@ -1518,6 +1518,8 @@ let isPseudo = 1, isCodeGenOnly = 1, isTerminator = 1, isBarrier = 1,
     hasSideEffects = 1, mayLoad = 1, mayStore = 1, hasNoSchedulingInfo = 1,
     Defs = [EAX, EBX, ECX, EDX, ESI, EDI, EBP, ESP, SS, DS, ES, FS, GS, CS, EFLAGS, DF],
     Uses = [ESP, SS, DS] in {
+def ENTER_CPL3_16 : PseudoI<(outs), (ins GR32:$ctx, i32imm:$alias),
+    [(int_x86_enter_cpl3_16 GR32:$ctx, timm:$alias)]>, Requires<[In32BitMode]>;
 def ENTER_CPL3_32 : PseudoI<(outs), (ins GR32:$ctx),
     [(int_x86_enter_cpl3_32 GR32:$ctx)]>, Requires<[In32BitMode]>;
 }

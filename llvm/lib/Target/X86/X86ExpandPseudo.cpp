@@ -1418,7 +1418,15 @@ bool X86ExpandPseudoImpl::expandMI(MachineBasicBlock &MBB,
     MBB.erase(MBBI);
     return true;
   }
+  case X86::ENTER_CPL3_16:
   case X86::ENTER_CPL3_32: {
+    const bool Stack16 = MBBI->getOpcode() == X86::ENTER_CPL3_16;
+    const int64_t ReturnStack =
+        Stack16 ? MBBI->getOperand(1).getImm() : 0;
+    if (Stack16 && (ReturnStack <= 0 || ReturnStack > 0xffff ||
+                    (ReturnStack & 7) != 0))
+      report_fatal_error("invalid CPL3 16-bit return stack alias");
+
     // The context is an x86_context32_t in provider memory. Normalize it into
     // sixteen dwords on the ring-0 stack before loading any client segment,
     // then build the five-dword outer-privilege IRETD frame below it.
@@ -1427,7 +1435,7 @@ bool X86ExpandPseudoImpl::expandMI(MachineBasicBlock &MBB,
     BuildMI(MBB, MBBI, DL, TII->get(X86::MOV32rr), X86::EBP).addReg(Context);
     BuildMI(MBB, MBBI, DL, TII->get(X86::SUB32ri8), X86::ESP)
         .addReg(X86::ESP)
-        .addImm(84);
+        .addImm(Stack16 ? 92 : 84);
 
     auto Load32 = [&](unsigned Dst, unsigned Base, unsigned Offset,
                       unsigned Segment) {
@@ -1510,6 +1518,24 @@ bool X86ExpandPseudoImpl::expandMI(MachineBasicBlock &MBB,
         .addImm(2);
     Store32(X86::EAX, 8);
 
+    if (Stack16) {
+      // With a 16-bit destination stack, IRETD can inherit our high ESP.
+      // LSS changes only the offset representation of this same frame.
+      LoadStack32(X86::EAX, 12);
+      BuildMI(MBB, MBBI, DL, TII->get(X86::AND32ri), X86::EAX)
+          .addReg(X86::EAX)
+          .addImm(static_cast<int32_t>(0xffff0000u));
+      BuildMI(MBB, MBBI, DL, TII->get(X86::MOVZX32rr16), X86::EDX)
+          .addReg(X86::SP);
+      BuildMI(MBB, MBBI, DL, TII->get(X86::OR32rr), X86::EAX)
+          .addReg(X86::EAX)
+          .addReg(X86::EDX);
+      Store32(X86::EAX, 84);
+      BuildMI(MBB, MBBI, DL, TII->get(X86::MOV32ri), X86::EAX)
+          .addImm(ReturnStack);
+      Store32(X86::EAX, 88);
+    }
+
     for (auto [Offset, Segment] :
          {std::pair{20 + 28, X86::DS}, std::pair{20 + 32, X86::ES},
           std::pair{20 + 36, X86::FS}, std::pair{20 + 40, X86::GS}}) {
@@ -1525,6 +1551,13 @@ bool X86ExpandPseudoImpl::expandMI(MachineBasicBlock &MBB,
           std::pair{X86::EBP, 44}})
       LoadStack32(Reg, Offset);
 
+    if (Stack16)
+      BuildMI(MBB, MBBI, DL, TII->get(X86::LSS32rm), X86::ESP)
+          .addReg(X86::ESP)
+          .addImm(1)
+          .addReg(0)
+          .addImm(84)
+          .addReg(0);
     BuildMI(MBB, MBBI, DL, TII->get(X86::IRET32));
     MBB.erase(MBBI);
     return true;

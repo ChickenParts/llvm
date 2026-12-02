@@ -108,6 +108,9 @@ let TargetPrefix = "x86" in {
   // far-jump sequence when FLAGS does not request single-step tracing.
   def int_x86_context_transfer32 :
       Intrinsic<[], [llvm_ptr_ty], [IntrNoReturn, IntrHasSideEffects]>;
+  def int_x86_enter_cpl3_16 :
+      Intrinsic<[], [llvm_ptr_ty, llvm_i32_ty],
+                [IntrNoReturn, IntrHasSideEffects, ImmArg<ArgIndex<1>>]>;
   def int_x86_enter_cpl3_32 :
       Intrinsic<[], [llvm_ptr_ty], [IntrNoReturn, IntrHasSideEffects]>;
   def int_x86_ia16_context_transfer32 :

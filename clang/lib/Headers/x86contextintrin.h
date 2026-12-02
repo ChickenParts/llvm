@@ -82,4 +82,10 @@ x86_str(void) {
     const x86_context32_t __x86_cpl3_context__ = (__VA_ARGS__);                  \
     __builtin_x86_enter_cpl3_32(&__x86_cpl3_context__);                          \
   } while (0)
+
+#define x86_enter_cpl3_16(context, return_stack_selector)                        \
+  do {                                                                         \
+    const x86_context32_t __x86_cpl3_context__ = (context);                       \
+    __builtin_x86_enter_cpl3_16(&__x86_cpl3_context__, return_stack_selector);     \
+  } while (0)
 #endif

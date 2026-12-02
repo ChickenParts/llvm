@@ -795,6 +795,7 @@ class X86OwnedCPL3Interrupt32Emitter {
   MCSymbol *Body;
   unsigned DataSelector;
   unsigned ExtraSelector;
+  unsigned ReturnStack;
 
   void op(unsigned Opcode) { Emit(MCInstBuilder(Opcode)); }
   void reg(unsigned Opcode, MCRegister Reg) {
@@ -841,9 +842,11 @@ public:
   X86OwnedCPL3Interrupt32Emitter(function_ref<void(const MCInst &)> Emit,
                                  MCContext &Ctx, MCSymbol *Body,
                                  unsigned DataSelector,
-                                 unsigned ExtraSelector)
+                                 unsigned ExtraSelector,
+                                 unsigned ReturnStack)
       : Emit(Emit), Ctx(Ctx), Body(Body),
-        DataSelector(DataSelector), ExtraSelector(ExtraSelector) {}
+        DataSelector(DataSelector), ExtraSelector(ExtraSelector),
+        ReturnStack(ReturnStack) {}
 
   void emit() {
     // The hardware frame at entry ESP is EIP, CS, EFLAGS, old ESP, old SS.
@@ -938,8 +941,29 @@ public:
     loadClientSelector(8, X86::ES);
     loadClientSelector(4, X86::FS);
     loadClientSelector(0, X86::GS);
-    regs(X86::MOV32rr, X86::ESP, X86::ESI);
-    imm(X86::ADD32ri8, X86::ESP, X86::ESP, 16);
+    if (ReturnStack) {
+      // Seed ESP[31:16] for IRETD to an SS.B=0 destination. The provider
+      // alias maps the same low 16-bit offsets as this stack's window.
+      // The selector save slots are free after the four loads above.
+      load32(X86::EAX, X86::EBP, 12, X86::SS);
+      imm(X86::AND32ri, X86::EAX, X86::EAX,
+          static_cast<int32_t>(0xffff0000u));
+      Emit(mem(MCInstBuilder(X86::LEA32r).addReg(X86::EDX), X86::ESI, 16,
+               X86::NoRegister));
+      imm(X86::AND32ri, X86::EDX, X86::EDX, 0xffff);
+      Emit(MCInstBuilder(X86::OR32rr)
+               .addReg(X86::EAX)
+               .addReg(X86::EAX)
+               .addReg(X86::EDX));
+      store32(X86::ESI, 0, X86::EAX, X86::SS);
+      Emit(MCInstBuilder(X86::MOV32ri).addReg(X86::EAX).addImm(ReturnStack));
+      store32(X86::ESI, 4, X86::EAX, X86::SS);
+      Emit(mem(MCInstBuilder(X86::LSS32rm).addReg(X86::ESP), X86::ESI, 0,
+               X86::SS));
+    } else {
+      regs(X86::MOV32rr, X86::ESP, X86::ESI);
+      imm(X86::ADD32ri8, X86::ESP, X86::ESP, 16);
+    }
     op(X86::POPA32);
     op(X86::IRET32);
   }
@@ -1502,6 +1526,8 @@ void X86AsmPrinter::emitOwnedCPL3Interrupt32Entry() {
       F.getFnAttribute("x86-owned-cpl3-interrupt32-data-selector");
   Attribute ExtraSelectorAttr =
       F.getFnAttribute("x86-owned-cpl3-interrupt32-extra-selector");
+  Attribute ReturnStackAttr =
+      F.getFnAttribute("x86-owned-cpl3-interrupt32-return-stack");
   auto fail = [&](const Twine &Message) {
     OutContext.reportError(
         {}, Twine("invalid ") + EntryName + " function '" + F.getName() +
@@ -1564,8 +1590,12 @@ void X86AsmPrinter::emitOwnedCPL3Interrupt32Entry() {
   };
   unsigned DataSelector = 0;
   unsigned ExtraSelector = 0;
+  unsigned ReturnStack = 0;
   if (!parseSelector(DataSelectorAttr.getValueAsString(), DataSelector) ||
-      !parseSelector(ExtraSelectorAttr.getValueAsString(), ExtraSelector)) {
+      !parseSelector(ExtraSelectorAttr.getValueAsString(), ExtraSelector) ||
+      (ReturnStackAttr.isValid() &&
+       (!ReturnStackAttr.isStringAttribute() ||
+        !parseSelector(ReturnStackAttr.getValueAsString(), ReturnStack)))) {
     fail("requires nonzero ring-0 GDT selectors in unsigned decimal");
     return;
   }
@@ -1577,7 +1607,7 @@ void X86AsmPrinter::emitOwnedCPL3Interrupt32Entry() {
     EmitAndCountInstruction(Copy);
   };
   X86OwnedCPL3Interrupt32Emitter Emitter(Emit, OutContext, Body, DataSelector,
-                                        ExtraSelector);
+                                        ExtraSelector, ReturnStack);
   Emitter.emit();
   OutStreamer->emitLabel(Body);
 }

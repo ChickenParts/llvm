@@ -759,6 +759,7 @@ static bool isX86_32Builtin(unsigned BuiltinID) {
   case X86::BI__builtin_x86_read_cr4:
   case X86::BI__builtin_x86_ltr:
   case X86::BI__builtin_x86_str:
+  case X86::BI__builtin_x86_enter_cpl3_16:
   case X86::BI__builtin_x86_enter_cpl3_32:
     return true;
   }
@@ -790,11 +791,22 @@ bool SemaX86::CheckBuiltinFunctionCall(const TargetInfo &TI, unsigned BuiltinID,
   if (X86TaskRegisterBuiltin && TI.getTriple().getArch() != llvm::Triple::x86)
     return Diag(TheCall->getBeginLoc(), diag::err_builtin_target_unsupported);
 
-  if (BuiltinID == X86::BI__builtin_x86_enter_cpl3_32 &&
+  const bool EnterCPL3Stack16 = BuiltinID == X86::BI__builtin_x86_enter_cpl3_16;
+  if ((EnterCPL3Stack16 || BuiltinID == X86::BI__builtin_x86_enter_cpl3_32) &&
       (TI.getTriple().getArch() != llvm::Triple::x86 ||
        !TI.getTriple().isOSBinFormatELF() ||
        !SemaRef.getLangOpts().Freestanding))
     return Diag(TheCall->getBeginLoc(), diag::err_builtin_target_unsupported);
+
+  if (EnterCPL3Stack16) {
+    if (SemaRef.BuiltinConstantArgRange(TheCall, 1, 8, 0xfff8))
+      return true;
+    const Expr *Selector = TheCall->getArg(1);
+    if ((Selector->EvaluateKnownConstInt(getASTContext()).getZExtValue() & 7) != 0)
+      return Diag(Selector->getExprLoc(),
+                  diag::err_x86_owned_interrupt32_selector)
+             << "return stack alias";
+  }
 
   const bool IA16LDTBuiltin = BuiltinID == X86::BI__builtin_ia16_lldt ||
                              BuiltinID == X86::BI__builtin_ia16_sldt;
@@ -2422,7 +2434,8 @@ void SemaX86::handleX86OwnedCPL3Interrupt32Attr(Decl *D,
         << ExpectedFunctionWithProtoType;
     return;
   }
-  if (!AL.checkExactlyNumArgs(SemaRef, 2))
+  bool Stack16 = StringRef(AL.getNormalizedFullName()).ends_with("_stack16");
+  if (!AL.checkExactlyNumArgs(SemaRef, Stack16 ? 3 : 2))
     return;
 
   uint64_t DataSelector = 0;
@@ -2468,8 +2481,18 @@ void SemaX86::handleX86OwnedCPL3Interrupt32Attr(Decl *D,
     return;
   }
 
+  Expr *ReturnStack = Stack16 ? AL.getArgAsExpr(2) : nullptr;
+  uint64_t ReturnStackSelector = 0;
+  if (ReturnStack &&
+      !evaluateX86OwnedInterrupt32Selector(Context, ReturnStack,
+                                            ReturnStackSelector)) {
+    Diag(ReturnStack->getExprLoc(), diag::err_x86_owned_interrupt32_selector)
+        << "return stack alias";
+    return;
+  }
+
   D->addAttr(::new (Context) X86OwnedCPL3Interrupt32Attr(
-      Context, AL, AL.getArgAsExpr(0), AL.getArgAsExpr(1)));
+      Context, AL, AL.getArgAsExpr(0), AL.getArgAsExpr(1), ReturnStack));
   if (FT->getCallConv() == CC_C) {
     FT = Context.adjustFunctionType(
         FT, FT->getExtInfo().withCallingConv(CC_X86OwnedInterrupt32));
@@ -2836,6 +2859,18 @@ bool SemaX86::checkX86OwnedCPL3Interrupt32Attributes(
         !evaluateX86OwnedInterrupt32Selector(
             Context, Owned->getExtraSelector(), NewExtra) ||
         OldData != NewData || OldExtra != NewExtra)
+      return Diagnose();
+    if (const Expr *ReturnStack = Owned->getReturnStackSelector()) {
+      const Expr *OldReturnStack = PreviousAttr->getReturnStackSelector();
+      uint64_t OldSelector = 0, NewSelector = 0;
+      if (!OldReturnStack ||
+          !evaluateX86OwnedInterrupt32Selector(Context, OldReturnStack,
+                                                OldSelector) ||
+          !evaluateX86OwnedInterrupt32Selector(Context, ReturnStack,
+                                                NewSelector) ||
+          OldSelector != NewSelector)
+        return Diagnose();
+    } else if (PreviousAttr->getReturnStackSelector())
       return Diagnose();
   }
 

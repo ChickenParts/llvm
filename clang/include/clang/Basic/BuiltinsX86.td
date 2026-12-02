@@ -5207,6 +5207,8 @@ let Attributes = [NoThrow] in {
 }
 
 let Attributes = [NoThrow, NoReturn] in {
+  def __builtin_x86_enter_cpl3_16 :
+      X86NoPrefixBuiltin<"void(void const *, _Constant int)">;
   def __builtin_x86_enter_cpl3_32 : X86NoPrefixBuiltin<"void(void const *)">;
 }
 
