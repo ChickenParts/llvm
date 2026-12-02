@@ -135,6 +135,17 @@ static DWORD getWin32FileAttributes(const wchar_t *Path) {
 #endif
 }
 
+static BOOL setWin32FileAttributes(const wchar_t *Path, DWORD Attributes) {
+#ifdef LLVM_LEGACY_WIN32
+  SmallVector<char, MAX_PATH> Bytes;
+  if (!toLegacyPath(Path, Bytes))
+    return FALSE;
+  return ::SetFileAttributesA(Bytes.data(), Attributes);
+#else
+  return ::SetFileAttributesW(Path, Attributes);
+#endif
+}
+
 static bool is_separator(const wchar_t value) {
   switch (value) {
   case L'\\':
@@ -1266,7 +1277,7 @@ std::error_code setPermissions(const Twine &Path, perms Permissions) {
     Attributes &= ~FILE_ATTRIBUTE_NORMAL;
   }
 
-  if (!::SetFileAttributesW(PathUTF16.begin(), Attributes))
+  if (!setWin32FileAttributes(PathUTF16.begin(), Attributes))
     return mapWindowsError(GetLastError());
 
   return std::error_code();
