@@ -2331,6 +2331,20 @@ bool X86ExpandPseudoImpl::runOnMachineFunction(MachineFunction &MF) {
 
   bool Modified = expandPseudosWhichAffectControlFlow(MF);
 
+  // Clang accepts only an empty C body for this foreign-entry leaf. Naked
+  // codegen omits the usual IR return from the resulting machine function, so
+  // materialize the ABI return as a target instruction here instead.
+  if (MF.getFunction().hasFnAttribute("x86-far-return32")) {
+    if (MF.size() != 1)
+      report_fatal_error("x86-far-return32 function must have one block");
+    MachineBasicBlock &Entry = MF.front();
+    for (const MachineInstr &MI : Entry)
+      if (!MI.isDebugInstr())
+        report_fatal_error("x86-far-return32 function body must be empty");
+    BuildMI(Entry, Entry.end(), DebugLoc(), TII->get(X86::LRET32));
+    Modified = true;
+  }
+
   for (MachineBasicBlock &MBB : MF)
     Modified |= expandMBB(MBB);
   return Modified;

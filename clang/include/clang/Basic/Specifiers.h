@@ -339,6 +339,8 @@ namespace clang {
     CC_X86OwnedFarJump32,
     // i386 protected returning far-CALL entry with a compiler-owned RETF.
     CC_X86OwnedFarEntry32,
+    // i386 client-callable leaf whose empty body is a single RETF.
+    CC_X86FarReturn32,
   };
 
   /// Checks whether the given calling convention supports variadic
@@ -357,6 +359,7 @@ namespace clang {
     case CC_IA16FarJumpEntry32:
     case CC_X86OwnedFarJump32:
     case CC_X86OwnedFarEntry32:
+    case CC_X86FarReturn32:
     case CC_X86VectorCall:
     case CC_DeviceKernel:
     case CC_Swift:

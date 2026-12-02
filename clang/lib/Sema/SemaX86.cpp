@@ -3389,6 +3389,82 @@ bool SemaX86::checkX86OwnedFarEntry32Attributes(
   return false;
 }
 
+bool SemaX86::checkX86FarReturn32Attributes(
+    FunctionDecl *FD, const FunctionDecl *Previous) {
+  ASTContext &Context = getASTContext();
+  const auto *PreviousAttr =
+      Previous ? Previous->getAttr<X86FarReturn32Attr>() : nullptr;
+  auto *FarReturn = FD->getAttr<X86FarReturn32Attr>();
+  if (!FarReturn && PreviousAttr) {
+    FarReturn = PreviousAttr->clone(Context);
+    FarReturn->setInherited(true);
+    FD->addAttr(FarReturn);
+  }
+  if (!FarReturn)
+    return false;
+
+  auto Diagnose = [&](unsigned ID) {
+    Diag(FD->getLocation(), ID);
+    FD->setInvalidDecl();
+    return true;
+  };
+
+  if (Previous && !PreviousAttr)
+    return Diagnose(diag::err_x86_far_return32_redecl);
+
+  const FunctionType *FT = FD->getType()->getAs<FunctionType>();
+  if (!FT ||
+      (FT->getCallConv() != CC_C &&
+       FT->getCallConv() != CC_X86FarReturn32) ||
+      FT->getExtInfo().getHasRegParm())
+    return Diagnose(diag::err_x86_far_return32_calling_convention);
+
+  if (!FD->getReturnType()->isVoidType() || FD->getNumParams() != 0)
+    return Diagnose(diag::err_x86_far_return32_signature);
+
+  if (FD->isVariadic() || FD->isCXXInstanceMember() || FD->isNoReturn() ||
+      FD->isInlined() || FD->hasAttr<AlwaysInlineAttr>() ||
+      FD->hasAttr<ReturnsTwiceAttr>() || FD->hasAttr<AnyX86InterruptAttr>() ||
+      FD->hasAttr<X86InterruptGPRsAttr>() ||
+      FD->hasAttr<X86OwnedInterrupt32Attr>() ||
+      FD->hasAttr<X86OwnedCPL3Interrupt32Attr>() ||
+      FD->hasAttr<X86OwnedException32Attr>() ||
+      FD->hasAttr<X86OwnedFarJump32Attr>() ||
+      FD->hasAttr<X86OwnedFarEntry32Attr>() ||
+      FD->hasAttr<X86CPL3InterruptThunkAttr>() ||
+      FD->hasAttr<IA16RawEntryAttr>() || FD->hasAttr<IA16FarEntry32Attr>() ||
+      FD->hasAttr<IA16FarEntry32TransparentAttr>() ||
+      FD->hasAttr<IA16FarJumpEntry32Attr>() ||
+      FD->hasAttr<IA16InterruptService32Attr>() ||
+      (FD->hasAttr<NakedAttr>() && !FD->getAttr<NakedAttr>()->isImplicit()))
+    return Diagnose(diag::err_x86_far_return32_function);
+
+  const llvm::Triple &Triple = Context.getTargetInfo().getTriple();
+  if (Triple.getArch() != llvm::Triple::x86 || !Triple.isOSBinFormatELF() ||
+      !Context.getLangOpts().Freestanding)
+    return Diagnose(diag::err_x86_far_return32_target);
+
+  if (FT->getCallConv() == CC_C) {
+    FT = Context.adjustFunctionType(
+        FT, FT->getExtInfo().withCallingConv(CC_X86FarReturn32));
+    FD->setType(QualType(FT, 0));
+  }
+
+  if (!FD->hasAttr<NakedAttr>())
+    FD->addAttr(NakedAttr::CreateImplicit(Context));
+  if (!FD->hasAttr<UsedAttr>())
+    FD->addAttr(UsedAttr::CreateImplicit(Context));
+  if (!FD->hasAttr<NoInstrumentFunctionAttr>())
+    FD->addAttr(NoInstrumentFunctionAttr::CreateImplicit(Context));
+  if (!FD->hasAttr<NoProfileFunctionAttr>())
+    FD->addAttr(NoProfileFunctionAttr::CreateImplicit(Context));
+  if (!FD->hasAttr<DisableSanitizerInstrumentationAttr>())
+    FD->addAttr(DisableSanitizerInstrumentationAttr::CreateImplicit(Context));
+  if (!FD->hasAttr<NoStackProtectorAttr>())
+    FD->addAttr(NoStackProtectorAttr::CreateImplicit(Context));
+  return false;
+}
+
 bool SemaX86::checkIA16FarEntry32Attributes(FunctionDecl *FD,
                                             const FunctionDecl *Previous) {
   ASTContext &Context = getASTContext();

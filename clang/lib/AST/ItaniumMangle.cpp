@@ -3604,6 +3604,7 @@ StringRef CXXNameMangler::getCallingConvQualifierName(CallingConv CC) {
   case CC_IA16FarJumpEntry32:
   case CC_X86OwnedFarJump32:
   case CC_X86OwnedFarEntry32:
+  case CC_X86FarReturn32:
   case CC_RISCVVectorCall:
 #define CC_VLS_CASE(ABI_VLEN) case CC_RISCVVLSCall_##ABI_VLEN:
     CC_VLS_CASE(32)
