@@ -107,6 +107,33 @@ error-code exception entry and stock Doom's ring-3 CLI/STI behavior are outside
 this initial contract. The user context should be entered through
 `x86_enter_cpl3_32`, which enforces IOPL=0.
 
+
+### CPL3 return continuations
+
+A provider can give an i386 protected-mode callback a same-privilege
+`IRETD` return address that transfers control back to the provider via a
+DPL3 interrupt gate. Declare the return address as an empty, non-inline
+function on freestanding i386 ELF:
+
+```c
+[[clang::x86_cpl3_interrupt_thunk(0x31)]]
+void callback_return(void) {}
+```
+
+The address of `callback_return` denotes an `INT imm8` instruction followed
+by `UD2`. There is no C prologue, call frame, register change, flag change,
+or stack access before the interrupt instruction. All vectors from 0 to 255
+use the two-byte encoding, including vector 3. Use this address as a code
+offset in a suitably mapped CPL3 code segment. Install a DPL3 no-error
+interrupt gate for the chosen vector and supply a valid TSS ring-0 stack to
+receive the transition. The owned CPL3 handler can then read the actual
+callback register and segment state and transfer control to the provider's
+continuation without returning. An ordinary return from the gate instead
+reaches `UD2`.
+
+Keep the attribute on the first declaration. Take the symbol's address;
+ordinary C calls to the thunk are invalid.
+
 ## Interrupt entry
 
 ```c

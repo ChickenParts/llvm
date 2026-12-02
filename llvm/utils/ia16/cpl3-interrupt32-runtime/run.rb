@@ -103,7 +103,7 @@ abort 'Missing DOS recovery or batch sentinel' unless
 events = File.read(trace).split(/(?=^\s*\d+: v=)/).select do |event|
   event.match?(/\A\s*\d+: v=31\s[^\n]*cpl=3\s+IP=002b:/i)
 end
-abort "Expected three actual CPL3 INT31 entries, found #{events.size}" unless events.size == 3
+abort "Expected four actual CPL3 INT31 entries, found #{events.size}" unless events.size == 4
 hardware_esps = events.map do |event|
   ds_base = event[/^DS\s*=0033\s+([0-9a-f]{8})/i, 1]
   ss_base = event[/^SS\s*=003b\s+([0-9a-f]{8})/i, 1]
@@ -111,7 +111,7 @@ hardware_esps = events.map do |event|
     ds_base && ss_base && ds_base != ss_base && event.match?(/^TR\s*=0050\s/i)
   event[/\bESP=([0-9a-f]{8})\b/i, 1]
 end
-saved_esps = markers[/CPL3_SAVED_ESP((?: [0-9a-f]{8}){3})/i, 1]
+saved_esps = markers[/CPL3_SAVED_ESP((?: [0-9a-f]{8}){4})/i, 1]
 abort 'Handler snapshot did not match hardware client ESP' unless
   saved_esps && saved_esps.split == hardware_esps
-puts 'PASS CPL3 INT31 return and terminal DOS recovery'
+puts 'PASS CPL3 INT31 return, callback IRETD and terminal DOS recovery'

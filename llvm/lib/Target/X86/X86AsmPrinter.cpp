@@ -190,6 +190,29 @@ bool X86AsmPrinter::runOnMachineFunction(MachineFunction &MF) {
 
 void X86AsmPrinter::emitFunctionBodyStart() {
   const Function &F = MF->getFunction();
+  if (F.hasFnAttribute("x86-cpl3-interrupt-thunk")) {
+    unsigned Vector = 0;
+    StringRef Value =
+        F.getFnAttribute("x86-cpl3-interrupt-thunk").getValueAsString();
+    const Triple &TT = TM.getTargetTriple();
+    if (TT.getArch() != Triple::x86 || !TT.isOSBinFormatELF() ||
+        !Subtarget->is32Bit() || Subtarget->is16Bit() || Subtarget->isIA16() ||
+        !F.hasFnAttribute(Attribute::Naked) ||
+        F.getCallingConv() != CallingConv::C ||
+        !F.getReturnType()->isVoidTy() || F.arg_size() != 0 || F.isVarArg() ||
+        Value.getAsInteger(10, Vector) || Vector > 255) {
+      OutContext.reportError({}, Twine("invalid x86 CPL3 interrupt thunk '") +
+                                     F.getName() + "'");
+      return;
+    }
+
+    // The symbol is a continuation, with no C call frame. Emit the two-byte
+    // INT even for vector 3, for which INT3 has different privilege semantics.
+    EmitToStreamer(*OutStreamer, MCInstBuilder(X86::INT).addImm(Vector));
+    EmitToStreamer(*OutStreamer, MCInstBuilder(X86::TRAP));
+    return;
+  }
+
   if (F.hasFnAttribute("x86-owned-far-entry32-stack-top") ||
       F.hasFnAttribute("x86-owned-far-entry32-data-selector") ||
       F.hasFnAttribute("x86-owned-far-entry32-stack-selector"))

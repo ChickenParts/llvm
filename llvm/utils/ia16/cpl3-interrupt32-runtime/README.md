@@ -10,5 +10,8 @@ loads and reads back TR before launching a CPL3 client at IOPL 0. The client
 makes two actual INT 31h calls to a DPL3 gate. The provider verifies the saved
 client selectors and stack, handles the calls on the TSS-selected stack, and
 edits a general register and carry. The client verifies the results and uses
-a third INT 31h call to terminate. The monitor checks both stack guards,
+a third INT 31h call to request a CPL3 callback. The callback uses IRETD to
+reach the no-frame thunk. The provider checks that the fourth INT 31h entry
+came from that thunk with the original callback registers, DF and CF, and
+exact post-IRETD ESP. The monitor checks both stack guards,
 returns to DOS, and requires a subsequent batch command to run.

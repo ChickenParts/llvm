@@ -604,6 +604,16 @@ def err_x86_owned_interrupt32_selector : Error<
   "x86 owned interrupt entry %0 selector must be a nonzero 16-bit ring-0 GDT selector constant">;
 def err_x86_owned_interrupt32_redecl : Error<
   "x86 owned interrupt entry redeclaration does not match its previous entry declaration">;
+def err_x86_cpl3_interrupt_thunk_decl : Error<
+  "CPL3 interrupt thunk requires a non-inline void function with no parameters and no other entry attributes">;
+def err_x86_cpl3_interrupt_thunk_target : Error<
+  "CPL3 interrupt thunk requires a freestanding i386 ELF target">;
+def err_x86_cpl3_interrupt_thunk_vector : Error<
+  "CPL3 interrupt thunk vector must be in the range [0, 255]">;
+def err_x86_cpl3_interrupt_thunk_redecl : Error<
+  "CPL3 interrupt thunk redeclaration does not match its previous declaration">;
+def err_x86_cpl3_interrupt_thunk_body : Error<
+  "CPL3 interrupt thunk must have an empty body">;
 def err_x86_owned_interrupt32_resume_flag : Error<
   "x86 owned interrupt resume-flag opt-in requires a no-error SS.B=1 x86_owned_interrupt32 entry">;
 def err_x86_owned_interrupt32_ordinary_call : Error<

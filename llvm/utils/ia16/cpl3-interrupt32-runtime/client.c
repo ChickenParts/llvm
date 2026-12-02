@@ -29,3 +29,14 @@ static x86_intcall32_regs_t request;
   x86_intcall32(0x31, &request);
   __builtin_trap();
 }
+
+[[clang::x86_cpl3_interrupt_thunk(0x31)]]
+void callback_return(void) {}
+
+struct callback_frame {
+  unsigned eip, cs, eflags;
+};
+
+[[gnu::interrupt]] void client_callback(struct callback_frame *) {
+  client_result = client_result == 0x5a ? 0x6b : 0x13;
+}

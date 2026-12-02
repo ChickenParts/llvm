@@ -2313,6 +2313,96 @@ void SemaX86::handleX86OwnedInterrupt32Attr(Decl *D,
   }
 }
 
+void SemaX86::handleX86CPL3InterruptThunkAttr(Decl *D, const ParsedAttr &AL) {
+  ASTContext &Context = getASTContext();
+  const llvm::Triple &Triple = Context.getTargetInfo().getTriple();
+  if (Triple.getArch() != llvm::Triple::x86 || !Triple.isOSBinFormatELF() ||
+      !Context.getLangOpts().Freestanding) {
+    Diag(AL.getLoc(), diag::err_x86_cpl3_interrupt_thunk_target);
+    return;
+  }
+
+  unsigned Vector = 0;
+  if (!SemaRef.checkUInt32Argument(AL, AL.getArgAsExpr(0), Vector))
+    return;
+  if (Vector > 255) {
+    Diag(AL.getArgAsExpr(0)->getExprLoc(),
+         diag::err_x86_cpl3_interrupt_thunk_vector);
+    return;
+  }
+
+  auto *FD = dyn_cast<FunctionDecl>(D);
+  const auto *FT = FD ? FD->getType()->getAs<FunctionProtoType>() : nullptr;
+  if (!FT || !FT->getReturnType()->isVoidType() || FT->isVariadic() ||
+      FT->getNumParams() != 0 || FD->isCXXInstanceMember() ||
+      FT->getExtInfo().getHasRegParm() ||
+      (FT->getCallConv() != CC_C &&
+       FT->getCallConv() != CC_X86OwnedInterrupt32)) {
+    Diag(AL.getLoc(), diag::err_x86_cpl3_interrupt_thunk_decl);
+    return;
+  }
+
+  if (const auto *Old = FD->getAttr<X86CPL3InterruptThunkAttr>()) {
+    if (Old->getVector() != Vector)
+      Diag(AL.getLoc(), diag::err_x86_cpl3_interrupt_thunk_redecl);
+    return;
+  }
+
+  FD->addAttr(::new (Context) X86CPL3InterruptThunkAttr(Context, AL, Vector));
+  if (FT->getCallConv() == CC_C) {
+    const FunctionType *Adjusted = Context.adjustFunctionType(
+        FT, FT->getExtInfo().withCallingConv(CC_X86OwnedInterrupt32));
+    FD->setType(QualType(Adjusted, 0));
+  }
+}
+
+void SemaX86::checkX86CPL3InterruptThunkAttributes(
+    FunctionDecl *FD, const FunctionDecl *Previous) {
+  ASTContext &Context = getASTContext();
+  const auto *Old =
+      Previous ? Previous->getAttr<X86CPL3InterruptThunkAttr>() : nullptr;
+  auto *Thunk = FD->getAttr<X86CPL3InterruptThunkAttr>();
+  if (!Thunk && Old) {
+    Thunk = Old->clone(Context);
+    Thunk->setInherited(true);
+    FD->addAttr(Thunk);
+  }
+  if (!Thunk)
+    return;
+
+  if (Previous && (!Old || Old->getVector() != Thunk->getVector())) {
+    Diag(FD->getLocation(), diag::err_x86_cpl3_interrupt_thunk_redecl);
+    FD->setInvalidDecl();
+    return;
+  }
+  if (FD->isInlined() || FD->isTemplated() || FD->isNoReturn() ||
+      FD->hasAttr<AlwaysInlineAttr>() || FD->hasAttr<ReturnsTwiceAttr>() ||
+      FD->hasAttr<AnyX86InterruptAttr>() || FD->hasAttr<X86InterruptGPRsAttr>() ||
+      FD->hasAttr<X86OwnedInterrupt32Attr>() ||
+      FD->hasAttr<X86OwnedCPL3Interrupt32Attr>() ||
+      FD->hasAttr<X86OwnedException32Attr>() ||
+      FD->hasAttr<X86OwnedFarJump32Attr>() ||
+      FD->hasAttr<X86OwnedFarEntry32Attr>() ||
+      (FD->hasAttr<NakedAttr>() && !FD->getAttr<NakedAttr>()->isImplicit())) {
+    Diag(FD->getLocation(), diag::err_x86_cpl3_interrupt_thunk_decl);
+    FD->setInvalidDecl();
+    return;
+  }
+
+  if (!FD->hasAttr<NakedAttr>())
+    FD->addAttr(NakedAttr::CreateImplicit(Context));
+  if (!FD->hasAttr<UsedAttr>())
+    FD->addAttr(UsedAttr::CreateImplicit(Context));
+  if (!FD->hasAttr<NoInstrumentFunctionAttr>())
+    FD->addAttr(NoInstrumentFunctionAttr::CreateImplicit(Context));
+  if (!FD->hasAttr<NoProfileFunctionAttr>())
+    FD->addAttr(NoProfileFunctionAttr::CreateImplicit(Context));
+  if (!FD->hasAttr<DisableSanitizerInstrumentationAttr>())
+    FD->addAttr(DisableSanitizerInstrumentationAttr::CreateImplicit(Context));
+  if (!FD->hasAttr<NoStackProtectorAttr>())
+    FD->addAttr(NoStackProtectorAttr::CreateImplicit(Context));
+}
+
 void SemaX86::handleX86OwnedCPL3Interrupt32Attr(Decl *D,
                                                 const ParsedAttr &AL) {
   ASTContext &Context = getASTContext();

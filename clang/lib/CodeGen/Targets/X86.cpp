@@ -1201,6 +1201,13 @@ void X86_32TargetCodeGenInfo::setTargetAttributes(
       Fn->addFnAttr(llvm::Attribute::NoIPA);
     }
 
+    if (const auto *Thunk = FD->getAttr<X86CPL3InterruptThunkAttr>()) {
+      auto *Fn = cast<llvm::Function>(GV);
+      Fn->addFnAttr("x86-cpl3-interrupt-thunk",
+                    llvm::utostr(Thunk->getVector()));
+      Fn->addFnAttr(llvm::Attribute::NoIPA);
+    }
+
     if (const auto *Owned = FD->getAttr<X86OwnedCPL3Interrupt32Attr>()) {
       if (CGM.getCodeGenOpts().NumRegisterParameters != 0)
         CGM.Error(FD->getLocation(),

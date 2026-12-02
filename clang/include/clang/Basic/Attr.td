@@ -4251,6 +4251,15 @@ def X86OwnedCPL3Interrupt32 : InheritableAttr,
   let Documentation = [Undocumented];
 }
 
+// Addressable bare entry for a CPL3 IRET continuation into a DPL3 INT gate.
+def X86CPL3InterruptThunk : InheritableAttr,
+    TargetSpecificAttr<TargetX86> {
+  let Spellings = [Clang<"x86_cpl3_interrupt_thunk">];
+  let Args = [UnsignedArgument<"Vector">];
+  let Subjects = SubjectList<[HasFunctionProto], ErrorDiag>;
+  let Documentation = [Undocumented];
+}
+
 // Permit an owned no-error i386 interrupt entry to set RF in its original
 // hardware EFLAGS frame by setting state->eflags bit 16. A clear state bit
 // never clears the interrupted RF value.

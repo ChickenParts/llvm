@@ -46,6 +46,9 @@ public:
   void handleAnyInterruptAttr(Decl *D, const ParsedAttr &AL);
   bool checkX86InterruptGPRs(const FunctionDecl *FD);
   void handleX86OwnedInterrupt32Attr(Decl *D, const ParsedAttr &AL);
+  void handleX86CPL3InterruptThunkAttr(Decl *D, const ParsedAttr &AL);
+  void checkX86CPL3InterruptThunkAttributes(FunctionDecl *FD,
+                                          const FunctionDecl *Previous);
   void handleX86OwnedCPL3Interrupt32Attr(Decl *D, const ParsedAttr &AL);
   bool checkX86OwnedInterrupt32Attributes(
       FunctionDecl *FD, const FunctionDecl *Previous = nullptr);

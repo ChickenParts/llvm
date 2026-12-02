@@ -17,6 +17,8 @@ SECTIONS {
     client.o(.text* .rodata* .data* .bss*)
   }
   .client_stack 0x12000 : AT(0x3000) { client.o(.client_stack) }
+  client_callback_offset = client_callback;
+  client_stack_provider_offset = client_stack + 0x1000;
   client_stack_low = client_stack - 0xf000;
   client_stack_top_offset = client_stack - 0x1000 + 1008;
   client_result_low = client_result - 0xf000;
