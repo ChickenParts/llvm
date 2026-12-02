@@ -189,19 +189,34 @@ the client's high ESP and the low SP of the same ring-0 return location.
 This prevents processors that preserve the current high ESP during IRETD
 to B=0 from exposing part of the provider stack pointer. On processors that
 restore full ESP from the frame, the frame contains the same client value.
-Keep the B=0 gate separate from the B=1 gate. Error-code and vector-table
-forms are separate contracts.
+For no-error interrupts, keep the B=0 `x86_owned_cpl3_interrupt32_stack16`
+gate separate from the B=1 `x86_owned_cpl3_interrupt32` gate. Error-code and
+vector-table forms have their own entry contracts.
 
-### CPL3 error-code exceptions on 16-bit stacks
+### CPL3 error-code exceptions with a 16-bit provider return alias
 
 The same error-code state and edit rules apply to
 `clang::x86_owned_cpl3_exception32_stack16(provider_ds, provider_es, return_ss)`.
-Use the 16-bit alias contract above. The provider POPAD image, one error dword
-and the outer IRETD frame together occupy 56 contiguous bytes in the alias
-window. After restoring the saved GPRs, the bridge advances the alias's low SP
-past the error dword and leaves the seeded upper ESP unchanged through IRETD.
-The ring-0 provider stack still has B=1. This form is qualified for B=0 client
-stacks.
+Use the 16-bit alias contract above. The error gate can receive CPL3 clients
+with either SS.B=0 or SS.B=1 using the same gate entry and return alias. The
+TSS-selected ring-0 provider stack remains B=1, and the gate captures the
+client's full saved SS:ESP from the hardware frame.
+
+The provider POPAD image, one error dword and the outer IRETD frame together
+occupy 56 contiguous bytes in the alias window. After restoring the saved
+GPRs, the bridge advances the alias's low SP past the error dword and leaves
+the seeded upper ESP unchanged while reading the return frame. For a B=0
+client, this preserves the original upper ESP on processors that retain it
+across IRETD. For a B=1 client, IRETD loads the full client ESP and SS from the
+outer frame. In both cases the gate ignores C edits to structural state
+members and returns through the same B=0 ring-0 alias.
+
+This mixed-width behavior is exercised by
+`llvm/utils/ia16/cpl3-mixed-width-exception-runtime`: the client raises #GP,
+switches to a same-base B=0 stack with a nonzero upper ESP, raises #NP, switches
+back to B=1, and raises #GP again. Both exception vectors target the same C
+entry; the probe checks the three saved stack images and DOS recovery under
+QEMU and a strict Bochs i386 model.
 
 ### CPL3 return continuations
 
