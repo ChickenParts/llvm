@@ -2239,7 +2239,8 @@ static unsigned getDwarfCC(CallingConv CC, const llvm::Triple &T) {
   case CC_IA16FarJumpEntry32:
   case CC_X86OwnedFarJump32:
   case CC_X86OwnedFarEntry32:
-    // There is no DWARF calling-convention code for a terminal far-JMP gate.
+  case CC_X86FarReturn32:
+    // These foreign entry conventions have no DWARF calling-convention code.
     return 0;
   case CC_RISCVVectorCall:
     return llvm::dwarf::DW_CC_LLVM_RISCVVectorCall;

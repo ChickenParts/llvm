@@ -129,6 +129,7 @@ unsigned CodeGenTypes::ClangCallConvToLLVMCallConv(CallingConv CC) {
   case CC_IA16FarJumpEntry32:
   case CC_X86OwnedFarJump32:
   case CC_X86OwnedFarEntry32:
+  case CC_X86FarReturn32:
     // The foreign identity is enforced by Sema and is not an LLVM ABI.  A
     // valid source program cannot form a call with this type, so lower the
     // function body and its hidden setup using the ordinary LLVM C ABI.

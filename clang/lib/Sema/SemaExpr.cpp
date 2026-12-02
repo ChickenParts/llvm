@@ -7828,6 +7828,10 @@ ExprResult Sema::BuildResolvedCallExpr(Expr *Fn, NamedDecl *NDecl,
     Diag(Fn->getExprLoc(), diag::err_x86_owned_far_entry32_ordinary_call);
     return ExprError();
   }
+  if (FuncT && FuncT->getCallConv() == CC_X86FarReturn32) {
+    Diag(Fn->getExprLoc(), diag::err_x86_far_return32_ordinary_call);
+    return ExprError();
+  }
 
   if (FuncT && FuncT->getCallConv() == CC_IA16FarCallback) {
     Diag(Fn->getExprLoc(), diag::err_ia16_far_callback_called);
@@ -18810,7 +18814,9 @@ bool Sema::DiagnoseAssignmentResult(AssignConvertType ConvTy,
          SrcFn->getCallConv() == CC_X86OwnedFarJump32 ||
          DstFn->getCallConv() == CC_X86OwnedFarJump32 ||
          SrcFn->getCallConv() == CC_X86OwnedFarEntry32 ||
-         DstFn->getCallConv() == CC_X86OwnedFarEntry32)) {
+         DstFn->getCallConv() == CC_X86OwnedFarEntry32 ||
+         SrcFn->getCallConv() == CC_X86FarReturn32 ||
+         DstFn->getCallConv() == CC_X86FarReturn32)) {
       const CallingConv SrcCC = SrcFn->getCallConv();
       const CallingConv DstCC = DstFn->getCallConv();
       unsigned DiagID = diag::err_x86_owned_interrupt32_ordinary_call;
@@ -18823,6 +18829,8 @@ bool Sema::DiagnoseAssignmentResult(AssignConvertType ConvTy,
       else if (SrcCC == CC_X86OwnedFarEntry32 ||
                DstCC == CC_X86OwnedFarEntry32)
         DiagID = diag::err_x86_owned_far_entry32_ordinary_call;
+      else if (SrcCC == CC_X86FarReturn32 || DstCC == CC_X86FarReturn32)
+        DiagID = diag::err_x86_far_return32_ordinary_call;
       Diag(Loc, DiagID);
       if (Complained)
         *Complained = true;

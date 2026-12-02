@@ -656,6 +656,20 @@ def err_x86_owned_far_entry32_redecl : Error<
   "x86 owned far-entry redeclaration does not match its previous entry declaration">;
 def err_x86_owned_far_entry32_ordinary_call : Error<
   "x86 owned far-entry function cannot be called as an ordinary C function">;
+def err_x86_far_return32_target : Error<
+  "x86 far-return function requires a freestanding i386 ELF target">;
+def err_x86_far_return32_signature : Error<
+  "x86 far-return function requires a void function with no parameters">;
+def err_x86_far_return32_function : Error<
+  "x86 far-return function cannot be variadic, an instance method, noreturn, naked, always_inline, returns_twice, or another entry function">;
+def err_x86_far_return32_calling_convention : Error<
+  "x86 far-return function requires the default C calling convention">;
+def err_x86_far_return32_redecl : Error<
+  "x86 far-return function redeclaration does not match its previous declaration">;
+def err_x86_far_return32_ordinary_call : Error<
+  "x86 far-return function cannot be called as an ordinary C function">;
+def err_x86_far_return32_body : Error<
+  "x86 far-return function must have an empty body">;
 def err_x86_owned_far_jump32_ordinary_call : Error<
   "x86 owned far-jump entry function cannot be called as an ordinary C function">;
 def err_x86_owned_far_jump32_return : Error<
