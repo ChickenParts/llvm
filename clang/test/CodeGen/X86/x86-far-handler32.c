@@ -34,6 +34,7 @@ void *handler_address = (void *)&handler;
 // O0-LABEL: handler:
 // O0: pushl %ebp
 // O0: movl %esp, %ebp
+// O0: andl $
 // O0: %ss:
 // O0: calll near_helper
 // O0: popl %ebp
@@ -41,6 +42,7 @@ void *handler_address = (void *)&handler;
 // OPT-LABEL: handler:
 // OPT: pushl %ebp
 // OPT: movl %esp, %ebp
+// OPT: andl $
 // OPT: %ss:
 // OPT: calll near_helper
 // OPT: popl %ebp

@@ -9,15 +9,15 @@ through a cast. The caller must enter it with a real 32-bit `LCALL` or with an
 
 The handler has the ordinary `void (void)` signature and an ordinary C body.
 Clang emits the normal i386 callee-saved-register prologue and epilogue, keeps
-a 32-bit frame pointer, realigns the private C stack to the normal i386 call
-boundary before near helper calls, and lowers every normal return to `LRETL`.
-The caller need not provide the usual near-call 16-byte alignment at handler
-entry, but must provide a valid writable stack below the incoming frame for
-the handler's saved EBP, aligned C frame, and helper calls. The function must
-not be variadic, `noreturn`, inlined, naked, or contain inline assembly. It
-cannot use unwind tables. The handler and any callees must return normally; a
-nonlocal exit such as `longjmp` that abandons the live far frame is outside the
-contract.
+a 32-bit frame pointer, realigns the private C stack to the selected target's
+normal C call boundary before near helper calls, and lowers every normal
+return to `LRETL`. EBP is anchored before stack realignment, so the handler's
+frame offsets remain fixed. The incoming far frame must be four-byte-aligned,
+and the caller must provide a valid writable stack below it for the saved EBP,
+aligned C frame, and helper calls. The function must not be variadic,
+`noreturn`, inlined, naked, or contain inline assembly. It cannot use unwind
+tables. The handler and any callees must return normally; a nonlocal exit such
+as `longjmp` that abandons the live far frame is outside the contract.
 
 At entry, the far return frame contains a 32-bit return EIP at `SS:ESP + 0`
 and a padded CS slot at `SS:ESP + 4`. The standard prologue pushes the caller's
