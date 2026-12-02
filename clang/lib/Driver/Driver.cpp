@@ -4730,9 +4730,23 @@ void Driver::BuildJobs(Compilation &C) const {
                        /*TargetDeviceOffloadKind*/ Action::OFK_None);
   }
 
-  // If we have more than one job, then disable integrated-cc1 for now. Do this
-  // also when we need to report process execution statistics.
-  if (C.getJobs().size() > 1 || CCPrintProcessStats)
+  // Keep multiple jobs out of process by default, and always do so when
+  // reporting process execution statistics.
+  bool DisableIntegratedCC1 = C.getJobs().size() > 1;
+#if defined(LLVM_ENABLE_LEGACY_WIN32)
+  // The legacy bootstrap can opt into a sequential batch of independent
+  // compilations without relaunching the driver executable for each input.
+  if (DisableIntegratedCC1 && C.getArgs().hasArgNoClaim(options::OPT_c) &&
+      C.getArgs().hasFlag(options::OPT_fintegrated_cc1,
+                         options::OPT_fno_integrated_cc1, false) &&
+      C.getActiveOffloadKinds() == Action::OFK_None &&
+      llvm::all_of(C.getJobs(), [](const Command &J) {
+        return J.InProcess && !J.getArguments().empty() &&
+               StringRef(J.getArguments().front()) == "-cc1";
+      }))
+    DisableIntegratedCC1 = false;
+#endif
+  if (DisableIntegratedCC1 || CCPrintProcessStats)
     for (auto &J : C.getJobs())
       J.InProcess = false;
 
