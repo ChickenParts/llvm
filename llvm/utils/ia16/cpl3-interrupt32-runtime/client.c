@@ -2,6 +2,11 @@
 #include "layout.h"
 #include <x86interruptintrin.h>
 
+#if CPL3_FAR_RETURN
+extern unsigned far_return_test(void);
+[[clang::x86_far_return32]] void state_noop(void) {}
+#endif
+
 volatile unsigned char client_result;
 unsigned char client_stack[ClientStackSize]
     __attribute__((aligned(16), section(".client_stack")));
@@ -9,6 +14,9 @@ static x86_intcall32_regs_t request;
 
 [[noreturn, gnu::section(".client.entry")]] void client_entry(void) {
   unsigned ok = 1;
+#if CPL3_FAR_RETURN
+  ok &= far_return_test();
+#endif
   for (unsigned seq = 0; seq != 2; ++seq) {
     request = (x86_intcall32_regs_t){.eax = 0x12340006 + seq,
                                      .ebx = 0x2345002b,

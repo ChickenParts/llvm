@@ -20,6 +20,7 @@ SECTIONS {
     client.o(.text* .rodata* .data* .bss*)
     stack_switch.o(.text* .data*)
     gate.o(.client_chain)
+    *(.client.text* .client.rodata* .client.data* .client.bss*)
   }
   client_image_end = ADDR(.client) + SIZEOF(.client);
   .client_stack (DEFINED(stack16) ? 0x3000 : 0x12000) : AT(0x3000) { client.o(.client_stack) }

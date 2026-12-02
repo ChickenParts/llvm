@@ -8,6 +8,19 @@ require 'json'
 require 'open3'
 require 'shellwords'
 
+def executable_path(name)
+  candidates = if name.include?(File::SEPARATOR)
+                 [name]
+               else
+                 ENV.fetch('PATH').split(File::PATH_SEPARATOR).map do |dir|
+                   File.join(dir, name)
+                 end
+               end
+  path = candidates.find { |candidate| File.file?(candidate) && File.executable?(candidate) }
+  abort "Unable to find executable #{name}" unless path
+  File.realpath(path)
+end
+
 build_only = ARGV.delete('--build-only')
 stack16 = !!ARGV.delete('--stack16')
 mixed_stack = !!ARGV.delete('--mixed-stack')
@@ -16,16 +29,16 @@ exception = !!ARGV.delete('--exception')
 mixed_debug = !!ARGV.delete('--mixed-debug')
 chain = !!ARGV.delete('--chain')
 vector_table = !!ARGV.delete('--vector-table')
-abort '--mixed-stack requires --vector-table and already selects the alias' if mixed_stack && (!vector_table || stack16)
-stack16 ||= mixed_stack
-abort 'Vector table requires its own guest profile' if vector_table && (mixed_debug || chain || exception)
+far_return = !!ARGV.delete('--far-return')
 wrong_error = !!ARGV.delete('--wrong-error')
-abort 'Chain and exception require separate guest profiles' if chain && exception
-abort 'Mixed debug requires its own guest profile' if mixed_debug && (stack16 || exception || chain)
+abort 'Choose only one guest profile' if [exception, mixed_debug, chain, vector_table, far_return].count(true) > 1
+abort '--mixed-stack requires --vector-table and already selects the alias' if mixed_stack && (!vector_table || stack16)
+abort '--stack16 is unavailable for the mixed debug and far return profiles' if stack16 && (mixed_debug || far_return)
 abort 'Wrong-error control requires the exception profile' if wrong_error && !exception
+stack16 ||= mixed_stack
 bochs_model ||= mixed_debug
 ia16_client = stack16 || exception
-abort 'Usage: run.rb [--build-only] [--stack16] [--exception [--wrong-error]] [--mixed-debug] [--chain] [--vector-table [--mixed-stack]] [--bochs] TOOLCHAIN DOS_FLOPPY NEW_OUTPUT' unless ARGV.size == 3
+abort 'Usage: run.rb [--build-only] [--stack16] [--exception [--wrong-error]] [--mixed-debug] [--chain] [--vector-table [--mixed-stack]] [--far-return] [--bochs] TOOLCHAIN DOS_FLOPPY NEW_OUTPUT' unless ARGV.size == 3
 toolchain, image, out = ARGV.map { |arg| File.expand_path(arg) }
 root = File.realpath(File.join(__dir__, '../../../..'))
 abort 'Paths with whitespace are unsupported' if [root, toolchain, image, out].any? { |p| p.match?(/\s/) }
@@ -54,12 +67,25 @@ client = case
          end
 source_names = ['monitor.c', client, 'gate.c', 'layout.h', 'runtime.ld', 'run.rb']
 source_names << 'stack_switch.S' if mixed_stack
+source_names.concat(%w[far_return_test.c far_return_probe.S]) if far_return
 sources = source_names.to_h do |name|
   [name, File.join(__dir__, name)]
 end
 finish_dir = File.join(__dir__, '../owned-interrupt32-runtime')
 finish, finish_ld = %w[finish.c finish.ld].map { |name| File.realpath(File.join(finish_dir, name)) }
-inputs = [clang, ld, objdump, image, finish, finish_ld, *headers, *sources.values].to_h do |name|
+emulator = bochs_model ? ENV.fetch('BOCHS_BIN', 'bochs') : ENV.fetch('QEMU_BIN', 'qemu-system-i386')
+host_tools = %w[ninja mcopy].map { |name| executable_path(name) }
+emulator_path = executable_path(emulator)
+bochs_bios = if bochs_model
+               share = ENV.fetch('BOCHS_SHARE', '/usr/share/bochs')
+               %w[BIOS-bochs-legacy VGABIOS-lgpl-latest.bin].map do |name|
+                 File.realpath(File.join(share, name))
+               end
+             else
+               []
+             end
+inputs = [clang, ld, objdump, image, finish, finish_ld, *headers, *sources.values,
+          *host_tools, emulator_path, *bochs_bios].to_h do |name|
   [name, Digest::SHA256.file(name).hexdigest]
 end
 common = [clang, '-std=gnu23', '-ffreestanding', '-fno-builtin', '-fno-pic', '-fno-pie',
@@ -68,12 +94,24 @@ common = [clang, '-std=gnu23', '-ffreestanding', '-fno-builtin', '-fno-pic', '-f
           "-DCPL3_STACK16=#{stack16 ? 1 : 0}", "-DCPL3_EXCEPTION=#{exception ? 1 : 0}",
           "-DCPL3_MIXED_DEBUG=#{mixed_debug ? 1 : 0}", "-DCPL3_WRONG_ERROR=#{wrong_error ? 1 : 0}",
           "-DCPL3_CHAIN=#{chain ? 1 : 0}", "-DCPL3_VECTOR=#{vector_table ? 1 : 0}",
-          "-DCPL3_MIXED_STACK=#{mixed_stack ? 1 : 0}"]
+          "-DCPL3_MIXED_STACK=#{mixed_stack ? 1 : 0}", "-DCPL3_FAR_RETURN=#{far_return ? 1 : 0}"]
 ia16 = Shellwords.join(common + %w[--target=ia16-pc-msdos -mmemory-model=tiny])
 i386 = Shellwords.join(common + %w[--target=i386-unknown-none-elf -mgeneral-regs-only -fomit-frame-pointer])
 stack_switch = if mixed_stack
                  "build stack_switch.o: ia16_asm #{sources.fetch('stack_switch.S')}"
                end
+assembler = Shellwords.join([clang, '--target=i386-unknown-none-elf', '-march=i386', '-c'])
+probe_objects = %w[monitor.o client.o gate.o]
+probe_objects << 'stack_switch.o' if mixed_stack
+probe_objects.concat(%w[far_return_test.o far_return_probe.o]) if far_return
+far_return_build = if far_return
+                     <<~NINJA
+                       build far_return_test.o: i386 #{sources.fetch('far_return_test.c')} | #{sources.fetch('layout.h')}
+                       build far_return_probe.o: i386_asm #{sources.fetch('far_return_probe.S')}
+                     NINJA
+                   else
+                     ''
+                   end
 File.write(File.join(out, 'build.ninja'), <<~NINJA)
   rule ia16
     command = #{ia16} -c $in -o $out
@@ -81,13 +119,16 @@ File.write(File.join(out, 'build.ninja'), <<~NINJA)
     command = #{i386} -c $in -o $out
   rule ia16_asm
     command = #{clang} --target=ia16-pc-msdos -march=i386 -c $in -o $out
+  rule i386_asm
+    command = #{assembler} $in -o $out
   rule link
     command = #{ld} -m elf_ia16 $opts --oformat=binary -T $script -Map=$out.map $in -o $out
   build monitor.o: ia16 #{sources.fetch('monitor.c')} | #{sources.fetch('layout.h')}
   build client.o: #{ia16_client ? "ia16" : "i386"} #{sources.fetch(client)} | #{sources.fetch('layout.h')}
   build gate.o: i386 #{sources.fetch('gate.c')} | #{sources.fetch('layout.h')}
   #{stack_switch}
-  build PROBE.COM: link monitor.o client.o gate.o #{'stack_switch.o' if mixed_stack} | #{sources.fetch('runtime.ld')}
+  #{far_return_build.rstrip}
+  build PROBE.COM: link #{probe_objects.join(' ')} | #{sources.fetch('runtime.ld')}
     script = #{sources.fetch('runtime.ld')}
     opts = #{ia16_client ? "--defsym=stack16=1" : ""}
   build finish.o: ia16 #{finish}
@@ -109,6 +150,11 @@ File.binwrite(batch, "@ECHO OFF\r\nPROBE.COM\r\nPASS.COM\r\n")
  'AUTOEXEC.BAT' => batch, 'FDAUTO.BAT' => batch}.each do |name, file|
   abort "mcopy #{name} failed" unless system('mcopy', '-o', '-i', disk, file, "::#{name}")
 end
+guest_artifacts = {
+  guest_disk_sha256: Digest::SHA256.file(disk).hexdigest,
+  probe_com_sha256: Digest::SHA256.file(File.join(out, 'PROBE.COM')).hexdigest,
+  pass_com_sha256: Digest::SHA256.file(File.join(out, 'PASS.COM')).hexdigest
+}
 debugcon = File.join(out, 'debugcon.log')
 if bochs_model
   bochs = ENV.fetch('BOCHS_BIN', 'bochs')
@@ -132,7 +178,8 @@ if bochs_model
   BOCHS
   command = [bochs, '-q', '-f', config]
   pid = Process.spawn(*command, chdir: out, out: debugcon, err: [:child, :out])
-  receipt = { inputs: inputs, command: command, pid: pid, passed: false }
+  receipt = { inputs: inputs, artifacts: guest_artifacts, command: command, pid: pid,
+              passed: false }
   reaped = false
   begin
     loop do
@@ -181,7 +228,18 @@ if bochs_model
     puts 'PASS one mixed-CPL #DB gate for execute, data and single-step on Bochs i386'
     exit
   end
-  puts "PASS CPL3 #{exception && stack16 ? "B=0 error-code gate" : exception ? "error-code gate" : stack16 ? '16-bit stack' : '32-bit stack'} on Bochs i386"
+  profile = if exception && stack16
+              'B=0 error-code gate'
+            elsif exception
+              'error-code gate'
+            elsif stack16
+              '16-bit stack'
+            elsif far_return
+              'IOPL0 LCALL/RETF leaf'
+            else
+              '32-bit stack'
+            end
+  puts "PASS CPL3 #{profile} on Bochs i386"
   exit
 end
 
@@ -194,7 +252,8 @@ command = [ENV.fetch('QEMU_BIN', 'qemu-system-i386'), '-name', "llvm-cpl3-#{Proc
            '-debugcon', "file:#{debugcon}", '-global', 'isa-debugcon.iobase=0xe9',
            '-device', 'isa-debug-exit,iobase=0xf4,iosize=0x04', '-d', 'int', '-D', trace]
 pid = Process.spawn(*command, out: File.join(out, 'qemu.log'), err: [:child, :out])
-receipt = { inputs: inputs, command: command, pid: pid, exited: false }
+receipt = { inputs: inputs, artifacts: guest_artifacts, command: command, pid: pid,
+            exited: false }
 File.write(receipt_file, JSON.pretty_generate(receipt))
 begin
   _, status = Process.wait2(pid)
@@ -283,6 +342,8 @@ elsif stack16
   end
 elsif exception
   puts 'PASS CPL3 CLI/STI and selector-error return, then DOS recovery'
+elsif far_return
+  puts 'PASS CPL3 IOPL0 LCALL/RETF AL=0/1, GPR/flags/segments/ESP and DOS recovery'
 else
   puts 'PASS CPL3 INT31 return, callback IRETD and terminal DOS recovery'
 end
