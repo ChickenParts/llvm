@@ -254,6 +254,41 @@ uses INT31 for descriptor-service dispatch and checks register and carry
 results before resuming the IA16 monitor. The descriptor table and DPMI
 service implementation are consumer-owned.
 
+## Client-callable default interrupt chains
+
+```c
+[[clang::x86_cpl3_interrupt_chain_table16(0x31)]]
+void defaults16(void) {}
+
+[[clang::x86_cpl3_interrupt_chain_table32(0x31)]]
+void defaults32(void) {}
+```
+
+These symbols identify two tables of 256 entries. Select a code descriptor
+with D=0 for the first table and D=1 for the second. Use the corresponding
+`x86_cpl3_interrupt_chain16_offset(vector)` or
+`x86_cpl3_interrupt_chain32_offset(vector)` function to find an entry. The
+tables occupy 1096 and 1112 bytes, respectively. The provider chooses
+linker layout and selectors so every 16-bit entry is representable as a
+16-bit offset.
+
+Reach a chain entry at CPL3 with a frame of its operand width, for example
+with PUSHF and a same-privilege far CALL. The stub pushes a sign-extended
+eight-bit vector in a word or dword and uses a dedicated DPL3 no-error
+software gateway. The gateway's saved client SS:ESP points at the tag,
+followed by the original IP, CS and FLAGS fields of the requested width.
+The gateway return IP is the offset of the first entry in the tag's
+32-vector block plus 130. Validate it and the tag, and use the provider's
+checked access to the caller frame to apply any desired FLAGS changes.
+The table consumes the tag without changing GPRs or flags and returns
+through the original chain frame with IRETW or IRETD. The stack must have
+two operand-width words of writable scratch beneath that frame.
+
+These are client code addresses. The host owns descriptor mapping,
+DPMI 0204h/0205h bookkeeping and the gateway's reflection policy. The
+public gateway must use the table tag to route a software chain without
+entering a hardware error-code gate for that vector.
+
 ## Interrupt entry on an owned provider stack
 
 `clang::x86_owned_interrupt32` is a separate entry contract for a 32-bit

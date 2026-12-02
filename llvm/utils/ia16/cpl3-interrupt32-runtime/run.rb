@@ -13,12 +13,14 @@ stack16 = !!ARGV.delete('--stack16')
 bochs_model = ARGV.delete('--bochs')
 exception = !!ARGV.delete('--exception')
 mixed_debug = !!ARGV.delete('--mixed-debug')
+chain = !!ARGV.delete('--chain')
 wrong_error = !!ARGV.delete('--wrong-error')
-abort 'Mixed debug requires its own guest profile' if mixed_debug && (stack16 || exception)
+abort 'Chain and exception require separate guest profiles' if chain && exception
+abort 'Mixed debug requires its own guest profile' if mixed_debug && (stack16 || exception || chain)
 abort 'Wrong-error control requires the exception profile' if wrong_error && !exception
 bochs_model ||= mixed_debug
 ia16_client = stack16 || exception
-abort 'Usage: run.rb [--build-only] [--stack16] [--exception [--wrong-error]] [--mixed-debug] [--bochs] TOOLCHAIN DOS_FLOPPY NEW_OUTPUT' unless ARGV.size == 3
+abort 'Usage: run.rb [--build-only] [--stack16] [--exception [--wrong-error]] [--mixed-debug] [--chain] [--bochs] TOOLCHAIN DOS_FLOPPY NEW_OUTPUT' unless ARGV.size == 3
 toolchain, image, out = ARGV.map { |arg| File.expand_path(arg) }
 root = File.realpath(File.join(__dir__, '../../../..'))
 abort 'Paths with whitespace are unsupported' if [root, toolchain, image, out].any? { |p| p.match?(/\s/) }
@@ -36,6 +38,7 @@ headers = %w[ia16intrin.h x86contextintrin.h x86interruptintrin.h].map do |name|
   installed
 end
 client = case
+         when chain then 'client_chain.c'
          when exception then 'client_exception.c'
          when stack16 then 'client16.c'
          when mixed_debug then 'client_debug.c'
@@ -53,7 +56,8 @@ common = [clang, '-std=gnu23', '-ffreestanding', '-fno-builtin', '-fno-pic', '-f
           '-fno-stack-protector', '-fno-asynchronous-unwind-tables', '-Werror',
           '-nostdinc', "-I#{inc}", '-O2', '-march=i386',
           "-DCPL3_STACK16=#{stack16 ? 1 : 0}", "-DCPL3_EXCEPTION=#{exception ? 1 : 0}",
-          "-DCPL3_MIXED_DEBUG=#{mixed_debug ? 1 : 0}", "-DCPL3_WRONG_ERROR=#{wrong_error ? 1 : 0}"]
+          "-DCPL3_MIXED_DEBUG=#{mixed_debug ? 1 : 0}", "-DCPL3_WRONG_ERROR=#{wrong_error ? 1 : 0}",
+          "-DCPL3_CHAIN=#{chain ? 1 : 0}"]
 ia16 = Shellwords.join(common + %w[--target=ia16-pc-msdos -mmemory-model=tiny])
 i386 = Shellwords.join(common + %w[--target=i386-unknown-none-elf -mgeneral-regs-only -fomit-frame-pointer])
 File.write(File.join(out, 'build.ninja'), <<~NINJA)
@@ -147,6 +151,10 @@ if bochs_model
     puts 'PASS expected rejection of wrong exception error on Bochs i386'
     exit
   end
+  if chain
+    puts "PASS CPL3 #{stack16 ? 16 : 32}-bit default chain on Bochs i386"
+    exit
+  end
   if mixed_debug
     puts 'PASS one mixed-CPL #DB gate for execute, data and single-step on Bochs i386'
     exit
@@ -202,7 +210,7 @@ end
 events = trace_events.select do |event|
   event.match?(/\A\s*\d+: v=31\s[^\n]*cpl=3\s+IP=002b:/i)
 end
-event_count = exception ? 2 : stack16 ? 3 : 4
+event_count = chain ? 9 : exception ? 2 : stack16 ? 3 : 4
 abort "Expected #{event_count} actual CPL3 INT31 entries, found #{events.size}" unless events.size == event_count
 hardware_esps = events.map do |event|
   ds_base = event[/^DS\s*=0033\s+([0-9a-f]{8})/i, 1]
@@ -218,7 +226,10 @@ end
 saved_esps = markers[/CPL3_SAVED_ESP((?: [0-9a-f]{8}){#{event_count}})/i, 1]
 abort 'Handler snapshot did not match hardware client ESP' unless
   saved_esps && saved_esps.split == hardware_esps
-if stack16
+if chain
+  abort 'Lost high ESP in B=0 chaining' if stack16 && hardware_esps.any? { |esp| !esp.start_with?('a5c3') }
+  puts "PASS CPL3 #{stack16 ? 16 : 32}-bit default chain and DOS recovery"
+elsif stack16
   abort 'Lost high ESP in a 16-bit stack transition' unless hardware_esps.all? { |esp| esp.start_with?('a5c3') }
   if exception
     puts 'PASS CPL3 B=0 error-code returns, full ESP and DOS recovery'

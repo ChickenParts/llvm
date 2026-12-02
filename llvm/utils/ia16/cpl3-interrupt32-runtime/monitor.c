@@ -61,7 +61,7 @@ static void descriptor(unsigned index, unsigned long base, unsigned long limit,
 }
 
 [[noreturn]] void monitor_resume(void) {
-  if (monitor_address(client_result_low)[0] != ((CPL3_STACK16 || CPL3_EXCEPTION || CPL3_MIXED_DEBUG) ? 0x5a : 0x6b) ||
+  if (monitor_address(client_result_low)[0] != ((CPL3_STACK16 || CPL3_EXCEPTION || CPL3_MIXED_DEBUG || CPL3_CHAIN) ? 0x5a : 0x6b) ||
       monitor_address(provider_result_low)[0] != 0xc3 ||
       monitor_address(client_stack_low)[0] != 0x39 ||
       monitor_address(client_stack_low)[ClientStackSize - 1] != 0x93 ||
@@ -72,7 +72,7 @@ static void descriptor(unsigned index, unsigned long base, unsigned long limit,
   const volatile unsigned long *client_esps =
       (const volatile unsigned long *)monitor_address(provider_client_esps_low);
   put_text("CPL3_SAVED_ESP");
-  for (unsigned i = 0; i < (CPL3_MIXED_DEBUG ? 1 : CPL3_EXCEPTION ? 2 : CPL3_STACK16 ? 3 : 4); ++i) {
+  for (unsigned i = 0; i < (CPL3_CHAIN ? 9 : CPL3_MIXED_DEBUG ? 1 : CPL3_EXCEPTION ? 2 : CPL3_STACK16 ? 3 : 4); ++i) {
     __builtin_ia16_outb(0xe9, ' ');
     put_hex32(client_esps[i]);
   }

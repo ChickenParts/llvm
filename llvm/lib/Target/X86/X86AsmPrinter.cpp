@@ -24,6 +24,7 @@
 #include "X86Subtarget.h"
 #include "llvm-c/Visibility.h"
 #include "llvm/Analysis/StaticDataProfileInfo.h"
+#include "llvm/ADT/SmallString.h"
 #include "llvm/BinaryFormat/COFF.h"
 #include "llvm/BinaryFormat/ELF.h"
 #include "llvm/CodeGen/AsmPrinterAnalysis.h"
@@ -42,6 +43,7 @@
 #include "llvm/MC/MCCodeEmitter.h"
 #include "llvm/MC/MCContext.h"
 #include "llvm/MC/MCExpr.h"
+#include "llvm/MC/MCFixup.h"
 #include "llvm/MC/MCInst.h"
 #include "llvm/MC/MCInstBuilder.h"
 #include "llvm/MC/MCSectionCOFF.h"
@@ -203,6 +205,72 @@ void X86AsmPrinter::emitFunctionBodyStart() {
         Value.getAsInteger(10, Vector) || Vector > 255) {
       OutContext.reportError({}, Twine("invalid x86 CPL3 interrupt thunk '") +
                                      F.getName() + "'");
+      return;
+    }
+
+    if (Attribute Width = F.getFnAttribute("x86-cpl3-interrupt-chain-width");
+        Width.isValid()) {
+      StringRef Mode = Width.getValueAsString();
+      if (Mode != "16" && Mode != "32") {
+        OutContext.reportError({}, "invalid x86 CPL3 interrupt chain width");
+        return;
+      }
+      const bool Code16 = Mode == "16";
+      // Encode for the client code descriptor, which need not match the
+      // surrounding i386 object. Byte emission also makes -S round-trip
+      // without changing the surrounding assembly's code mode.
+      MCSubtargetInfo ClientSTI(getSubtargetInfo());
+      if (Code16) {
+        FeatureBitset Features = ClientSTI.getFeatureBits();
+        Features.reset(X86::Is32Bit);
+        Features.set(X86::Is16Bit);
+        ClientSTI.setFeatureBits(Features);
+      }
+      constexpr unsigned EntriesPerBlock = 32;
+      constexpr unsigned EntrySize = 4;
+      for (unsigned Base = 0; Base != 256; Base += EntriesPerBlock) {
+        SmallString<140> Code;
+        SmallVector<MCFixup, 1> Fixups;
+        auto Encode = [&](const MCInst &Inst) {
+          CodeEmitter->encodeInstruction(Inst, Code, Fixups, ClientSTI);
+        };
+        auto EncodeBranch = [&](unsigned Opcode, unsigned Bytes,
+                                unsigned Displacement) {
+          const size_t Start = Code.size();
+          Encode(MCInstBuilder(Opcode).addImm(0));
+          const size_t Offset = Code.size() - Bytes;
+          assert((Fixups.empty() ||
+                  (Fixups.size() == 1 && Fixups.front().isPCRel() &&
+                   Fixups.front().getOffset() == Offset - Start)) &&
+                 "unexpected chain branch fixup");
+          // These intra-block offsets are fixed by construction. Resolve
+          // them locally before emitting the compact, mode-specific bytes.
+          for (unsigned I = 0; I != Bytes; ++I)
+            Code[Offset + I] = static_cast<char>(Displacement >> (8 * I));
+          Fixups.clear();
+        };
+        for (unsigned Slot = 0; Slot != EntriesPerBlock; ++Slot) {
+          Encode(MCInstBuilder(Code16 ? X86::PUSH16i8 : X86::PUSH32i8)
+                     .addImm(static_cast<int8_t>(Base + Slot)));
+          EncodeBranch(X86::JMP_1, 1,
+                       (EntriesPerBlock - Slot - 1) * EntrySize);
+        }
+        assert(Code.size() == EntriesPerBlock * EntrySize &&
+               "unexpected CPL3 chain entry size");
+        Encode(MCInstBuilder(X86::INT).addImm(Vector));
+        // CALL skips over IRET; RET imm16 removes the vector tag according
+        // to SS.B and returns to IRET without changing flags or registers.
+        // This also works when the code and stack have different widths.
+        EncodeBranch(Code16 ? X86::CALLpcrel16 : X86::CALLpcrel32,
+                     Code16 ? 2 : 4, 1);
+        Encode(MCInstBuilder(Code16 ? X86::IRET16 : X86::IRET32));
+        Encode(MCInstBuilder(Code16 ? X86::RETI16 : X86::RETI32)
+                   .addImm(Code16 ? 2 : 4));
+        assert(Fixups.empty() &&
+               Code.size() == EntriesPerBlock * EntrySize + (Code16 ? 9 : 11) &&
+               "unexpected CPL3 chain block size");
+        OutStreamer->emitBytes(Code);
+      }
       return;
     }
 

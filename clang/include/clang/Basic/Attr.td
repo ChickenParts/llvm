@@ -4261,7 +4261,9 @@ def X86OwnedCPL3Interrupt32 : InheritableAttr,
 // Addressable bare entry for a CPL3 IRET continuation into a DPL3 INT gate.
 def X86CPL3InterruptThunk : InheritableAttr,
     TargetSpecificAttr<TargetX86> {
-  let Spellings = [Clang<"x86_cpl3_interrupt_thunk">];
+  let Spellings = [Clang<"x86_cpl3_interrupt_thunk">,
+                   Clang<"x86_cpl3_interrupt_chain_table16">,
+                   Clang<"x86_cpl3_interrupt_chain_table32">];
   let Args = [UnsignedArgument<"Vector">];
   let Subjects = SubjectList<[HasFunctionProto], ErrorDiag>;
   let Documentation = [Undocumented];
