@@ -7791,6 +7791,9 @@ ProcessDeclAttribute(Sema &S, Decl *D, const ParsedAttr &AL,
   case ParsedAttr::AT_X86OwnedCPL3Interrupt32:
     S.X86().handleX86OwnedCPL3Interrupt32Attr(D, AL);
     break;
+  case ParsedAttr::AT_X86OwnedCPL3Interrupt32Table:
+    S.X86().handleX86OwnedCPL3Interrupt32TableAttr(D, AL);
+    break;
   case ParsedAttr::AT_X86OwnedFarJump32:
     S.X86().handleX86OwnedFarJump32Attr(D, AL);
     break;

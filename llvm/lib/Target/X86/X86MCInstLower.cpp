@@ -798,6 +798,7 @@ class X86OwnedCPL3Interrupt32Emitter {
   unsigned ExtraSelector;
   unsigned ReturnStack;
   bool HasErrorCode;
+  bool VectorTable;
   std::optional<unsigned> DebugPolicy;
 
   void op(unsigned Opcode) { Emit(MCInstBuilder(Opcode)); }
@@ -847,15 +848,36 @@ public:
                                  unsigned DataSelector,
                                  unsigned ExtraSelector,
                                  unsigned ReturnStack, bool HasErrorCode,
+                                 bool VectorTable,
                                  std::optional<unsigned> DebugPolicy)
       : Emit(Emit), OS(OS), Ctx(OS.getContext()), Body(Body),
         DataSelector(DataSelector), ExtraSelector(ExtraSelector),
         ReturnStack(ReturnStack), HasErrorCode(HasErrorCode),
+        VectorTable(VectorTable),
         DebugPolicy(DebugPolicy) {}
 
   void emit() {
+    if (VectorTable) {
+      MCSymbol *Bridge = Ctx.createTempSymbol();
+      for (unsigned Vector = 0; Vector != 256; ++Vector) {
+        // Preserve a fixed seven-byte stride for mixed-width IDT builders.
+        // The bridge masks the sign-extended immediate back to 0..255.
+        MCSymbol *Next = Ctx.createTempSymbol();
+        OS.emitInt8(0x6a); // push imm8 (sign extended to 32 bits)
+        OS.emitInt8(Vector);
+        OS.emitInt8(0xe9); // jmp rel32
+        OS.emitValue(MCBinaryExpr::createSub(
+                         MCSymbolRefExpr::create(Bridge, Ctx),
+                         MCSymbolRefExpr::create(Next, Ctx), Ctx),
+                     4);
+        OS.emitLabel(Next);
+      }
+      OS.emitLabel(Bridge);
+    }
+
     // The IRETD frame is EIP, CS, EFLAGS, old ESP, old SS. An exception
-    // also pushes an error dword before EIP.
+    // also pushes an error dword before EIP. A vector-table stub adds its
+    // tag below the hardware frame before entering this bridge.
     // Save all client GPRs and selectors on the TSS stack before touching DS
     // or ES; the user stack and its descriptors are never used as scratch.
     op(X86::PUSHA32);
@@ -866,7 +888,8 @@ public:
     saveSelector(X86::GS);
     regs(X86::MOV32rr, X86::ESI, X86::ESP);
     regs(X86::MOV32rr, X86::EBP, X86::ESI);
-    imm(X86::ADD32ri8, X86::EBP, X86::EBP, HasErrorCode ? 52 : 48);
+    imm(X86::ADD32ri8, X86::EBP, X86::EBP,
+        HasErrorCode || VectorTable ? 52 : 48);
 
     Emit(MCInstBuilder(X86::MOV32ri).addReg(X86::EAX).addImm(DataSelector));
     regs(X86::MOV16sr, X86::DS, X86::AX);
@@ -944,6 +967,10 @@ public:
     if (HasErrorCode) {
       load32(X86::EAX, X86::EBP, -4, X86::SS);
       store32(X86::ESP, 4, X86::EAX, X86::SS);
+    } else if (VectorTable) {
+      load32(X86::EAX, X86::EBP, -4, X86::SS);
+      imm(X86::AND32ri, X86::EAX, X86::EAX, 255);
+      store32(X86::ESP, 4, X86::EAX, X86::SS);
     }
     Emit(MCInstBuilder(X86::CALLpcrel32)
              .addExpr(MCSymbolRefExpr::create(Body, Ctx)));
@@ -1013,9 +1040,9 @@ public:
       imm(X86::ADD32ri8, X86::ESP, X86::ESP, 16);
     }
     op(X86::POPA32);
-    if (HasErrorCode) {
-      // When using the B=0 alias, adjust only SP and retain the seeded upper
-      // half of ESP even though the discarded error word is 32 bits.
+    if (HasErrorCode || VectorTable) {
+      // Drop the hardware error word or software vector tag. For the
+      // provider alias, preserve the seeded high half by advancing only SP.
       if (ReturnStack)
         imm(X86::ADD16ri8, X86::SP, X86::SP, 4);
       else
@@ -1578,6 +1605,8 @@ void X86AsmPrinter::emitOwnedException32Entry() {
 void X86AsmPrinter::emitOwnedCPL3Interrupt32Entry() {
   const Function &F = MF->getFunction();
   bool HasErrorCode = F.hasFnAttribute("x86-owned-cpl3-exception32");
+  bool VectorTable =
+      F.hasFnAttribute("x86-owned-cpl3-interrupt32-vector-table");
   StringRef EntryName = HasErrorCode ? "x86-owned-cpl3-exception32"
                                      : "x86-owned-cpl3-interrupt32";
   Attribute DataSelectorAttr =
@@ -1597,11 +1626,15 @@ void X86AsmPrinter::emitOwnedCPL3Interrupt32Entry() {
     fail("requires provider data and extra selectors");
     return;
   }
+  if (HasErrorCode && VectorTable) {
+    fail("vector tables require a no-error interrupt entry");
+    return;
+  }
   std::optional<unsigned> DebugPolicy;
   if (Attribute Policy = F.getFnAttribute("x86-owned-mixed-debug32");
       Policy.isValid()) {
     unsigned Value = 0;
-    if (HasErrorCode || ReturnStackAttr.isValid() ||
+    if (HasErrorCode || VectorTable || ReturnStackAttr.isValid() ||
         !Policy.isStringAttribute() ||
         Policy.getValueAsString().getAsInteger(10, Value) || Value > 3) {
       fail("requires a valid mixed debug policy and 32-bit stacks");
@@ -1623,12 +1656,13 @@ void X86AsmPrinter::emitOwnedCPL3Interrupt32Entry() {
   if (F.getCallingConv() != CallingConv::C ||
       !F.getFunctionType()->getReturnType()->isVoidTy() ||
       F.getFunctionType()->isVarArg() ||
-      F.arg_size() != (HasErrorCode ? 2u : 1u) ||
-      (HasErrorCode && !F.getArg(1)->getType()->isIntegerTy(32)) ||
+      F.arg_size() != (HasErrorCode || VectorTable ? 2u : 1u) ||
+      ((HasErrorCode || VectorTable) &&
+       !F.getArg(1)->getType()->isIntegerTy(32)) ||
       !F.getArg(0)->getType()->isPointerTy() ||
       cast<PointerType>(F.getArg(0)->getType())->getAddressSpace() != 0 ||
       F.getParent()->getDataLayout().getPointerSizeInBits(0) != 32) {
-    fail(HasErrorCode
+    fail(HasErrorCode || VectorTable
              ? "requires the C ABI signature void (ptr addrspace(0), i32)"
              : "requires the C ABI signature void (ptr addrspace(0))");
     return;
@@ -1651,9 +1685,10 @@ void X86AsmPrinter::emitOwnedCPL3Interrupt32Entry() {
       F.hasParamAttribute(0, Attribute::StructRet) ||
       F.hasParamAttribute(0, Attribute::SwiftAsync) ||
       F.hasParamAttribute(0, Attribute::SwiftSelf) ||
-      (HasErrorCode && (F.hasParamAttribute(1, Attribute::InReg) ||
-                        F.hasParamAttribute(1, Attribute::Nest) ||
-                        F.hasParamAttribute(1, Attribute::SwiftSelf)))) {
+      ((HasErrorCode || VectorTable) &&
+       (F.hasParamAttribute(1, Attribute::InReg) ||
+        F.hasParamAttribute(1, Attribute::Nest) ||
+        F.hasParamAttribute(1, Attribute::SwiftSelf)))) {
     fail("has an unsupported interrupt or non-default parameter ABI attribute");
     return;
   }
@@ -1685,7 +1720,7 @@ void X86AsmPrinter::emitOwnedCPL3Interrupt32Entry() {
   };
   X86OwnedCPL3Interrupt32Emitter Emitter(
       Emit, *OutStreamer, Body, DataSelector, ExtraSelector, ReturnStack,
-      HasErrorCode, DebugPolicy);
+      HasErrorCode, VectorTable, DebugPolicy);
   Emitter.emit();
   OutStreamer->emitLabel(Body);
 }

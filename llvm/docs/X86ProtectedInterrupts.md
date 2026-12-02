@@ -203,6 +203,50 @@ past the error dword and leaves the seeded upper ESP unchanged through IRETD.
 The ring-0 provider stack still has B=1. This form is qualified for B=0 client
 stacks.
 
+### Compact CPL3 provider vector table
+
+```c
+[[clang::x86_owned_cpl3_interrupt32_table(0x20, 0x28)]]
+void client_vector(x86_owned_cpl3_interrupt32_state_t *state,
+                   unsigned int vector);
+```
+
+This attribute emits an addressable table of
+`X86_OWNED_CPL3_INTERRUPT32_TABLE_ENTRIES` (256) provider entry stubs for
+32-bit IDT gates reached from CPL3. The function symbol is the base; vector
+`n` is at `base + n * X86_OWNED_CPL3_INTERRUPT32_TABLE_STRIDE`, for `n` in
+`[0, X86_OWNED_CPL3_INTERRUPT32_TABLE_ENTRIES - 1]`. Each entry is seven
+bytes: a `push imm8` vector tag and a near `jmp rel32` to the shared bridge.
+The bridge converts the sign-extended tag to an unsigned value and passes it
+as the second C argument. It captures the same normalized outer state as
+`x86_owned_cpl3_interrupt32`, including the hardware-saved client SS:ESP, and
+uses the same register and arithmetic-flag edits and IRETD return.
+
+The processor switches to the active TSS stack before executing the stub, so
+the tag and bridge scratch stay on the provider stack. No client-stack scratch
+is used. Entries are no-error-code CPL3 IDT targets; do not install this table
+for CPL0 delivery or a processor exception that pushes an error code. Use the
+separate CPL3 exception entry for those exceptions. This is the provider IDT
+ingress table, not a table of client-callable default chains returned by
+DPMI 0204h.
+
+The optional third selector selects the #389 SS.B=0 return alias:
+
+```c
+[[clang::x86_owned_cpl3_interrupt32_table(0x20, 0x28, 0x30)]]
+void client_vector16(x86_owned_cpl3_interrupt32_state_t *state,
+                     unsigned int vector);
+```
+
+Omit it for the #387 SS.B=1 return. Supplying it enables the same alias-backed
+IRETD path and descriptor constraints described above for SS.B=0 clients. The
+selected return mode applies to every entry in that table; install the table
+that matches the interrupted client stack width. The provider remains
+responsible for the TSS and ESP0, IDT descriptors, vector policy, masking and
+interrupt ownership. Include `<x86interruptintrin.h>` for the stride macro;
+IA16 code that indexes the table can use the same macro from
+`<ia16intrin.h>`.
+
 ### CPL3 return continuations
 
 A provider can give an i386 protected-mode callback a same-privilege

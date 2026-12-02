@@ -16,6 +16,10 @@
 /* Byte stride for indexing an i386 x86_owned_interrupt32_table symbol. */
 #define X86_OWNED_INTERRUPT32_TABLE_STRIDE 7
 
+/* Byte stride for indexing an i386 x86_owned_cpl3_interrupt32_table symbol. */
+#define X86_OWNED_CPL3_INTERRUPT32_TABLE_STRIDE 7
+#define X86_OWNED_CPL3_INTERRUPT32_TABLE_ENTRIES 256
+
 /* IA-16 follows the conventional 16-bit C data model: unsigned int is only
  * 16 bits, while the architectural EAX/EBX/ECX/EDX, CR4, and MSR-index values
  * exposed by these intrinsics are 32 bits. Keep every public scalar operand
