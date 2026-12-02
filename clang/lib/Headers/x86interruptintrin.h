@@ -41,6 +41,11 @@ typedef struct x86_owned_interrupt32_state {
 typedef x86_owned_interrupt32_state_t x86_owned_cpl3_interrupt32_state_t;
 typedef x86_owned_cpl3_interrupt32_state_t x86_owned_cpl3_exception32_state_t;
 
+/* SS:ESP identify the interrupted stack for either saved CS privilege. */
+typedef x86_owned_interrupt32_state_t x86_owned_mixed_debug32_state_t;
+#define X86_OWNED_DEBUG32_SET_RF 1u
+#define X86_OWNED_DEBUG32_CLEAR_TF 2u
+
 /* Mutable exception image for an x86_owned_exception32 entry. The error code
  * is passed as the handler's second unsigned int argument. */
 typedef struct x86_owned_exception32_state {

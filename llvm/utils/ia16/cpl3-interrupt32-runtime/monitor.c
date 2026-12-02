@@ -3,6 +3,9 @@
 #include <ia16intrin.h>
 
 extern unsigned char provider_start_low[], provider_gate_low[];
+#if CPL3_MIXED_DEBUG
+extern unsigned char provider_debug_low[], provider_debug_base_low[];
+#endif
 #if CPL3_EXCEPTION
 extern unsigned char provider_exception_low[];
 #endif
@@ -58,7 +61,7 @@ static void descriptor(unsigned index, unsigned long base, unsigned long limit,
 }
 
 [[noreturn]] void monitor_resume(void) {
-  if (monitor_address(client_result_low)[0] != ((CPL3_STACK16 || CPL3_EXCEPTION) ? 0x5a : 0x6b) ||
+  if (monitor_address(client_result_low)[0] != ((CPL3_STACK16 || CPL3_EXCEPTION || CPL3_MIXED_DEBUG) ? 0x5a : 0x6b) ||
       monitor_address(provider_result_low)[0] != 0xc3 ||
       monitor_address(client_stack_low)[0] != 0x39 ||
       monitor_address(client_stack_low)[ClientStackSize - 1] != 0x93 ||
@@ -69,7 +72,7 @@ static void descriptor(unsigned index, unsigned long base, unsigned long limit,
   const volatile unsigned long *client_esps =
       (const volatile unsigned long *)monitor_address(provider_client_esps_low);
   put_text("CPL3_SAVED_ESP");
-  for (unsigned i = 0; i < (CPL3_EXCEPTION ? 2 : CPL3_STACK16 ? 3 : 4); ++i) {
+  for (unsigned i = 0; i < (CPL3_MIXED_DEBUG ? 1 : CPL3_EXCEPTION ? 2 : CPL3_STACK16 ? 3 : 4); ++i) {
     __builtin_ia16_outb(0xe9, ' ');
     put_hex32(client_esps[i]);
   }
@@ -137,6 +140,18 @@ static void descriptor(unsigned index, unsigned long base, unsigned long limit,
     exception[6] = fault >> 16;
     exception[7] = fault >> 24;
   }
+#endif
+#if CPL3_MIXED_DEBUG
+  *(volatile unsigned long *)monitor_address(provider_debug_base_low) =
+      code - 0x10000UL;
+  unsigned long debug = 0x10000UL + (unsigned short)provider_debug_low;
+  unsigned char *vector1 = &idt[8];
+  vector1[0] = debug;
+  vector1[1] = debug >> 8;
+  vector1[2] = ProviderCode;
+  vector1[5] = 0x8e;
+  vector1[6] = debug >> 16;
+  vector1[7] = debug >> 24;
 #endif
   unsigned long gate = 0x10000UL + (unsigned short)provider_gate_low;
   unsigned char *out = &idt[0x31 * 8];

@@ -17,7 +17,7 @@ SECTIONS {
     client.o(.text* .rodata* .data* .bss*)
   }
   .client_stack (DEFINED(stack16) ? 0x3000 : 0x12000) : AT(0x3000) { client.o(.client_stack) }
-  client_callback_offset = DEFINED(stack16) ? 0 : client_callback;
+  client_callback_offset = DEFINED(client_callback) ? client_callback : 0;
   client_stack_provider_offset = client_stack + 0x1000;
   client_stack_low = client_stack - (DEFINED(stack16) ? 0 : 0xf000);
   client_stack_top_offset = client_stack - (DEFINED(stack16) ? 0 : 0x1000) + 1008;
@@ -28,6 +28,8 @@ SECTIONS {
   }
   provider_start_low = provider_start - 0x10000;
   provider_gate_low = provider_gate - 0x10000;
+  provider_debug_low = DEFINED(provider_debug) ? provider_debug - 0x10000 : 0;
+  provider_debug_base_low = DEFINED(provider_debug_base) ? provider_debug_base - 0x10000 : 0;
   provider_exception_low = DEFINED(provider_exception) ? provider_exception - 0x10000 : 0;
   provider_stack_low = provider_stack - 0x10000;
   provider_result_low = provider_result - 0x10000;

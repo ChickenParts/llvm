@@ -4246,9 +4246,11 @@ def X86OwnedCPL3Interrupt32 : InheritableAttr,
     TargetSpecificAttr<TargetX86> {
   let Spellings = [Clang<"x86_owned_cpl3_interrupt32">,
                    Clang<"x86_owned_cpl3_interrupt32_stack16">,
-                   Clang<"x86_owned_cpl3_exception32">];
+                   Clang<"x86_owned_cpl3_exception32">,
+                   Clang<"x86_owned_mixed_debug32">];
   let Args = [ExprArgument<"DataSelector">, ExprArgument<"ExtraSelector">,
-              ExprArgument<"ReturnStackSelector", 1>];
+              ExprArgument<"ReturnStackSelector", 1>,
+              ExprArgument<"DebugPolicy", 1>];
   let Subjects = SubjectList<[HasFunctionProto], ErrorDiag>;
   let HasCustomParsing = 1;
   let Documentation = [Undocumented];

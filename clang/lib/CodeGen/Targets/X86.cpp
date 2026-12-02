@@ -1225,6 +1225,10 @@ void X86_32TargetCodeGenInfo::setTargetAttributes(
                         CGM, Owned->getExtraSelector()));
       if (StringRef(Owned->getSpelling()).ends_with("_exception32"))
         Fn->addFnAttr("x86-owned-cpl3-exception32");
+      if (const Expr *Policy = Owned->getDebugPolicy())
+        Fn->addFnAttr("x86-owned-mixed-debug32",
+                      llvm::utostr(Policy->EvaluateKnownConstInt(CGM.getContext())
+                                       .getLimitedValue()));
       if (const Expr *ReturnStack = Owned->getReturnStackSelector())
         Fn->addFnAttr("x86-owned-cpl3-interrupt32-return-stack",
                       getX86OwnedInterrupt32OperandName(CGM, ReturnStack));

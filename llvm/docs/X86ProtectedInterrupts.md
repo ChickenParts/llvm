@@ -108,6 +108,36 @@ this initial contract. The user context should be entered through
 `x86_enter_cpl3_32`, which enforces IOPL=0.
 
 
+### Mixed-privilege debug entry
+
+```c
+[[clang::x86_owned_mixed_debug32(0x20, 0x28, X86_OWNED_DEBUG32_SET_RF |
+                                          X86_OWNED_DEBUG32_CLEAR_TF)]]
+void debug_entry(x86_owned_mixed_debug32_state_t *state);
+```
+
+Install one 32-bit no-error interrupt gate for vector 1. The entry uses
+saved CS.RPL to distinguish a CPL0 frame from a CPL3 frame. CPL0 uses the
+interrupted provider stack. CPL3 uses TSS SS0:ESP0. Both paths require B=1
+stacks, and each possible provider SS must address the same C stack memory
+as provider DS. No C call frame or outer SS:ESP is assumed on a same-level
+entry.
+
+`state->cs & 3` reports the origin. The state holds the uninterrupted
+SS:ESP, selectors and GPRs. For CPL0, ESP is the original value before the
+CPU pushed the three-dword frame. For CPL3 the values are read from the
+five-dword frame. The bridge returns through that original frame. C can
+apply the normal seven GPR and arithmetic-flag edits. Structural edits are
+ignored. The other owned CPL3 C and instrumentation constraints also apply.
+
+The third argument is a constant bit mask, or zero for arithmetic flags
+only. `X86_OWNED_DEBUG32_SET_RF` allows a handler to set RF by setting bit
+16 in the staged flags and preserves any incoming RF. Separately,
+`X86_OWNED_DEBUG32_CLEAR_TF` allows C to clear an incoming TF by clearing
+bit 8 in the staged flags. The gate cannot set TF. DR6 interpretation,
+debug registers, and the ownership of any STI single step remain with the
+provider.
+
 ### CPL3 error-code exceptions
 
 ```c

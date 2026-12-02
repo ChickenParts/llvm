@@ -6,7 +6,7 @@
 extern unsigned char monitor_resume_offset[], monitor_stack_top[];
 extern unsigned char client_stack_top_offset[];
 extern void client_entry(void);
-#if !CPL3_STACK16 && !CPL3_EXCEPTION
+#if !CPL3_STACK16 && !CPL3_EXCEPTION && !CPL3_MIXED_DEBUG
 [[clang::x86_cpl3_interrupt_thunk(0x31)]] void callback_return(void);
 #endif
 extern unsigned char client_callback_offset[];
@@ -69,10 +69,93 @@ void provider_exception(x86_owned_cpl3_exception32_state_t *state,
 }
 #endif
 
+#if CPL3_MIXED_DEBUG
+volatile unsigned provider_debug_base;
+static volatile unsigned debug_target_hits;
+static volatile unsigned debug_watched;
+static volatile unsigned execute_events, watch_events, user_steps;
+static volatile unsigned debug_phase;
+unsigned int __readdr(unsigned int);
+void __writedr(unsigned int, unsigned int);
+
+[[gnu::noinline]] static void debug_target(void) {
+  ++debug_target_hits;
+}
+
+[[clang::x86_owned_mixed_debug32(
+    ProviderData, ProviderData,
+    X86_OWNED_DEBUG32_SET_RF | X86_OWNED_DEBUG32_CLEAR_TF)]]
+void provider_debug(x86_owned_mixed_debug32_state_t *state) {
+  unsigned dr6 = __readdr(6);
+  volatile unsigned local_probe = dr6;
+  unsigned local = (unsigned)&local_probe;
+  failure |= (__builtin_ia32_readeflags_u32() & 0x700u) != 0;
+  if ((state->cs & 3) == 0) {
+    unsigned base = (unsigned)launch_stack;
+    failure |= state->cs != ProviderCode || state->ss != ProviderData ||
+               state->ds != ProviderData || state->es != ProviderData ||
+               state->fs != 0 || state->gs != 0 ||
+               state->esp < base || state->esp >= base + sizeof(launch_stack) ||
+               local < base || local >= state->esp ||
+               (dr6 & 0x400fu) != 1;
+    if (debug_phase == 1) {
+      failure |= state->eip != (unsigned)debug_target;
+      ++execute_events;
+      state->eflags |= 0x10000u;
+    } else {
+      failure |= debug_phase != 2 || debug_watched != 0x391u;
+      ++watch_events;
+    }
+  } else {
+    unsigned stack = (unsigned)provider_stack;
+    unsigned client_top = (unsigned)client_stack_top_offset;
+    failure |= state->cs != ClientCode || state->ss != ClientStack ||
+               state->ds != ClientData || state->es != ClientData ||
+               state->fs != ClientData || state->gs != ClientStack ||
+               state->esp < client_top - 64 || state->esp > client_top ||
+               state->eax != 0x391abcdeu || (dr6 & 0x400fu) != 0x4000u ||
+               (state->eflags & 0x100u) == 0 ||
+               local < stack || local >= stack + ProviderStackSize;
+    ++user_steps;
+    state->eflags &= ~0x100u;
+  }
+  // Edits to structural fields must be ignored in both return paths.
+  state->cs = state->ss = 0xffff;
+  state->esp = 0xdeadbeefu;
+  __writedr(6, 0xffff0ff0u);
+}
+
+static void exercise_provider_debug(void) {
+  __writedr(7, 0);
+  __writedr(6, 0xffff0ff0u);
+  debug_phase = 1;
+  unsigned target = provider_debug_base + (unsigned)debug_target;
+  __writedr(0, target);
+  __writedr(7, 1);
+  debug_target();
+  debug_target();
+  unsigned active = __readdr(7);
+  __writedr(7, 0);
+  failure |= debug_target_hits != 2 || execute_events != 2 ||
+             __readdr(0) != target || (active & 0x000f0003u) != 1;
+
+  debug_phase = 2;
+  __writedr(0, provider_debug_base + (unsigned)&debug_watched);
+  __writedr(7, 0x00010001u);
+  debug_watched = 0x391u;
+  active = __readdr(7);
+  __writedr(7, 0);
+  failure |= watch_events != 1 || (active & 0x000f0003u) != 0x00010001u;
+}
+#endif
+
 [[noreturn]] void provider_start(void) {
   x86_ltr(TaskSelector);
   if (x86_str() != TaskSelector)
     failure = 1;
+#if CPL3_MIXED_DEBUG
+  exercise_provider_debug();
+#endif
   x86_context32_t client = {.cs = ClientCode,
                             .ds = ClientData,
                             .es = ClientData,
@@ -92,12 +175,16 @@ void provider_exception(x86_owned_cpl3_exception32_state_t *state,
   client.eax = 0xabcd0123u;
   client.ebx = 0x12345678u;
   x86_enter_cpl3_32(client);
+#elif CPL3_MIXED_DEBUG
+  client.eax = 0x391abcdeu;
+  client.eflags |= 0x100u;
+  x86_enter_cpl3_32(client);
 #else
   x86_enter_cpl3_32(client);
 #endif
 }
 
-#if !CPL3_STACK16 && !CPL3_EXCEPTION
+#if !CPL3_STACK16 && !CPL3_EXCEPTION && !CPL3_MIXED_DEBUG
 [[noreturn]] static void launch_callback(void) {
   // The DPL3 callback consumes this same-CPL IRETD frame. Its code and
   // stack selectors deliberately have different descriptor bases.
@@ -154,7 +241,11 @@ void provider_gate(x86_owned_cpl3_interrupt32_state_t *state) {
              state->eip >= (unsigned)client_entry + 0x800 ||
              (state->eflags & 0x3000) != 0;
 
-#if CPL3_STACK16 || CPL3_EXCEPTION
+#if CPL3_MIXED_DEBUG
+  if (state->eax == 0xdec04c00u) {
+    failure |= execute_events != 2 || watch_events != 1 || user_steps != 1 ||
+               (state->eflags & 0x100u) != 0;
+#elif CPL3_STACK16 || CPL3_EXCEPTION
   if (state->eax == 0xdec04c00u && visits == (CPL3_EXCEPTION ? 1u : 2u)) {
 #else
   if (state->eax == 0xdec04c00u && visits == 2) {
@@ -193,7 +284,7 @@ void provider_gate(x86_owned_cpl3_interrupt32_state_t *state) {
              state->ecx != 0x34560203u || state->edx != 0x45670405u ||
              state->esi != 0x56780607u || state->edi != 0x67890809u ||
              state->ebp != 0x789a0a0bu;
-#if !CPL3_STACK16 && !CPL3_EXCEPTION
+#if !CPL3_STACK16 && !CPL3_EXCEPTION && !CPL3_MIXED_DEBUG
   failure |= (state->eflags & 1u) == 0;
 #endif
   state->eax = 0x1234c001u + visits;

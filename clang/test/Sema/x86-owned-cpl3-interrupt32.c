@@ -50,3 +50,11 @@ void call_fault(x86_owned_cpl3_exception32_state_t *state) {
 
 [[clang::x86_owned_cpl3_exception32(32, 40)]] // expected-error {{requires a void function}}
 void signed_error(x86_owned_cpl3_exception32_state_t *state, int error);
+
+[[clang::x86_owned_mixed_debug32(32, 40, 4)]] // expected-error {{requires integer constant between 0 and 3 inclusive}}
+void bad_debug_mask(x86_owned_mixed_debug32_state_t *state);
+
+[[clang::x86_owned_mixed_debug32(32, 40, 0)]]
+void mixed_debug(x86_owned_mixed_debug32_state_t *state);
+[[clang::x86_owned_mixed_debug32(32, 40, X86_OWNED_DEBUG32_SET_RF)]]
+void mixed_debug(x86_owned_mixed_debug32_state_t *state); // expected-error {{redeclaration does not match}}

@@ -791,12 +791,14 @@ struct NoAutoPaddingScope {
 /// writes and returns through the original five-dword IRETD frame.
 class X86OwnedCPL3Interrupt32Emitter {
   function_ref<void(const MCInst &)> Emit;
+  MCStreamer &OS;
   MCContext &Ctx;
   MCSymbol *Body;
   unsigned DataSelector;
   unsigned ExtraSelector;
   unsigned ReturnStack;
   bool HasErrorCode;
+  std::optional<unsigned> DebugPolicy;
 
   void op(unsigned Opcode) { Emit(MCInstBuilder(Opcode)); }
   void reg(unsigned Opcode, MCRegister Reg) {
@@ -841,13 +843,15 @@ class X86OwnedCPL3Interrupt32Emitter {
 
 public:
   X86OwnedCPL3Interrupt32Emitter(function_ref<void(const MCInst &)> Emit,
-                                 MCContext &Ctx, MCSymbol *Body,
+                                 MCStreamer &OS, MCSymbol *Body,
                                  unsigned DataSelector,
                                  unsigned ExtraSelector,
-                                 unsigned ReturnStack, bool HasErrorCode)
-      : Emit(Emit), Ctx(Ctx), Body(Body),
+                                 unsigned ReturnStack, bool HasErrorCode,
+                                 std::optional<unsigned> DebugPolicy)
+      : Emit(Emit), OS(OS), Ctx(OS.getContext()), Body(Body),
         DataSelector(DataSelector), ExtraSelector(ExtraSelector),
-        ReturnStack(ReturnStack), HasErrorCode(HasErrorCode) {}
+        ReturnStack(ReturnStack), HasErrorCode(HasErrorCode),
+        DebugPolicy(DebugPolicy) {}
 
   void emit() {
     // The IRETD frame is EIP, CS, EFLAGS, old ESP, old SS. An exception
@@ -881,7 +885,30 @@ public:
     // State layout matches x86_owned_interrupt32_state_t. SS:ESP identify
     // the user values from the outer-privilege hardware frame; they are
     // descriptive and remain unchanged even if C writes those fields.
-    loadWordZeroExtend(X86::EAX, X86::EBP, 16, X86::SS);
+    if (DebugPolicy) {
+      // Same-CPL hardware leaves only EIP, CS and EFLAGS on the current
+      // provider stack. Read the optional outer words only on a CPL3 entry.
+      MCSymbol *SameCPL = Ctx.createTempSymbol();
+      MCSymbol *HaveStack = Ctx.createTempSymbol();
+      loadWordZeroExtend(X86::EBX, X86::EBP, 4, X86::SS);
+      Emit(MCInstBuilder(X86::TEST32ri).addReg(X86::EBX).addImm(3));
+      Emit(MCInstBuilder(X86::JCC_1)
+               .addExpr(MCSymbolRefExpr::create(SameCPL, Ctx))
+               .addImm(X86::COND_E));
+      loadWordZeroExtend(X86::EAX, X86::EBP, 16, X86::SS);
+      load32(X86::EDX, X86::EBP, 12, X86::SS);
+      Emit(MCInstBuilder(X86::JMP_1)
+               .addExpr(MCSymbolRefExpr::create(HaveStack, Ctx)));
+      OS.emitLabel(SameCPL);
+      Emit(MCInstBuilder(X86::MOV32ri).addReg(X86::EAX).addImm(0));
+      regs(X86::MOV16rs, X86::AX, X86::SS);
+      Emit(mem(MCInstBuilder(X86::LEA32r).addReg(X86::EDX), X86::EBP, 12,
+               X86::NoRegister));
+      OS.emitLabel(HaveStack);
+    } else {
+      loadWordZeroExtend(X86::EAX, X86::EBP, 16, X86::SS);
+      load32(X86::EDX, X86::EBP, 12, X86::SS);
+    }
     store32(X86::EDI, 0, X86::EAX, X86::DS);
     for (auto [SourceOffset, DestinationOffset] :
          {std::pair{0, 4}, std::pair{4, 8}, std::pair{8, 12},
@@ -893,8 +920,7 @@ public:
         load32(X86::EAX, X86::ESI, SourceOffset, X86::SS);
       store32(X86::EDI, DestinationOffset, X86::EAX, X86::DS);
     }
-    load32(X86::EAX, X86::EBP, 12, X86::SS);
-    store32(X86::EDI, 32, X86::EAX, X86::DS);
+    store32(X86::EDI, 32, X86::EDX, X86::DS);
     for (auto [SourceOffset, DestinationOffset] :
          {std::pair{32, 36}, std::pair{36, 40}, std::pair{40, 44},
           std::pair{44, 48}}) {
@@ -937,8 +963,20 @@ public:
       store32(X86::EBP, 0, X86::EAX, X86::SS);
     }
     load32(X86::EAX, X86::EDI, 60, X86::DS);
-    imm(X86::AND32ri, X86::EAX, X86::EAX, 0x8d5);
     load32(X86::EDX, X86::EBP, 8, X86::SS);
+    if (DebugPolicy && (*DebugPolicy & 2)) {
+      // TF may be cleared by the staged value but never set by it.
+      regs(X86::MOV32rr, X86::ECX, X86::EAX);
+      imm(X86::OR32ri, X86::ECX, X86::ECX, static_cast<int32_t>(~0x100u));
+      Emit(MCInstBuilder(X86::AND32rr)
+               .addReg(X86::EDX)
+               .addReg(X86::EDX)
+               .addReg(X86::ECX));
+    }
+    unsigned EditMask = 0x8d5;
+    if (DebugPolicy && (*DebugPolicy & 1))
+      EditMask |= 0x10000; // Set-only: retain any hardware-saved RF.
+    imm(X86::AND32ri, X86::EAX, X86::EAX, EditMask);
     imm(X86::AND32ri, X86::EDX, X86::EDX,
         static_cast<int32_t>(~0x8d5u));
     Emit(MCInstBuilder(X86::OR32rr)
@@ -1557,6 +1595,18 @@ void X86AsmPrinter::emitOwnedCPL3Interrupt32Entry() {
     fail("requires a 32-bit client stack");
     return;
   }
+  std::optional<unsigned> DebugPolicy;
+  if (Attribute Policy = F.getFnAttribute("x86-owned-mixed-debug32");
+      Policy.isValid()) {
+    unsigned Value = 0;
+    if (HasErrorCode || ReturnStackAttr.isValid() ||
+        !Policy.isStringAttribute() ||
+        Policy.getValueAsString().getAsInteger(10, Value) || Value > 3) {
+      fail("requires a valid mixed debug policy and 32-bit stacks");
+      return;
+    }
+    DebugPolicy = Value;
+  }
   const Triple &TT = TM.getTargetTriple();
   if (TT.getArch() != Triple::x86 || !TT.isOSBinFormatELF() ||
       !Subtarget->is32Bit() || Subtarget->is16Bit() || Subtarget->is64Bit() ||
@@ -1631,8 +1681,9 @@ void X86AsmPrinter::emitOwnedCPL3Interrupt32Entry() {
     MCInst Copy = Inst;
     EmitAndCountInstruction(Copy);
   };
-  X86OwnedCPL3Interrupt32Emitter Emitter(Emit, OutContext, Body, DataSelector,
-                                        ExtraSelector, ReturnStack, HasErrorCode);
+  X86OwnedCPL3Interrupt32Emitter Emitter(
+      Emit, *OutStreamer, Body, DataSelector, ExtraSelector, ReturnStack,
+      HasErrorCode, DebugPolicy);
   Emitter.emit();
   OutStreamer->emitLabel(Body);
 }

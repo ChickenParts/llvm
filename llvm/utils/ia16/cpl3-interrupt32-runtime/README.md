@@ -28,3 +28,8 @@ actual CLI and STI (#GP 0), then loads a non-present DPL3 selector
 (#NP 0x58). The C gate verifies the error, adjusts the return EIP, tests
 GPR/CF edits and original SS:ESP, and checks DOS recovery. This mode also
 supports `--bochs`.
+
+Pass `--mixed-debug` for strict Bochs i386 qualification of a single vector-1
+gate using real provider execute breakpoints and a data watchpoint, followed
+by a CPL3 single-step trap. The guest verifies normal returns, the TF clear,
+continued breakpoint arming and DOS recovery.

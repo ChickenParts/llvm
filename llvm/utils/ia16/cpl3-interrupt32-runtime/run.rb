@@ -12,9 +12,11 @@ build_only = ARGV.delete('--build-only')
 stack16 = !!ARGV.delete('--stack16')
 bochs_model = ARGV.delete('--bochs')
 exception = !!ARGV.delete('--exception')
-abort 'Choose either --stack16 or --exception' if stack16 && exception
+mixed_debug = !!ARGV.delete('--mixed-debug')
+abort 'Choose only one guest profile' if [stack16, exception, mixed_debug].count(true) > 1
+bochs_model ||= mixed_debug
 ia16_client = stack16 || exception
-abort 'Usage: run.rb [--build-only] [--stack16 | --exception] [--bochs] TOOLCHAIN DOS_FLOPPY NEW_OUTPUT' unless ARGV.size == 3
+abort 'Usage: run.rb [--build-only] [--stack16 | --exception | --mixed-debug] [--bochs] TOOLCHAIN DOS_FLOPPY NEW_OUTPUT' unless ARGV.size == 3
 toolchain, image, out = ARGV.map { |arg| File.expand_path(arg) }
 root = File.realpath(File.join(__dir__, '../../../..'))
 abort 'Paths with whitespace are unsupported' if [root, toolchain, image, out].any? { |p| p.match?(/\s/) }
@@ -31,7 +33,12 @@ headers = %w[ia16intrin.h x86contextintrin.h x86interruptintrin.h].map do |name|
   abort "Installed #{name} differs from source" unless FileUtils.compare_file(installed, source)
   installed
 end
-client = exception ? 'client_exception.c' : stack16 ? 'client16.c' : 'client.c'
+client = case
+         when exception then 'client_exception.c'
+         when stack16 then 'client16.c'
+         when mixed_debug then 'client_debug.c'
+         else 'client.c'
+         end
 sources = ['monitor.c', client, 'gate.c', 'layout.h', 'runtime.ld', 'run.rb'].to_h do |name|
   [name, File.join(__dir__, name)]
 end
@@ -43,7 +50,8 @@ end
 common = [clang, '-std=gnu23', '-ffreestanding', '-fno-builtin', '-fno-pic', '-fno-pie',
           '-fno-stack-protector', '-fno-asynchronous-unwind-tables', '-Werror',
           '-nostdinc', "-I#{inc}", '-O2', '-march=i386',
-          "-DCPL3_STACK16=#{stack16 ? 1 : 0}", "-DCPL3_EXCEPTION=#{exception ? 1 : 0}"]
+          "-DCPL3_STACK16=#{stack16 ? 1 : 0}", "-DCPL3_EXCEPTION=#{exception ? 1 : 0}",
+          "-DCPL3_MIXED_DEBUG=#{mixed_debug ? 1 : 0}"]
 ia16 = Shellwords.join(common + %w[--target=ia16-pc-msdos -mmemory-model=tiny])
 i386 = Shellwords.join(common + %w[--target=i386-unknown-none-elf -mgeneral-regs-only -fomit-frame-pointer])
 File.write(File.join(out, 'build.ninja'), <<~NINJA)
@@ -126,6 +134,10 @@ if bochs_model
       end
     end
     File.write(File.join(out, 'receipt.json'), JSON.pretty_generate(receipt))
+  end
+  if mixed_debug
+    puts 'PASS one mixed-CPL #DB gate for execute, data and single-step on Bochs i386'
+    exit
   end
   puts "PASS CPL3 #{exception ? "error-code gate" : stack16 ? '16-bit stack' : '32-bit stack'} on Bochs i386"
   exit

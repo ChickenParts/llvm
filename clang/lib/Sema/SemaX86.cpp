@@ -2437,7 +2437,8 @@ void SemaX86::handleX86OwnedCPL3Interrupt32Attr(Decl *D,
   std::string Spelling = AL.getNormalizedFullName();
   bool Stack16 = StringRef(Spelling).ends_with("_stack16");
   bool HasError = StringRef(Spelling).ends_with("_exception32");
-  if (!AL.checkExactlyNumArgs(SemaRef, Stack16 ? 3 : 2))
+  bool MixedDebug = StringRef(Spelling).ends_with("_mixed_debug32");
+  if (!AL.checkExactlyNumArgs(SemaRef, Stack16 || MixedDebug ? 3 : 2))
     return;
 
   uint64_t DataSelector = 0;
@@ -2496,8 +2497,18 @@ void SemaX86::handleX86OwnedCPL3Interrupt32Attr(Decl *D,
     return;
   }
 
+  Expr *DebugPolicy = MixedDebug ? AL.getArgAsExpr(2) : nullptr;
+  if (DebugPolicy) {
+    const auto Policy = DebugPolicy->getIntegerConstantExpr(Context);
+    if (!Policy || Policy->isNegative() || Policy->getLimitedValue() > 3) {
+      Diag(DebugPolicy->getExprLoc(), diag::err_attribute_argument_out_of_range)
+          << AL << 0 << 3;
+      return;
+    }
+  }
+
   D->addAttr(::new (Context) X86OwnedCPL3Interrupt32Attr(
-      Context, AL, AL.getArgAsExpr(0), AL.getArgAsExpr(1), ReturnStack));
+      Context, AL, AL.getArgAsExpr(0), AL.getArgAsExpr(1), ReturnStack, DebugPolicy));
   if (FT->getCallConv() == CC_C) {
     FT = Context.adjustFunctionType(
         FT, FT->getExtInfo().withCallingConv(CC_X86OwnedInterrupt32));
@@ -2876,6 +2887,14 @@ bool SemaX86::checkX86OwnedCPL3Interrupt32Attributes(
           OldSelector != NewSelector)
         return Diagnose();
     } else if (PreviousAttr->getReturnStackSelector())
+      return Diagnose();
+    if (const Expr *Policy = Owned->getDebugPolicy()) {
+      const Expr *OldPolicy = PreviousAttr->getDebugPolicy();
+      if (!OldPolicy ||
+          Policy->EvaluateKnownConstInt(Context).getLimitedValue() !=
+              OldPolicy->EvaluateKnownConstInt(Context).getLimitedValue())
+        return Diagnose();
+    } else if (PreviousAttr->getDebugPolicy())
       return Diagnose();
   }
 
