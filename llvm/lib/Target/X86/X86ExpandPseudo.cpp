@@ -581,12 +581,7 @@ bool X86ExpandPseudoImpl::expandMI(MachineBasicBlock &MBB,
       BuildMI(MBB, MBBI, DL, TII->get(Opc), Dst).addReg(LHS).addReg(RHS);
     };
     auto ClearInterrupts = [&]() {
-      MachineInstr *CLI = BuildMI(MBB, MBBI, DL, TII->get(X86::CLI)).getInstr();
-      int EFlagsUse = CLI->findRegisterUseOperandIdx(X86::EFLAGS, nullptr);
-      assert(EFlagsUse >= 0 && "CLI is expected to use EFLAGS");
-      // CLI preserves the other hardware FLAGS bits. Their value is external
-      // processor state and is not modeled as an input in ordinary C code.
-      CLI->getOperand(EFlagsUse).setIsUndef();
+      BuildMI(MBB, MBBI, DL, TII->get(X86::CLI));
     };
 
     // Save the caller's flags and transition registers on its current stack.
@@ -961,9 +956,6 @@ bool X86ExpandPseudoImpl::expandMI(MachineBasicBlock &MBB,
       return true;
     }
 
-    // The incoming arithmetic flags are dead here; the exit restores flags
-    // from its frame. CLI nevertheless models EFLAGS as an implicit use.
-    BuildMI(MBB, MBBI, DL, TII->get(TargetOpcode::IMPLICIT_DEF), X86::EFLAGS);
     // Keep scratch and the old-stack copy exclusive to this invocation.
     BuildMI(MBB, MBBI, DL, TII->get(X86::CLI));
 
@@ -1380,12 +1372,7 @@ bool X86ExpandPseudoImpl::expandMI(MachineBasicBlock &MBB,
           .addReg(X86::ES)
           .addReg(Src);
     };
-    MachineInstr *CLI = BuildMI(MBB, MBBI, DL, TII->get(X86::CLI)).getInstr();
-    int EFlagsUse = CLI->findRegisterUseOperandIdx(X86::EFLAGS, nullptr);
-    assert(EFlagsUse >= 0 && "CLI is expected to use EFLAGS");
-    // CLI preserves the other hardware FLAGS bits. Their value is external
-    // processor state and is not modeled as an input in ordinary C code.
-    CLI->getOperand(EFlagsUse).setIsUndef();
+    BuildMI(MBB, MBBI, DL, TII->get(X86::CLI));
     BuildMI(MBB, MBBI, DL, TII->get(X86::MOV16rm), X86::DX)
         .addReg(Source)
         .addImm(1)

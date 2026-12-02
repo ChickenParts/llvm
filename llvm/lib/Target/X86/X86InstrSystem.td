@@ -805,8 +805,10 @@ def CLTS : I<0x06, RawFrm, (outs), (ins), "clts", []>, TB;
 }
 
 //===----------------------------------------------------------------------===//
-// IF (inside EFLAGS) management instructions.
-let SchedRW = [WriteSystem], Uses = [EFLAGS], Defs = [EFLAGS] in {
+// CLI/STI modify interrupt enable rather than the arithmetic condition codes.
+// Model an ordered processor side effect without requiring a compiler-defined
+// EFLAGS input, or clobbering flags used by later arithmetic branches.
+let SchedRW = [WriteSystem], hasSideEffects = 1 in {
 def CLI : I<0xFA, RawFrm, (outs), (ins), "cli", []>;
 def STI : I<0xFB, RawFrm, (outs), (ins), "sti", []>;
 }
