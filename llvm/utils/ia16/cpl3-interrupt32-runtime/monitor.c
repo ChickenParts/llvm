@@ -21,7 +21,8 @@ extern unsigned char client_result_low[], provider_result_low[];
 extern unsigned char provider_client_esps_low[];
 extern unsigned char monitor_stack_top[];
 
-static unsigned char gdt[(CPL3_EXCEPTION ? 13 : CPL3_STACK16 ? 12 : 11) * 8] __attribute__((aligned(8)));
+static unsigned char gdt[(CPL3_MIXED_STACK ? 14 : CPL3_EXCEPTION ? 13 : CPL3_STACK16 ? 12 : 11) * 8]
+    __attribute__((aligned(8)));
 static unsigned char idt[(CPL3_VECTOR ? 256 : 0x32) * 8]
     __attribute__((aligned(8), section(".monitor_idt")));
 static volatile unsigned char tss[104] __attribute__((aligned(4)));
@@ -115,7 +116,12 @@ static void descriptor(unsigned index, unsigned long base, unsigned long limit,
 #if CPL3_STACK16
   descriptor(5, code, 0xffff, 0xfb, 0);
   descriptor(6, data, 0xffff, 0xf3, 0);
+#if CPL3_MIXED_STACK
+  descriptor(7, data, 0xffff, 0xf3, 0x40);
+  descriptor(ClientStack16 >> 3, data, 0xffff, 0xf3, 0);
+#else
   descriptor(7, data, 0xffff, 0xf3, 0);
+#endif
   // Provider ESP lies in its 0x10000–0x1ffff offset window.
   descriptor(11, data, 0xffff, 0x93, 0);
 #elif CPL3_EXCEPTION

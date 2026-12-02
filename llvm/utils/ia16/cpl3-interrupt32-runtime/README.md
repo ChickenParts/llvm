@@ -51,3 +51,7 @@ client checks register and carry edits and waits for the actual timer
 interrupt. The provider checks the interrupted state, acknowledges and
 masks the IRQ, and restores the original PIC mask on return to DOS. Use
 `--stack16` for the alias-backed return and `--bochs` for strict i386.
+Use `--vector-table --mixed-stack` to install one alias-backed table and
+keep it active while the client switches SS from B=1 to B=0 and back to B=1.
+The guest checks each saved selector and the upper ESP sentinel in the B=0
+calls, as well as the usual register, carry and DOS recovery checks.

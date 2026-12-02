@@ -10,11 +10,14 @@ require 'shellwords'
 
 build_only = ARGV.delete('--build-only')
 stack16 = !!ARGV.delete('--stack16')
+mixed_stack = !!ARGV.delete('--mixed-stack')
 bochs_model = ARGV.delete('--bochs')
 exception = !!ARGV.delete('--exception')
 mixed_debug = !!ARGV.delete('--mixed-debug')
 chain = !!ARGV.delete('--chain')
 vector_table = !!ARGV.delete('--vector-table')
+abort '--mixed-stack requires --vector-table and already selects the alias' if mixed_stack && (!vector_table || stack16)
+stack16 ||= mixed_stack
 abort 'Vector table requires its own guest profile' if vector_table && (mixed_debug || chain || exception)
 wrong_error = !!ARGV.delete('--wrong-error')
 abort 'Chain and exception require separate guest profiles' if chain && exception
@@ -22,7 +25,7 @@ abort 'Mixed debug requires its own guest profile' if mixed_debug && (stack16 ||
 abort 'Wrong-error control requires the exception profile' if wrong_error && !exception
 bochs_model ||= mixed_debug
 ia16_client = stack16 || exception
-abort 'Usage: run.rb [--build-only] [--stack16] [--exception [--wrong-error]] [--mixed-debug] [--chain] [--vector-table] [--bochs] TOOLCHAIN DOS_FLOPPY NEW_OUTPUT' unless ARGV.size == 3
+abort 'Usage: run.rb [--build-only] [--stack16] [--exception [--wrong-error]] [--mixed-debug] [--chain] [--vector-table [--mixed-stack]] [--bochs] TOOLCHAIN DOS_FLOPPY NEW_OUTPUT' unless ARGV.size == 3
 toolchain, image, out = ARGV.map { |arg| File.expand_path(arg) }
 root = File.realpath(File.join(__dir__, '../../../..'))
 abort 'Paths with whitespace are unsupported' if [root, toolchain, image, out].any? { |p| p.match?(/\s/) }
@@ -49,7 +52,9 @@ client = case
          when mixed_debug then 'client_debug.c'
          else 'client.c'
          end
-sources = ['monitor.c', client, 'gate.c', 'layout.h', 'runtime.ld', 'run.rb'].to_h do |name|
+source_names = ['monitor.c', client, 'gate.c', 'layout.h', 'runtime.ld', 'run.rb']
+source_names << 'stack_switch.S' if mixed_stack
+sources = source_names.to_h do |name|
   [name, File.join(__dir__, name)]
 end
 finish_dir = File.join(__dir__, '../owned-interrupt32-runtime')
@@ -62,20 +67,27 @@ common = [clang, '-std=gnu23', '-ffreestanding', '-fno-builtin', '-fno-pic', '-f
           '-nostdinc', "-I#{inc}", '-O2', '-march=i386',
           "-DCPL3_STACK16=#{stack16 ? 1 : 0}", "-DCPL3_EXCEPTION=#{exception ? 1 : 0}",
           "-DCPL3_MIXED_DEBUG=#{mixed_debug ? 1 : 0}", "-DCPL3_WRONG_ERROR=#{wrong_error ? 1 : 0}",
-          "-DCPL3_CHAIN=#{chain ? 1 : 0}", "-DCPL3_VECTOR=#{vector_table ? 1 : 0}"]
+          "-DCPL3_CHAIN=#{chain ? 1 : 0}", "-DCPL3_VECTOR=#{vector_table ? 1 : 0}",
+          "-DCPL3_MIXED_STACK=#{mixed_stack ? 1 : 0}"]
 ia16 = Shellwords.join(common + %w[--target=ia16-pc-msdos -mmemory-model=tiny])
 i386 = Shellwords.join(common + %w[--target=i386-unknown-none-elf -mgeneral-regs-only -fomit-frame-pointer])
+stack_switch = if mixed_stack
+                 "build stack_switch.o: ia16_asm #{sources.fetch('stack_switch.S')}"
+               end
 File.write(File.join(out, 'build.ninja'), <<~NINJA)
   rule ia16
     command = #{ia16} -c $in -o $out
   rule i386
     command = #{i386} -c $in -o $out
+  rule ia16_asm
+    command = #{clang} --target=ia16-pc-msdos -march=i386 -c $in -o $out
   rule link
     command = #{ld} -m elf_ia16 $opts --oformat=binary -T $script -Map=$out.map $in -o $out
   build monitor.o: ia16 #{sources.fetch('monitor.c')} | #{sources.fetch('layout.h')}
   build client.o: #{ia16_client ? "ia16" : "i386"} #{sources.fetch(client)} | #{sources.fetch('layout.h')}
   build gate.o: i386 #{sources.fetch('gate.c')} | #{sources.fetch('layout.h')}
-  build PROBE.COM: link monitor.o client.o gate.o | #{sources.fetch('runtime.ld')}
+  #{stack_switch}
+  build PROBE.COM: link monitor.o client.o gate.o #{'stack_switch.o' if mixed_stack} | #{sources.fetch('runtime.ld')}
     script = #{sources.fetch('runtime.ld')}
     opts = #{ia16_client ? "--defsym=stack16=1" : ""}
   build finish.o: ia16 #{finish}
@@ -157,7 +169,8 @@ if bochs_model
     exit
   end
   if vector_table
-    puts "PASS 256-vector CPL3 IDT table, software INTs and real IRQ0 on Bochs i386"
+    stack_mode = ' across live B=1/B=0/B=1 transitions' if mixed_stack
+    puts "PASS 256-vector CPL3 IDT table, software INTs and real IRQ0#{stack_mode} on Bochs i386"
     exit
   end
   if chain
@@ -226,7 +239,7 @@ hardware_esps = events.map do |event|
   ss_base = event[/^SS\s*=003b\s+([0-9a-f]{8})/i, 1]
   abort 'Unexpected client segment bases or inactive TSS' unless
     ds_base && ss_base && (ia16_client || ds_base != ss_base) && event.match?(/^TR\s*=0050\s/i)
-  if stack16
+  if stack16 && !mixed_stack
     abort 'Expected CS.D=0 and SS.B=0' unless
       event.match?(/^CS =002b .* CS16 /i) && event.match?(/^SS =003b [0-9a-f]{8} [0-9a-f]{8} 00[0-3][0-9a-f]f300\b/i)
   end
@@ -243,6 +256,20 @@ if vector_table
   software = vectors.filter_map { |vector, source| vector if source == '1' }
   abort "Unexpected hardware/software vector events #{vectors.inspect}" unless
     software == %w[00 7f 80 ff] && vectors.count { |vector, source| vector == '08' && source == '0' } == 1
+  if mixed_stack
+    stacks = trace_events.filter_map do |event|
+      next unless event.match?(/\A\s*\d+: v=(00|7f|80|ff|31) [^\n]*i=1 cpl=3/i)
+
+      descriptor = event.match(/^SS =(003b|006b) [0-9a-f]{8} [0-9a-f]{8} ([0-9a-f]{8}) DPL=3\b/i)
+      abort 'Expected a CPL3 stack descriptor' unless descriptor
+      esp = event[/\bESP=([0-9a-f]{8})\b/i, 1].to_i(16)
+      [descriptor[1], (descriptor[2].to_i(16) >> 22) & 1, esp >> 16]
+    end
+    abort "Expected dynamic B=1/B=0/B=1 stack widths, saw #{stacks.inspect}" unless
+      stacks == [['003b', 1, 0], ['006b', 0, 0xa5c3], ['006b', 0, 0xa5c3],
+                 ['003b', 1, 0], ['003b', 1, 0]]
+    puts 'PASS single alias-backed IDT table across live B=1/B=0/B=1 transitions'
+  end
   puts 'PASS 256-vector CPL3 IDT table, software INTs and real IRQ0'
 elsif chain
   abort 'Lost high ESP in B=0 chaining' if stack16 && hardware_esps.any? { |esp| !esp.start_with?('a5c3') }
