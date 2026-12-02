@@ -2,11 +2,14 @@
 #include "layout.h"
 #include <x86contextintrin.h>
 #include <x86interruptintrin.h>
+#if CPL3_VECTOR
+#include <x86systemintrin.h>
+#endif
 
 extern unsigned char monitor_resume_offset[], monitor_stack_top[];
 extern unsigned char client_stack_top_offset[];
 extern void client_entry(void);
-#if !CPL3_STACK16 && !CPL3_EXCEPTION && !CPL3_MIXED_DEBUG && !CPL3_CHAIN
+#if !CPL3_STACK16 && !CPL3_EXCEPTION && !CPL3_MIXED_DEBUG && !CPL3_CHAIN && !CPL3_VECTOR
 [[clang::x86_cpl3_interrupt_thunk(0x31)]] void callback_return(void);
 #endif
 extern unsigned char client_callback_offset[];
@@ -18,6 +21,59 @@ volatile unsigned char provider_result;
 volatile unsigned provider_client_esps[CPL3_CHAIN ? 9 : 4];
 static unsigned visits;
 static unsigned failure;
+
+#if CPL3_CHAIN || CPL3_VECTOR
+static void service_provider_gate(x86_owned_cpl3_interrupt32_state_t *state);
+#if CPL3_VECTOR
+extern unsigned char client_signal_provider_offset[];
+extern unsigned char client_image_end[];
+static volatile unsigned irq_hits;
+static volatile unsigned vector_hits;
+#endif
+
+#if CPL3_STACK16
+[[clang::x86_owned_cpl3_interrupt32_table(ProviderData, ProviderData,
+                                         ReturnStack)]]
+#else
+[[clang::x86_owned_cpl3_interrupt32_table(ProviderData, ProviderData)]]
+#endif
+void provider_default_table(x86_owned_cpl3_interrupt32_state_t *state,
+                            unsigned vector) {
+  if (vector == 0x31) {
+    service_provider_gate(state);
+    return;
+  }
+#if CPL3_VECTOR
+  unsigned client_top = (unsigned)client_stack_top_offset;
+  unsigned sp = state->esp;
+#if CPL3_STACK16
+  failure |= (sp >> 16) != 0xa5c3;
+  sp &= 0xffff;
+#endif
+  failure |= state->cs != ClientCode || state->ss != ClientStack ||
+             state->ds != ClientData || state->es != ClientData ||
+             state->fs != ClientData || state->gs != ClientStack ||
+             sp > client_top || sp < client_top - 256 ||
+             (state->eflags & 0x3200u) != 0x200u;
+  if (vector == 8) {
+    ++irq_hits;
+    x86_outb(0x21, 0xff);
+    x86_outb(0x20, 0x20);
+    *(volatile unsigned char *)client_signal_provider_offset = 1;
+    return;
+  }
+  static const unsigned char expected[] = {0, 0x7f, 0x80, 0xff};
+  unsigned hit = vector_hits++;
+  failure |= hit >= sizeof(expected) || vector != expected[hit] ||
+             state->eax != 0x39300000u + vector ||
+             state->ebx != 0x31415926u;
+  state->eax += 0x10000u;
+  state->eflags |= 1;
+#else
+  failure = 1;
+#endif
+}
+#endif
 
 #if CPL3_CHAIN
 #if CPL3_STACK16
@@ -223,7 +279,7 @@ static void exercise_provider_debug(void) {
                             .ss = ClientStack,
                             .eip = (unsigned long)client_entry,
                             .esp = (unsigned long)client_stack_top_offset,
-                            .eflags = 2};
+                            .eflags = CPL3_VECTOR ? 0x202 : 2};
 #if CPL3_STACK16
   client.esp |= 0xa5c30000u;
 #if CPL3_EXCEPTION
@@ -247,7 +303,7 @@ static void exercise_provider_debug(void) {
 #endif
 }
 
-#if !CPL3_STACK16 && !CPL3_EXCEPTION && !CPL3_MIXED_DEBUG && !CPL3_CHAIN
+#if !CPL3_STACK16 && !CPL3_EXCEPTION && !CPL3_MIXED_DEBUG && !CPL3_CHAIN && !CPL3_VECTOR
 [[noreturn]] static void launch_callback(void) {
   // The DPL3 callback consumes this same-CPL IRETD frame. Its code and
   // stack selectors deliberately have different descriptor bases.
@@ -277,13 +333,18 @@ static void exercise_provider_debug(void) {
 
 #endif
 
+#if CPL3_CHAIN || CPL3_VECTOR
+static void service_provider_gate(x86_owned_cpl3_interrupt32_state_t *state)
+#else
 #if CPL3_STACK16
 [[clang::x86_owned_cpl3_interrupt32_stack16(ProviderData, ProviderData,
                                            ReturnStack)]]
 #else
 [[clang::x86_owned_cpl3_interrupt32(ProviderData, ProviderData)]]
 #endif
-void provider_gate(x86_owned_cpl3_interrupt32_state_t *state) {
+void provider_gate(x86_owned_cpl3_interrupt32_state_t *state)
+#endif
+{
   volatile unsigned provider_local = 0xc01d0000u | visits;
   unsigned local = (unsigned)&provider_local;
   unsigned stack = (unsigned)provider_stack;
@@ -301,14 +362,19 @@ void provider_gate(x86_owned_cpl3_interrupt32_state_t *state) {
              state->fs != ClientData || state->gs != ClientStack ||
              client_sp > client_top || client_sp < client_top - 256 ||
              state->eip < (unsigned)client_entry ||
-#if CPL3_CHAIN
+#if CPL3_VECTOR
+             state->eip >= (unsigned)client_image_end ||
+#elif CPL3_CHAIN
              state->eip >= (unsigned)client_entry + 0x1400 ||
 #else
              state->eip >= (unsigned)client_entry + 0x800 ||
 #endif
              (state->eflags & 0x3000) != 0;
 
-#if CPL3_CHAIN
+#if CPL3_VECTOR
+  if (state->eax == 0xdec04c00u) {
+    failure |= irq_hits != 1 || vector_hits != 4;
+#elif CPL3_CHAIN
   if (state->eax == 0xdec04c00u) {
     failure |= visits != 8;
 #elif CPL3_MIXED_DEBUG
@@ -357,7 +423,7 @@ void provider_gate(x86_owned_cpl3_interrupt32_state_t *state) {
              state->ecx != 0x34560203u || state->edx != 0x45670405u ||
              state->esi != 0x56780607u || state->edi != 0x67890809u ||
              state->ebp != 0x789a0a0bu;
-#if !CPL3_STACK16 && !CPL3_EXCEPTION && !CPL3_MIXED_DEBUG && !CPL3_CHAIN
+#if !CPL3_STACK16 && !CPL3_EXCEPTION && !CPL3_MIXED_DEBUG && !CPL3_CHAIN && !CPL3_VECTOR
   failure |= (state->eflags & 1u) == 0;
 #endif
   state->eax = 0x1234c001u + visits;

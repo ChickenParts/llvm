@@ -24,8 +24,8 @@ void invalid_return_alias(x86_owned_cpl3_interrupt32_state_t *, unsigned int);
 
 [[clang::x86_owned_cpl3_interrupt32_table(32, 40)]]
 void mismatched_table(x86_owned_cpl3_interrupt32_state_t *, unsigned int);
-[[clang::x86_owned_cpl3_interrupt32_table(32, 48)]] // expected-error {{x86 owned interrupt entry redeclaration does not match its previous entry declaration}}
-void mismatched_table(x86_owned_cpl3_interrupt32_state_t *, unsigned int);
+[[clang::x86_owned_cpl3_interrupt32_table(32, 48)]]
+void mismatched_table(x86_owned_cpl3_interrupt32_state_t *, unsigned int); // expected-error {{x86 owned interrupt entry redeclaration does not match its previous entry declaration}}
 
 void ordinary_call(void) {
   table(0, 0); // expected-error {{cannot be called as an ordinary C function}}

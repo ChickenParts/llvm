@@ -3,6 +3,12 @@
 #include <ia16intrin.h>
 
 extern unsigned char provider_start_low[], provider_gate_low[];
+#if CPL3_CHAIN || CPL3_VECTOR
+extern unsigned char provider_default_table_low[];
+#endif
+#if CPL3_VECTOR
+static unsigned char pic_mask;
+#endif
 #if CPL3_MIXED_DEBUG
 extern unsigned char provider_debug_low[], provider_debug_base_low[];
 #endif
@@ -16,7 +22,8 @@ extern unsigned char provider_client_esps_low[];
 extern unsigned char monitor_stack_top[];
 
 static unsigned char gdt[(CPL3_EXCEPTION ? 13 : CPL3_STACK16 ? 12 : 11) * 8] __attribute__((aligned(8)));
-static unsigned char idt[0x32 * 8] __attribute__((aligned(8)));
+static unsigned char idt[(CPL3_VECTOR ? 256 : 0x32) * 8]
+    __attribute__((aligned(8), section(".monitor_idt")));
 static volatile unsigned char tss[104] __attribute__((aligned(4)));
 unsigned char monitor_stack[1024] __attribute__((section(".monitor_stack")));
 static ia16_descriptor_table_t old_gdt, old_idt;
@@ -61,7 +68,7 @@ static void descriptor(unsigned index, unsigned long base, unsigned long limit,
 }
 
 [[noreturn]] void monitor_resume(void) {
-  if (monitor_address(client_result_low)[0] != ((CPL3_STACK16 || CPL3_EXCEPTION || CPL3_MIXED_DEBUG || CPL3_CHAIN) ? 0x5a : 0x6b) ||
+  if (monitor_address(client_result_low)[0] != ((CPL3_STACK16 || CPL3_EXCEPTION || CPL3_MIXED_DEBUG || CPL3_CHAIN || CPL3_VECTOR) ? 0x5a : 0x6b) ||
       monitor_address(provider_result_low)[0] != 0xc3 ||
       monitor_address(client_stack_low)[0] != 0x39 ||
       monitor_address(client_stack_low)[ClientStackSize - 1] != 0x93 ||
@@ -72,7 +79,7 @@ static void descriptor(unsigned index, unsigned long base, unsigned long limit,
   const volatile unsigned long *client_esps =
       (const volatile unsigned long *)monitor_address(provider_client_esps_low);
   put_text("CPL3_SAVED_ESP");
-  for (unsigned i = 0; i < (CPL3_CHAIN ? 9 : CPL3_MIXED_DEBUG ? 1 : CPL3_EXCEPTION ? 2 : CPL3_STACK16 ? 3 : 4); ++i) {
+  for (unsigned i = 0; i < (CPL3_CHAIN ? 9 : CPL3_MIXED_DEBUG || CPL3_VECTOR ? 1 : CPL3_EXCEPTION ? 2 : CPL3_STACK16 ? 3 : 4); ++i) {
     __builtin_ia16_outb(0xe9, ' ');
     put_hex32(client_esps[i]);
   }
@@ -81,6 +88,9 @@ static void descriptor(unsigned index, unsigned long base, unsigned long limit,
   __ia16_leave_protected_mode(real_segments);
   __ia16_lgdt(&old_gdt);
   __ia16_lidt(&old_idt);
+#if CPL3_VECTOR
+  __builtin_ia16_outb(0x21, pic_mask);
+#endif
   __builtin_ia16_outb(0x70, 0);
   __ia16_write_flags(old_flags);
   if ((__ia16_intcall_ax(0x21, 0x3000) & 255) == 0)
@@ -155,7 +165,28 @@ static void descriptor(unsigned index, unsigned long base, unsigned long limit,
   vector1[6] = debug >> 16;
   vector1[7] = debug >> 24;
 #endif
+#if CPL3_CHAIN || CPL3_VECTOR
+  unsigned long base = 0x10000UL + (unsigned short)provider_default_table_low;
+  unsigned long gate = base + 0x31 * X86_OWNED_CPL3_INTERRUPT32_TABLE_STRIDE;
+#if CPL3_VECTOR
+  static const unsigned char vectors[] = {0, 8, 0x7f, 0x80, 0xff};
+  for (unsigned i = 0; i < sizeof(vectors); ++i) {
+    unsigned vector = vectors[i];
+    unsigned long entry = base + vector * X86_OWNED_CPL3_INTERRUPT32_TABLE_STRIDE;
+    unsigned char *irq = &idt[vector * 8];
+    irq[0] = entry;
+    irq[1] = entry >> 8;
+    irq[2] = ProviderCode;
+    irq[5] = vector == 8 ? 0x8e : 0xee;
+    irq[6] = entry >> 16;
+    irq[7] = entry >> 24;
+  }
+  pic_mask = __builtin_ia16_inb(0x21);
+  __builtin_ia16_outb(0x21, 0xfe);
+#endif
+#else
   unsigned long gate = 0x10000UL + (unsigned short)provider_gate_low;
+#endif
   unsigned char *out = &idt[0x31 * 8];
   out[0] = gate;
   out[1] = gate >> 8;
