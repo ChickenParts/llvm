@@ -1242,6 +1242,32 @@ void X86_32TargetCodeGenInfo::setTargetAttributes(
       Fn->addFnAttr(llvm::Attribute::NoIPA);
     }
 
+    if (const auto *Table =
+            FD->getAttr<X86OwnedCPL3Interrupt32TableAttr>()) {
+      if (CGM.getCodeGenOpts().NumRegisterParameters != 0)
+        CGM.Error(FD->getLocation(),
+                  "x86 owned CPL3 interrupt table does not support -mregparm");
+      if (CGM.getCodeGenOpts().UnwindTables != 0)
+        CGM.Error(FD->getLocation(),
+                  "x86 owned CPL3 interrupt table requires "
+                  "unwind tables disabled");
+
+      llvm::Function *Fn = cast<llvm::Function>(GV);
+      Fn->addFnAttr("x86-owned-cpl3-interrupt32-vector-table");
+      Fn->addFnAttr("x86-owned-cpl3-interrupt32-data-selector",
+                    getX86OwnedInterrupt32OperandName(
+                        CGM, Table->getDataSelector()));
+      Fn->addFnAttr("x86-owned-cpl3-interrupt32-extra-selector",
+                    getX86OwnedInterrupt32OperandName(
+                        CGM, Table->getExtraSelector()));
+      if (const Expr *ReturnStack = Table->getReturnStackSelector())
+        Fn->addFnAttr("x86-owned-cpl3-interrupt32-return-stack",
+                      getX86OwnedInterrupt32OperandName(CGM, ReturnStack));
+      Fn->addFnAttr("disable-tail-calls", "true");
+      Fn->addFnAttr(llvm::Attribute::NoInline);
+      Fn->addFnAttr(llvm::Attribute::NoIPA);
+    }
+
     if (const auto *Owned = FD->getAttr<X86OwnedException32Attr>()) {
       if (CGM.getCodeGenOpts().NumRegisterParameters != 0)
         CGM.Error(FD->getLocation(),

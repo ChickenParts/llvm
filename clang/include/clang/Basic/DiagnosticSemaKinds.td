@@ -590,6 +590,8 @@ def err_x86_owned_interrupt32_signature : Error<
   "x86 owned interrupt entry requires a void function with one pointer to a complete 64-byte register state">;
 def err_x86_owned_interrupt32_table_signature : Error<
   "x86 owned interrupt table requires a void function with a pointer to a complete 64-byte register state and an unsigned int vector">;
+def err_x86_owned_cpl3_interrupt32_table_signature : Error<
+  "x86 owned CPL3 interrupt table requires a void function with a pointer to a complete 64-byte register state and an unsigned int vector">;
 def err_x86_owned_interrupt32_function : Error<
   "x86 owned interrupt entry cannot be variadic, an instance method, noreturn, naked, always_inline, returns_twice, or another interrupt entry function">;
 def err_x86_owned_interrupt32_calling_convention : Error<
