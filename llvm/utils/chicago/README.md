@@ -29,6 +29,18 @@ cmake -G Ninja -S runtimes -B "$overlay_build" \
 ninja -C "$overlay_build" libc
 ```
 
+Link the packaged LLVM libc formatter directly under MinGW's `__ms_vsnprintf`
+entry point. The MinGW header emits inline `vsnprintf` wrappers that forward
+to this entry point, so a linker alias in the reverse direction can resolve
+back to the wrapper. Prepare the i386 COFF object with the host LLVM tools:
+
+```sh
+llvm-ar p "$overlay_build/libc/lib/libllvmlibc.a" vsnprintf.cpp.obj > vsnprintf.obj
+llvm-objcopy --redefine-sym _vsnprintf=___ms_vsnprintf vsnprintf.obj ms-vsnprintf.obj
+```
+
+Pass `ms-vsnprintf.obj` as a direct linker input alongside the overlay archive.
+
 Compile `smoke.cpp` against the cross-built libc++ headers with
 `-march=i386 -mno-sse -mno-sse2 -std=c++20 -fno-exceptions -fno-rtti
 -D__USE_MINGW_ANSI_STDIO=0`. Link the resulting object along with the
