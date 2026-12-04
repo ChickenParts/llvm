@@ -490,7 +490,7 @@ void CodeGenFunction::FinishFunction(SourceLocation EndLoc) {
   // If someone took the address of a label but never did an indirect goto, we
   // made a zero entry PHI node, which is illegal, zap it now.
   if (IndirectBranch) {
-    llvm::PHINode *PN = cast<llvm::PHINode>(IndirectBranch->getAddress());
+    auto *PN = cast<llvm::PHINode>(&IndirectBranch->getParent()->front());
     if (PN->getNumIncomingValues() == 0) {
       PN->replaceAllUsesWith(llvm::PoisonValue::get(PN->getType()));
       PN->eraseFromParent();
@@ -2380,14 +2380,6 @@ CodeGenFunction::EmitNullInitialization(Address DestPtr, QualType Ty) {
 
 llvm::Constant *CodeGenFunction::GetAddrOfLabel(const LabelDecl *L) {
   const bool IsIA16 = getTarget().getTriple().getArch() == llvm::Triple::ia16;
-  const llvm::DataLayout &DL = CGM.getDataLayout();
-  if (IsIA16 && (DL.getPointerTypeSizeInBits(Int8PtrTy) != 16 ||
-                 DL.getPointerTypeSizeInBits(CurFn->getType()) != 16)) {
-    CGM.Error(L->getLocation(),
-              "GNU label addresses require IA-16 near code and near data");
-    return llvm::ConstantPointerNull::get(Int8PtrTy);
-  }
-
   // Make sure that there is a block for the indirect goto.
   if (!IndirectBranch)
     GetIndirectGotoBlock();
@@ -2400,8 +2392,11 @@ llvm::Constant *CodeGenFunction::GetAddrOfLabel(const LabelDecl *L) {
   if (!IsIA16)
     return Label;
 
-  // GNU's void * is an opaque carrier for the offset consumed by the near
-  // indirect jump. The branch stays in this function's code segment.
+  // A far void * carries the full address. A near void * carries only the
+  // offset in the defining function's code segment.
+  if (CGM.getDataLayout().getPointerTypeSizeInBits(Int8PtrTy) == 32)
+    return llvm::ConstantExpr::getAddrSpaceCast(Label, Int8PtrTy);
+
   llvm::Constant *Offset = llvm::ConstantExpr::getPtrToInt(Label, Int16Ty);
   return llvm::ConstantExpr::getIntToPtr(Offset, Int8PtrTy);
 }
@@ -2415,6 +2410,14 @@ llvm::BasicBlock *CodeGenFunction::GetIndirectGotoBlock() {
   // Create the PHI node that indirect gotos will add entries to.
   llvm::Value *DestVal = TmpBuilder.CreatePHI(Int8PtrTy, 0,
                                               "indirect.goto.dest");
+
+  // GNU computed gotos stay within the current function, even when their
+  // source-level void * carries a segment.
+  if (getTarget().getTriple().getArch() == llvm::Triple::ia16 &&
+      CGM.getDataLayout().getPointerTypeSizeInBits(Int8PtrTy) == 32) {
+    llvm::Value *Offset = TmpBuilder.CreatePtrToInt(DestVal, Int16Ty);
+    DestVal = TmpBuilder.CreateIntToPtr(Offset, TmpBuilder.getPtrTy(7));
+  }
 
   // Create the indirect branch instruction.
   IndirectBranch = TmpBuilder.CreateIndirectBr(DestVal);

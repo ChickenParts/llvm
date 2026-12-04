@@ -35058,6 +35058,19 @@ static SDValue LowerMGATHER(SDValue Op, const X86Subtarget &Subtarget,
   return DAG.getMergeValues({Extract, NewGather.getValue(1)}, dl);
 }
 
+static SDValue lowerIA16FarBlockAddress(const BlockAddressSDNode &Node,
+                                        SelectionDAG &DAG) {
+  SDLoc DL(&Node);
+  const BlockAddress *BA = Node.getBlockAddress();
+  SDValue Offset = DAG.getTargetBlockAddress(
+      BA, MVT::i16, Node.getOffset(), X86II::MO_IA16_OFFSET);
+  SDValue Segment = DAG.getTargetBlockAddress(
+      BA, MVT::i16, 0, X86II::MO_IA16_SEGMENT);
+  return DAG.getNode(ISD::BUILD_PAIR, DL, MVT::i32,
+                     DAG.getNode(X86ISD::Wrapper, DL, MVT::i16, Offset),
+                     DAG.getNode(X86ISD::Wrapper, DL, MVT::i16, Segment));
+}
+
 static SDValue LowerADDRSPACECAST(SDValue Op, SelectionDAG &DAG) {
   SDLoc dl(Op);
   SDValue Src = Op.getOperand(0);
@@ -35070,6 +35083,10 @@ static SDValue LowerADDRSPACECAST(SDValue Op, SelectionDAG &DAG) {
          "addrspacecast must be between different address spaces");
 
   unsigned DstAS = N->getDestAddressSpace();
+
+  if (DAG.getSubtarget<X86Subtarget>().isIA16() && DstVT == MVT::i32)
+    if (const auto *BA = dyn_cast<BlockAddressSDNode>(Src))
+      return lowerIA16FarBlockAddress(*BA, DAG);
 
   auto SegmentForNearAS = [](unsigned AS) {
     if (AS == 2)
@@ -35699,6 +35716,12 @@ void X86TargetLowering::ReplaceNodeResults(SDNode *N,
         DAG.getNode(ISD::BUILD_PAIR, dl, MVT::i32, Offset, Segment));
     return;
   }
+  case ISD::BlockAddress:
+    assert(Subtarget.isIA16() && N->getValueType(0) == MVT::i32 &&
+           "Only IA-16 far label addresses require integer type legalization");
+    Results.push_back(lowerIA16FarBlockAddress(*cast<BlockAddressSDNode>(N),
+                                               DAG));
+    return;
   case ISD::FADD:
   case ISD::FSUB:
   case ISD::FMUL:

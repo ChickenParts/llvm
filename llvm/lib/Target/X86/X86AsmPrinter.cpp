@@ -59,6 +59,15 @@
 
 using namespace llvm;
 
+static const BlockAddress *getIA16LabelConstant(const Constant *C) {
+  while (const auto *CE = dyn_cast<ConstantExpr>(C)) {
+    if (!CE->isCast())
+      break;
+    C = CE->getOperand(0);
+  }
+  return dyn_cast<BlockAddress>(C);
+}
+
 const MCExpr *X86AsmPrinter::lowerConstant(const Constant *CV,
                                            const Constant *BaseCV,
                                            uint64_t Offset) {
@@ -68,10 +77,11 @@ const MCExpr *X86AsmPrinter::lowerConstant(const Constant *CV,
   if (TM.getTargetTriple().getArch() == Triple::ia16)
     if (const auto *CE = dyn_cast<ConstantExpr>(CV))
       if (CE->getOpcode() == Instruction::AddrSpaceCast &&
-          CE->getType()->getPointerAddressSpace() == 3 &&
-          (CE->getOperand(0)->getType()->getPointerAddressSpace() == 1 ||
-           CE->getOperand(0)->getType()->getPointerAddressSpace() == 5) &&
-          isa<Function>(CE->getOperand(0)->stripPointerCasts()))
+          (isa<BlockAddress>(CE->getOperand(0)) ||
+           (CE->getType()->getPointerAddressSpace() == 3 &&
+            (CE->getOperand(0)->getType()->getPointerAddressSpace() == 1 ||
+             CE->getOperand(0)->getType()->getPointerAddressSpace() == 5) &&
+            isa<Function>(CE->getOperand(0)->stripPointerCasts()))))
         return AsmPrinter::lowerConstant(CE->getOperand(0), BaseCV, Offset);
   return AsmPrinter::lowerConstant(CV, BaseCV, Offset);
 }
@@ -84,15 +94,21 @@ bool X86AsmPrinter::emitTargetConstant(const Constant *CV, const MCExpr *Expr) {
     if (CE->getOpcode() == Instruction::PtrToInt && Ty->isIntegerTy(32))
       Ty = CE->getOperand(0)->getType();
   auto *PtrTy = dyn_cast<PointerType>(Ty);
-  if (!PtrTy ||
-      getDataLayout().getPointerSizeInBits(PtrTy->getAddressSpace()) != 32)
+  const DataLayout &DL = getDataLayout();
+  const bool IsFar = PtrTy && DL.getPointerTypeSizeInBits(PtrTy) == 32;
+  const auto *BA = getIA16LabelConstant(CV);
+  // In medium model, a near label value keeps only the offset of a far
+  // code label. It still needs the segment-base subtraction.
+  const bool LabelOffset = BA && DL.getTypeSizeInBits(Ty) == 16 &&
+                           DL.getPointerTypeSizeInBits(BA->getType()) == 32;
+  if (!IsFar && !LabelOffset)
     return false;
 
   MCValue Value;
   if (!Expr->evaluateAsRelocatable(Value, nullptr) || Value.getSubSym() ||
       Value.getSpecifier() != X86::S_None) {
     OutContext.reportError({}, "unsupported symbolic IA-16 far initializer");
-    OutStreamer->emitZeros(4);
+    OutStreamer->emitZeros(IsFar ? 4 : 2);
     return true;
   }
   // inttoptr constants already specify the complete packed segment:offset.
@@ -116,11 +132,15 @@ bool X86AsmPrinter::emitTargetConstant(const Constant *CV, const MCExpr *Expr) {
     OutStreamer->emitRelocDirective(*FieldExpr, "R_386_16", Target);
     OutStreamer->emitRelocDirective(*FieldExpr, "R_386_SUB16", AuxExpr);
     OutStreamer->emitIntValue(uint16_t(Value.getConstant()), 2);
+    if (LabelOffset)
+      return true;
     Segment = MCSymbolRefExpr::create(Aux, X86::S_SEG16, OutContext);
   } else {
     // OMF encodes OFFSET16 and BASE against the actual symbol, with no ELF
     // auxiliary symbol. Keep the displacement exclusively in the low word.
     OutStreamer->emitValue(Expr, 2);
+    if (LabelOffset)
+      return true;
     Segment = MCSymbolRefExpr::create(Symbol, X86::S_SEG16, OutContext);
   }
   OutStreamer->emitValue(Segment, 2);

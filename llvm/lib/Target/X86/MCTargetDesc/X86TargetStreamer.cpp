@@ -98,7 +98,7 @@ static MCSectionELF &getIA16SegelfAuxSection(MCContext &Ctx,
 }
 
 static MCSymbolELF *prepareIA16SegelfAuxSymbol(MCStreamer &Streamer,
-                                               MCSymbolELF &Symbol,
+                                               const MCSymbolELF &Symbol,
                                                char Suffix,
                                                unsigned Binding) {
   MCContext &Ctx = Streamer.getContext();
@@ -124,7 +124,7 @@ static MCSymbolELF *prepareIA16SegelfAuxSymbol(MCStreamer &Streamer,
 }
 
 static void emitIA16SegelfAuxLabel(MCStreamer &Streamer,
-                                   MCSymbolELF &Symbol,
+                                   const MCSymbolELF &Symbol,
                                    MCSectionELF &Section, char Suffix,
                                    unsigned Binding) {
   MCSymbolELF *AuxSymbol =
@@ -142,7 +142,7 @@ static void emitIA16SegelfAuxLabel(MCStreamer &Streamer,
 }
 
 static void emitIA16SegelfAbsoluteAux(MCStreamer &Streamer,
-                                      MCSymbolELF &Symbol, char Suffix) {
+                                      const MCSymbolELF &Symbol, char Suffix) {
   MCSymbolELF *AuxSymbol = prepareIA16SegelfAuxSymbol(
       Streamer, Symbol, Suffix, ELF::STB_LOCAL);
   if (!AuxSymbol)
@@ -153,13 +153,13 @@ static void emitIA16SegelfAbsoluteAux(MCStreamer &Streamer,
 }
 
 static void emitIA16SegelfUndefinedAux(MCStreamer &Streamer,
-                                       MCSymbolELF &Symbol, char Suffix,
+                                       const MCSymbolELF &Symbol, char Suffix,
                                        unsigned Binding) {
   (void)prepareIA16SegelfAuxSymbol(Streamer, Symbol, Suffix, Binding);
 }
 
 static void emitIA16SegelfAuxiliaries(MCStreamer &Streamer,
-                                      MCSymbolELF &Symbol) {
+                                      const MCSymbolELF &Symbol) {
   assert(!isIA16SegelfSectionSymbol(Symbol) &&
          "section symbols use their companion section origins");
   MCContext &Ctx = Streamer.getContext();
@@ -258,7 +258,7 @@ void X86TargetStreamer::finish() {
   // eligible ordinary and section symbols before adding anything to keep
   // iteration valid.  Temporary labels are included only when source or MC
   // lowering has already requested one of their auxiliary names.
-  SmallVector<MCSymbolELF *, 0> Symbols;
+  SmallVector<const MCSymbolELF *, 0> Symbols;
   SmallVector<MCSymbolELF *, 0> SectionSymbols;
   for (const auto &Entry : Ctx.getSymbols()) {
     MCSymbol *RawSymbol = Entry.getValue().Symbol;
@@ -287,8 +287,19 @@ void X86TargetStreamer::finish() {
     Symbols.push_back(&Symbol);
   }
 
+  // Codegen's named temporary labels are registered with the assembler, but
+  // do not necessarily have a symbol entry that lookup by name can find.
+  for (const MCSymbol &Raw : Streamer.getAssemblerPtr()->symbols()) {
+    const auto &Symbol = static_cast<const MCSymbolELF &>(Raw);
+    if (Symbol.isInSection() && !Symbol.getName().empty() &&
+        !isIA16SegelfAuxSymbol(Symbol) && !isIA16SegelfSectionSymbol(Symbol) &&
+        Ctx.lookupSymbol(Symbol.getName()) != &Symbol &&
+        hasIA16SegelfAuxReference(Ctx, Symbol))
+      Symbols.push_back(&Symbol);
+  }
+
   // Ordinary symbols take precedence over the foo$ section-symbol fallback.
-  for (MCSymbolELF *Symbol : Symbols)
+  for (const MCSymbolELF *Symbol : Symbols)
     emitIA16SegelfAuxiliaries(Streamer, *Symbol);
   for (MCSymbolELF *Symbol : SectionSymbols)
     emitIA16SegelfSectionAuxiliaries(Streamer, *Symbol);
