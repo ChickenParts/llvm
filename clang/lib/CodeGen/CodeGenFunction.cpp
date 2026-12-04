@@ -2378,7 +2378,16 @@ CodeGenFunction::EmitNullInitialization(Address DestPtr, QualType Ty) {
   }
 }
 
-llvm::BlockAddress *CodeGenFunction::GetAddrOfLabel(const LabelDecl *L) {
+llvm::Constant *CodeGenFunction::GetAddrOfLabel(const LabelDecl *L) {
+  const bool IsIA16 = getTarget().getTriple().getArch() == llvm::Triple::ia16;
+  const llvm::DataLayout &DL = CGM.getDataLayout();
+  if (IsIA16 && (DL.getPointerTypeSizeInBits(Int8PtrTy) != 16 ||
+                 DL.getPointerTypeSizeInBits(CurFn->getType()) != 16)) {
+    CGM.Error(L->getLocation(),
+              "GNU label addresses require IA-16 near code and near data");
+    return llvm::ConstantPointerNull::get(Int8PtrTy);
+  }
+
   // Make sure that there is a block for the indirect goto.
   if (!IndirectBranch)
     GetIndirectGotoBlock();
@@ -2387,7 +2396,14 @@ llvm::BlockAddress *CodeGenFunction::GetAddrOfLabel(const LabelDecl *L) {
 
   // Make sure the indirect branch includes all of the address-taken blocks.
   IndirectBranch->addDestination(BB);
-  return llvm::BlockAddress::get(CurFn->getType(), BB);
+  llvm::Constant *Label = llvm::BlockAddress::get(CurFn->getType(), BB);
+  if (!IsIA16)
+    return Label;
+
+  // GNU's void * is an opaque carrier for the offset consumed by the near
+  // indirect jump. The branch stays in this function's code segment.
+  llvm::Constant *Offset = llvm::ConstantExpr::getPtrToInt(Label, Int16Ty);
+  return llvm::ConstantExpr::getIntToPtr(Offset, Int8PtrTy);
 }
 
 llvm::BasicBlock *CodeGenFunction::GetIndirectGotoBlock() {
