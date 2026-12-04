@@ -68,6 +68,39 @@ extern cl::opt<bool> EnableSingleByteCoverage;
 
 namespace {
 
+static bool isIA16SSNotDSMode(const CodeGenFunction &CGF) {
+  return CGF.getTarget().getTriple().getArch() == llvm::Triple::ia16 &&
+         CGF.getTarget().getTargetOpts().IA16SSNotDS;
+}
+
+static bool isUnsafeIA16SSToNearCast(const CodeGenFunction &CGF,
+                                    llvm::Type *SrcTy, llvm::Type *DstTy) {
+  if (!isIA16SSNotDSMode(CGF) || !SrcTy->isPointerTy() ||
+      !DstTy->isPointerTy())
+    return false;
+
+  // AS2 is IA-16's stack-segment near address space. A 16-bit default-data
+  // pointer has no segment component, so converting an SS offset to it would
+  // make later accesses use DS. Far-data models have a segment component and
+  // are handled by the existing IA-16 address-space conversion lowering.
+  return SrcTy->getPointerAddressSpace() == 2 &&
+         DstTy->getPointerAddressSpace() == 0 &&
+         CGF.getTarget().getPointerWidth(LangAS::Default) == 16;
+}
+
+static void diagnoseIA16SSNearEscape(CodeGenFunction &CGF, SourceLocation Loc,
+                                     bool IsAddressOfLocal) {
+  if (IsAddressOfLocal)
+    CGF.CGM.Error(Loc,
+                  "address of an SS local cannot convert to a generic near "
+                  "pointer when SS and DS differ; use __seg_ss or a far "
+                  "pointer");
+  else
+    CGF.CGM.Error(Loc,
+                  "SS-relative pointer cannot convert to a generic near "
+                  "pointer when SS and DS differ; use a far pointer");
+}
+
 /// Determine whether the given binary operation may overflow.
 /// Sets \p Result to the value of the operation for BO_Add, BO_Sub, BO_Mul,
 /// and signed BO_{Div,Rem}. For these opcodes, and for unsigned BO_{Div,Rem},
@@ -2711,6 +2744,8 @@ Value *ScalarExprEmitter::VisitCastExpr(CastExpr *CE) {
     // exposing data layout details to Sema.
     if (SrcTy->isPtrOrPtrVectorTy() && DstTy->isPtrOrPtrVectorTy() &&
         SrcTy->getPointerAddressSpace() != DstTy->getPointerAddressSpace()) {
+      if (isUnsafeIA16SSToNearCast(CGF, SrcTy, DstTy))
+        diagnoseIA16SSNearEscape(CGF, CE->getExprLoc(), false);
       if (Value *Result = emitIA16CSOffsetCast(CGF, Src, DstTy))
         return Result;
       return CGF.performAddrSpaceCast(Src, DstTy);
@@ -2895,6 +2930,11 @@ Value *ScalarExprEmitter::VisitCastExpr(CastExpr *CE) {
     // Since target may map different address spaces in AST to the same address
     // space, an address space conversion may end up as a bitcast.
     Value *Src = Visit(E);
+    if (isUnsafeIA16SSToNearCast(CGF, Src->getType(), DestLTy)) {
+      const auto *AddrOf = dyn_cast<UnaryOperator>(E->IgnoreParens());
+      diagnoseIA16SSNearEscape(
+          CGF, CE->getExprLoc(), AddrOf && AddrOf->getOpcode() == UO_AddrOf);
+    }
     if (Value *Result = emitIA16CSOffsetCast(CGF, Src, DestLTy))
       return Result;
     return CGF.performAddrSpaceCast(Src, DestLTy);
@@ -2905,7 +2945,17 @@ Value *ScalarExprEmitter::VisitCastExpr(CastExpr *CE) {
     return Visit(E);
 
   case CK_NoOp: {
-    return CE->changesVolatileQualification() ? EmitLoadOfLValue(CE) : Visit(E);
+    if (CE->changesVolatileQualification())
+      return EmitLoadOfLValue(CE);
+    Value *Src = Visit(E);
+    llvm::Type *DestLLVMType = ConvertType(DestTy);
+    if (isUnsafeIA16SSToNearCast(CGF, Src->getType(), DestLLVMType)) {
+      const auto *AddrOf = dyn_cast<UnaryOperator>(E->IgnoreParens());
+      diagnoseIA16SSNearEscape(
+          CGF, CE->getExprLoc(), AddrOf && AddrOf->getOpcode() == UO_AddrOf);
+      return CGF.performAddrSpaceCast(Src, DestLLVMType);
+    }
+    return Src;
   }
 
   case CK_BaseToDerived: {
@@ -2946,9 +2996,16 @@ Value *ScalarExprEmitter::VisitCastExpr(CastExpr *CE) {
     return CGF.EmitDynamicCast(V, DCE);
   }
 
-  case CK_ArrayToPointerDecay:
-    return CGF.getAsNaturalPointerTo(CGF.EmitArrayToPointerDecay(E),
-                                     CE->getType()->getPointeeType());
+  case CK_ArrayToPointerDecay: {
+    Value *Ptr = CGF.getAsNaturalPointerTo(CGF.EmitArrayToPointerDecay(E),
+                                           CE->getType()->getPointeeType());
+    llvm::Type *DestTy = ConvertType(CE->getType());
+    if (isUnsafeIA16SSToNearCast(CGF, Ptr->getType(), DestTy)) {
+      diagnoseIA16SSNearEscape(CGF, CE->getExprLoc(), true);
+      Ptr = CGF.performAddrSpaceCast(Ptr, DestTy);
+    }
+    return Ptr;
+  }
   case CK_FunctionToPointerDecay:
     return EmitLValue(E).getPointer(CGF);
 
@@ -3035,6 +3092,12 @@ Value *ScalarExprEmitter::VisitCastExpr(CastExpr *CE) {
   case CK_PointerToIntegral: {
     assert(!DestTy->isBooleanType() && "bool should use PointerToBool");
     auto *PtrExpr = Visit(E);
+
+    if (isIA16SSNotDSMode(CGF) && PtrExpr->getType()->isPointerTy() &&
+        PtrExpr->getType()->getPointerAddressSpace() == 2)
+      CGF.CGM.Error(CE->getExprLoc(),
+                    "cannot convert an SS-relative pointer to an integer "
+                    "when SS and DS differ");
 
     if (CGF.CGM.getCodeGenOpts().StrictVTablePointers) {
       const QualType SrcType = E->getType();

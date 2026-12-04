@@ -5747,6 +5747,10 @@ def mia16_far_runtime : Flag<["-"], "mia16-far-runtime">, Group<m_Group>,
   Visibility<[ClangOption, CC1Option]>,
   HelpText<"Use far-code compiler-rt helpers with near-code IA-16 memory models">,
   MarshallingInfoFlag<TargetOpts<"IA16FarRuntime">>;
+def mia16_ss_not_ds : Flag<["-"], "mia16-ss-not-ds">, Group<m_Group>,
+  Visibility<[ClangOption, CC1Option]>,
+  HelpText<"Assume the IA-16 stack segment differs from the data segment">,
+  MarshallingInfoFlag<TargetOpts<"IA16SSNotDS">>;
 def msim : Flag<["-"], "msim">, Group<m_Group>;
 def mfix_and_continue : Flag<["-"], "mfix-and-continue">, Group<clang_ignored_m_Group>;
 def mieee_fp : Flag<["-"], "mieee-fp">, Group<clang_ignored_m_Group>;

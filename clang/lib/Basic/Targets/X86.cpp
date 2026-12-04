@@ -2079,6 +2079,9 @@ void IA16TargetInfo::getTargetDefines(const LangOptions &Opts,
   // Full Sema integration needed for proper data/code AS selection.
   Builder.defineMacro("__far", "__attribute__((address_space(3)))");
   Builder.defineMacro("__near", "__attribute__((address_space(2)))");
+  Builder.defineMacro("__seg_ss", "__attribute__((address_space(2)))");
+  if (getTargetOpts().IA16SSNotDS)
+    Builder.defineMacro("__IA16_SS_NOT_DS__");
   Builder.defineMacro("far", "__far");
   Builder.defineMacro("_far", "__far");
   Builder.defineMacro("near", "__near");

@@ -1547,6 +1547,11 @@ void CodeGenModule::Release() {
                               static_cast<uint32_t>(
                                   Target.getTargetOpts().IA16FarRuntime));
 
+  if (IsIA16)
+    getModule().addModuleFlag(llvm::Module::Error, "ia16-ss-not-ds",
+                              static_cast<uint32_t>(
+                                  Target.getTargetOpts().IA16SSNotDS));
+
   if (T.isARM() || T.isThumb()) {
     // The minimum width of an enum in bytes
     uint32_t EnumWidth = Context.getLangOpts().ShortEnums ? 1 : 4;
@@ -3227,6 +3232,10 @@ CodeGenModule::getMostBaseClasses(const CXXRecordDecl *RD) {
 void CodeGenModule::SetLLVMFunctionAttributesForDefinition(const Decl *D,
                                                            llvm::Function *F) {
   llvm::AttrBuilder B(F->getContext());
+
+  if (Target.getTriple().getArch() == llvm::Triple::ia16 &&
+      Target.getTargetOpts().IA16SSNotDS)
+    B.addAttribute("ia16-ss-not-ds");
 
   if ((!D || !D->hasAttr<NoUwtableAttr>()) && CodeGenOpts.UnwindTables)
     B.addUWTableAttr(llvm::UWTableKind(CodeGenOpts.UnwindTables));

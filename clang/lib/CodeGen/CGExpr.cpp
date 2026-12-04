@@ -600,6 +600,15 @@ RawAddress CodeGenFunction::MaybeCastStackAddressSpace(RawAddress Alloca,
   // cast alloca to the default address space when necessary.
 
   unsigned DestAddrSpace = getContext().getTargetAddressSpace(DestLangAS);
+  if (DestAddrSpace != Alloca.getAddressSpace() && DestAddrSpace == 0 &&
+      Alloca.getAddressSpace() == 2 &&
+      getTarget().getTriple().getArch() == llvm::Triple::ia16 &&
+      getTarget().getTargetOpts().IA16SSNotDS) {
+    // A 16-bit default pointer is DS-relative, while IA-16 allocas are in
+    // AS2/SS. In this opt-in mode, keep stack temporaries in AS2 rather than
+    // manufacturing a near pointer that silently changes segments.
+    return Alloca;
+  }
   if (DestAddrSpace != Alloca.getAddressSpace()) {
     llvm::IRBuilderBase::InsertPointGuard IPG(Builder);
     // When ArraySize is nullptr, alloca is inserted at AllocaInsertPt,

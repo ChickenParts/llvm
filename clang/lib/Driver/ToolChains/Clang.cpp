@@ -1547,6 +1547,10 @@ void Clang::RenderTargetOptions(const llvm::Triple &EffectiveTriple,
                                 ArgStringList &CmdArgs) const {
   const ToolChain &TC = getToolChain();
 
+  if (Args.hasArgNoClaim(options::OPT_mia16_ss_not_ds) &&
+      TC.getArch() != llvm::Triple::ia16)
+    TC.getDriver().Diag(diag::err_drv_ia16_ss_not_ds_requires_ia16);
+
   if (Args.hasArgNoClaim(options::OPT_mia16_far_runtime))
     checkIA16FarRuntimeABI(TC, Args);
 
@@ -1618,6 +1622,7 @@ void Clang::RenderTargetOptions(const llvm::Triple &EffectiveTriple,
     if (const Arg *A = Args.getLastArg(options::OPT_mmemory_model_EQ))
       A->render(Args, CmdArgs);
     Args.AddLastArg(CmdArgs, options::OPT_mia16_far_runtime);
+    Args.AddLastArg(CmdArgs, options::OPT_mia16_ss_not_ds);
     break;
 
   case llvm::Triple::m68k:

@@ -118,6 +118,11 @@ public:
   /// memory model.
   bool IA16FarRuntime = false;
 
+  /// Compile IA-16 automatic objects as SS-relative pointers. This mode is
+  /// intended for environments where SS and DS do not identify the same
+  /// segment, such as Win16 NE DLLs.
+  bool IA16SSNotDS = false;
+
   // The large data threshold used for certain code models on certain
   // architectures.
   uint64_t LargeDataThreshold;
