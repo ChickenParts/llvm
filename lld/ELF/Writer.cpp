@@ -51,6 +51,28 @@ using namespace lld;
 using namespace lld::elf;
 
 namespace {
+struct FixedLELayout {
+  static constexpr uint32_t PageSize = 4096;
+  static constexpr uint32_t HeaderOffset = 0x40;
+  static constexpr uint32_t ObjectOffset = 0xac;
+  static constexpr uint32_t ObjectSize = 24;
+  static constexpr uint32_t VirtualBase = 0xc0000000;
+  static constexpr uint32_t TextAddress = 0xc0110000;
+  static constexpr StringRef SectionNames[] = {".text", ".rodata", ".data",
+                                               ".bss"};
+
+  SmallVector<OutputSection *, 4> sections;
+  uint32_t pageCount = 0;
+  uint32_t dataPageCount = 0;
+  uint32_t lastPageSize = 0;
+  uint32_t pageMapOffset = 0;
+  uint32_t fixupOffset = 0;
+  uint32_t nameOffset = 0;
+  uint32_t entryOffset = 0;
+  uint32_t importOffset = 0;
+  uint32_t dataOffset = 0;
+};
+
 // The writer writes a SymbolTable result to a file.
 template <class ELFT> class Writer {
 public:
@@ -83,6 +105,8 @@ private:
   void assignFileOffsetsROM();
   void assignFileOffsetsNE();
   void writeSectionsNE();
+  void assignFileOffsetsLE();
+  void writeSectionsLE();
   void setPhdrs();
   void checkSections();
   void fixSectionAlignments();
@@ -108,6 +132,7 @@ private:
 
   uint64_t fileSize;
   uint64_t sectionHeaderOff;
+  FixedLELayout le;
   uint64_t mzHeaderSize = 0;
 
   // MZ relocation table entries: (fileOffset, segmentInImage).
@@ -372,6 +397,8 @@ template <class ELFT> void Writer<ELFT>::run() {
     assignFileOffsetsROM();
   else if (ctx.arg.oFormatNE)
     assignFileOffsetsNE();
+  else if (ctx.arg.oFormatLE)
+    assignFileOffsetsLE();
   else if (!ctx.arg.oFormatBinary)
     assignFileOffsets();
   else
@@ -417,6 +444,8 @@ template <class ELFT> void Writer<ELFT>::run() {
       writeSectionsROM();
     } else if (ctx.arg.oFormatNE) {
       writeSectionsNE();
+    } else if (ctx.arg.oFormatLE) {
+      writeSectionsLE();
     } else if (!ctx.arg.oFormatBinary) {
       if (ctx.arg.zSeparate != SeparateSegmentKind::None)
         writeTrapInstr();
@@ -2177,7 +2206,7 @@ template <class ELFT> void Writer<ELFT>::finalizeSections() {
   // image base and the dynamic section on mips includes the image base.
   if (!ctx.arg.relocatable && !ctx.arg.oFormatBinary && !ctx.arg.oFormatMZ &&
       !ctx.arg.oFormatELKS && !ctx.arg.oFormatOMF && !ctx.arg.oFormatROM &&
-      !ctx.arg.oFormatNE) {
+      !ctx.arg.oFormatNE && !ctx.arg.oFormatLE) {
     ctx.phdrs = ctx.script->hasPhdrsCommands() ? ctx.script->createPhdrs()
                                                : createPhdrs();
     if (ctx.arg.emachine == EM_ARM) {
@@ -2959,7 +2988,7 @@ template <class ELFT> void Writer<ELFT>::checkSections() {
   std::vector<SectionOffset> fileOffs;
   for (OutputSection *sec : ctx.outputSections)
     if (!ctx.arg.oFormatOMF && sec->size > 0 && sec->type != SHT_NOBITS &&
-        ((!ctx.arg.oFormatBinary && !ctx.arg.oFormatMZ && !ctx.arg.oFormatELKS && !ctx.arg.oFormatOMF && !ctx.arg.oFormatROM && !ctx.arg.oFormatNE) || (sec->flags & SHF_ALLOC)))
+        ((!ctx.arg.oFormatBinary && !ctx.arg.oFormatMZ && !ctx.arg.oFormatELKS && !ctx.arg.oFormatOMF && !ctx.arg.oFormatROM && !ctx.arg.oFormatNE && !ctx.arg.oFormatLE) || (sec->flags & SHF_ALLOC)))
       fileOffs.push_back({sec, sec->offset});
   checkOverlap(ctx, "file", fileOffs, false);
 
@@ -4503,6 +4532,153 @@ template <class ELFT> void Writer<ELFT>::writeSectionsNE() {
       write16le(fix + 6, r.target);
       fix += 8;
     }
+  }
+}
+
+template <class ELFT> void Writer<ELFT>::assignFileOffsetsLE() {
+  fileSize = 0;
+  if (ctx.hasDynsym) {
+    ErrAlways(ctx) << "LE output does not support a dynamic symbol table";
+    return;
+  }
+
+  for (OutputSection *sec : ctx.outputSections)
+    if (sec->size && (sec->flags & SHF_ALLOC) &&
+        !llvm::is_contained(FixedLELayout::SectionNames, sec->name))
+      ErrAlways(ctx) << "unsupported allocatable LE section " << sec->name;
+
+  uint64_t end = FixedLELayout::TextAddress;
+  uint64_t dataSize = 0;
+  for (StringRef name : FixedLELayout::SectionNames) {
+    OutputSection *sec = findSection(ctx, name);
+    if (!sec || !(sec->flags & SHF_ALLOC) || !sec->size)
+      continue;
+
+    bool bss = name == ".bss";
+    bool executable = name == ".text";
+    bool writable = name == ".data" || bss;
+    if (sec->type != (bss ? SHT_NOBITS : SHT_PROGBITS) ||
+        bool(sec->flags & SHF_EXECINSTR) != executable ||
+        bool(sec->flags & SHF_WRITE) != writable || (sec->flags & SHF_TLS)) {
+      ErrAlways(ctx) << "incompatible type or flags for LE section " << name;
+      continue;
+    }
+    if (sec->addr < end || sec->addr % FixedLELayout::PageSize ||
+        sec->addr > UINT32_MAX ||
+        sec->size > uint64_t(UINT32_MAX) + 1 - sec->addr) {
+      ErrAlways(ctx) << "LE section " << name
+                     << " requires a non-overlapping, page-aligned higher-half "
+                        "address";
+      continue;
+    }
+    if (sec->getLMA() != sec->addr - FixedLELayout::VirtualBase) {
+      ErrAlways(ctx) << "LE section " << name
+                     << " must map to LMA = VMA - 0xc0000000";
+      continue;
+    }
+
+    le.sections.push_back(sec);
+    end = alignTo(sec->addr + sec->size, FixedLELayout::PageSize);
+    uint32_t pages = divideCeil(sec->size, FixedLELayout::PageSize);
+    le.pageCount += pages;
+    if (!bss) {
+      sec->offset = dataSize;
+      dataSize += uint64_t(pages) * FixedLELayout::PageSize;
+      le.dataPageCount += pages;
+      le.lastPageSize = (sec->size - 1) % FixedLELayout::PageSize + 1;
+    }
+  }
+
+  if (errCount(ctx))
+    return;
+  if (le.sections.empty() || le.sections.front()->name != ".text" ||
+      le.sections.front()->addr != FixedLELayout::TextAddress ||
+      getEntryAddr(ctx) != FixedLELayout::TextAddress) {
+    ErrAlways(ctx) << "LE output requires .text and entry at 0xc0110000";
+    return;
+  }
+
+  le.pageMapOffset = FixedLELayout::ObjectOffset +
+                     le.sections.size() * FixedLELayout::ObjectSize;
+  le.fixupOffset = le.pageMapOffset + le.pageCount * 4;
+  le.nameOffset = le.fixupOffset + (le.pageCount + 1) * 4;
+  le.entryOffset = le.nameOffset + 9;    // VMM32 and name-table terminator.
+  le.importOffset = le.entryOffset + 11; // One 32-bit entry and terminator.
+  le.dataOffset = alignTo(FixedLELayout::HeaderOffset + le.importOffset + 1,
+                          FixedLELayout::PageSize);
+  fileSize = le.dataOffset + dataSize - FixedLELayout::PageSize + le.lastPageSize;
+  for (OutputSection *sec : le.sections)
+    if (sec->type != SHT_NOBITS)
+      sec->offset += le.dataOffset;
+}
+
+template <class ELFT> void Writer<ELFT>::writeSectionsLE() {
+  uint8_t *buf = ctx.bufferStart;
+  std::fill_n(buf, fileSize, 0);
+  write16le(buf, 0x5a4d);       // MZ
+  write16le(buf + 0x04, 1);   // One DOS page.
+  write16le(buf + 0x08, 4);   // Four DOS header paragraphs.
+  write32le(buf + 0x3c, FixedLELayout::HeaderOffset);
+
+  uint8_t *header = buf + FixedLELayout::HeaderOffset;
+  write16le(header, 0x454c);         // LE
+  write16le(header + 0x08, 2);       // 386
+  write16le(header + 0x0a, 4);       // Windows/386
+  write32le(header + 0x0c, 1);       // Module version.
+  write32le(header + 0x10, 0x38000); // Protected mode, no fixups.
+  write32le(header + 0x14, le.pageCount);
+  write32le(header + 0x18, 1); // Entry is the start of the first object.
+  write32le(header + 0x28, FixedLELayout::PageSize);
+  write32le(header + 0x2c, le.lastPageSize);
+  write32le(header + 0x30, le.nameOffset - le.fixupOffset);
+  write32le(header + 0x38, le.importOffset + 1 - FixedLELayout::ObjectOffset);
+  write32le(header + 0x40, FixedLELayout::ObjectOffset);
+  write32le(header + 0x44, le.sections.size());
+  write32le(header + 0x48, le.pageMapOffset);
+  write32le(header + 0x58, le.nameOffset);
+  write32le(header + 0x5c, le.entryOffset);
+  write32le(header + 0x68, le.fixupOffset);
+  write32le(header + 0x6c, le.nameOffset); // Empty fixup record table.
+  write32le(header + 0x70, le.importOffset);
+  write32le(header + 0x78, le.importOffset);
+  write32le(header + 0x80, le.dataOffset);
+  write32le(header + 0x84, le.dataPageCount);
+
+  const uint8_t name[] = {5, 'V', 'M', 'M', '3', '2'};
+  llvm::copy(name, header + le.nameOffset);
+  const uint8_t entry[] = {1, 3, 1, 0, 1};
+  llvm::copy(entry, header + le.entryOffset);
+
+  uint32_t pageMapIndex = 1;
+  uint32_t dataPageIndex = 1;
+  parallel::TaskGroup tasks;
+  for (auto [index, sec] : llvm::enumerate(le.sections)) {
+    uint8_t *object = header + FixedLELayout::ObjectOffset +
+                      index * FixedLELayout::ObjectSize;
+    uint32_t pages = divideCeil(sec->size, FixedLELayout::PageSize);
+    uint32_t flags = 0x2041; // 32-bit, preloaded, readable.
+    if (sec->flags & SHF_WRITE)
+      flags |= 2;
+    if (sec->flags & SHF_EXECINSTR)
+      flags |= 4;
+    write32le(object, sec->size);
+    write32le(object + 4, sec->addr);
+    write32le(object + 8, flags);
+    write32le(object + 12, pageMapIndex);
+    write32le(object + 16, pages);
+
+    bool bss = sec->type == SHT_NOBITS;
+    for (uint32_t page = 0; page < pages; ++page) {
+      uint8_t *map = header + le.pageMapOffset + 4 * (pageMapIndex++ - 1);
+      if (bss) {
+        map[3] = 3; // Zero-filled page with no file payload.
+      } else {
+        write16le(map, dataPageIndex >> 8);
+        map[2] = dataPageIndex++;
+      }
+    }
+    if (!bss)
+      sec->writeTo<ELFT>(ctx, buf + sec->offset, tasks);
   }
 }
 

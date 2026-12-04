@@ -438,12 +438,14 @@ is the default.
 .It Fl -oformat Ns = Ns Ar format
 Specify the format for the output object file.
 Supported formats are
-.Cm elf , binary , mz , ne , elks , rom ,
+.Cm elf , binary , mz , ne , elks , rom , omf ,
 and
-.Cm omf ,
+.Cm le ,
 subject to the selected target's format restrictions.
 .Cm binary
 produces output with no ELF header.
+.Cm le
+produces the fixed-address Chicago i386 kernel image from ELF inputs.
 .It Fl -mz-maxalloc Ns = Ns Ar value
 Set the maximum additional paragraphs allocated by DOS for an MZ executable.
 Each paragraph contains 16 bytes.

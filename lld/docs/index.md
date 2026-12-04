@@ -123,6 +123,7 @@ NewLLD
 WebAssembly
 windows_support
 vxd
+ChicagoLE
 missingkeyfunction
 error_handling_script
 ReleaseNotes
