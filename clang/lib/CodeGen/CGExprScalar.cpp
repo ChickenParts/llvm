@@ -757,6 +757,25 @@ public:
 
     return EmitLValue(E->getSubExpr()).getPointer(CGF);
   }
+
+  /// Materialize a C scalar value at a boundary that requires its AST type.
+  /// A direct address of a stack object retains its real LLVM address space
+  /// while visiting it, so an enclosing explicit SS or far cast can use it.
+  Value *CheckTypedScalar(const Expr *E, Value *V) {
+    if (!V || !isIA16SSNotDSMode(CGF) || !E->getType()->isPointerType() ||
+        !isUnsafeIA16SSToNearCast(CGF, V->getType(), ConvertType(E->getType())))
+      return V;
+
+    const auto *AddrOf = dyn_cast<UnaryOperator>(E->IgnoreParens());
+    diagnoseIA16SSNearEscape(
+        CGF, E->getExprLoc(), AddrOf && AddrOf->getOpcode() == UO_AddrOf);
+    return llvm::PoisonValue::get(ConvertType(E->getType()));
+  }
+
+  Value *EmitTypedScalar(const Expr *E) {
+    return CheckTypedScalar(E, Visit(const_cast<Expr *>(E)));
+  }
+
   Value *VisitUnaryDeref(const UnaryOperator *E) {
     if (E->getType()->isVoidType())
       return Visit(E->getSubExpr()); // the actual value should be unused
@@ -5625,7 +5644,7 @@ Value *ScalarExprEmitter::VisitBinAssign(const BinaryOperator *E) {
     if (E->getLHS()->refersToBitField())
       RHS = CGF.EmitWithOriginalRHSBitfieldAssignment(E, &Previous, &SrcType);
     else
-      RHS = Visit(E->getRHS());
+      RHS = EmitTypedScalar(E->getRHS());
 
     LHS = EmitCheckedLValue(E->getLHS(), CodeGenFunction::TCK_Store);
 
@@ -6146,6 +6165,10 @@ VisitAbstractConditionalOperator(const AbstractConditionalOperator *E) {
       assert(!RHS && "LHS and RHS types must match");
       return nullptr;
     }
+    if (LHS->getType() != RHS->getType()) {
+      LHS = CheckTypedScalar(lhsExpr, LHS);
+      RHS = CheckTypedScalar(rhsExpr, RHS);
+    }
     return Builder.CreateSelect(CondV, LHS, RHS, "cond");
   }
 
@@ -6198,6 +6221,11 @@ VisitAbstractConditionalOperator(const AbstractConditionalOperator *E) {
     return RHS;
   if (!RHS)
     return LHS;
+
+  if (LHS->getType() != RHS->getType()) {
+    LHS = CheckTypedScalar(lhsExpr, LHS);
+    RHS = CheckTypedScalar(rhsExpr, RHS);
+  }
 
   // Create a PHI node for the real part.
   llvm::PHINode *PN = Builder.CreatePHI(LHS->getType(), 2, "cond");
@@ -6337,7 +6365,7 @@ Value *CodeGenFunction::EmitScalarExpr(const Expr *E, bool IgnoreResultAssign) {
          "Invalid scalar expression to emit");
 
   return ScalarExprEmitter(*this, IgnoreResultAssign)
-      .Visit(const_cast<Expr *>(E));
+      .EmitTypedScalar(E);
 }
 
 /// Emit a conversion from the specified type to the specified destination type,
