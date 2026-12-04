@@ -136,9 +136,9 @@ void elf::printHelp(Ctx &ctx) {
   // targets:.* elf/ in a message for the --help option. If it doesn't match,
   // the scripts assume that the linker doesn't support very basic features
   // such as shared libraries. Therefore, we need to print out at least "elf".
-  // The extra output formats (--oformat=mz,ne,elks,rom,omf) are also listed
+  // The extra output formats (--oformat=mz,ne,elks,rom,omf,le) are also listed
   // here so users can discover them via --help.
-  outs << ctx.arg.progName << ": supported targets: elf mz ne elks rom omf\n";
+  outs << ctx.arg.progName << ": supported targets: elf mz ne elks rom omf le\n";
 }
 
 static std::string rewritePath(StringRef s) {

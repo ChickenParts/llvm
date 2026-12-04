@@ -383,6 +383,15 @@ static void initLLVM() {
 // Some command line options or some combinations of them are not allowed.
 // This function checks for such errors.
 static void checkOptions(Ctx &ctx) {
+  if (ctx.arg.oFormatLE &&
+      (ctx.arg.emachine != EM_386 || ctx.arg.isIA16 || ctx.arg.isPic ||
+       ctx.arg.relocatable || !ctx.sharedFiles.empty() || ctx.arg.emitRelocs ||
+       ctx.arg.buildId != BuildIdKind::None || ctx.arg.noinhibitExec ||
+       ctx.arg.unresolvedSymbols != UnresolvedPolicy::ReportError))
+    ErrAlways(ctx) << "--oformat=le requires a static i386 executable "
+                     "with strict symbol resolution, no retained relocations "
+                     "and no build ID";
+
   if (ctx.arg.mzMaxAlloc.kind != MZMaxAllocKind::Default &&
       !ctx.arg.oFormatMZ)
     ErrAlways(ctx) << "--mz-maxalloc is only valid with --oformat=mz";
@@ -877,7 +886,8 @@ static bool isOutputFormatBinary(Ctx &ctx, opt::InputArgList &args) {
   StringRef s = args.getLastArgValue(OPT_oformat, "elf");
   if (s == "binary")
     return true;
-  if (s == "mz" || s == "elks" || s == "rom" || s == "omf" || s == "ne")
+  if (s == "mz" || s == "elks" || s == "rom" || s == "omf" || s == "ne" ||
+      s == "le")
     return false; // handled separately
   if (!s.starts_with("elf"))
     ErrAlways(ctx) << "unknown --oformat value: " << s;
@@ -1622,6 +1632,7 @@ static void readConfigs(Ctx &ctx, opt::InputArgList &args) {
   ctx.arg.oFormatOMF = isOutputFormatOMF(ctx, args);
   ctx.arg.oFormatROM = isOutputFormatROM(ctx, args);
   ctx.arg.oFormatNE = isOutputFormatNE(ctx, args);
+  ctx.arg.oFormatLE = args.getLastArgValue(OPT_oformat) == "le";
   if (auto *arg = args.getLastArg(OPT_mz_maxalloc)) {
     StringRef value = arg->getValue();
     if (value == "minimum") {

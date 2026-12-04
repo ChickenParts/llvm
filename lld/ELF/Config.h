@@ -414,6 +414,7 @@ struct Config {
   bool optRemarksWithHotness;
   bool picThunk;
   bool pie;
+  bool oFormatLE;
   llvm::StringRef printGcSections;
   bool printIcfSections;
   bool printMemoryUsage;
