@@ -1242,6 +1242,32 @@ void X86_32TargetCodeGenInfo::setTargetAttributes(
       Fn->addFnAttr(llvm::Attribute::NoIPA);
     }
 
+    if (const auto *Mixed = FD->getAttr<X86OwnedCPL3MixedFrame32Attr>()) {
+      if (CGM.getCodeGenOpts().NumRegisterParameters != 0)
+        CGM.Error(FD->getLocation(),
+                  "x86 owned CPL3 mixed-frame entry does not support -mregparm");
+      if (CGM.getCodeGenOpts().UnwindTables != 0)
+        CGM.Error(FD->getLocation(),
+                  "x86 owned CPL3 mixed-frame entry requires unwind tables disabled");
+      auto *Fn = cast<llvm::Function>(GV);
+      Fn->addFnAttr("x86-owned-cpl3-interrupt32-data-selector",
+                    getX86OwnedInterrupt32OperandName(CGM,
+                                                     Mixed->getDataSelector()));
+      Fn->addFnAttr("x86-owned-cpl3-interrupt32-extra-selector",
+                    getX86OwnedInterrupt32OperandName(CGM,
+                                                     Mixed->getExtraSelector()));
+      Fn->addFnAttr("x86-owned-cpl3-interrupt32-return-stack",
+                    getX86OwnedInterrupt32OperandName(
+                        CGM, Mixed->getReturnStackSelector()));
+      const auto *Address = cast<UnaryOperator>(Mixed->getStackTop()->IgnoreParens());
+      Fn->addFnAttr("x86-owned-cpl3-mixed-frame32-stack-top",
+                    getX86OwnedInterrupt32OperandName(CGM,
+                                                     Address->getSubExpr()));
+      Fn->addFnAttr("disable-tail-calls", "true");
+      Fn->addFnAttr(llvm::Attribute::NoInline);
+      Fn->addFnAttr(llvm::Attribute::NoIPA);
+    }
+
     if (const auto *Table =
             FD->getAttr<X86OwnedCPL3Interrupt32TableAttr>()) {
       if (CGM.getCodeGenOpts().NumRegisterParameters != 0)

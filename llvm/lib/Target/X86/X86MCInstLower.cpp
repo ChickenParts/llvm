@@ -800,6 +800,7 @@ class X86OwnedCPL3Interrupt32Emitter {
   bool HasErrorCode;
   bool VectorTable;
   std::optional<unsigned> DebugPolicy;
+  const MCExpr *MixedFrameStackTop;
 
   void op(unsigned Opcode) { Emit(MCInstBuilder(Opcode)); }
   void reg(unsigned Opcode, MCRegister Reg) {
@@ -842,6 +843,50 @@ class X86OwnedCPL3Interrupt32Emitter {
     regs(X86::MOV16sr, Selector, X86::AX);
   }
 
+  void branchIfEqual(MCSymbol *Target) {
+    Emit(MCInstBuilder(X86::JCC_1)
+             .addExpr(MCSymbolRefExpr::create(Target, Ctx))
+             .addImm(X86::COND_E));
+  }
+  void jump(MCSymbol *Target) {
+    Emit(MCInstBuilder(X86::JMP_1)
+             .addExpr(MCSymbolRefExpr::create(Target, Ctx)));
+  }
+  void normalizeMixedFrame() {
+    MCSymbol *NoError = Ctx.createTempSymbol();
+    MCSymbol *Error = Ctx.createTempSymbol();
+    MCSymbol *Halt = Ctx.createTempSymbol();
+    MCSymbol *Ready = Ctx.createTempSymbol();
+
+    // Inspect untouched ESP without clobbering any client GPR or reading
+    // unclassified hardware words. The caller supplied a fixed TSS ESP0.
+    op(X86::CLI);
+    auto CompareESP = [&](int FrameSize) {
+      Emit(MCInstBuilder(X86::CMP32ri)
+               .addReg(X86::ESP)
+               .addExpr(MCBinaryExpr::createSub(
+                   MixedFrameStackTop, MCConstantExpr::create(FrameSize, Ctx),
+                   Ctx)));
+    };
+    CompareESP(20);
+    branchIfEqual(NoError);
+    CompareESP(24);
+    branchIfEqual(Error);
+    OS.emitLabel(Halt);
+    op(X86::HLT);
+    jump(Halt);
+
+    // Put an error-presence tag and error word immediately below EIP for
+    // either entry. The no-error case provides a zero placeholder.
+    OS.emitLabel(NoError);
+    Emit(MCInstBuilder(X86::PUSH32i8).addImm(0));
+    Emit(MCInstBuilder(X86::PUSH32i8).addImm(0));
+    jump(Ready);
+    OS.emitLabel(Error);
+    Emit(MCInstBuilder(X86::PUSH32i8).addImm(1));
+    OS.emitLabel(Ready);
+  }
+
 public:
   X86OwnedCPL3Interrupt32Emitter(function_ref<void(const MCInst &)> Emit,
                                  MCStreamer &OS, MCSymbol *Body,
@@ -849,12 +894,13 @@ public:
                                  unsigned ExtraSelector,
                                  unsigned ReturnStack, bool HasErrorCode,
                                  bool VectorTable,
-                                 std::optional<unsigned> DebugPolicy)
+                                 std::optional<unsigned> DebugPolicy,
+                                 const MCExpr *MixedFrameStackTop)
       : Emit(Emit), OS(OS), Ctx(OS.getContext()), Body(Body),
         DataSelector(DataSelector), ExtraSelector(ExtraSelector),
         ReturnStack(ReturnStack), HasErrorCode(HasErrorCode),
         VectorTable(VectorTable),
-        DebugPolicy(DebugPolicy) {}
+        DebugPolicy(DebugPolicy), MixedFrameStackTop(MixedFrameStackTop) {}
 
   void emit() {
     if (VectorTable) {
@@ -880,8 +926,11 @@ public:
     // tag below the hardware frame before entering this bridge.
     // Save all client GPRs and selectors on the TSS stack before touching DS
     // or ES; the user stack and its descriptors are never used as scratch.
+    if (MixedFrameStackTop)
+      normalizeMixedFrame();
     op(X86::PUSHA32);
-    op(X86::CLI);
+    if (!MixedFrameStackTop)
+      op(X86::CLI);
     saveSelector(X86::DS);
     saveSelector(X86::ES);
     saveSelector(X86::FS);
@@ -889,7 +938,7 @@ public:
     regs(X86::MOV32rr, X86::ESI, X86::ESP);
     regs(X86::MOV32rr, X86::EBP, X86::ESI);
     imm(X86::ADD32ri8, X86::EBP, X86::EBP,
-        HasErrorCode || VectorTable ? 52 : 48);
+        MixedFrameStackTop ? 56 : HasErrorCode || VectorTable ? 52 : 48);
 
     Emit(MCInstBuilder(X86::MOV32ri).addReg(X86::EAX).addImm(DataSelector));
     regs(X86::MOV16sr, X86::DS, X86::AX);
@@ -964,7 +1013,12 @@ public:
     op(X86::CLD);
     imm(X86::SUB32ri8, X86::ESP, X86::ESP, 16);
     store32(X86::ESP, 0, X86::EDI, X86::SS);
-    if (HasErrorCode) {
+    if (MixedFrameStackTop) {
+      load32(X86::EAX, X86::EBP, -8, X86::SS);
+      store32(X86::ESP, 4, X86::EAX, X86::SS);
+      load32(X86::EAX, X86::EBP, -4, X86::SS);
+      store32(X86::ESP, 8, X86::EAX, X86::SS);
+    } else if (HasErrorCode) {
       load32(X86::EAX, X86::EBP, -4, X86::SS);
       store32(X86::ESP, 4, X86::EAX, X86::SS);
     } else if (VectorTable) {
@@ -985,9 +1039,20 @@ public:
       load32(X86::EAX, X86::EDI, StateOffset, X86::DS);
       store32(X86::ESI, SavedOffset, X86::EAX, X86::SS);
     }
-    if (HasErrorCode) {
+    if (HasErrorCode || MixedFrameStackTop) {
+      MCSymbol *KeepEIP = nullptr;
+      if (MixedFrameStackTop) {
+        KeepEIP = Ctx.createTempSymbol();
+        load32(X86::EAX, X86::EBP, -8, X86::SS);
+        Emit(MCInstBuilder(X86::TEST32rr)
+                 .addReg(X86::EAX)
+                 .addReg(X86::EAX));
+        branchIfEqual(KeepEIP);
+      }
       load32(X86::EAX, X86::EDI, 52, X86::DS);
       store32(X86::EBP, 0, X86::EAX, X86::SS);
+      if (KeepEIP)
+        OS.emitLabel(KeepEIP);
     }
     load32(X86::EAX, X86::EDI, 60, X86::DS);
     load32(X86::EDX, X86::EBP, 8, X86::SS);
@@ -1040,11 +1105,11 @@ public:
       imm(X86::ADD32ri8, X86::ESP, X86::ESP, 16);
     }
     op(X86::POPA32);
-    if (HasErrorCode || VectorTable) {
+    if (HasErrorCode || VectorTable || MixedFrameStackTop) {
       // Drop the hardware error word or software vector tag. For the
       // provider alias, preserve the seeded high half by advancing only SP.
       if (ReturnStack)
-        imm(X86::ADD16ri8, X86::SP, X86::SP, 4);
+        imm(X86::ADD16ri8, X86::SP, X86::SP, MixedFrameStackTop ? 8 : 4);
       else
         imm(X86::ADD32ri8, X86::ESP, X86::ESP, 4);
     }
@@ -1607,8 +1672,12 @@ void X86AsmPrinter::emitOwnedCPL3Interrupt32Entry() {
   bool HasErrorCode = F.hasFnAttribute("x86-owned-cpl3-exception32");
   bool VectorTable =
       F.hasFnAttribute("x86-owned-cpl3-interrupt32-vector-table");
-  StringRef EntryName = HasErrorCode ? "x86-owned-cpl3-exception32"
-                                     : "x86-owned-cpl3-interrupt32";
+  Attribute MixedStackTopAttr =
+      F.getFnAttribute("x86-owned-cpl3-mixed-frame32-stack-top");
+  bool MixedFrame = MixedStackTopAttr.isValid();
+  StringRef EntryName = MixedFrame ? "x86-owned-cpl3-mixed-frame32"
+                        : HasErrorCode ? "x86-owned-cpl3-exception32"
+                                       : "x86-owned-cpl3-interrupt32";
   Attribute DataSelectorAttr =
       F.getFnAttribute("x86-owned-cpl3-interrupt32-data-selector");
   Attribute ExtraSelectorAttr =
@@ -1628,6 +1697,13 @@ void X86AsmPrinter::emitOwnedCPL3Interrupt32Entry() {
   }
   if (HasErrorCode && VectorTable) {
     fail("vector tables require a no-error interrupt entry");
+    return;
+  }
+  if (MixedFrame &&
+      (HasErrorCode || VectorTable || F.hasFnAttribute("x86-owned-mixed-debug32") ||
+       !ReturnStackAttr.isValid() || !MixedStackTopAttr.isStringAttribute() ||
+       MixedStackTopAttr.getValueAsString().empty())) {
+    fail("requires a fixed stack-top symbol and a return-stack alias");
     return;
   }
   std::optional<unsigned> DebugPolicy;
@@ -1653,16 +1729,20 @@ void X86AsmPrinter::emitOwnedCPL3Interrupt32Entry() {
     fail("requires a static image and a stack alignment no greater than 16 bytes");
     return;
   }
+  const unsigned ArgCount = MixedFrame ? 3 : HasErrorCode || VectorTable ? 2 : 1;
   if (F.getCallingConv() != CallingConv::C ||
       !F.getFunctionType()->getReturnType()->isVoidTy() ||
       F.getFunctionType()->isVarArg() ||
-      F.arg_size() != (HasErrorCode || VectorTable ? 2u : 1u) ||
-      ((HasErrorCode || VectorTable) &&
+      F.arg_size() != ArgCount ||
+      (ArgCount >= 2 &&
        !F.getArg(1)->getType()->isIntegerTy(32)) ||
+      (MixedFrame && !F.getArg(2)->getType()->isIntegerTy(32)) ||
       !F.getArg(0)->getType()->isPointerTy() ||
       cast<PointerType>(F.getArg(0)->getType())->getAddressSpace() != 0 ||
       F.getParent()->getDataLayout().getPointerSizeInBits(0) != 32) {
-    fail(HasErrorCode || VectorTable
+    fail(MixedFrame
+             ? "requires the C ABI signature void (ptr addrspace(0), i32, i32)"
+         : ArgCount >= 2
              ? "requires the C ABI signature void (ptr addrspace(0), i32)"
              : "requires the C ABI signature void (ptr addrspace(0))");
     return;
@@ -1685,10 +1765,13 @@ void X86AsmPrinter::emitOwnedCPL3Interrupt32Entry() {
       F.hasParamAttribute(0, Attribute::StructRet) ||
       F.hasParamAttribute(0, Attribute::SwiftAsync) ||
       F.hasParamAttribute(0, Attribute::SwiftSelf) ||
-      ((HasErrorCode || VectorTable) &&
+      (ArgCount >= 2 &&
        (F.hasParamAttribute(1, Attribute::InReg) ||
         F.hasParamAttribute(1, Attribute::Nest) ||
-        F.hasParamAttribute(1, Attribute::SwiftSelf)))) {
+        F.hasParamAttribute(1, Attribute::SwiftSelf))) ||
+      (MixedFrame && (F.hasParamAttribute(2, Attribute::InReg) ||
+                      F.hasParamAttribute(2, Attribute::Nest) ||
+                      F.hasParamAttribute(2, Attribute::SwiftSelf)))) {
     fail("has an unsupported interrupt or non-default parameter ABI attribute");
     return;
   }
@@ -1720,7 +1803,12 @@ void X86AsmPrinter::emitOwnedCPL3Interrupt32Entry() {
   };
   X86OwnedCPL3Interrupt32Emitter Emitter(
       Emit, *OutStreamer, Body, DataSelector, ExtraSelector, ReturnStack,
-      HasErrorCode, VectorTable, DebugPolicy);
+      HasErrorCode, VectorTable, DebugPolicy,
+      MixedFrame ? MCSymbolRefExpr::create(
+                       OutContext.getOrCreateSymbol(
+                           MixedStackTopAttr.getValueAsString()),
+                       OutContext)
+                 : nullptr);
   Emitter.emit();
   OutStreamer->emitLabel(Body);
 }

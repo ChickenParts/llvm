@@ -4258,6 +4258,15 @@ def X86OwnedCPL3Interrupt32 : InheritableAttr,
   let Documentation = [Undocumented];
 }
 
+def X86OwnedCPL3MixedFrame32 : InheritableAttr, TargetSpecificAttr<TargetX86> {
+  let Spellings = [Clang<"x86_owned_cpl3_mixed_frame32">];
+  let Args = [ExprArgument<"DataSelector">, ExprArgument<"ExtraSelector">,
+              ExprArgument<"ReturnStackSelector">, ExprArgument<"StackTop">];
+  let Subjects = SubjectList<[HasFunctionProto], ErrorDiag>;
+  let HasCustomParsing = 1;
+  let Documentation = [Undocumented];
+}
+
 // Addressable 256-entry CPL3-to-provider no-error interrupt table. The
 // optional return-stack selector selects the #389 SS.B=0 alias-backed return;
 // omitting it uses the ordinary #387 SS.B=1 return path.

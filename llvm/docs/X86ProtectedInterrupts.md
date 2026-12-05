@@ -218,6 +218,43 @@ back to B=1, and raises #GP again. Both exception vectors target the same C
 entry; the probe checks the three saved stack images and DOS recovery under
 QEMU and a strict Bochs i386 model.
 
+### CPL3 gates shared by an IRQ and an error-code exception
+
+```c
+extern unsigned char provider_stack_top[];
+
+[[clang::x86_owned_cpl3_mixed_frame32(0x20, 0x28, 0x30, &provider_stack_top)]]
+void shared_gate(x86_owned_cpl3_interrupt32_state_t *state,
+                 unsigned has_error, unsigned error_code);
+```
+
+Install this entry in a DPL0 32-bit interrupt gate for an outer-CPL
+transition from CPL3. The TSS must supply a B=1 ring-0 stack with its
+SS-relative ESP0 equal to the value of the external linker symbol named
+in the fourth operand. That value must be fixed while the gate is active.
+The provider must use separate gates for same-CPL faults and keep
+interrupts disabled while executing provider code.
+
+The bridge classifies the raw entry ESP before reading the hardware
+frame. ESP0 minus 20 means an IRQ frame and passes zero for both
+`has_error` and `error_code`. ESP0 minus 24 means an exception frame and
+passes one for `has_error` and the CPU error dword, including zero for
+`#GP(0)`. An unexpected extent halts with maskable interrupts disabled.
+
+Both forms use the mandatory B=0 return stack alias and support either
+client stack width. The alias must cover the contiguous 60-byte return
+area immediately below ESP0 without wrapping. This area includes the
+32-byte POPAD image, an internal presence tag, the error dword or an IRQ
+placeholder, and the original 20-byte IRETD frame. The provider must also
+reserve lower stack space for the full entry and the C handler, and
+prevent NMI or reentry during the return alias switch.
+
+The existing CPL3 arithmetic-flag and GPR edit rules apply. Only an
+error-code frame honors EIP edits. A normal return consumes just the
+five hardware return dwords for IRQs and additionally removes the
+hardware error word for exceptions. The handler can use the existing
+nonreturning provider transfer.
+
 ### Compact CPL3 provider vector table
 
 ```c
