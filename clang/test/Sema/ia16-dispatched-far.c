@@ -32,3 +32,11 @@ void bad_handler(void) {}
 [[clang::ia16_dispatched_far_entry(cpu, stack_top, 512, word_handler,
                                   full_handler)]]
 void bad_body(void) { (void)0; } // expected-error {{must have an empty body}}
+
+volatile struct {
+  unsigned char active_depth, cpu386;
+} reversed;
+
+[[clang::ia16_dispatched_far_entry(reversed, stack_top, 512, word_handler,
+                                  full_handler)]] // expected-error@-1 {{external volatile two-byte}}
+void reversed_control(void) {}

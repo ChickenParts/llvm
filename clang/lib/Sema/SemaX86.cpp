@@ -2133,6 +2133,30 @@ static const ValueDecl *getDispatchedFarOperand(const Expr *E) {
   return nullptr;
 }
 
+static bool isDispatchedFarControl(ASTContext &Context, const VarDecl *VD) {
+  if (!VD || !VD->isExternallyVisible() || VD->getTLSKind())
+    return false;
+  QualType Ty = VD->getType();
+  if (!Ty.isVolatileQualified() || Ty.isConstQualified() ||
+      Context.getTargetAddressSpace(Ty.getAddressSpace()) != 0 ||
+      !Ty->isStructureType() || Ty->isIncompleteType() ||
+      Context.getTypeSize(Ty) != 16)
+    return false;
+
+  const auto *Record = Ty->getAsRecordDecl()->getDefinition();
+  static constexpr llvm::StringLiteral Names[] = {"cpu386", "active_depth"};
+  unsigned Index = 0;
+  for (const FieldDecl *Field : Record->fields()) {
+    if (Index == std::size(Names) || Field->getName() != Names[Index] ||
+        Field->isBitField() ||
+        !Context.hasSameType(Field->getType(), Context.UnsignedCharTy) ||
+        Context.getFieldOffset(Field) != 8 * Index)
+      return false;
+    ++Index;
+  }
+  return Index == std::size(Names);
+}
+
 static bool isDispatchedFarHandler(ASTContext &Context, const FunctionDecl *FD,
                                    bool Wide) {
   const auto *FT = FD ? FD->getType()->getAs<FunctionProtoType>() : nullptr;
@@ -2188,13 +2212,7 @@ void SemaX86::handleIA16DispatchedFarEntryAttr(Decl *D, const ParsedAttr &AL) {
   Expr *Wide = AL.getArgAsExpr(4);
   const auto *Control =
       dyn_cast_or_null<VarDecl>(getDispatchedFarOperand(ControlExpr));
-  if (!Control || !Control->isExternallyVisible() ||
-      Control->getType().isConstQualified() || Control->getTLSKind() ||
-      !Control->getType().isVolatileQualified() ||
-      !Control->getType()->isRecordType() ||
-      Control->getType()->isIncompleteType() ||
-      Context.getTargetAddressSpace(Control->getType().getAddressSpace()) != 0 ||
-      Context.getTypeSize(Control->getType()) != 16) {
+  if (!isDispatchedFarControl(Context, Control)) {
     Diag(ControlExpr->getExprLoc(), diag::err_ia16_dispatched_far_control);
     return;
   }
