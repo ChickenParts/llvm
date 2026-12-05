@@ -3962,8 +3962,12 @@ void CodeGenModule::SetFunctionAttributes(GlobalDecl GD, llvm::Function *F,
   }
 }
 
-void CodeGenModule::addUsedGlobal(llvm::GlobalValue *GV) {
-  assert((isa<llvm::Function>(GV) || !GV->isDeclaration()) &&
+void CodeGenModule::addUsedGlobal(llvm::GlobalValue *GV,
+                                  bool ReferencedFromTargetCode) {
+  // A target emitter can generate a relocation to an external declaration
+  // after LTO. Keep that reference visible during IR symbol resolution.
+  assert((ReferencedFromTargetCode || isa<llvm::Function>(GV) ||
+          !GV->isDeclaration()) &&
          "Only globals with definition can force usage.");
   LLVMUsed.emplace_back(GV);
 }

@@ -7773,6 +7773,9 @@ ProcessDeclAttribute(Sema &S, Decl *D, const ParsedAttr &AL,
   case ParsedAttr::AT_IA16RawEntry:
     S.X86().handleIA16RawEntryAttr(D, AL);
     break;
+  case ParsedAttr::AT_IA16DispatchedFarEntry:
+    S.X86().handleIA16DispatchedFarEntryAttr(D, AL);
+    break;
   case ParsedAttr::AT_IA16FarEntry32:
     S.X86().handleIA16FarEntry32Attr(D, AL);
     break;

@@ -301,6 +301,11 @@ void X86AsmPrinter::emitFunctionBodyStart() {
     return;
   }
 
+  if (F.hasFnAttribute("ia16-dispatched-far-entry")) {
+    emitIA16DispatchedFarEntry();
+    return;
+  }
+
   if (F.hasFnAttribute("x86-owned-far-entry32-stack-top") ||
       F.hasFnAttribute("x86-owned-far-entry32-data-selector") ||
       F.hasFnAttribute("x86-owned-far-entry32-stack-selector"))

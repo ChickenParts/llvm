@@ -4213,6 +4213,16 @@ def IA16FarEntry32Transparent : InheritableAttr,
   let Documentation = [Undocumented];
 }
 
+def IA16DispatchedFarEntry : InheritableAttr, TargetSpecificAttr<TargetIA16> {
+  let Spellings = [Clang<"ia16_dispatched_far_entry">];
+  let Args = [ExprArgument<"Control">, ExprArgument<"StackTop">,
+              UnsignedArgument<"Stride">, ExprArgument<"Legacy">,
+              ExprArgument<"Wide">];
+  let Subjects = SubjectList<[HasFunctionProto], ErrorDiag>;
+  let HasCustomParsing = 1;
+  let Documentation = [Undocumented];
+}
+
 // A 386+ real-mode far JMP entry has no CALL frame to inspect or return
 // through. Capture the complete input state on the incoming stack, then move
 // the nonreturning C body to provider-owned data and stack segments. The first

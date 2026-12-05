@@ -1458,6 +1458,279 @@ public:
   }
 };
 
+namespace {
+class IA16DispatchedFarEntryEmitter {
+  function_ref<void(const MCInst &, bool)> EmitInstruction;
+  bool WidePath = false;
+
+  void Emit(const MCInst &Inst) { EmitInstruction(Inst, WidePath); }
+  MCStreamer &Streamer;
+  MCContext &Context;
+  const MCExpr *Control;
+  const MCExpr *Depth;
+  const MCExpr *StackTop;
+  unsigned Stride;
+
+  static constexpr int SavedSP = 40;
+  static constexpr int SavedSS = 42;
+  static constexpr int RecordSize = 44;
+
+  static MCInstBuilder memory(MCInstBuilder Inst, MCRegister Base,
+                             MCOperand Offset, MCRegister Segment) {
+    return Inst.addReg(Base).addImm(1).addReg(0).addOperand(Offset)
+        .addReg(Segment);
+  }
+
+  void op(unsigned Opcode) { Emit(MCInstBuilder(Opcode)); }
+
+  void reg(unsigned Opcode, MCRegister Reg) {
+    Emit(MCInstBuilder(Opcode).addReg(Reg));
+  }
+
+  void regs(unsigned Opcode, MCRegister Dst, MCRegister Src) {
+    Emit(MCInstBuilder(Opcode).addReg(Dst).addReg(Src));
+  }
+
+  void arithmetic(unsigned Opcode, MCRegister Reg, int Value) {
+    Emit(MCInstBuilder(Opcode).addReg(Reg).addReg(Reg).addImm(Value));
+  }
+
+  void load(unsigned Opcode, MCRegister Dst, MCRegister Base, int Offset,
+            MCRegister Segment) {
+    Emit(memory(MCInstBuilder(Opcode).addReg(Dst), Base,
+                MCOperand::createImm(Offset), Segment));
+  }
+
+  void store(unsigned Opcode, MCRegister Base, int Offset, MCRegister Src,
+             MCRegister Segment) {
+    Emit(memory(MCInstBuilder(Opcode), Base, MCOperand::createImm(Offset),
+                Segment).addReg(Src));
+  }
+
+  void testByte(unsigned Opcode, const MCExpr *Address, unsigned Value) {
+    Emit(memory(MCInstBuilder(Opcode), 0, MCOperand::createExpr(Address),
+                X86::CS).addImm(Value));
+  }
+
+  void branch(unsigned Opcode, const MCSymbol *Target) {
+    Emit(MCInstBuilder(Opcode)
+             .addExpr(MCSymbolRefExpr::create(Target, Context)));
+  }
+
+  void branchShort(X86::CondCode CC, const MCSymbol *Target) {
+    Emit(MCInstBuilder(X86::JCC_1)
+             .addExpr(MCSymbolRefExpr::create(Target, Context))
+             .addImm(CC));
+  }
+
+  void emitBody(bool Wide, const MCSymbol *Handler) {
+    static constexpr unsigned LegacyPush[] = {
+        X86::AX, X86::CX, X86::DX, X86::BX, X86::BP, X86::SI, X86::DI};
+    static constexpr int LegacyGPR[] = {16, 10, 14, 12, 6, 4, 8};
+    static constexpr int WideGPR[] = {36, 24, 32, 28, 12, 8, 16};
+    const int *GPROffsets = Wide ? WideGPR : LegacyGPR;
+    const int Width = Wide ? 4 : 2;
+    const int Flags = Wide ? 40 : 18;
+    const int PublicFlags = Wide ? 36 : 18;
+    const unsigned LoadGPR = Wide ? X86::MOV32rm : X86::MOV16rm;
+    const unsigned StoreGPR = Wide ? X86::MOV32mr : X86::MOV16mr;
+    const MCRegister Scratch = Wide ? X86::EAX : X86::AX;
+
+    if (Wide)
+      op(X86::PUSHA32);
+    else
+      for (unsigned Reg : LegacyPush)
+        reg(X86::PUSH16r, Reg);
+    op(X86::PUSHDS16);
+    op(X86::PUSHES16);
+    if (Wide) {
+      op(X86::PUSHFS16);
+      op(X86::PUSHGS16);
+    }
+    regs(X86::MOV16rr, X86::BP, X86::SP);
+
+    // The slot's record is above its downward-growing C stack. Keep the
+    // incoming far-return words on the original stack throughout the call.
+    Emit(memory(MCInstBuilder(X86::MOV8rm).addReg(X86::AL), 0,
+                MCOperand::createExpr(Depth), X86::CS));
+    Emit(MCInstBuilder(X86::MOV8ri).addReg(X86::AH).addImm(0));
+    Emit(MCInstBuilder(X86::MOV16ri).addReg(X86::BX).addImm(Stride));
+    reg(X86::MUL16r, X86::BX);
+    Emit(MCInstBuilder(X86::MOV16ri).addReg(X86::DI).addExpr(StackTop));
+    Emit(MCInstBuilder(X86::SUB16rr)
+             .addReg(X86::DI).addReg(X86::DI).addReg(X86::AX));
+    arithmetic(X86::SUB16ri8, X86::DI, RecordSize);
+    testByte(X86::ADD8mi, Depth, 1);
+
+    for (unsigned I = 0; I < 7; ++I) {
+      load(LoadGPR, Scratch, X86::BP, GPROffsets[I], X86::SS);
+      store(StoreGPR, X86::DI, I * Width, Scratch, X86::CS);
+    }
+    for (int I = 0, Count = Wide ? 4 : 2; I < Count; ++I) {
+      load(X86::MOV16rm, X86::AX, X86::BP, 2 * (Count - I - 1), X86::SS);
+      store(X86::MOV16mr, X86::DI, 7 * Width + 2 * I, X86::AX, X86::CS);
+    }
+    load(X86::MOV16rm, X86::AX, X86::BP, Flags, X86::SS);
+    store(X86::MOV16mr, X86::DI, PublicFlags, X86::AX, X86::CS);
+    store(X86::MOV16mr, X86::DI, SavedSP, X86::BP, X86::CS);
+    regs(X86::MOV16rs, X86::AX, X86::SS);
+    store(X86::MOV16mr, X86::DI, SavedSS, X86::AX, X86::CS);
+
+    regs(X86::MOV16rs, X86::AX, X86::CS);
+    regs(X86::MOV16sr, X86::DS, X86::AX);
+    regs(X86::MOV16sr, X86::ES, X86::AX);
+    op(X86::CLD);
+    if (Wide)
+      regs(X86::MOVZX32rr16, X86::EDI, X86::DI);
+    regs(X86::MOV16sr, X86::SS, X86::AX);
+    if (Wide)
+      regs(X86::MOV32rr, X86::ESP, X86::EDI);
+    else
+      regs(X86::MOV16rr, X86::SP, X86::DI);
+
+    // BP is call-preserved. The near C argument is a 16-bit SS offset.
+    regs(X86::MOV16rr, X86::BP, X86::DI);
+    reg(X86::PUSH16r, X86::DI);
+    branch(X86::CALLpcrel16, Handler);
+
+    op(X86::CLI);
+    load(X86::MOV16rm, X86::DI, X86::BP, SavedSP, X86::CS);
+    load(X86::MOV16rm, X86::DX, X86::BP, SavedSS, X86::CS);
+    regs(X86::MOV16sr, X86::ES, X86::DX);
+    for (unsigned I = 0; I < 7; ++I) {
+      load(LoadGPR, Scratch, X86::BP, I * Width, X86::CS);
+      store(StoreGPR, X86::DI, GPROffsets[I], Scratch, X86::ES);
+    }
+    load(X86::MOV16rm, X86::CX, X86::BP, PublicFlags, X86::CS);
+    arithmetic(X86::AND16ri8, X86::CX, 1);
+    load(X86::MOV16rm, X86::AX, X86::DI, Flags, X86::ES);
+    arithmetic(X86::AND16ri8, X86::AX, -2);
+    Emit(MCInstBuilder(X86::OR16rr)
+             .addReg(X86::AX).addReg(X86::AX).addReg(X86::CX));
+    store(X86::MOV16mr, X86::DI, Flags, X86::AX, X86::ES);
+    testByte(X86::SUB8mi, Depth, 1);
+
+    if (Wide) {
+      // POPAD skips its saved ESP. Restore the original high half explicitly
+      // while setting the low half to the bottom of the incoming record.
+      load(X86::MOV32rm, X86::EAX, X86::DI, 20, X86::ES);
+      regs(X86::MOV16rr, X86::AX, X86::DI);
+    }
+    regs(X86::MOV16sr, X86::SS, X86::DX);
+    if (Wide)
+      regs(X86::MOV32rr, X86::ESP, X86::EAX);
+    else
+      regs(X86::MOV16rr, X86::SP, X86::DI);
+    if (Wide) {
+      op(X86::POPGS16);
+      op(X86::POPFS16);
+    }
+    op(X86::POPES16);
+    op(X86::POPDS16);
+    if (Wide)
+      op(X86::POPA32);
+    else
+      for (unsigned Reg : llvm::reverse(LegacyPush))
+        reg(X86::POP16r, Reg);
+    op(X86::POPF16);
+    op(X86::LRET16);
+  }
+
+public:
+  IA16DispatchedFarEntryEmitter(
+      function_ref<void(const MCInst &, bool)> EmitInstruction,
+                               MCStreamer &Streamer, MCContext &Context,
+                               const MCExpr *Control, const MCExpr *StackTop,
+                               unsigned Stride)
+      : EmitInstruction(EmitInstruction), Streamer(Streamer), Context(Context),
+        Control(Control),
+        Depth(MCBinaryExpr::createAdd(Control, MCConstantExpr::create(1, Context),
+                                      Context)),
+        StackTop(StackTop), Stride(Stride) {}
+
+  void emit(const MCSymbol *Legacy, const MCSymbol *Wide) {
+    // External loaders inspect these exact bytes at the symbol.
+    Streamer.emitBytes(StringRef("\xeb\x03\x90\x90\x90", 5));
+    op(X86::PUSHF16);
+    op(X86::CLI);
+    MCSymbol *Space = Context.createTempSymbol();
+    testByte(X86::CMP8mi, Depth, 4);
+    branchShort(X86::COND_B, Space);
+    op(X86::POPF16);
+    op(X86::STC);
+    op(X86::LRET16);
+    Streamer.emitLabel(Space);
+
+    // An 8086 has only short conditional branches. Keep the Jcc target near
+    // so the assembler cannot relax this into a 386 instruction.
+    testByte(X86::CMP8mi, Control, 0);
+    MCSymbol *LegacyPath = Context.createTempSymbol();
+    MCSymbol *WidePath = Context.createTempSymbol();
+    branchShort(X86::COND_E, LegacyPath);
+    branch(X86::JMP_2, WidePath);
+    Streamer.emitLabel(LegacyPath);
+    emitBody(false, Legacy);
+    Streamer.emitLabel(WidePath);
+    this->WidePath = true;
+    emitBody(true, Wide);
+  }
+};
+} // namespace
+
+void X86AsmPrinter::emitIA16DispatchedFarEntry() {
+  const Function &F = MF->getFunction();
+  const auto getAttribute = [&](StringRef Name) -> StringRef {
+    Attribute A = F.getFnAttribute(Name);
+    return A.isValid() ? A.getValueAsString() : StringRef();
+  };
+  unsigned Stride;
+  StringRef Control = getAttribute("ia16-dispatched-far-control");
+  StringRef StackTop = getAttribute("ia16-dispatched-far-stack-top");
+  StringRef Legacy = getAttribute("ia16-dispatched-far-legacy");
+  StringRef Wide = getAttribute("ia16-dispatched-far-wide");
+  if (!Subtarget->isIA16() || !Subtarget->is16Bit() ||
+      !TM.getTargetTriple().isOSBinFormatELF() || TM.isPositionIndependent() ||
+      !F.hasFnAttribute(Attribute::Naked) || F.arg_size() != 0 ||
+      F.isVarArg() || !F.getReturnType()->isVoidTy() ||
+      getAttribute("ia16-dispatched-far-stack-stride").getAsInteger(10, Stride) ||
+      Stride < 128 || Stride > 0x3fff || Stride % 2 || Control.empty() ||
+      StackTop.empty() || Legacy.empty() || Wide.empty() || Legacy == Wide) {
+    OutContext.reportError(
+        {}, Twine("invalid IA16 dispatched far entry '") + F.getName() + "'");
+    return;
+  }
+
+  const auto symbol = [&](StringRef Name) -> MCSymbol * {
+    if (const auto *GV = F.getParent()->getNamedValue(Name))
+      return getSymbol(GV);
+    return OutContext.getOrCreateSymbol(Name);
+  };
+  NoAutoPaddingScope NoPadding(*OutStreamer);
+  MCSubtargetInfo WideSTI(getSubtargetInfo());
+  WideSTI.setFeatureBits(WideSTI.getFeatureBits() | FeatureBitset({X86::Feature386}));
+  auto Emit = [&](const MCInst &Inst, bool WidePath) {
+    if (WidePath &&
+        getX86IA16CPUFloor(Inst, *Subtarget->getInstrInfo()) ==
+            X86IA16CPUFloor::I80386) {
+      // These instructions are available only after the runtime guard. They
+      // have no relocations, so emit their bytes for 8086 assembly output too.
+      SmallString<16> Bytes;
+      SmallVector<MCFixup, 1> Fixups;
+      CodeEmitter->encodeInstruction(Inst, Bytes, Fixups, WideSTI);
+      assert(Fixups.empty() && "unexpected fixup in dispatched 386 instruction");
+      OutStreamer->emitBytes(Bytes);
+      return;
+    }
+    MCInst Copy = Inst;
+    EmitAndCountInstruction(Copy);
+  };
+  IA16DispatchedFarEntryEmitter Entry(
+      Emit, *OutStreamer, OutContext,
+      MCSymbolRefExpr::create(symbol(Control), OutContext),
+      MCSymbolRefExpr::create(symbol(StackTop), OutContext), Stride);
+  Entry.emit(symbol(Legacy), symbol(Wide));
+}
+
 void X86AsmPrinter::emitOwnedFarEntry32() {
   const Function &F = MF->getFunction();
   constexpr StringLiteral EntryName("x86-owned-far-entry32");

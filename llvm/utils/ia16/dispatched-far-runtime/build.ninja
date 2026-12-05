@@ -1,0 +1,38 @@
+# SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+# Include from an output directory Ninja file after setting sdk and source.
+flags = --target=ia16-pc-msdos -march=8086 -mmemory-model=tiny -std=gnu23 -ffreestanding -fno-builtin -fno-stack-protector -fno-pic -fno-pie -fno-asynchronous-unwind-tables -mgeneral-regs-only -Werror
+
+rule compile
+  command = $sdk/bin/clang $flags $opts -c $in -o $out
+rule link
+  command = $sdk/bin/ld.lld -m elf_ia16 -T $source/guest.ld -Map=$out.map $in -o $out
+rule flat
+  command = $sdk/bin/llvm-objcopy -O binary $in $out
+
+build legacy-O0.o: compile $source/guest.c
+  opts = -O0 -DWIDE_TEST=0
+build legacy-O2.o: compile $source/guest.c
+  opts = -O2 -DWIDE_TEST=0
+build legacy-LTO.o: compile $source/guest.c
+  opts = -Oz -flto -DWIDE_TEST=0
+build wide-O0.o: compile $source/guest.c
+  opts = -O0 -DWIDE_TEST=1
+build wide-O2.o: compile $source/guest.c
+  opts = -O2 -DWIDE_TEST=1
+build wide-LTO.o: compile $source/guest.c
+  opts = -Oz -flto -DWIDE_TEST=1
+
+build legacy-O0.elf: link legacy-O0.o | $source/guest.ld
+build legacy-O2.elf: link legacy-O2.o | $source/guest.ld
+build legacy-LTO.elf: link legacy-LTO.o | $source/guest.ld
+build wide-O0.elf: link wide-O0.o | $source/guest.ld
+build wide-O2.elf: link wide-O2.o | $source/guest.ld
+build wide-LTO.elf: link wide-LTO.o | $source/guest.ld
+
+build legacy-O0.com: flat legacy-O0.elf
+build legacy-O2.com: flat legacy-O2.elf
+build legacy-LTO.com: flat legacy-LTO.elf
+build wide-O0.com: flat wide-O0.elf
+build wide-O2.com: flat wide-O2.elf
+build wide-LTO.com: flat wide-LTO.elf
+default legacy-O0.com legacy-O2.com legacy-LTO.com wide-O0.com wide-O2.com wide-LTO.com

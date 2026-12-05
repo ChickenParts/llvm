@@ -2127,6 +2127,170 @@ void SemaX86::handleIA16RawEntryAttr(Decl *D, const ParsedAttr &AL) {
   }
 }
 
+static const ValueDecl *getDispatchedFarOperand(const Expr *E) {
+  if (const auto *Ref = dyn_cast<DeclRefExpr>(E->IgnoreParenImpCasts()))
+    return cast<ValueDecl>(Ref->getDecl()->getCanonicalDecl());
+  return nullptr;
+}
+
+static bool isDispatchedFarHandler(ASTContext &Context, const FunctionDecl *FD,
+                                   bool Wide) {
+  const auto *FT = FD ? FD->getType()->getAs<FunctionProtoType>() : nullptr;
+  if (!FT || !FD->isExternallyVisible() || FD->isNoReturn() ||
+      FD->hasAttr<AlwaysInlineAttr>() || FD->hasAttr<NakedAttr>() ||
+      FT->getNumParams() != 1 || FT->isVariadic() ||
+      !FT->getReturnType()->isVoidType() || FT->getCallConv() != CC_C ||
+      FT->getExtInfo().getHasRegParm() || !FT->getParamType(0)->isPointerType())
+    return false;
+  QualType RecordType = FT->getParamType(0)->getPointeeType();
+  if (RecordType.isConstQualified() || RecordType.isVolatileQualified() ||
+      Context.getTargetAddressSpace(RecordType.getAddressSpace()) != 2 ||
+      !RecordType->isRecordType() || RecordType->isIncompleteType())
+    return false;
+
+  const RecordDecl *Record = RecordType->getAsRecordDecl()->getDefinition();
+  unsigned Count = 0;
+  uint64_t Offset = 0;
+  const unsigned ExpectedCount = Wide ? 12 : 10;
+  for (const auto *Field : Record->fields()) {
+    QualType Expected =
+        Wide && Count < 7 ? Context.UnsignedLongTy : Context.UnsignedShortTy;
+    if (Count == ExpectedCount || Field->isBitField() ||
+        !Context.hasSameType(Field->getType(), Expected) ||
+        Context.getFieldOffset(Field) != Offset)
+      return false;
+    ++Count;
+    Offset += Context.getTypeSize(Expected);
+  }
+  return Count == ExpectedCount && Context.getTypeSize(RecordType) == Offset;
+}
+
+void SemaX86::handleIA16DispatchedFarEntryAttr(Decl *D, const ParsedAttr &AL) {
+  ASTContext &Context = getASTContext();
+  auto *FD = dyn_cast<FunctionDecl>(D);
+  const auto *FT = FD ? FD->getType()->getAs<FunctionProtoType>() : nullptr;
+  StringRef Model = Context.getTargetInfo().getTargetOpts().IA16MemoryModel;
+  if (Context.getLangOpts().CPlusPlus || !Context.getLangOpts().Freestanding ||
+      (Model != "tiny" && Model != "small") ||
+      !FT || !FT->getReturnType()->isVoidType() || FT->getNumParams() ||
+      FT->isVariadic() || !FD->isExternallyVisible() ||
+      FT->getExtInfo().getHasRegParm() ||
+      (FT->getCallConv() != CC_C && FT->getCallConv() != CC_IA16Foreign)) {
+    Diag(AL.getLoc(), diag::err_ia16_dispatched_far_decl);
+    return;
+  }
+  if (!AL.checkExactlyNumArgs(SemaRef, 5))
+    return;
+
+  Expr *ControlExpr = AL.getArgAsExpr(0);
+  Expr *StackExpr = AL.getArgAsExpr(1);
+  Expr *Legacy = AL.getArgAsExpr(3);
+  Expr *Wide = AL.getArgAsExpr(4);
+  const auto *Control =
+      dyn_cast_or_null<VarDecl>(getDispatchedFarOperand(ControlExpr));
+  if (!Control || !Control->isExternallyVisible() ||
+      Control->getType().isConstQualified() || Control->getTLSKind() ||
+      !Control->getType().isVolatileQualified() ||
+      !Control->getType()->isRecordType() ||
+      Control->getType()->isIncompleteType() ||
+      Context.getTargetAddressSpace(Control->getType().getAddressSpace()) != 0 ||
+      Context.getTypeSize(Control->getType()) != 16) {
+    Diag(ControlExpr->getExprLoc(), diag::err_ia16_dispatched_far_control);
+    return;
+  }
+  const VarDecl *StackTop = getIA16RawEntryLinkerDecl(StackExpr);
+  if (!StackTop || !isIA16RawEntryLinkerAddress(Context, StackTop)) {
+    Diag(StackExpr->getExprLoc(), diag::err_ia16_far_entry32_linker_symbol);
+    return;
+  }
+  if (Context.getDeclAlign(StackTop).getQuantity() < 2) {
+    Diag(StackExpr->getExprLoc(), diag::err_ia16_far_entry32_stack_alignment);
+    return;
+  }
+
+  unsigned Stride;
+  if (!SemaRef.checkUInt32Argument(AL, AL.getArgAsExpr(2), Stride))
+    return;
+  if (Stride < 128 || Stride > 0x3fff || Stride % 2) {
+    Diag(AL.getArgAsExpr(2)->getExprLoc(), diag::err_ia16_dispatched_far_stride);
+    return;
+  }
+  const auto *LegacyFD =
+      dyn_cast_or_null<FunctionDecl>(getDispatchedFarOperand(Legacy));
+  const auto *WideFD =
+      dyn_cast_or_null<FunctionDecl>(getDispatchedFarOperand(Wide));
+  if (!isDispatchedFarHandler(Context, LegacyFD, false)) {
+    Diag(Legacy->getExprLoc(), diag::err_ia16_dispatched_far_handler) << false;
+    return;
+  }
+  if (LegacyFD == WideFD || !isDispatchedFarHandler(Context, WideFD, true)) {
+    Diag(Wide->getExprLoc(), diag::err_ia16_dispatched_far_handler) << true;
+    return;
+  }
+
+  FD->addAttr(::new (Context) IA16DispatchedFarEntryAttr(
+      Context, AL, ControlExpr, StackExpr, Stride, Legacy, Wide));
+  if (FT->getCallConv() == CC_C) {
+    const FunctionType *Adjusted = Context.adjustFunctionType(
+        FT, FT->getExtInfo().withCallingConv(CC_IA16Foreign));
+    FD->setType(QualType(Adjusted, 0));
+  }
+}
+
+void SemaX86::checkIA16DispatchedFarEntryAttributes(
+    FunctionDecl *FD, const FunctionDecl *Previous) {
+  ASTContext &Context = getASTContext();
+  const auto *Old =
+      Previous ? Previous->getAttr<IA16DispatchedFarEntryAttr>() : nullptr;
+  auto *Entry = FD->getAttr<IA16DispatchedFarEntryAttr>();
+  if (!Entry && Old) {
+    Entry = Old->clone(Context);
+    Entry->setInherited(true);
+    FD->addAttr(Entry);
+  }
+  if (!Entry)
+    return;
+
+  auto SameOperand = [](const Expr *LHS, const Expr *RHS) {
+    return getDispatchedFarOperand(LHS) == getDispatchedFarOperand(RHS);
+  };
+  if (Previous &&
+      (!Old || Old->getStride() != Entry->getStride() ||
+       !SameOperand(Old->getControl(), Entry->getControl()) ||
+       !SameOperand(Old->getStackTop(), Entry->getStackTop()) ||
+       !SameOperand(Old->getLegacy(), Entry->getLegacy()) ||
+       !SameOperand(Old->getWide(), Entry->getWide()))) {
+    Diag(FD->getLocation(), diag::err_ia16_dispatched_far_redecl);
+    FD->setInvalidDecl();
+    return;
+  }
+  if (FD->isInlined() || FD->isNoReturn() || FD->hasAttr<ReturnsTwiceAttr>() ||
+      FD->hasAttr<AlwaysInlineAttr>() || FD->hasAttr<AnyX86InterruptAttr>() ||
+      FD->hasAttr<IA16RawEntryAttr>() || FD->hasAttr<IA16FarEntry32Attr>() ||
+      FD->hasAttr<IA16FarEntry32TransparentAttr>() ||
+      FD->hasAttr<IA16FarJumpEntry32Attr>() ||
+      (FD->hasAttr<NakedAttr>() && !FD->getAttr<NakedAttr>()->isImplicit())) {
+    Diag(FD->getLocation(), diag::err_ia16_dispatched_far_decl);
+    FD->setInvalidDecl();
+    return;
+  }
+
+  if (!FD->hasAttr<NakedAttr>())
+    FD->addAttr(NakedAttr::CreateImplicit(Context));
+  if (!FD->hasAttr<UsedAttr>())
+    FD->addAttr(UsedAttr::CreateImplicit(Context));
+  if (!FD->hasAttr<RetainAttr>())
+    FD->addAttr(RetainAttr::CreateImplicit(Context));
+  if (!FD->hasAttr<NoInstrumentFunctionAttr>())
+    FD->addAttr(NoInstrumentFunctionAttr::CreateImplicit(Context));
+  if (!FD->hasAttr<NoProfileFunctionAttr>())
+    FD->addAttr(NoProfileFunctionAttr::CreateImplicit(Context));
+  if (!FD->hasAttr<DisableSanitizerInstrumentationAttr>())
+    FD->addAttr(DisableSanitizerInstrumentationAttr::CreateImplicit(Context));
+  if (!FD->hasAttr<NoStackProtectorAttr>())
+    FD->addAttr(NoStackProtectorAttr::CreateImplicit(Context));
+}
+
 void SemaX86::handleIA16FarEntry32Attr(Decl *D, const ParsedAttr &AL) {
   ASTContext &Context = getASTContext();
   if (!isFuncOrMethodForAttrSubject(D) || !hasFunctionProto(D) ||

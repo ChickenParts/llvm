@@ -1,0 +1,34 @@
+// REQUIRES: x86-registered-target
+// RUN: %clang --target=ia16-pc-msdos -march=8086 -mmemory-model=tiny \
+// RUN:   -std=gnu23 -ffreestanding -fsyntax-only -Xclang -verify %s
+#include <ia16intrin.h>
+
+volatile ia16_dispatched_far_control_t cpu;
+ia16_dispatched_far_control_t bad_cpu;
+extern unsigned short stack_top[];
+void word_handler(ia16_dispatched_far_regs16_ptr_t);
+void full_handler(ia16_dispatched_far_regs32_ptr_t);
+
+[[clang::ia16_dispatched_far_entry(cpu, stack_top, 512, word_handler,
+                                  full_handler)]]
+void good(void) {}
+
+void bad_call(void) {
+  good(); // expected-error {{cannot be called}}
+}
+
+[[clang::ia16_dispatched_far_entry(cpu, stack_top, 129, word_handler,
+                                  full_handler)]] // expected-error@-1 {{stack stride must be even}}
+void bad_stride(void) {}
+
+[[clang::ia16_dispatched_far_entry(bad_cpu, stack_top, 512, word_handler,
+                                  full_handler)]] // expected-error@-1 {{external volatile two-byte}}
+void bad_control(void) {}
+
+[[clang::ia16_dispatched_far_entry(cpu, stack_top, 512, word_handler,
+                                  word_handler)]] // expected-error {{38-byte full-width}}
+void bad_handler(void) {}
+
+[[clang::ia16_dispatched_far_entry(cpu, stack_top, 512, word_handler,
+                                  full_handler)]]
+void bad_body(void) { (void)0; } // expected-error {{must have an empty body}}

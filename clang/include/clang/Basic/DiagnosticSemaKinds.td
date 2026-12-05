@@ -552,6 +552,18 @@ def err_ia16_far_entry32_return : Error<
   "IA16 foreign far entry requires a void function">;
 def err_ia16_far_entry32_function : Error<
   "IA16 foreign far entry cannot be variadic, an instance method, noreturn, naked, always_inline, returns_twice, or another IA16 entry function">;
+def err_ia16_dispatched_far_decl : Error<
+  "dispatched far entry requires an external, freestanding IA16 C function with signature void (void)">;
+def err_ia16_dispatched_far_control : Error<
+  "dispatched far entry requires an external volatile two-byte CPU and depth record">;
+def err_ia16_dispatched_far_stride : Error<
+  "dispatched far entry stack stride must be even and in the range 128 to 16382">;
+def err_ia16_dispatched_far_handler : Error<
+  "dispatched far entry requires distinct external near C handlers taking a writable SS-qualified %select{20-byte word|38-byte full-width}0 register record">;
+def err_ia16_dispatched_far_body : Error<
+  "dispatched far entry must have an empty body">;
+def err_ia16_dispatched_far_redecl : Error<
+  "dispatched far entry redeclaration must preserve the original boundary and operands">;
 def err_ia16_far_entry32_linker_symbol : Error<
   "IA16 foreign far entry stack-top operand must name an external linker declaration">;
 def err_ia16_far_entry32_linker_width : Error<

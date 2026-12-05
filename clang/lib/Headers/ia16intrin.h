@@ -57,6 +57,20 @@ typedef struct {
   unsigned short ds, es, fs, gs, flags;
 } ia16_realmode_regs32_t;
 
+/* A dispatched far entry reads the capability byte relative to entry CS.
+ * Initialize cpu386 after CPU discovery and leave active_depth to the entry. */
+typedef struct {
+  unsigned char cpu386;
+  unsigned char active_depth;
+} ia16_dispatched_far_control_t;
+
+typedef __ia16_regs __attribute__((address_space(2))) *
+    ia16_dispatched_far_regs16_ptr_t;
+typedef ia16_realmode_regs32_t __attribute__((address_space(2))) *
+    ia16_dispatched_far_regs32_ptr_t;
+
+#define IA16_DISPATCHED_FAR_MAX_DEPTH 4
+
 /* A terminal real-mode context on 386 or later. The destination provides
  * 42 writable, non-overlapping bytes below SP, with no offset wrap. The
  * transfer zero-extends ESP and resumes at CS:IP with normalized FLAGS.

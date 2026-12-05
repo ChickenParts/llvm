@@ -11319,6 +11319,7 @@ Sema::ActOnFunctionDeclarator(Scope *S, Declarator &D, DeclContext *DC,
     PreviousFD = dyn_cast<FunctionDecl>(Previous.getRepresentativeDecl());
   X86().checkIA16FunctionAttributes(NewFD, PreviousFD);
   X86().checkX86OwnedInterrupt32Attributes(NewFD, PreviousFD);
+  X86().checkIA16DispatchedFarEntryAttributes(NewFD, PreviousFD);
   X86().checkX86CPL3InterruptThunkAttributes(NewFD, PreviousFD);
   X86().checkX86OwnedCPL3Interrupt32Attributes(NewFD, PreviousFD);
   X86().checkX86OwnedCPL3Interrupt32TableAttributes(NewFD, PreviousFD);
@@ -17829,6 +17830,12 @@ Decl *Sema::ActOnFinishFunctionBody(Decl *dcl, Stmt *Body, bool IsInstantiation,
         const auto *Compound = dyn_cast<CompoundStmt>(Body);
         if (!Compound || !Compound->body_empty()) {
           Diag(Body->getBeginLoc(), diag::err_x86_cpl3_interrupt_thunk_body);
+          FD->setInvalidDecl();
+        }
+      } else if (FD && FD->hasAttr<IA16DispatchedFarEntryAttr>()) {
+        const auto *Compound = dyn_cast<CompoundStmt>(Body);
+        if (!Compound || !Compound->body_empty()) {
+          Diag(Body->getBeginLoc(), diag::err_ia16_dispatched_far_body);
           FD->setInvalidDecl();
         }
       } else if (FD && FD->hasAttr<X86FarReturn32Attr>()) {

@@ -339,6 +339,38 @@ public:
       return;
     }
 
+    if (const auto *Entry = FD->getAttr<IA16DispatchedFarEntryAttr>()) {
+      if (CGM.getCodeGenOpts().NumRegisterParameters)
+        CGM.Error(FD->getLocation(),
+                  "IA16 dispatched far entry does not support -mregparm");
+      auto RetainedSymbol = [&](const Expr *Operand) -> StringRef {
+        const auto *Ref = cast<DeclRefExpr>(Operand->IgnoreParenImpCasts());
+        const ValueDecl *Decl = Ref->getDecl();
+        llvm::Constant *Address;
+        if (const auto *Handler = dyn_cast<FunctionDecl>(Decl))
+          Address = CGM.GetAddrOfFunction(GlobalDecl(Handler));
+        else
+          Address = CGM.GetAddrOfGlobalVar(cast<VarDecl>(Decl));
+        auto *Symbol = cast<llvm::GlobalValue>(Address->stripPointerCasts());
+        CGM.addUsedGlobal(Symbol, /*ReferencedFromTargetCode=*/true);
+        return Symbol->getName();
+      };
+
+      Fn->addFnAttr("ia16-dispatched-far-entry");
+      Fn->addFnAttr("ia16-dispatched-far-control",
+                    RetainedSymbol(Entry->getControl()));
+      Fn->addFnAttr("ia16-dispatched-far-stack-top",
+                    getIA16RawEntryOperandName(CGM, Entry->getStackTop()));
+      Fn->addFnAttr("ia16-dispatched-far-stack-stride",
+                    llvm::utostr(Entry->getStride()));
+      Fn->addFnAttr("ia16-dispatched-far-legacy",
+                    RetainedSymbol(Entry->getLegacy()));
+      Fn->addFnAttr("ia16-dispatched-far-wide",
+                    RetainedSymbol(Entry->getWide()));
+      Fn->addFnAttr(llvm::Attribute::NoIPA);
+      return;
+    }
+
     const Expr *FarEntryStackTop = nullptr;
     bool TransparentFarEntry = false;
     if (const auto *FarEntry = FD->getAttr<IA16FarEntry32Attr>())
