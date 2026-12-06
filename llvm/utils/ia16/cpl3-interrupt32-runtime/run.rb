@@ -26,6 +26,10 @@ stack16 = !!ARGV.delete('--stack16')
 mixed_stack = !!ARGV.delete('--mixed-stack')
 bochs_model = ARGV.delete('--bochs')
 exception = !!ARGV.delete('--exception')
+resume_ac_arg = ARGV.find { |arg| arg.start_with?('--resume-ac=') }
+ARGV.delete(resume_ac_arg) if resume_ac_arg
+resume_ac = resume_ac_arg &&
+  File.realpath(resume_ac_arg.delete_prefix('--resume-ac='))
 mixed_debug = !!ARGV.delete('--mixed-debug')
 chain = !!ARGV.delete('--chain')
 vector_table = !!ARGV.delete('--vector-table')
@@ -38,14 +42,16 @@ ARGV.delete(opt_level_arg) if opt_level_arg
 opt_level ||= 'O2'
 abort '--opt-level must be O0, O2 or Oz' unless %w[O0 O2 Oz].include?(opt_level)
 abort '--opt-level is only supported with --far-handler' if opt_level_arg && !far_handler
-abort 'Choose only one guest profile' if [exception, mixed_debug, chain, vector_table, far_return, far_handler].count(true) > 1
+abort 'Choose only one guest profile' if [exception, !!resume_ac, mixed_debug, chain, vector_table, far_return, far_handler].count(true) > 1
 abort '--mixed-stack requires --vector-table and already selects the alias' if mixed_stack && (!vector_table || stack16)
 abort '--stack16 is unavailable for the mixed debug and far return profiles' if stack16 && (mixed_debug || far_return || far_handler)
 abort 'Wrong-error control requires the exception profile' if wrong_error && !exception
 stack16 ||= mixed_stack
+exception ||= !!resume_ac
+bochs_model ||= !!resume_ac
 bochs_model ||= mixed_debug
 ia16_client = stack16 || exception
-abort 'Usage: run.rb [--build-only] [--stack16] [--exception [--wrong-error]] [--mixed-debug] [--chain] [--vector-table [--mixed-stack]] [--far-return] [--far-handler [--opt-level=O0|O2|Oz]] [--bochs] TOOLCHAIN DOS_FLOPPY NEW_OUTPUT' unless ARGV.size == 3
+abort 'Usage: run.rb [--build-only] [--stack16] [--exception [--wrong-error]] [--resume-ac=ENABLEAM.COM] [--mixed-debug] [--chain] [--vector-table [--mixed-stack]] [--far-return] [--far-handler [--opt-level=O0|O2|Oz]] [--bochs] TOOLCHAIN DOS_FLOPPY NEW_OUTPUT' unless ARGV.size == 3
 toolchain, image, out = ARGV.map { |arg| File.expand_path(arg) }
 root = File.realpath(File.join(__dir__, '../../../..'))
 abort 'Paths with whitespace are unsupported' if [root, toolchain, image, out].any? { |p| p.match?(/\s/) }
@@ -67,6 +73,7 @@ end
 client = case
          when vector_table then 'client_vector.c'
          when far_handler then 'client_far_handler.c'
+         when resume_ac then 'client_alignment.c'
          when chain then 'client_chain.c'
          when exception then 'client_exception.c'
          when stack16 then 'client16.c'
@@ -93,7 +100,7 @@ bochs_bios = if bochs_model
              else
                []
              end
-inputs = [clang, ld, objdump, image, finish, finish_ld, *headers, *sources.values,
+inputs = [clang, ld, objdump, image, finish, finish_ld, *[resume_ac].compact, *headers, *sources.values,
           *host_tools, emulator_path, *bochs_bios].to_h do |name|
   [name, Digest::SHA256.file(name).hexdigest]
 end
@@ -104,7 +111,9 @@ common = [clang, '-std=gnu23', '-ffreestanding', '-fno-builtin', '-fno-pic', '-f
           "-DCPL3_MIXED_DEBUG=#{mixed_debug ? 1 : 0}", "-DCPL3_WRONG_ERROR=#{wrong_error ? 1 : 0}",
           "-DCPL3_CHAIN=#{chain ? 1 : 0}", "-DCPL3_VECTOR=#{vector_table ? 1 : 0}",
           "-DCPL3_MIXED_STACK=#{mixed_stack ? 1 : 0}", "-DCPL3_FAR_RETURN=#{far_return ? 1 : 0}",
-          "-DCPL3_FAR_HANDLER=#{far_handler ? 1 : 0}"]
+          "-DCPL3_FAR_HANDLER=#{far_handler ? 1 : 0}",
+          "-DCPL3_RESUME_AC=#{resume_ac ? 1 : 0}"]
+common << '-fomit-frame-pointer' if resume_ac
 ia16 = Shellwords.join(common + %w[--target=ia16-pc-msdos -mmemory-model=tiny])
 i386 = Shellwords.join(common + %w[--target=i386-unknown-none-elf -mgeneral-regs-only -fomit-frame-pointer])
 handler_i386 = Shellwords.join((common - ['-O2']) + ["-#{opt_level}", '--target=i386-unknown-none-elf', '-mgeneral-regs-only', '-fomit-frame-pointer'])
@@ -179,9 +188,11 @@ exit if build_only
 disk = File.join(out, 'guest.img')
 FileUtils.cp(image, disk)
 batch = File.join(out, 'AUTOEXEC.BAT')
-File.binwrite(batch, "@ECHO OFF\r\nPROBE.COM\r\nPASS.COM\r\n")
-{'PROBE.COM' => File.join(out, 'PROBE.COM'), 'PASS.COM' => File.join(out, 'PASS.COM'),
- 'AUTOEXEC.BAT' => batch, 'FDAUTO.BAT' => batch}.each do |name, file|
+File.binwrite(batch, "@ECHO OFF\r\n#{resume_ac ? "ENABLEAM.COM\r\n" : ''}PROBE.COM\r\nPASS.COM\r\n")
+files = {'PROBE.COM' => File.join(out, 'PROBE.COM'), 'PASS.COM' => File.join(out, 'PASS.COM'),
+         'AUTOEXEC.BAT' => batch, 'FDAUTO.BAT' => batch}
+files['ENABLEAM.COM'] = resume_ac if resume_ac
+files.each do |name, file|
   abort "mcopy #{name} failed" unless system('mcopy', '-o', '-i', disk, file, "::#{name}")
 end
 guest_artifacts = {
@@ -197,7 +208,7 @@ if bochs_model
   File.write(config, <<~BOCHS)
     config_interface: textconfig
     display_library: nogui
-    cpu: model=i386, count=1, ips=12000000, reset_on_triple_fault=0
+    cpu: model=#{resume_ac ? 'i486dx4' : 'i386'}, count=1, ips=12000000, reset_on_triple_fault=0
     megs: 16
     romimage: file="#{bios_dir}/BIOS-bochs-legacy"
     vgaromimage: file="#{bios_dir}/VGABIOS-lgpl-latest.bin"
@@ -260,6 +271,10 @@ if bochs_model
   end
   if mixed_debug
     puts 'PASS one mixed-CPL #DB gate for execute, data and single-step on Bochs i386'
+    exit
+  end
+  if resume_ac
+    puts "PASS CPL3 B=#{stack16 ? 0 : 1} #AC resume with AC set then clear on Bochs i486"
     exit
   end
   profile = if exception && stack16

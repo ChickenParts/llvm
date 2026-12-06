@@ -75,3 +75,11 @@ then calls an ordinary C verifier, which also performs a genuine CPL3 LCALL to
 the same handler and checks its returned frame. Caller-saved registers and
 arithmetic flags are deliberately unconstrained. Each optimization choice is
 compiled separately; use QEMU and `--bochs` for guest qualification.
+
+Pass `--resume-ac=ENABLEAM.COM` to verify AC resume on Bochs i486. Provide
+a DOS setup program that sets CR0.AM and returns normally. The fixture runs
+it before entering protected mode. Run once with `--stack16` and once with
+the default 32-bit stack. The C client faults twice on a misaligned word
+load. The first edited continuation retains AC and the second clears it,
+letting the load and the DOS recovery complete. The provider checks the
+interrupted ESP, the zero error code and sanitized privilege flags.

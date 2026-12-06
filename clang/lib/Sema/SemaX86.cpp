@@ -770,6 +770,8 @@ static bool isX86_32Builtin(unsigned BuiltinID) {
   case X86::BI__builtin_x86_str:
   case X86::BI__builtin_x86_enter_cpl3_16:
   case X86::BI__builtin_x86_enter_cpl3_32:
+  case X86::BI__builtin_x86_resume_cpl3_16:
+  case X86::BI__builtin_x86_resume_cpl3_32:
     return true;
   }
 
@@ -800,14 +802,16 @@ bool SemaX86::CheckBuiltinFunctionCall(const TargetInfo &TI, unsigned BuiltinID,
   if (X86TaskRegisterBuiltin && TI.getTriple().getArch() != llvm::Triple::x86)
     return Diag(TheCall->getBeginLoc(), diag::err_builtin_target_unsupported);
 
-  const bool EnterCPL3Stack16 = BuiltinID == X86::BI__builtin_x86_enter_cpl3_16;
-  if ((EnterCPL3Stack16 || BuiltinID == X86::BI__builtin_x86_enter_cpl3_32) &&
+  const bool CPL3Stack16 = BuiltinID == X86::BI__builtin_x86_enter_cpl3_16 ||
+                           BuiltinID == X86::BI__builtin_x86_resume_cpl3_16;
+  if ((CPL3Stack16 || BuiltinID == X86::BI__builtin_x86_enter_cpl3_32 ||
+       BuiltinID == X86::BI__builtin_x86_resume_cpl3_32) &&
       (TI.getTriple().getArch() != llvm::Triple::x86 ||
        !TI.getTriple().isOSBinFormatELF() ||
        !SemaRef.getLangOpts().Freestanding))
     return Diag(TheCall->getBeginLoc(), diag::err_builtin_target_unsupported);
 
-  if (EnterCPL3Stack16) {
+  if (CPL3Stack16) {
     if (SemaRef.BuiltinConstantArgRange(TheCall, 1, 8, 0xfff8))
       return true;
     const Expr *Selector = TheCall->getArg(1);

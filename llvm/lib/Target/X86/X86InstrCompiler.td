@@ -1522,6 +1522,8 @@ def ENTER_CPL3_16 : PseudoI<(outs), (ins GR32:$ctx, i32imm:$alias),
     [(int_x86_enter_cpl3_16 GR32:$ctx, timm:$alias)]>, Requires<[In32BitMode]>;
 def ENTER_CPL3_32 : PseudoI<(outs), (ins GR32:$ctx),
     [(int_x86_enter_cpl3_32 GR32:$ctx)]>, Requires<[In32BitMode]>;
+def RESUME_CPL3 : PseudoI<(outs), (ins GR32:$ctx, i32imm:$alias),
+    [(int_x86_resume_cpl3 GR32:$ctx, timm:$alias)]>, Requires<[In32BitMode]>;
 }
 
 // This opaque same-CPL software interrupt preserves the calling C register,

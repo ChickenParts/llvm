@@ -66,6 +66,16 @@ with a valid SS0:ESP0 pair, and does not configure the TSS, IDT, paging,
 interrupt policy, or client descriptors. Invalid descriptors fault according
 to the processor architecture.
 
+To restore a saved context that includes EFLAGS.AC, use
+`x86_resume_cpl3_32(context)` for B=1 or
+`x86_resume_cpl3_16(context, return_ss)` for B=0. These terminal operations
+use the same provider stack and descriptor contracts as the corresponding
+launch operations, including the B=0 return-stack alias. On a 486 or later,
+the client's AC bit follows the supplied context, whether set or clear.
+The same privilege mask applies, so IOPL remains zero and NT, VM, VIF and
+VIP remain clear. The caller owns CPU qualification and CR0.AM. Normal
+launch continues to clear AC.
+
 ## CPL3 interrupt entry on the TSS stack
 
 `clang::x86_owned_cpl3_interrupt32(provider_ds, provider_es)` declares an

@@ -5239,3 +5239,9 @@ let Attributes = [NoThrow] in {
   def __builtin_x86_outl : X86NoPrefixBuiltin<
       "void(unsigned short, unsigned int)">;
 }
+
+let Attributes = [NoThrow, NoReturn] in {
+  def __builtin_x86_resume_cpl3_16 :
+      X86NoPrefixBuiltin<"void(void const *, _Constant int)">;
+  def __builtin_x86_resume_cpl3_32 : X86NoPrefixBuiltin<"void(void const *)">;
+}

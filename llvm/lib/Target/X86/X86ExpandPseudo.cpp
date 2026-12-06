@@ -1406,10 +1406,14 @@ bool X86ExpandPseudoImpl::expandMI(MachineBasicBlock &MBB,
     return true;
   }
   case X86::ENTER_CPL3_16:
-  case X86::ENTER_CPL3_32: {
-    const bool Stack16 = MBBI->getOpcode() == X86::ENTER_CPL3_16;
+  case X86::ENTER_CPL3_32:
+  case X86::RESUME_CPL3: {
+    const bool Resume = MBBI->getOpcode() == X86::RESUME_CPL3;
     const int64_t ReturnStack =
-        Stack16 ? MBBI->getOperand(1).getImm() : 0;
+        MBBI->getOpcode() == X86::ENTER_CPL3_32 ? 0
+                                               : MBBI->getOperand(1).getImm();
+    const bool Stack16 = MBBI->getOpcode() == X86::ENTER_CPL3_16 ||
+                         (Resume && ReturnStack != 0);
     if (Stack16 && (ReturnStack <= 0 || ReturnStack > 0xffff ||
                     (ReturnStack & 7) != 0))
       report_fatal_error("invalid CPL3 16-bit return stack alias");
@@ -1489,7 +1493,9 @@ bool X86ExpandPseudoImpl::expandMI(MachineBasicBlock &MBB,
 
     // Outer IRETD can restore ordinary user flags but must not hand the client
     // IOPL, nested-task, virtual-8086, or virtual-interrupt control bits.
-    // The mask retains status, TF, IF and DF and sets the architectural bit 1.
+    // The mask retains status, TF, IF and DF. Only resume also retains AC.
+    constexpr unsigned EnterFlagsMask = 0x0fd5;
+    constexpr unsigned AlignCheck = 1u << 18;
     for (auto [SourceOffset, DestinationOffset] :
          {std::pair{64, 0}, std::pair{68, 4}, std::pair{76, 12},
           std::pair{80, 16}}) {
@@ -1499,7 +1505,7 @@ bool X86ExpandPseudoImpl::expandMI(MachineBasicBlock &MBB,
     LoadStack32(X86::EAX, 72);
     BuildMI(MBB, MBBI, DL, TII->get(X86::AND32ri), X86::EAX)
         .addReg(X86::EAX)
-        .addImm(0x0fd5);
+        .addImm(EnterFlagsMask | (Resume ? AlignCheck : 0));
     BuildMI(MBB, MBBI, DL, TII->get(X86::OR32ri8), X86::EAX)
         .addReg(X86::EAX)
         .addImm(2);

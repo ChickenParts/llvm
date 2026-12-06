@@ -145,7 +145,20 @@ static void service_chain(x86_owned_cpl3_interrupt32_state_t *state) {
 #if CPL3_EXCEPTION
 static unsigned exception_visits;
 static unsigned exception_client_esp;
+#if CPL3_RESUME_AC
+enum { AlignCheck = 1u << 18, DisallowedFlags = 0x1a7000u };
+extern void client_second_alignment(void), client_after_alignment(void);
+
+static void __attribute__((noreturn)) resume_alignment(x86_context32_t context) {
+#if CPL3_STACK16
+  x86_resume_cpl3_16(context, ReturnStack);
+#else
+  x86_resume_cpl3_32(context);
+#endif
+}
+#else
 static unsigned exception_client_ebx;
+#endif
 
 #if CPL3_STACK16
 [[clang::x86_owned_cpl3_exception32_stack16(ProviderData, ProviderData,
@@ -171,6 +184,26 @@ void provider_exception(x86_owned_cpl3_exception32_state_t *state,
              sp > top || sp < top - 256 ||
              (state->eflags & 0x3000) != 0 ||
              state->eip < (unsigned)client_entry || state->eip >= 0x1800;
+#if CPL3_RESUME_AC
+  unsigned visit = exception_visits++;
+  failure |= error != 0 || (state->eflags & AlignCheck) == 0 ||
+             (state->eflags & DisallowedFlags) != 0 || visit >= 2;
+  if (visit == 0)
+    exception_client_esp = state->esp;
+  else
+    failure |= state->esp != exception_client_esp;
+  x86_context32_t client = {
+      .eax = state->eax, .ebx = state->ebx, .ecx = state->ecx,
+      .edx = state->edx, .esi = state->esi, .edi = state->edi,
+      .ebp = state->ebp, .ds = state->ds, .es = state->es, .fs = state->fs,
+      .gs = state->gs, .cs = state->cs, .ss = state->ss,
+      .eip = (unsigned)(visit == 0 ? client_second_alignment
+                                    : client_after_alignment),
+      .esp = state->esp,
+      .eflags = (visit == 0 ? state->eflags : state->eflags & ~AlignCheck) |
+                DisallowedFlags};
+  resume_alignment(client);
+#else
   const unsigned char *instruction =
       (const unsigned char *)(0x10000u + state->eip);
   if (exception_visits == 0) {
@@ -199,6 +232,7 @@ void provider_exception(x86_owned_cpl3_exception32_state_t *state,
   state->esp = 0xdeadbeefu;
   state->cs = 0xffff;
   ++exception_visits;
+#endif
 }
 #endif
 
@@ -325,7 +359,14 @@ static void exercise_provider_debug(void) {
                             .eip = (unsigned long)client_entry,
                             .esp = (unsigned long)client_stack_top_offset,
                             .eflags = CPL3_VECTOR ? 0x202 : 2};
-#if CPL3_MIXED_STACK
+#if CPL3_RESUME_AC
+  failure |= (x86_read_cr0() & (1u << 18)) == 0;
+#if CPL3_STACK16
+  client.esp |= 0xa5c30000u;
+#endif
+  client.eflags |= AlignCheck | DisallowedFlags;
+  resume_alignment(client);
+#elif CPL3_MIXED_STACK
   x86_enter_cpl3_32(client);
 #elif CPL3_STACK16
   client.esp |= 0xa5c30000u;
@@ -429,6 +470,10 @@ void provider_gate(x86_owned_cpl3_interrupt32_state_t *state)
   if (state->eax == 0xdec04c00u) {
     failure |= execute_events != 2 || watch_events != 1 || user_steps != 1 ||
                (state->eflags & 0x100u) != 0;
+#elif CPL3_RESUME_AC
+  if (state->eax == 0xdec04c00u && visits == 0) {
+    failure |= exception_visits != 2 ||
+               (state->eflags & (AlignCheck | DisallowedFlags)) != 0;
 #elif CPL3_STACK16 || CPL3_EXCEPTION || CPL3_FAR_HANDLER
   if (state->eax == 0xdec04c00u && visits == (CPL3_EXCEPTION ? 1u : 2u)) {
 #else
@@ -445,7 +490,7 @@ void provider_gate(x86_owned_cpl3_interrupt32_state_t *state)
                state->esi != 0xe1121314 || state->edi != 0xf5161718 ||
                state->ebp != 0x091a1b1c;
 #endif
-#if CPL3_EXCEPTION
+#if CPL3_EXCEPTION && !CPL3_RESUME_AC
     failure |= exception_visits != 3 || visits != 1;
 #endif
     provider_result = failure ? 0x33 : 0xc3;
@@ -462,7 +507,7 @@ void provider_gate(x86_owned_cpl3_interrupt32_state_t *state)
 #if CPL3_CHAIN
   service_chain(state);
   return;
-#elif CPL3_EXCEPTION
+#elif CPL3_EXCEPTION && !CPL3_RESUME_AC
   failure |= visits != 0 || exception_visits != 3 ||
              state->eax != 0xabcdef01u;
   state->eflags |= 1;

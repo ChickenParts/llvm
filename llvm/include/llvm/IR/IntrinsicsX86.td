@@ -115,6 +115,11 @@ let TargetPrefix = "x86" in {
                 [IntrNoReturn, IntrHasSideEffects, ImmArg<ArgIndex<1>>]>;
   def int_x86_enter_cpl3_32 :
       Intrinsic<[], [llvm_ptr_ty], [IntrNoReturn, IntrHasSideEffects]>;
+  // Resume a CPL3 context with alignment check restored. A nonzero selector
+  // selects the same 16-bit provider stack alias as enter.cpl3.16.
+  def int_x86_resume_cpl3 :
+      Intrinsic<[], [llvm_ptr_ty, llvm_i32_ty],
+                [IntrNoReturn, IntrHasSideEffects, ImmArg<ArgIndex<1>>]>;
   def int_x86_ia16_context_transfer32 :
       Intrinsic<[], [LLVMQualPointerType<2>],
                 [IntrNoReturn, IntrHasSideEffects]>;

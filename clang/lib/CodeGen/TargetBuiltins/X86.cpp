@@ -4086,12 +4086,20 @@ Value *CodeGenFunction::EmitX86BuiltinExpr(unsigned BuiltinID,
   }
 
   case X86::BI__builtin_x86_enter_cpl3_16:
-  case X86::BI__builtin_x86_enter_cpl3_32: {
-    bool Stack16 = BuiltinID == X86::BI__builtin_x86_enter_cpl3_16;
+  case X86::BI__builtin_x86_enter_cpl3_32:
+  case X86::BI__builtin_x86_resume_cpl3_16:
+  case X86::BI__builtin_x86_resume_cpl3_32: {
+    const bool Stack16 = BuiltinID == X86::BI__builtin_x86_enter_cpl3_16 ||
+                         BuiltinID == X86::BI__builtin_x86_resume_cpl3_16;
+    const bool Resume = BuiltinID == X86::BI__builtin_x86_resume_cpl3_16 ||
+                        BuiltinID == X86::BI__builtin_x86_resume_cpl3_32;
+    if (Resume && !Stack16)
+      Ops.push_back(Builder.getInt32(0));
     CallInst *Call = Builder.CreateCall(
-        CGM.getIntrinsic(Stack16 ? Intrinsic::x86_enter_cpl3_16
-                                 : Intrinsic::x86_enter_cpl3_32),
-        ArrayRef(Ops).take_front(Stack16 ? 2 : 1));
+        CGM.getIntrinsic(Resume ? Intrinsic::x86_resume_cpl3
+                                : Stack16 ? Intrinsic::x86_enter_cpl3_16
+                                          : Intrinsic::x86_enter_cpl3_32),
+        Ops);
     Call->setDoesNotReturn();
     Call->setDoesNotThrow();
     Builder.CreateUnreachable();

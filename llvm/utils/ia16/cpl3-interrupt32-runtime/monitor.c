@@ -80,7 +80,7 @@ static void descriptor(unsigned index, unsigned long base, unsigned long limit,
   const volatile unsigned long *client_esps =
       (const volatile unsigned long *)monitor_address(provider_client_esps_low);
   put_text("CPL3_SAVED_ESP");
-  for (unsigned i = 0; i < (CPL3_CHAIN ? 9 : CPL3_MIXED_DEBUG || CPL3_VECTOR ? 1 : CPL3_EXCEPTION ? 2 : CPL3_STACK16 ? 3 : CPL3_FAR_HANDLER ? 3 : 4); ++i) {
+  for (unsigned i = 0; i < (CPL3_CHAIN ? 9 : CPL3_MIXED_DEBUG || CPL3_VECTOR || CPL3_RESUME_AC ? 1 : CPL3_EXCEPTION ? 2 : CPL3_STACK16 ? 3 : CPL3_FAR_HANDLER ? 3 : 4); ++i) {
     __builtin_ia16_outb(0xe9, ' ');
     put_hex32(client_esps[i]);
   }
@@ -149,7 +149,12 @@ static void descriptor(unsigned index, unsigned long base, unsigned long limit,
   tss[102] = sizeof(tss);
 #if CPL3_EXCEPTION
   unsigned long fault = 0x10000UL + (unsigned short)provider_exception_low;
-  for (unsigned vector = 11; vector <= 13; vector += 2) {
+#if CPL3_RESUME_AC
+  const unsigned first_exception = 17, last_exception = 17;
+#else
+  const unsigned first_exception = 11, last_exception = 13;
+#endif
+  for (unsigned vector = first_exception; vector <= last_exception; vector += 2) {
     unsigned char *exception = &idt[vector * 8];
     exception[0] = fault;
     exception[1] = fault >> 8;
