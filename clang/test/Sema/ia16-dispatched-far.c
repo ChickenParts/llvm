@@ -1,6 +1,6 @@
 // REQUIRES: x86-registered-target
-// RUN: %clang --target=ia16-pc-msdos -march=8086 -mmemory-model=tiny \
-// RUN:   -std=gnu23 -ffreestanding -fsyntax-only -Xclang -verify %s
+// RUN: %clang_cc1 -triple ia16-pc-msdos -target-cpu 8086 -mmemory-model=tiny \
+// RUN:   -std=gnu23 -ffreestanding -fsyntax-only -verify %s
 #include <ia16intrin.h>
 
 volatile ia16_dispatched_far_control_t cpu;
