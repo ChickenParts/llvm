@@ -15,6 +15,9 @@
 
 let Component = "CodeGen" in {
 
+def err_ia16_stack_alignment_too_small : Error<
+    "IA-16 stack alignment must be at least 2 bytes (requested %0)">;
+
 // ClangIR (CIR) diagnostics.
 
 def err_cir_to_cir_transform_failed : Error<
