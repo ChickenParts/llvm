@@ -1978,8 +1978,15 @@ void CodeGenModule::Release() {
     }
     getModule().setStackProtectorGuardRecord(true);
   }
-  if (getCodeGenOpts().StackAlignment)
-    getModule().setOverrideStackAlignment(getCodeGenOpts().StackAlignment);
+  if (getCodeGenOpts().StackAlignment) {
+    if (Target.getTriple().getArch() == llvm::Triple::ia16 &&
+        getCodeGenOpts().StackAlignment < 2) {
+      Diags.Report(diag::err_ia16_stack_alignment_too_small)
+          << getCodeGenOpts().StackAlignment;
+    } else {
+      getModule().setOverrideStackAlignment(getCodeGenOpts().StackAlignment);
+    }
+  }
   if (getCodeGenOpts().SkipRaxSetup)
     getModule().addModuleFlag(llvm::Module::Override, "SkipRaxSetup", 1);
   if (getLangOpts().RegCall4)
