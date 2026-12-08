@@ -393,6 +393,15 @@ five IA-16 memory models; its 386 instruction requirement applies only to the
 function containing the call, not to the translation-unit baseline or other
 16-bit APIs.
 
+## Resumable invalid-opcode faults
+
+`__builtin_ia16_ud2()` emits the two bytes `0f 0b` as a resumable
+invalid-opcode fault on the Intel 80186 and later. An exception handler can
+advance the saved IP by two to resume at the next instruction. The builtin
+does not adjust SP and is ordered against memory accesses. Use
+`__builtin_trap()` when the call never returns to the C program. Both forms
+are rejected for the 8086 and NEC V20/V30 targets.
+
 ## 386+ extended interrupt registers
 
 The default interrupt ABI remains 8086-compatible and exposes the nine saved

@@ -826,6 +826,10 @@ bool SemaX86::CheckBuiltinFunctionCall(const TargetInfo &TI, unsigned BuiltinID,
   if (IA16LDTBuiltin && TI.getTriple().getArch() != llvm::Triple::ia16)
     return Diag(TheCall->getBeginLoc(), diag::err_builtin_target_unsupported);
 
+  if (BuiltinID == X86::BI__builtin_ia16_ud2 &&
+      TI.getTriple().getArch() != llvm::Triple::ia16)
+    return Diag(TheCall->getBeginLoc(), diag::err_builtin_target_unsupported);
+
   if (BuiltinID == X86::BI__builtin_x86_interrupt_gprs) {
     if (TI.getTriple().getArch() != llvm::Triple::x86)
       return Diag(TheCall->getBeginLoc(),

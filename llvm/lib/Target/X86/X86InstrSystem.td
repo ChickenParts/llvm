@@ -39,6 +39,11 @@ let mayLoad = 1, mayStore = 0, hasSideEffects = 1, isTrap = 1 in {
                    "ud1{q}\t{$src2, $src1|$src1, $src2}", []>, TB;
 }
 
+// Unlike llvm.trap, this intrinsic can resume after its two-byte encoding.
+let isCodeGenOnly = 1, mayLoad = 1, mayStore = 1, hasSideEffects = 1 in
+  def UD2_RESUME : I<0x0B, RawFrm, (outs), (ins), "ud2",
+                     [(int_x86_ia16_ud2)]>, TB;
+
 let isTerminator = 1 in
   def HLT : I<0xF4, RawFrm, (outs), (ins), "hlt", []>;
 def RSM : I<0xAA, RawFrm, (outs), (ins), "rsm", []>, TB;

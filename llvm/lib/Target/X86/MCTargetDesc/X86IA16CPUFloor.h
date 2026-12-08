@@ -30,6 +30,7 @@ enum class X86IA16CPUFloor : unsigned {
   I80586,
   CX8,
   PentiumMMX,
+  InvalidOpcodeTrap,
   PostPentiumMMX,
   InvalidSpecialRegister,
 };
@@ -256,6 +257,9 @@ inline X86IA16CPUFloor getX86IA16CPUFloor(const MCInst &Inst,
        (BaseOpcode >= 0xc8 && BaseOpcode <= 0xcf)))
     return X86IA16CPUFloor::I80486;
 
+  if (Opcode == X86::TRAP || Opcode == X86::UD2_RESUME)
+    return X86IA16CPUFloor::InvalidOpcodeTrap;
+
   if (OpMap == X86II::TB) {
     if (isX86IA16PentiumMMXOpcode(BaseOpcode))
       return X86IA16CPUFloor::PentiumMMX;
@@ -269,8 +273,6 @@ inline X86IA16CPUFloor getX86IA16CPUFloor(const MCInst &Inst,
 
     // The 0F escape is not itself proof of a 386 instruction: the map contains
     // hundreds of later, sometimes deliberately unpredicated, operations.
-    // Named UD1 and UD2 forms are likewise newer than Pentium MMX; callers that
-    // need a historical invalid-opcode trap can emit raw bytes.
     return X86IA16CPUFloor::PostPentiumMMX;
   }
 
@@ -363,6 +365,12 @@ inline bool isX86IA16CPUFloorAvailable(X86IA16CPUFloor Floor,
   case X86IA16CPUFloor::PentiumMMX:
     return isX86IA16PentiumOrLater(STI) &&
            STI.hasFeature(X86::FeatureMMX);
+  case X86IA16CPUFloor::InvalidOpcodeTrap:
+    // 0F 0B faults on the Intel 80186 and later. The 8086 and NEC-compatible
+    // baseline must not interpret it as a compiler-generated trap.
+    return STI.hasFeature(X86::Feature286) ||
+           (STI.hasFeature(X86::Feature186) &&
+            X86::canonicalizeIA16CPUName(STI.getCPU()) == "80186");
   case X86IA16CPUFloor::PostPentiumMMX:
   case X86IA16CPUFloor::InvalidSpecialRegister:
     return false;
@@ -388,6 +396,8 @@ inline StringRef getX86IA16CPUFloorName(X86IA16CPUFloor Floor) {
     return "CMPXCHG8B support (+cx8)";
   case X86IA16CPUFloor::PentiumMMX:
     return "Pentium MMX or later";
+  case X86IA16CPUFloor::InvalidOpcodeTrap:
+    return "an Intel 80186 or later";
   case X86IA16CPUFloor::PostPentiumMMX:
     return "a processor newer than the modeled Pentium MMX floor";
   case X86IA16CPUFloor::InvalidSpecialRegister:

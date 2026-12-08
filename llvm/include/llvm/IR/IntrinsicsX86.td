@@ -40,6 +40,8 @@ let TargetPrefix = "x86" in {
   def int_x86_cli : Intrinsic<[], [], []>;
   def int_x86_sti : Intrinsic<[], [], []>;
   def int_x86_hlt : Intrinsic<[], [], []>;
+  // The #UD handler can inspect or change memory before continuing past UD2.
+  def int_x86_ia16_ud2 : Intrinsic<[], [], []>;
   // Port I/O — side-effecting (reads/writes hardware)
   def int_x86_inb : Intrinsic<[llvm_i8_ty], [llvm_i16_ty], []>;
   def int_x86_inw : Intrinsic<[llvm_i16_ty], [llvm_i16_ty], []>;

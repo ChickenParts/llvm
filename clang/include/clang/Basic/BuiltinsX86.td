@@ -5090,6 +5090,7 @@ let Attributes = [NoThrow] in {
   def __builtin_ia16_cli : X86NoPrefixBuiltin<"void()">;
   def __builtin_ia16_sti : X86NoPrefixBuiltin<"void()">;
   def __builtin_ia16_hlt : X86NoPrefixBuiltin<"void()">;
+  def __builtin_ia16_ud2 : X86NoPrefixBuiltin<"void()">;
   def __builtin_ia16_inb : X86NoPrefixBuiltin<"unsigned char(unsigned short)">;
   def __builtin_ia16_inw : X86NoPrefixBuiltin<"unsigned short(unsigned short)">;
   def __builtin_ia16_outb : X86NoPrefixBuiltin<"void(unsigned short, unsigned char)">;

@@ -24,3 +24,14 @@ Default optimization levels are O0 and O2; `IA16_OPTS="0 2 z"` adds Oz.
 QEMU exit 33 is success, other encoded exits identify failing invariants; timeout
 is failure. Keep the generated assembly, ELF objects, raw images and result logs.
 These focused regressions do not replace the existing release acceptance matrix.
+
+### Resumable UD2 probe
+
+Build `resumable-ud2.c` for `ia16-pc-msdos` with `-march=i386
+-mmemory-model=tiny -ffreestanding -mgeneral-regs-only`. Link it as a COM
+program with `ld.lld -m elf_ia16 --oformat=binary` and
+`../owned-interrupt32-runtime/finish.ld`. Run it from a disposable DOS image
+on a 386 or later. The probe installs an actual vector 6 handler, checks the
+faulting bytes on each visit, advances IP by two, and checks that both
+continuations execute with the original SP. It restores the old vector and
+reports `UD2_PASS` on port E9h and zero on port F4h.
