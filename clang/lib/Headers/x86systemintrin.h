@@ -55,6 +55,44 @@ static __inline__ void __X86_SYSTEM_FN_ATTRS x86_outl(unsigned short __port,
   __builtin_x86_outl(__port, __value);
 }
 
+#if defined(__i386__) && !__STDC_HOSTED__
+/// Reads the visible DS selector.
+static __inline__ unsigned short __X86_SYSTEM_FN_ATTRS x86_read_ds(void) {
+  return __builtin_x86_read_ds();
+}
+
+/// Reads the visible ES selector.
+static __inline__ unsigned short __X86_SYSTEM_FN_ATTRS x86_read_es(void) {
+  return __builtin_x86_read_es();
+}
+
+/// Reads the visible SS selector.
+static __inline__ unsigned short __X86_SYSTEM_FN_ATTRS x86_read_ss(void) {
+  return __builtin_x86_read_ss();
+}
+
+/// Stores a byte through selector:offset, restoring ES before returning.
+static __inline__ void __X86_SYSTEM_FN_ATTRS
+x86_store_es8(unsigned short __selector, unsigned int __offset,
+              unsigned char __value) {
+  __builtin_x86_store_es8(__selector, __offset, __value);
+}
+
+/// Stores a word through selector:offset, restoring ES before returning.
+static __inline__ void __X86_SYSTEM_FN_ATTRS
+x86_store_es16(unsigned short __selector, unsigned int __offset,
+               unsigned short __value) {
+  __builtin_x86_store_es16(__selector, __offset, __value);
+}
+
+/// Stores a doubleword through selector:offset, restoring ES before returning.
+static __inline__ void __X86_SYSTEM_FN_ATTRS
+x86_store_es32(unsigned short __selector, unsigned int __offset,
+               unsigned int __value) {
+  __builtin_x86_store_es32(__selector, __offset, __value);
+}
+#endif
+
 #undef __X86_SYSTEM_FN_ATTRS
 
 #endif /* __X86SYSTEMINTRIN_H */

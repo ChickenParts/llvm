@@ -5726,6 +5726,41 @@ You can also use the GCC compatibility macros `__seg_fs` and `__seg_gs` for
 the same purpose. The preprocessor symbols `__SEG_FS` and `__SEG_GS`
 indicate their support.
 
+#### Freestanding i386 segment-selector operations
+
+Freestanding i386 code can read the visible DS, ES, and SS selectors with
+`__builtin_x86_read_ds()`, `__builtin_x86_read_es()`, and
+`__builtin_x86_read_ss()`. Each builtin has type `unsigned short(void)` and
+emits a read of the current selector. These builtins are available only for
+the i386 target with `-ffreestanding`.
+
+Code that needs a selector-relative store without changing the program's ES
+value can use the following builtins (or the corresponding inline wrappers in
+`<x86systemintrin.h>`):
+
+```c
+void __builtin_x86_store_es8(unsigned short selector, unsigned int offset,
+                             unsigned char value);
+void __builtin_x86_store_es16(unsigned short selector, unsigned int offset,
+                              unsigned short value);
+void __builtin_x86_store_es32(unsigned short selector, unsigned int offset,
+                              unsigned int value);
+```
+
+These operations save ES in a register, load `selector` into ES, store at
+`ES:offset`, then restore the saved ES. They do not use the stack, change
+arithmetic flags, or change DS, SS, FS, or GS. The operation remains opaque to
+compiler scheduling and register spilling. It does not disable interrupts:
+interrupt handlers and schedulers that can run during the operation must
+preserve the active ES value and must not assume ES has its usual value. The
+selector must name a valid writable segment and the complete access must be
+within its limit. A fault during the store can leave the temporary selector in
+ES until execution reaches the restore instruction; a handler that skips or
+abandons the operation must restore the interrupted machine state itself.
+
+These operations are available only for freestanding i386 code. They are not
+supported for hosted code, x86-64, or IA-16 targets.
+
 ### PowerPC Language Extensions
 
 #### Set the Floating Point Rounding Mode
