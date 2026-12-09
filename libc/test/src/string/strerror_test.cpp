@@ -26,3 +26,11 @@ TEST(LlvmLibcStrErrorTest, UnknownErrors) {
   ASSERT_STREQ(LIBC_NAMESPACE::strerror(-2147483648),
                "Unknown error -2147483648");
 }
+
+#if defined(LIBC_TARGET_OS_IS_DOS32)
+TEST(LlvmLibcStrErrorTest, Dos32PosixErrors) {
+  ASSERT_STREQ(LIBC_NAMESPACE::strerror(ENOENT), "No such file or directory");
+  ASSERT_STREQ(LIBC_NAMESPACE::strerror(EACCES), "Permission denied");
+  ASSERT_STREQ(LIBC_NAMESPACE::strerror(ENOSYS), "Function not implemented");
+}
+#endif

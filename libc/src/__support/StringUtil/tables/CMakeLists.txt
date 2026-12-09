@@ -44,6 +44,16 @@ add_header_library(
 )
 
 add_header_library(
+  dos32_platform_errors
+  HDRS
+    dos32_platform_errors.h
+  DEPENDS
+    .stdc_errors
+    libc.hdr.errno_macros
+    libc.src.__support.StringUtil.message_mapper
+)
+
+add_header_library(
   stdc_signals
   HDRS
     stdc_signals.h

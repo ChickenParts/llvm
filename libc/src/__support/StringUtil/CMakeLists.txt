@@ -19,6 +19,7 @@ add_header_library(
     # To avoid complicated conditionals, we will unconditionally add dependency
     # on all platform errors which are included in platform_error_table.h.
     # Ultimately, only the relevent error table will be used.
+    .tables.dos32_platform_errors
     .tables.linux_platform_errors
     .tables.minimal_platform_errors
 )
