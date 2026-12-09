@@ -169,6 +169,39 @@ TEST_MAIN([[maybe_unused]] int argc, [[maybe_unused]] char **argv,
     ASSERT_TRUE(getenv("DUP_VAR") == nullptr);
   }
 
+  // Test: The name may point into a setenv-owned entry that is removed while
+  // unsetenv continues scanning duplicate entries.
+  {
+    ASSERT_EQ(setenv("ALIAS_NAME", "ALIAS_NAME", 1), 0);
+    char *name = getenv("ALIAS_NAME");
+    ASSERT_TRUE(name != nullptr);
+
+    ASSERT_EQ(setenv("ALIAS_MARKER", "replace me", 1), 0);
+    AllocChecker ac;
+    char *duplicate = new (ac) char[21];
+    ASSERT_TRUE(ac);
+    const char *duplicate_value = "ALIAS_NAME=duplicate";
+    inline_memcpy(duplicate, duplicate_value, 21);
+
+    internal::EnvironmentManager &mgr =
+        internal::EnvironmentManager::get_instance();
+    char **env_array = mgr.begin();
+    size_t count = mgr.size();
+    size_t marker_idx = count;
+    for (size_t i = 0; i < count; ++i) {
+      if (cpp::string_view(env_array[i]).starts_with("ALIAS_MARKER=")) {
+        marker_idx = i;
+        break;
+      }
+    }
+    ASSERT_TRUE(marker_idx < count);
+    delete[] env_array[marker_idx];
+    env_array[marker_idx] = duplicate;
+
+    ASSERT_EQ(unsetenv(name), 0);
+    ASSERT_TRUE(getenv("ALIAS_NAME") == nullptr);
+  }
+
   return 0;
 }
 

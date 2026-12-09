@@ -69,6 +69,17 @@ the separately linked `CHILD.EXE`. The child checks its pathname, quoted
 arguments and inherited environment, and the parent checks the exit status
 and the error for a missing executable.
 
+`setenv()`, `unsetenv()`, and `putenv()` update the process-local environment
+visible through `getenv()` and `environ`. The pointer passed to `putenv()`
+remains caller-owned. `dos32_spawn_wait()` passes the original DOS environment
+to the child. `system()` returns `ENOTSUP` while the local environment differs
+from that original environment.
+
+`truncate()` resizes an existing regular file by path. `ftruncate()` resizes
+an open writable regular file and preserves the file position shared by
+duplicate descriptors. Extending a file fills the new range with zero bytes.
+The requested length must fit in DOS's unsigned 32-bit file size.
+
 The C runtime provides `stat`, `lstat`, and `fstat` for DOS files and
 directories. The fixture checks file size and timestamps, missing paths,
 invalid handles, and preservation of the open file position across `fstat`.

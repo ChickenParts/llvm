@@ -40,7 +40,7 @@ add_entrypoint_object(
 add_entrypoint_object(
   setenv
   SRCS
-    setenv.cpp
+    ../setenv.cpp
   HDRS
     ../setenv.h
   DEPENDS
@@ -55,7 +55,7 @@ add_entrypoint_object(
 add_entrypoint_object(
   putenv
   SRCS
-    putenv.cpp
+    ../putenv.cpp
   HDRS
     ../putenv.h
   DEPENDS
@@ -69,7 +69,7 @@ add_entrypoint_object(
 add_entrypoint_object(
   unsetenv
   SRCS
-    unsetenv.cpp
+    ../unsetenv.cpp
   HDRS
     ../unsetenv.h
   DEPENDS

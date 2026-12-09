@@ -13,6 +13,7 @@
 
 #include "src/stdlib/getenv.h"
 #include "src/stdlib/putenv.h"
+#include "src/stdlib/setenv.h"
 #include "src/unistd/environ.h"
 
 #include "test/IntegrationTest/test.h"
@@ -46,6 +47,22 @@ TEST_MAIN() {
     // After putenv, getenv should return a pointer into the original string.
     char *value = LIBC_NAMESPACE::getenv("PUTENV_TEST");
     ASSERT_TRUE(value == replace_var + 12); // "PUTENV_TEST=" is 12 chars
+  }
+
+  // Test: Re-inserting a libc-owned setenv entry must not free the string
+  // that remains in environ.
+  {
+    ASSERT_EQ(LIBC_NAMESPACE::setenv("PUTENV_OWNED", "before", 1), 0);
+    char *value = LIBC_NAMESPACE::getenv("PUTENV_OWNED");
+    ASSERT_TRUE(value != nullptr);
+    char *entry = value - sizeof("PUTENV_OWNED=") + 1;
+
+    ASSERT_EQ(LIBC_NAMESPACE::putenv(entry), 0);
+    ASSERT_TRUE(LIBC_NAMESPACE::getenv("PUTENV_OWNED") == value);
+    ASSERT_STREQ(value, "before");
+
+    ASSERT_EQ(LIBC_NAMESPACE::setenv("PUTENV_OWNED", "after", 1), 0);
+    ASSERT_STREQ(LIBC_NAMESPACE::getenv("PUTENV_OWNED"), "after");
   }
 
   // Test: Empty value

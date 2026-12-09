@@ -23,8 +23,8 @@ namespace LIBC_NAMESPACE_DECL {
 
 LLVM_LIBC_FUNCTION(int, setenv,
                    (const char *name, const char *value, int overwrite)) {
-  // Passing nullptr for either argument is undefined behavior per POSIX,
-  // so crash rather than returning an error.
+  // Passing nullptr for either argument is undefined behavior per POSIX, so
+  // crash rather than returning an error.
   LIBC_CRASH_ON_NULLPTR(name);
   LIBC_CRASH_ON_NULLPTR(value);
 

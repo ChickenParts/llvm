@@ -13,18 +13,26 @@
 
 #include "src/stdlib/getenv.h"
 #include "src/stdlib/setenv.h"
+#include "src/unistd/environ.h"
 
 #include "test/IntegrationTest/test.h"
 
 #include <errno.h>
 
 TEST_MAIN([[maybe_unused]] int argc, [[maybe_unused]] char **argv,
-          [[maybe_unused]] char **envp) {
+          char **envp) {
+  char **startup_environ = envp;
+  ASSERT_TRUE(LIBC_NAMESPACE::environ == startup_environ);
+  ASSERT_TRUE(startup_environ != nullptr);
+  ASSERT_TRUE(startup_environ[0] != nullptr);
+
   // Test: Basic
   {
     // Set a simple environment variable
     ASSERT_EQ(LIBC_NAMESPACE::setenv("SETENV_TEST_VAR", "test_value", 1), 0);
     ASSERT_ERRNO_SUCCESS();
+    ASSERT_TRUE(LIBC_NAMESPACE::environ != startup_environ);
+    ASSERT_TRUE(LIBC_NAMESPACE::environ[0] == startup_environ[0]);
 
     // Verify it was set
     char *value = LIBC_NAMESPACE::getenv("SETENV_TEST_VAR");

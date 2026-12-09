@@ -34,6 +34,17 @@ constexpr size_t MIN_ENVIRON_CAPACITY = 32;
 // ENVIRON_GROWTH_FACTOR.
 constexpr size_t ENVIRON_GROWTH_FACTOR = 2;
 
+// Test whether `pointer` refers to a character in `string` without ordering
+// comparisons between unrelated pointers.
+static bool contains_pointer(const char *string, const char *pointer) {
+  for (const char *current = string;; ++current) {
+    if (current == pointer)
+      return true;
+    if (*current == '\0')
+      return false;
+  }
+}
+
 void EnvironmentManager::init_once() {
   if (initialized)
     return;
@@ -241,12 +252,20 @@ int EnvironmentManager::unset(cpp::string_view name) {
     return -1;
 
   char **env_array = get_array();
+  char *deferred_name_storage = nullptr;
 
   // Loop to remove all instances of the variable (e.g. duplicates from execve).
   while (idx) {
     size_t i = *idx;
-    if (ownership[i].can_free())
-      delete[] env_array[i];
+    if (ownership[i].can_free()) {
+      // A caller can pass a name that aliases an entry's value. Keep that
+      // allocation alive until all duplicate entries have been examined.
+      if (contains_pointer(env_array[i], name.data())) {
+        deferred_name_storage = env_array[i];
+      } else if (env_array[i] != deferred_name_storage) {
+        delete[] env_array[i];
+      }
+    }
 
     // Compact: shift remaining entries left to fill the gap.
     // Shifting elements preserves the order of environment variables, which is
@@ -261,6 +280,8 @@ int EnvironmentManager::unset(cpp::string_view name) {
 
     idx = find_var(name);
   }
+
+  delete[] deferred_name_storage;
 
   return 0;
 }
@@ -277,11 +298,17 @@ int EnvironmentManager::put(char *string) {
 
   cpp::optional<size_t> idx = find_var(name);
 
+  char **env_array = get_array();
+  // putenv accepts the caller's string in place. If it is already the exact
+  // entry, leave it untouched, including its existing ownership state.
+  if (idx && env_array[*idx] == string)
+    return 0;
+
   size_t needed = idx ? count : count + 1;
   if (!ensure_capacity(needed))
     return -1;
 
-  char **env_array = get_array();
+  env_array = get_array();
 
   if (idx) {
     // Replace existing variable. Free old string if we own it.

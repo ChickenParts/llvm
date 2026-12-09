@@ -139,8 +139,9 @@ add_dos32_header(stdio ${dos32_stdio_functions} asprintf fdopen fileno freopen
                         sprintf sscanf vsnprintf vsprintf)
 add_dos32_header(stdlib _Exit abort abs aligned_alloc atol atexit atof atoi
                         bsearch calloc div exit free getenv labs ldiv llabs
-                        lldiv malloc mbtowc qsort realloc realpath strtod strtof strtol strtold
-                        strtoll strtoul strtoull system)
+                        lldiv malloc mbtowc putenv qsort realloc realpath setenv
+                        strtod strtof strtol strtold strtoll strtoul strtoull
+                        system unsetenv)
 add_dos32_header(string ${dos32_string_functions})
 add_dos32_header(strings bcmp strcasecmp strncasecmp)
 add_dos32_header(sys/file flock)
@@ -158,9 +159,11 @@ add_dos32_header(wctype ${dos32_wctype_functions})
 add_dos32_header(time clock clock_getres clock_gettime difftime gmtime gmtime_r localtime localtime_r mktime
                        nanosleep strftime time timespec_get tzset)
 add_dos32_header(sys/time gettimeofday)
-add_dos32_header(unistd _exit access chdir chown close dup dup2 execl execle execv execve fdatasync fsync
-                       getcwd getegid geteuid getgid getlogin getopt getpid getppid getuid
-                       isatty lseek pipe pread pwrite read rmdir sleep sysconf unlink write)
+add_dos32_header(unistd _exit access chdir chown close dup dup2 execl execle
+                        execv execve fdatasync fsync ftruncate getcwd getegid
+                        geteuid getgid getlogin getopt getpid getppid getuid
+                        isatty lseek pipe pread pwrite read rmdir sleep sysconf
+                        truncate unlink write)
 add_custom_target(dos32_headers ALL DEPENDS ${public_headers})
 include(DOS32Runtimes.cmake)
 
@@ -225,6 +228,9 @@ add_library(dos32_runtime STATIC
   "${libc}/src/stdlib/environ_internal.cpp"
   "${libc}/src/stdlib/exit.cpp"
   "${libc}/src/stdlib/getenv.cpp"
+  "${libc}/src/stdlib/putenv.cpp"
+  "${libc}/src/stdlib/setenv.cpp"
+  "${libc}/src/stdlib/unsetenv.cpp"
   "${libc}/src/stdlib/dos/process.cpp"
   "${libc}/src/stdlib/dos/realpath.cpp"
   "${libc}/src/stdlib/labs.cpp"
@@ -382,6 +388,7 @@ add_dos32_image(dos32_identity IDENTITY.EXE ruby_identity_probe.c)
 add_dos32_image(dos32_popen POPNTEST.EXE popen_probe.c)
 add_dos32_image(dos32_dirent DIRENT.EXE dirent_probe.c)
 add_dos32_image(dos32_bridge BRIDGE.EXE bridge_probe.c)
+add_dos32_image(dos32_truncate TRUNCATE.EXE truncate_probe.c)
 add_dependencies(dos32_native dos32_child)
 
 if(DOS32_ENABLE_COOPERATIVE_THREADS)

@@ -40,6 +40,7 @@ if(${LIBC_TARGET_OS} STREQUAL "linux")
       libc.src.errno.errno
       libc.src.stdlib.getenv
       libc.src.stdlib.putenv
+      libc.src.stdlib.setenv
       libc.src.unistd.environ
   )
 

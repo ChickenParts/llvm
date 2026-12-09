@@ -22,6 +22,7 @@
 #include "src/unistd/dup.h"
 #include "src/unistd/dup2.h"
 #include "src/unistd/fdatasync.h"
+#include "src/unistd/ftruncate.h"
 #include "src/unistd/fsync.h"
 #include "src/unistd/getcwd.h"
 #include "src/unistd/isatty.h"
@@ -29,6 +30,7 @@
 #include "src/unistd/pread.h"
 #include "src/unistd/pwrite.h"
 #include "src/unistd/read.h"
+#include "src/unistd/truncate.h"
 #include "src/unistd/unlink.h"
 #include "src/unistd/write.h"
 #include "startup/dos/startup.h"
@@ -215,6 +217,7 @@ constexpr size_t DOS_TRUENAME_SIZE = 260;
 constexpr unsigned DOS_LFN_FIND_DATA_OFFSET = 1024;
 constexpr size_t DOS_MAX_TRACKED_HANDLES = 256;
 mode_t DOSUmask = 0022;
+constexpr char DOS_ZERO_FILL_BUFFER[DOS32_TRANSFER_SIZE] = {};
 // A 256-byte raw read-ahead buffer per tracked DOS open file description
 // limits buffered data to 64 KB. Text translation state remains per descriptor.
 constexpr size_t DOS_TEXT_READ_BUFFER_SIZE = 256;
@@ -3093,6 +3096,167 @@ static ssize_t positionedIO(int fd, void *data, size_t count, off_t offset,
                                     : static_cast<ssize_t>(done);
   __llvm_libc_dos_dispatch_pending_signal();
   return result;
+}
+
+static int resizeDOSFile(int fd, uint32_t size) {
+  uint32_t position = 0;
+  const int seek_result = seekDOSHandle(fd, SEEK_SET, size, position);
+  if (seek_result < 0)
+    return -seek_result;
+
+  // DOS INT 21h/AH=40h with CX=0 truncates at the current handle position.
+  // Call the raw DOS service directly: the public write(fd, ..., 0) contract
+  // is a no-op, and its O_APPEND path must not affect a requested file size.
+  const ssize_t write_result = dos::writeHandle(fd, nullptr, 0);
+  if (write_result < 0)
+    return -static_cast<int>(write_result);
+  return write_result == 0 ? 0 : EIO;
+}
+
+static int writeDOSZeroRange(int fd, uint32_t start, uint32_t end,
+                             bool &changed) {
+  uint32_t position = 0;
+  const int seek_result = seekDOSHandle(fd, SEEK_SET, start, position);
+  if (seek_result < 0)
+    return -seek_result;
+
+  uint64_t remaining = static_cast<uint64_t>(end) - start;
+  while (remaining) {
+    const size_t chunk = static_cast<size_t>(
+        cpp::min(remaining, static_cast<uint64_t>(sizeof(DOS_ZERO_FILL_BUFFER))));
+    const ssize_t written =
+        dos::writeHandle(fd, DOS_ZERO_FILL_BUFFER, chunk);
+    if (written < 0)
+      return -static_cast<int>(written);
+    if (written == 0)
+      return ENOSPC;
+    changed = true;
+    if (static_cast<size_t>(written) > chunk)
+      return EIO;
+    remaining -= static_cast<size_t>(written);
+  }
+  return 0;
+}
+
+static bool truncateLengthToDOS(off_t length, uint32_t &dos_length) {
+  if (length < 0) {
+    fail(EINVAL);
+    return false;
+  }
+  if (static_cast<uint64_t>(length) > UINT32_MAX) {
+    fail(EFBIG);
+    return false;
+  }
+  dos_length = static_cast<uint32_t>(length);
+  return true;
+}
+
+static int truncateDOSHandle(int fd, uint32_t length) {
+  if (!validHandle(fd))
+    return fail(EBADF);
+  if (dos::isPipeDescriptor(fd))
+    return fail(ESPIPE);
+
+  int flags = 0;
+  int result = dos::getHandleStatusFlags(fd, flags);
+  if (result < 0)
+    return fail(-result);
+  if ((flags & O_ACCMODE) == O_RDONLY)
+    return fail(EBADF);
+
+  const int device_info = handleDeviceInfo(fd);
+  if (device_info < 0)
+    return fail(-device_info);
+  if (device_info & DOS_CHARACTER_DEVICE)
+    return fail(ESPIPE);
+
+  const unsigned index = static_cast<unsigned>(fd);
+  if (index < DOS_MAX_TRACKED_HANDLES && flushPendingWriteLF(fd) < 0)
+    return -1;
+
+  DOSHandleReadBuffer *buffer =
+      index < DOS_MAX_TRACKED_HANDLES ? &readBuffer(fd) : nullptr;
+  uint32_t raw_position = 0;
+  result = seekDOSHandle(fd, SEEK_CUR, 0, raw_position);
+  if (result < 0)
+    return fail(-result);
+
+  uint32_t logical_position = raw_position;
+  if (buffer) {
+    const size_t unread = buffer->size - buffer->position;
+    if (unread > raw_position)
+      return fail(EIO);
+    logical_position -= static_cast<uint32_t>(unread);
+  }
+
+  uint32_t original_size = 0;
+  result = seekDOSHandle(fd, SEEK_END, 0, original_size);
+  if (result < 0) {
+    const int saved_error = -result;
+    uint32_t ignored = 0;
+    seekDOSHandle(fd, SEEK_SET, raw_position, ignored);
+    return fail(saved_error);
+  }
+
+  int operation_error = 0;
+  bool size_changed = false;
+  if (length < original_size) {
+    operation_error = resizeDOSFile(fd, length);
+    size_changed = operation_error == 0;
+  } else if (length > original_size) {
+    bool extension_started = false;
+    operation_error =
+        writeDOSZeroRange(fd, original_size, length, extension_started);
+    if (operation_error == 0) {
+      size_changed = true;
+    } else if (extension_started) {
+      // DOS may accept a short write before reporting a full disk. Restore the
+      // original size where possible so a failed ftruncate does not leave a
+      // partially zero-extended file behind.
+      size_changed = resizeDOSFile(fd, original_size) != 0;
+    }
+  }
+
+  uint32_t ignored = 0;
+  const uint32_t restore_position =
+      size_changed ? logical_position : raw_position;
+  const int restore_result =
+      seekDOSHandle(fd, SEEK_SET, restore_position, ignored);
+  if (size_changed && buffer)
+    resetHandleReadStateGroup(fd);
+
+  if (operation_error)
+    return fail(operation_error);
+  if (restore_result < 0)
+    return fail(-restore_result);
+  return 0;
+}
+
+LLVM_LIBC_FUNCTION(int, ftruncate, (int fd, off_t length)) {
+  uint32_t dos_length = 0;
+  if (!truncateLengthToDOS(length, dos_length))
+    return -1;
+  return truncateDOSHandle(fd, dos_length);
+}
+
+LLVM_LIBC_FUNCTION(int, truncate, (const char *path, off_t length)) {
+  if (!path)
+    return fail(EFAULT);
+  uint32_t dos_length = 0;
+  if (!truncateLengthToDOS(length, dos_length))
+    return -1;
+
+  const int fd = open(path, O_WRONLY);
+  if (fd < 0)
+    return -1;
+  const int result = truncateDOSHandle(fd, dos_length);
+  if (result < 0) {
+    const int saved_error = libc_errno;
+    close(fd);
+    libc_errno = saved_error;
+    return -1;
+  }
+  return close(fd);
 }
 
 LLVM_LIBC_FUNCTION(ssize_t, pread,
