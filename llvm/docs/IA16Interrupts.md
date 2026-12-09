@@ -612,8 +612,7 @@ IA16 function targeted to 80386 or later. The caller and target must both be
 CPL0, the current code selector must be 16-bit, `ss` must be a present writable
 stack-data selector at CPL0, and the packed target must name a present 16-bit
 CPL0 code selector. The builtin uses LAR on the supplied SS to select its
-stack-addressing path, so the same IDT and call site support either SS.B=0 or
-SS.B=1.
+stack-addressing path, so the same call site supports either SS.B=0 or SS.B=1.
 
 `esp` is the runtime full 32-bit target argument-base offset. The operation
 copies `count` words in ascending order to `ss:[esp + 2*i]`; `count` must be a
@@ -639,16 +638,19 @@ during the call.
 
 For SS.B=0, stack accesses use low SP and preserve the upper half of ESP; the
 full supplied value is nevertheless restored at the target and caller
-boundaries. For SS.B=1, stack operations use full ESP. Ordinary IA16 code
-still addresses arguments and locals with 16-bit offsets, so its accessed
-stack window must fit in the low 64KB; a high-ESP B=1 stack is suitable only
-for code that does not use ordinary IA16 stack locals or arguments. The
+boundaries. The target's first instruction sees that supplied upper ESP and a
+low SP equal to the argument-base offset minus four, where the visible RETF
+frame resides. After RETF, the return pad sees the original argument-base
+offset with the same high ESP. For SS.B=1, stack operations use full ESP.
+Ordinary IA16 code still addresses arguments and locals with 16-bit offsets,
+so its accessed stack window must fit in the low 64KB; a high-ESP B=1 stack is
+suitable only for code that does not use ordinary IA16 stack locals or arguments. The
 arguments, 46-byte bootstrap, and metadata must fit the stack selector limit
-without wrapping. The register image and metadata must be disjoint from the
-Source words, target stack, output register object, monitor record, and saved
-monitor frame must be physically disjoint; source and output far-pointer ranges
-must remain inside their selectors without wrapping. The compiler's monitor
-record and saved frame must remain addressable in the monitor's IA16 SS window
+without wrapping. Source words, target stack, output register object, monitor
+record, and saved monitor frame must be physically disjoint; source and output
+far-pointer ranges must remain inside their selectors without wrapping. The
+compiler's monitor record and saved frame must remain addressable in the
+monitor's IA16 SS window
 and stay resident until return. The target must preserve exact SS:ESP and return
 with a plain RETF that consumes only IP and CS. This initial interface is
 synchronous; asynchronous reentry and NMI use of either transition stack are
