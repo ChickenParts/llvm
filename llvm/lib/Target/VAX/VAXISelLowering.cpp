@@ -1069,19 +1069,11 @@ SDValue VAXTargetLowering::LowerRETURNADDR(SDValue Op,
 
   EVT VT = Op.getValueType();
   SDLoc DL(Op);
-  unsigned Depth = Op.getConstantOperandVal(0);
-  if (Depth) {
-    SDValue FrameAddr = LowerFRAMEADDR(Op, DAG);
-    const unsigned Offset = -4;
-    SDValue Ptr = DAG.getNode(ISD::ADD, DL, VT, FrameAddr,
-                              DAG.getIntPtrConstant(Offset, DL));
-    return DAG.getLoad(VT, DL, DAG.getEntryNode(), Ptr, MachinePointerInfo());
-  }
-
-  // Return the link register, which contains the return address.
-  // Mark it an implicit live-in.
-  Register Reg = MF.addLiveIn(TRI->getRARegister(), getRegClassFor(MVT::i32));
-  return DAG.getCopyFromReg(DAG.getEntryNode(), DL, Reg, VT);
+  // CALLS and CALLG save the return PC at FP+16.
+  SDValue FrameAddr = LowerFRAMEADDR(Op, DAG);
+  SDValue Ptr = DAG.getNode(ISD::ADD, DL, VT, FrameAddr,
+                            DAG.getIntPtrConstant(16, DL));
+  return DAG.getLoad(VT, DL, DAG.getEntryNode(), Ptr, MachinePointerInfo());
 }
 
 SDValue VAXTargetLowering::LowerFRAMEADDR(SDValue Op,
@@ -1094,9 +1086,9 @@ SDValue VAXTargetLowering::LowerFRAMEADDR(SDValue Op,
   SDValue FrameAddr = DAG.getCopyFromReg(DAG.getEntryNode(), DL, VAX::FP, VT);
   unsigned Depth = Op.getConstantOperandVal(0);
   while (Depth--) {
-    const unsigned Offset = -8;
+    // The previous frame pointer is saved at FP+12.
     SDValue Ptr = DAG.getNode(ISD::ADD, DL, VT, FrameAddr,
-                              DAG.getIntPtrConstant(Offset, DL));
+                              DAG.getIntPtrConstant(12, DL));
     FrameAddr =
         DAG.getLoad(VT, DL, DAG.getEntryNode(), Ptr, MachinePointerInfo());
   }
