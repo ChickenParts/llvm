@@ -41,6 +41,11 @@ public:
 
   TargetTransformInfo getTargetTransformInfo(const Function &F) const override;
 
+  // LLVM address spaces share the flat VAX pointer representation.
+  bool isNoopAddrSpaceCast(unsigned SrcAS, unsigned DestAS) const override {
+    return true;
+  }
+
   // Pass Pipeline Configuration
   TargetPassConfig *createPassConfig(PassManagerBase &pass_manager) override;
 
