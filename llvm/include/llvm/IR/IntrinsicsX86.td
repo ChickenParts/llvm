@@ -36,6 +36,13 @@ let TargetPrefix = "x86" in {
   // Same-CPL protected interrupt with input/output GPR and arithmetic flags.
   def int_x86_intcall32 : Intrinsic<[], [llvm_i8_ty, llvm_ptr_ty],
       [IntrHasSideEffects, ImmArg<ArgIndex<0>>, NoCapture<ArgIndex<1>>]>;
+  // Exact dynamic stack allocation for interrupt handlers. These preserve the
+  // requested byte count instead of rounding it to ABI stack alignment.
+  def int_x86_alloca_exact : Intrinsic<[llvm_ptr_ty], [llvm_i32_ty],
+      [IntrHasSideEffects]>;
+  def int_x86_ia16_alloca_exact :
+      Intrinsic<[LLVMQualPointerType<2>], [llvm_i16_ty],
+                [IntrHasSideEffects]>;
   // CLI, STI, HLT — side-effecting system instructions (empty props = has side effects)
   def int_x86_cli : Intrinsic<[], [], []>;
   def int_x86_sti : Intrinsic<[], [], []>;

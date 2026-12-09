@@ -76,6 +76,7 @@
 #include "llvm/IR/Instructions.h"
 #include "llvm/IR/IntrinsicInst.h"
 #include "llvm/IR/Intrinsics.h"
+#include "llvm/IR/IntrinsicsX86.h"
 #include "llvm/IR/IntrinsicsAArch64.h"
 #include "llvm/IR/IntrinsicsAMDGPU.h"
 #include "llvm/IR/IntrinsicsWebAssembly.h"
@@ -6777,6 +6778,21 @@ void SelectionDAGBuilder::visitIntrinsicCall(const CallInst &I,
     // By default, turn this into a target intrinsic node.
     visitTargetIntrinsic(I, Intrinsic);
     return;
+  case Intrinsic::x86_alloca_exact:
+  case Intrinsic::x86_ia16_alloca_exact: {
+    EVT PtrTy = TLI.getValueType(DAG.getDataLayout(), I.getType());
+    SDValue Size = getValue(I.getArgOperand(0));
+    if (Size.getValueType() != PtrTy)
+      Size = DAG.getZExtOrTrunc(Size, sdl, PtrTy);
+    SDValue Ops[] = {getRoot(), Size, DAG.getConstant(0, sdl, PtrTy)};
+    SDVTList VTs = DAG.getVTList(PtrTy, MVT::Other);
+    SDValue DSA = DAG.getNode(ISD::DYNAMIC_STACKALLOC, sdl, VTs, Ops);
+    setValue(&I, DSA);
+    DAG.setRoot(DSA.getValue(1));
+    assert(DAG.getMachineFunction()->getFrameInfo().hasVarSizedObjects() &&
+           "exact stack allocation must be tracked in the machine frame");
+    return;
+  }
   case Intrinsic::vscale: {
     EVT VT = TLI.getValueType(DAG.getDataLayout(), I.getType());
     setValue(&I, DAG.getVScale(sdl, VT, APInt(VT.getSizeInBits(), 1)));

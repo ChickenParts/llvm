@@ -5240,6 +5240,14 @@ let Attributes = [NoThrow] in {
       "void(unsigned short, unsigned int)">;
 }
 
+// Exact dynamic stack allocation for interrupt handlers. The IA-16 result is
+// explicitly SS-relative; the i386 form uses the ordinary flat pointer type.
+let Attributes = [NoThrow] in {
+  def __builtin_ia16_alloca_exact :
+      X86NoPrefixBuiltin<"void address_space<2> *(size_t)">;
+  def __builtin_x86_alloca_exact : X86NoPrefixBuiltin<"void *(size_t)">;
+}
+
 let Attributes = [NoThrow, NoReturn] in {
   def __builtin_x86_resume_cpl3_16 :
       X86NoPrefixBuiltin<"void(void const *, _Constant int)">;

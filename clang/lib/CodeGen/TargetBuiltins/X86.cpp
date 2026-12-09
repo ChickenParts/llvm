@@ -1561,6 +1561,20 @@ Value *CodeGenFunction::EmitX86BuiltinExpr(unsigned BuiltinID,
 
   switch (BuiltinID) {
   default: return nullptr;
+  case X86::BI__builtin_ia16_alloca_exact: {
+    Builder.GetInsertBlock()->getParent()->addFnAttr("x86-exact-alloca");
+    CallInst *Call = Builder.CreateCall(
+        CGM.getIntrinsic(Intrinsic::x86_ia16_alloca_exact), Ops);
+    Call->setDoesNotThrow();
+    return Call;
+  }
+  case X86::BI__builtin_x86_alloca_exact: {
+    Builder.GetInsertBlock()->getParent()->addFnAttr("x86-exact-alloca");
+    CallInst *Call = Builder.CreateCall(
+        CGM.getIntrinsic(Intrinsic::x86_alloca_exact), Ops);
+    Call->setDoesNotThrow();
+    return Call;
+  }
   case X86::BI__readdr: {
     unsigned Register = cast<ConstantInt>(Ops[0])->getZExtValue();
     llvm::FunctionType *FTy =
