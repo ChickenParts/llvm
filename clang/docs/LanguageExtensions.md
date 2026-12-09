@@ -5726,6 +5726,20 @@ You can also use the GCC compatibility macros `__seg_fs` and `__seg_gs` for
 the same purpose. The preprocessor symbols `__SEG_FS` and `__SEG_GS`
 indicate their support.
 
+#### X86 interrupt flag control
+
+On i386 and x86-64, `__builtin_x86_cli()` and `__builtin_x86_sti()` emit
+`CLI` and `STI` directly. Their always-inline wrappers are `x86_cli()`
+and `x86_sti()` in `<x86systemintrin.h>`. The instructions themselves
+use no stack space. The containing function can still use the stack for
+its own frame, spills, or other operations.
+
+The processor applies the privilege checks and interrupt delivery rules
+of the current execution mode. This includes the instruction shadow after
+`STI` when it enables maskable interrupts. The compiler can place other
+instructions after `STI`, so a following C statement cannot be assumed to
+execute entirely within that shadow.
+
 #### Freestanding i386 segment-selector operations
 
 Freestanding i386 code can read the visible DS, ES, and SS selectors with

@@ -5273,3 +5273,9 @@ let Attributes = [NoThrow] in {
   def __builtin_x86_store_es32 :
       X86NoPrefixBuiltin<"void(unsigned short, unsigned int, unsigned int)">;
 }
+
+// X86 interrupt flag control. The public wrappers are in x86systemintrin.h.
+let Attributes = [NoThrow] in {
+  def __builtin_x86_cli : X86NoPrefixBuiltin<"void()">;
+  def __builtin_x86_sti : X86NoPrefixBuiltin<"void()">;
+}

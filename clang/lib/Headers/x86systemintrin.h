@@ -16,6 +16,16 @@
 
 #define __X86_SYSTEM_FN_ATTRS __attribute__((__always_inline__, __nodebug__))
 
+/// Clears the interrupt flag with a CLI instruction.
+static __inline__ void __X86_SYSTEM_FN_ATTRS x86_cli(void) {
+  __builtin_x86_cli();
+}
+
+/// Sets the interrupt flag with an STI instruction.
+static __inline__ void __X86_SYSTEM_FN_ATTRS x86_sti(void) {
+  __builtin_x86_sti();
+}
+
 /// Reads an unsigned byte from an X86 I/O port.
 ///
 /// The port argument is 16 bits. Constant ports in the range 0 through 255
