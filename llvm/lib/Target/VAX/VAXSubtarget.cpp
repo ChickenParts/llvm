@@ -30,6 +30,24 @@ void VAXSubtarget::initLibcallLoweringInfo(LibcallLoweringInfo &Info) const {
   Info.setLibcallImpl(RTLIB::MEMCPY, RTLIB::impl_memcpy);
   Info.setLibcallImpl(RTLIB::MEMMOVE, RTLIB::impl_memmove);
   Info.setLibcallImpl(RTLIB::MEMSET, RTLIB::impl_memset);
+
+  // Delegate atomicity and memory ordering to the platform's atomic runtime.
+  // Keep every width on the same ABI so accesses to one object cannot mix
+  // inline instructions with a provider's locking scheme.
+#define VAX_SIZED_ATOMIC(Name)                                                  \
+  RTLIB::impl___atomic_##Name##_1, RTLIB::impl___atomic_##Name##_2,             \
+      RTLIB::impl___atomic_##Name##_4, RTLIB::impl___atomic_##Name##_8
+  for (RTLIB::LibcallImpl Impl :
+       {RTLIB::impl___atomic_load, RTLIB::impl___atomic_store,
+        RTLIB::impl___atomic_exchange, RTLIB::impl___atomic_compare_exchange,
+        VAX_SIZED_ATOMIC(load), VAX_SIZED_ATOMIC(store),
+        VAX_SIZED_ATOMIC(exchange), VAX_SIZED_ATOMIC(compare_exchange),
+        VAX_SIZED_ATOMIC(fetch_add), VAX_SIZED_ATOMIC(fetch_sub),
+        VAX_SIZED_ATOMIC(fetch_and), VAX_SIZED_ATOMIC(fetch_or),
+        VAX_SIZED_ATOMIC(fetch_xor), VAX_SIZED_ATOMIC(fetch_nand)})
+    Info.setLibcallImpl(RTLIB::RuntimeLibcallsInfo::getLibcallFromImpl(Impl),
+                        Impl);
+#undef VAX_SIZED_ATOMIC
 }
 
 void VAXSubtarget::initSubtargetFeatures(StringRef CPU, StringRef FS) {

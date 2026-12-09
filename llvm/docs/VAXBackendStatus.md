@@ -174,6 +174,26 @@ The consumer-required MTPR inline-assembly operands and compiler-generated
 long branches have focused and CPU coverage; this is not validation of every
 privileged instruction or arbitrary assembler relaxation.
 
+## Atomic runtime ABI
+
+VAX uses the standard `__atomic_*` runtime ABI for atomic memory operations.
+Aligned 1-, 2-, 4-, and 8-byte operations use sized entry points where the
+ABI defines them. Other sizes or alignments use the generic entry points,
+including compare-exchange loops for read-modify-write operations without a
+matching sized entry point. Clang does not guarantee lock-free atomic
+operations at any width.
+
+System-scope fences call the platform's full `__sync_synchronize()` barrier.
+Single-thread fences, including C's `atomic_signal_fence()`, retain a compiler
+memory barrier without a runtime call.
+
+The platform supplies these entry points. It must implement their requested
+memory orders and coordinate locking across the sized and generic entry points
+that can access the same object. The integer compiler-rt profile does not
+provide an atomic runtime. The SIMH ABI check exercises data and order
+arguments, failed compare-exchange writeback, and fence dispatch using a test
+provider.
+
 ## Remaining acceptance gates
 
 - GNU interoperability for arbitrary aggregates, byval, varargs, structure
@@ -185,7 +205,8 @@ privileged instruction or arbitrary assembler relaxation.
 - Floating-point representation and lowering are unvalidated. IEEE values and
   VAX formats cannot be made interoperable merely by selecting libcalls.
 - Full CFA/prologue/epilogue unwind rules, carry-dependent instruction forms,
-  atomics and jump tables are unvalidated. Dynamic linking, PIC/GOT/PLT and TLS
+  platform atomic runtime behavior and jump tables are unvalidated.
+  Dynamic linking, PIC/GOT/PLT and TLS
   remain outside the initial static target.
 - Interactive menu/input/timer acceptance and stronger VAX handoff metadata
   remain consumer/emulator work distinct from the immediate-boot milestone.

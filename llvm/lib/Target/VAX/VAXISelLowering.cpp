@@ -202,10 +202,17 @@ VAXTargetLowering::VAXTargetLowering(const TargetMachine &TM,
   setBooleanContents(ZeroOrOneBooleanContent);
 
   setMaxAtomicSizeInBitsSupported(0);
+  setOperationAction(ISD::ATOMIC_FENCE, MVT::Other, Custom);
 }
 
 SDValue VAXTargetLowering::LowerOperation(SDValue Op, SelectionDAG &DAG) const {
   switch (Op.getOpcode()) {
+  case ISD::ATOMIC_FENCE:
+    if (Op.getConstantOperandVal(2) == SyncScope::SingleThread)
+      return DAG.getNode(ISD::MEMBARRIER, SDLoc(Op), MVT::Other,
+                         Op.getOperand(0));
+    // Use SelectionDAG's full __sync_synchronize runtime fallback.
+    return SDValue();
   case ISD::SELECT_CC:
     return DAG.getNode(
         VAXISD::SELECT_CC, SDLoc(Op), MVT::i32, Op.getOperand(0),
