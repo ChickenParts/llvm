@@ -14724,6 +14724,12 @@ def err_ia16_intrchain32_on_stack_cpu : Error<
   "full-width IA16 interrupt reflection requires a function target of 80386 or later">;
 def err_ia16_farcall32_on_stack_cpu : Error<
   "full-width IA16 far procedure call requires a function target of 80386 or later">;
+def err_ia16_farcall32_on_pm_stack_cpu : Error<
+  "protected-mode IA16 far procedure call requires a function target of 80386 or later">;
+def err_ia16_farcall32_on_pm_stack_count : Error<
+  "far procedure call on a protected-mode stack requires a constant argument count">;
+def err_ia16_farcall32_on_pm_stack_null_words : Error<
+  "a nonzero far procedure argument count requires a non-null word pointer">;
 def err_x86_owned_cpl3_mixed_frame32_signature : Error<
   "x86 owned CPL3 mixed-frame entry requires a void function with an interrupt "
   "state pointer and two unsigned int arguments">;

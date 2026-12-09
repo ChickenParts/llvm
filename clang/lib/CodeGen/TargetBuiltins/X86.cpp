@@ -1226,6 +1226,48 @@ static Value *EmitIA16Firmware32OnStack(CodeGenFunction &CGF,
   return Call;
 }
 
+// Invoke a protected-mode far procedure using a runtime-selected SS:ESP.
+// Unlike the real-mode #379 operation, the return landing pad is in CS and a
+// fixed argument count lets it find the continuation after RETF without
+// relying on any data segment register the procedure may clobber.
+static Value *EmitIA16Firmware32OnPMStack(CodeGenFunction &CGF,
+                                          ArrayRef<Value *> Ops) {
+  auto &B = CGF.Builder;
+  auto *I16 = CGF.Int16Ty;
+  constexpr unsigned FrameWords = 16;
+  RawAddress Frame = CGF.CreateTempAllocaWithoutCast(
+      llvm::ArrayType::get(I16, FrameWords), CharUnits::fromQuantity(2),
+      "ia16.farcall32.pm.stack");
+  Value *Stack = Frame.getPointer();
+  auto Slot = [&](unsigned I) { return B.CreateConstGEP1_32(I16, Stack, I); };
+  auto Store = [&](unsigned I, Value *V) {
+    B.CreateAlignedStore(V, Slot(I), llvm::Align(2));
+  };
+  auto Low = [&](Value *V) { return B.CreateTrunc(V, I16); };
+  auto High = [&](Value *V) {
+    return B.CreateTrunc(B.CreateLShr(V, 16), I16);
+  };
+
+  // Input fields: SS, ESP, packed words pointer, packed target, and packed
+  // output register pointer. The emitter fills the remaining monitor-stack
+  // and target-entry fields before either LSS stack switch.
+  Store(0, Ops[1]);
+  Store(1, Low(Ops[2]));
+  Store(2, High(Ops[2]));
+  Store(3, Low(Ops[3]));
+  Store(4, High(Ops[3]));
+  Store(5, Low(Ops[0]));
+  Store(6, High(Ops[0]));
+  Store(7, Low(Ops[5]));
+  Store(8, High(Ops[5]));
+
+  CallInst *Call = EmitIA16FirmwareCall(
+      CGF, Intrinsic::x86_ia16_firmware_farcall32_pm_stack,
+      {B.CreatePtrToInt(Stack, I16), Ops[4]}, 200);
+  Call->setDoesNotThrow();
+  return Call;
+}
+
 // Lower register-frame firmware calls in one opaque operation so register
 // allocation never sees the transient firmware DS, ES, BP or stack contents.
 static Value *EmitIA16RegisterCall(CodeGenFunction &CGF, bool FarCall,
@@ -4157,6 +4199,8 @@ Value *CodeGenFunction::EmitX86BuiltinExpr(unsigned BuiltinID,
     return EmitIA16Firmware32OnStack(*this, Ops, /*IsFarCall=*/false);
   case X86::BI__builtin_ia16_farcall32_on_stack:
     return EmitIA16Firmware32OnStack(*this, Ops, /*IsFarCall=*/true);
+  case X86::BI__builtin_ia16_farcall32_on_pm_stack:
+    return EmitIA16Firmware32OnPMStack(*this, Ops);
   case X86::BI__builtin_x86_intcall32: {
     Value *Vector = Builder.CreateTrunc(Ops[0], Int8Ty);
     return Builder.CreateCall(

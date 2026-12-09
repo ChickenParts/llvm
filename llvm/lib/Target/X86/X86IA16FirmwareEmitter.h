@@ -19,6 +19,7 @@
 #include "llvm/MC/MCExpr.h"
 #include "llvm/MC/MCInstBuilder.h"
 #include "llvm/MC/MCStreamer.h"
+#include "llvm/Support/ErrorHandling.h"
 
 namespace llvm {
 
@@ -42,6 +43,12 @@ class X86IA16FirmwareEmitter {
   void branch(unsigned Opcode, const MCSymbol *Target) {
     Emit(MCInstBuilder(Opcode).addExpr(
         MCSymbolRefExpr::create(Target, Context)));
+  }
+
+  void branchIf(unsigned Condition, const MCSymbol *Target) {
+    Emit(MCInstBuilder(X86::JCC_1)
+             .addExpr(MCSymbolRefExpr::create(Target, Context))
+             .addImm(Condition));
   }
 
   void setWord(MCRegister Reg, unsigned Value) {
@@ -412,6 +419,243 @@ public:
   void emitIntrChain32Stack() { emitFirmware32Stack(/*IsFarCall=*/false); }
 
   void emitFarCall32Stack() { emitFirmware32Stack(/*IsFarCall=*/true); }
+
+  void emitFarCall32OnPMStack(unsigned Count) {
+    if (Count > 32739)
+      report_fatal_error("IA16 protected far-call argument count is out of range");
+
+    static constexpr MCPhysReg Saved[] = {
+        X86::EAX, X86::EBX, X86::ECX, X86::EDX,
+        X86::ESI, X86::EDI, X86::EBP};
+    constexpr unsigned TargetSS = 0, TargetESP = 2, Words = 6, Target = 10;
+    constexpr unsigned UserRegisters = 14, MonitorESP = 18, MonitorSS = 22;
+    constexpr unsigned TargetEntryESP = 26, TargetEntrySS = 30;
+    constexpr unsigned MetadataMonitorESP = 0, MetadataMonitorSS = 4;
+    constexpr unsigned MetadataRecord = 6, MetadataRegisters = 8;
+    constexpr unsigned RegisterBytes = 36, OutputBytes = 38;
+
+    MCSymbol *B1Entry = Context.createTempSymbol();
+    MCSymbol *ReturnPad = Context.createTempSymbol();
+    MCSymbol *B1Return = Context.createTempSymbol();
+    MCSymbol *Returned = Context.createTempSymbol();
+
+    // Keep the monitor's complete state on its own stack. The caller record
+    // is accessed only through SS:SI until the target stack is established.
+    op(X86::PUSHF16);
+    op(X86::CLI);
+    for (MCRegister Reg : Saved)
+      reg(X86::PUSH32r, Reg);
+    for (unsigned Opcode : {X86::PUSHDS16, X86::PUSHES16, X86::PUSHFS16,
+                            X86::PUSHGS16})
+      op(Opcode);
+    store(X86::MOV32mr, X86::SI, MonitorESP, X86::ESP);
+    regs(X86::MOV16rs, X86::AX, X86::SS);
+    store(X86::MOV16mr, X86::SI, MonitorSS, X86::AX);
+
+    // LAR's access-rights result carries the SS descriptor's D/B bit in bit
+    // 22. The branch selects SP-based or ESP-based stack addressing below.
+    load(X86::MOV16rm, X86::AX, X86::SI, TargetSS);
+    regs(X86::LAR32rr, X86::EAX, X86::AX);
+    Emit(MCInstBuilder(X86::TEST32ri).addReg(X86::EAX).addImm(0x400000));
+    branchIf(X86::COND_NE, B1Entry);
+
+    auto SetOutputFlags = [&] {
+      // Preserve arithmetic flags and DF, but enter the target with IF and TF
+      // clear. Bit 1 is architecturally fixed to one.
+      wordImm(X86::AND16ri, X86::AX, 0x0fd5);
+      wordImm(X86::AND16ri, X86::AX, 0xfcff);
+      wordImm(X86::OR16ri8, X86::AX, 2);
+    };
+    auto EmitHiddenFrames = [&](MCRegister StackIndex,
+                                MCRegister FlagsIndex) {
+      load(X86::MOV16rm, X86::AX, X86::BX, Target);
+      store(X86::MOV16mr, StackIndex, 0, X86::AX, X86::ES);
+      load(X86::MOV16rm, X86::AX, X86::BX, Target + 2);
+      store(X86::MOV16mr, StackIndex, 2, X86::AX, X86::ES);
+      load(X86::MOV16rm, X86::AX, FlagsIndex, 0, 0);
+      SetOutputFlags();
+      store(X86::MOV16mr, StackIndex, 4, X86::AX, X86::ES);
+      Emit(mem(MCInstBuilder(X86::MOV16mi), StackIndex, 6, X86::ES)
+               .addExpr(MCSymbolRefExpr::create(ReturnPad, Context)));
+      regs(X86::MOV16rs, X86::AX, X86::CS);
+      store(X86::MOV16mr, StackIndex, 8, X86::AX, X86::ES);
+    };
+    auto EmitArgumentMetadata16 = [&] {
+      load(X86::MOV32rm, X86::EAX, X86::BX, MonitorESP);
+      store(X86::MOV32mr, X86::DI, 0, X86::EAX, X86::ES);
+      load(X86::MOV16rm, X86::AX, X86::BX, MonitorSS);
+      store(X86::MOV16mr, X86::DI, 4, X86::AX, X86::ES);
+      store(X86::MOV16mr, X86::DI, MetadataRecord, X86::BX, X86::ES);
+      load(X86::MOV32rm, X86::EAX, X86::BX, UserRegisters);
+      store(X86::MOV32mr, X86::DI, MetadataRegisters, X86::EAX,
+            X86::ES);
+    };
+    auto EmitArgumentMetadata32 = [&] {
+      load(X86::MOV32rm, X86::EAX, X86::BX, MonitorESP);
+      store(X86::MOV32mr, X86::EDI, 0, X86::EAX, X86::ES);
+      load(X86::MOV16rm, X86::AX, X86::BX, MonitorSS);
+      store(X86::MOV16mr, X86::EDI, 4, X86::AX, X86::ES);
+      store(X86::MOV16mr, X86::EDI, MetadataRecord, X86::BX, X86::ES);
+      load(X86::MOV32rm, X86::EAX, X86::BX, UserRegisters);
+      store(X86::MOV32mr, X86::EDI, MetadataRegisters, X86::EAX,
+            X86::ES);
+    };
+    auto EmitTargetEntry16 = [&] {
+      load(X86::MOV32rm, X86::EAX, X86::BX, TargetESP);
+      wordImm(X86::SUB16ri8, X86::AX, 46);
+      store(X86::MOV32mr, X86::BX, TargetEntryESP, X86::EAX);
+      load(X86::MOV16rm, X86::AX, X86::BX, TargetSS);
+      store(X86::MOV16mr, X86::BX, TargetEntrySS, X86::AX);
+
+      load(X86::MOV16rm, X86::DI, X86::BX, TargetEntryESP);
+      load(X86::MOV16rm, X86::AX, X86::BX, UserRegisters + 2);
+      regs(X86::MOV16sr, X86::DS, X86::AX);
+      load(X86::MOV16rm, X86::SI, X86::BX, UserRegisters);
+      setWord(X86::CX, RegisterBytes / 2);
+      op(X86::CLD);
+      op(X86::REP_MOVSW_16);
+      EmitHiddenFrames(X86::DI, X86::SI);
+      Emit(mem(MCInstBuilder(X86::LSS32rm).addReg(X86::ESP), X86::BX,
+               TargetEntryESP));
+    };
+    auto EmitTargetEntry32 = [&] {
+      load(X86::MOV32rm, X86::EAX, X86::BX, TargetESP);
+      Emit(MCInstBuilder(X86::SUB32ri8)
+               .addReg(X86::EAX).addReg(X86::EAX).addImm(46));
+      store(X86::MOV32mr, X86::BX, TargetEntryESP, X86::EAX);
+      load(X86::MOV16rm, X86::AX, X86::BX, TargetSS);
+      store(X86::MOV16mr, X86::BX, TargetEntrySS, X86::AX);
+
+      load(X86::MOV32rm, X86::EDI, X86::BX, TargetEntryESP);
+      load(X86::MOV16rm, X86::AX, X86::BX, UserRegisters + 2);
+      regs(X86::MOV16sr, X86::DS, X86::AX);
+      load(X86::MOV16rm, X86::SI, X86::BX, UserRegisters);
+      regs(X86::MOVZX32rr16, X86::ESI, X86::SI);
+      Emit(MCInstBuilder(X86::MOV32ri)
+               .addReg(X86::ECX).addImm(RegisterBytes / 2));
+      op(X86::CLD);
+      op(X86::REP_MOVSW_32_IA16);
+      EmitHiddenFrames(X86::EDI, X86::ESI);
+      Emit(mem(MCInstBuilder(X86::LSS32rm).addReg(X86::ESP), X86::BX,
+               TargetEntryESP));
+    };
+    auto EmitTargetRegistersAndIret = [&] {
+      for (MCRegister Reg : Saved)
+        reg(X86::POP32r, Reg);
+      for (unsigned Opcode : {X86::POPDS16, X86::POPES16, X86::POPFS16,
+                              X86::POPGS16})
+        op(Opcode);
+      op(X86::IRET16);
+    };
+
+    // B=0: copy words with 16-bit offset arithmetic, so the caller's upper
+    // ESP sentinel survives. Metadata follows the fixed-count arguments.
+    regs(X86::MOV16rr, X86::BX, X86::SI);
+    load(X86::MOV16rm, X86::AX, X86::BX, TargetSS);
+    regs(X86::MOV16sr, X86::ES, X86::AX);
+    load(X86::MOV16rm, X86::DI, X86::BX, TargetESP);
+    if (Count) {
+      load(X86::MOV16rm, X86::AX, X86::BX, Words + 2);
+      regs(X86::MOV16sr, X86::DS, X86::AX);
+      load(X86::MOV16rm, X86::SI, X86::BX, Words);
+      setWord(X86::CX, Count);
+      op(X86::CLD);
+      op(X86::REP_MOVSW_16);
+    }
+    EmitArgumentMetadata16();
+    EmitTargetEntry16();
+    EmitTargetRegistersAndIret();
+
+    // B=1: the same layout uses full ESP/ESI/EDI for every stack access.
+    Streamer.emitLabel(B1Entry);
+    regs(X86::MOV16rr, X86::BX, X86::SI);
+    load(X86::MOV16rm, X86::AX, X86::BX, TargetSS);
+    regs(X86::MOV16sr, X86::ES, X86::AX);
+    load(X86::MOV32rm, X86::EDI, X86::BX, TargetESP);
+    if (Count) {
+      load(X86::MOV16rm, X86::AX, X86::BX, Words + 2);
+      regs(X86::MOV16sr, X86::DS, X86::AX);
+      load(X86::MOV16rm, X86::SI, X86::BX, Words);
+      regs(X86::MOVZX32rr16, X86::ESI, X86::SI);
+      Emit(MCInstBuilder(X86::MOV32ri).addReg(X86::ECX).addImm(Count));
+      op(X86::CLD);
+      op(X86::REP_MOVSW_32);
+    }
+    EmitArgumentMetadata32();
+    EmitTargetEntry32();
+    EmitTargetRegistersAndIret();
+
+    // RETF arrives with SS:ESP at the argument base. Capture FLAGS before
+    // disabling interrupts, then save all output state in the free 38-byte
+    // region below that base. This layout is also the public register image.
+    Streamer.emitLabel(ReturnPad);
+    op(X86::PUSHF16);
+    op(X86::CLI);
+    for (unsigned Opcode : {X86::PUSHGS16, X86::PUSHFS16, X86::PUSHES16,
+                            X86::PUSHDS16})
+      op(Opcode);
+    for (MCRegister Reg : {X86::EBP, X86::EDI, X86::ESI, X86::EDX,
+                           X86::ECX, X86::EBX, X86::EAX})
+      reg(X86::PUSH32r, Reg);
+    regs(X86::MOV16rs, X86::AX, X86::SS);
+    regs(X86::LAR32rr, X86::EAX, X86::AX);
+    Emit(MCInstBuilder(X86::TEST32ri).addReg(X86::EAX).addImm(0x400000));
+    branchIf(X86::COND_NE, B1Return);
+
+    // B=0 return: metadata is addressed through low SP and low BX; the full
+    // high ESP value remains untouched until the six-byte LSS load.
+    regs(X86::MOV16rr, X86::BX, X86::SP);
+    Emit(MCInstBuilder(X86::ADD16ri)
+             .addReg(X86::BX).addReg(X86::BX)
+             .addImm(OutputBytes + Count * 2));
+    op(X86::PUSHSS16);
+    op(X86::POPDS16);
+    load(X86::MOV16rm, X86::AX, X86::BX,
+         MetadataRegisters + 2);
+    regs(X86::MOV16sr, X86::ES, X86::AX);
+    load(X86::MOV16rm, X86::DI, X86::BX, MetadataRegisters);
+    regs(X86::MOV16rr, X86::SI, X86::SP);
+    setWord(X86::CX, OutputBytes / 2);
+    op(X86::CLD);
+    op(X86::REP_MOVSW_16);
+    load(X86::MOV16rm, X86::SI, X86::BX, MetadataRecord);
+    Emit(mem(MCInstBuilder(X86::LSS32rm).addReg(X86::ESP), X86::BX,
+             MetadataMonitorESP));
+    branch(X86::JMP_1, Returned);
+
+    // B=1 return: full ESP and EBX locate the SS-relative metadata and output
+    // image, including when both are above the first 64KB of the segment.
+    Streamer.emitLabel(B1Return);
+    regs(X86::MOV32rr, X86::EBX, X86::ESP);
+    Emit(MCInstBuilder(X86::ADD32ri)
+             .addReg(X86::EBX).addReg(X86::EBX)
+             .addImm(OutputBytes + Count * 2));
+    op(X86::PUSHSS16);
+    op(X86::POPDS16);
+    load(X86::MOV16rm, X86::AX, X86::EBX,
+         MetadataRegisters + 2);
+    regs(X86::MOV16sr, X86::ES, X86::AX);
+    load(X86::MOV16rm, X86::DI, X86::EBX, MetadataRegisters);
+    regs(X86::MOVZX32rr16, X86::EDI, X86::DI);
+    regs(X86::MOV32rr, X86::ESI, X86::ESP);
+    Emit(MCInstBuilder(X86::MOV32ri)
+             .addReg(X86::ECX).addImm(OutputBytes / 2));
+    op(X86::CLD);
+    op(X86::REP_MOVSW_32_IA16);
+    load(X86::MOV16rm, X86::SI, X86::EBX, MetadataRecord);
+    Emit(mem(MCInstBuilder(X86::LSS32rm).addReg(X86::ESP), X86::EBX,
+             MetadataMonitorESP));
+    branch(X86::JMP_1, Returned);
+
+    Streamer.emitLabel(Returned);
+    for (unsigned Opcode : {X86::POPGS16, X86::POPFS16, X86::POPES16,
+                            X86::POPDS16})
+      op(Opcode);
+    for (MCRegister Reg : llvm::reverse(Saved))
+      reg(X86::POP32r, Reg);
+    op(X86::POPF16);
+    op(X86::CLD);
+  }
 
 private:
   void emitFirmware32Stack(bool IsFarCall) {

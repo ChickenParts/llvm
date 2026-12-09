@@ -426,6 +426,14 @@ def REP_MOVSW_32 : I<0xA5, RawFrm, (outs), (ins),
                     "{rep;movsw (%esi), %es:(%edi)|rep movsw es:[edi], [esi]}",
                     [(X86rep_movs i16)]>, REP, AdSize32, OpSize16,
                    Requires<[NotLP64, Not16BitMode]>;
+// IA16's default address size is 16, so this spelling emits the 386 address-
+// size override needed to walk full-ESP stacks while keeping word elements.
+let Defs = [ECX, EDI, ESI], Uses = [ECX, EDI, ESI], isCodeGenOnly = 1 in {
+def REP_MOVSW_32_IA16 : I<0xA5, RawFrm, (outs), (ins),
+                    "{rep;movsw (%esi), %es:(%edi)|rep movsw es:[edi], [esi]}",
+                    []>, REP, AdSize32, OpSize16,
+                   Requires<[IsIA16Target, Has386]>;
+}
 def REP_MOVSD_32 : I<0xA5, RawFrm, (outs), (ins),
                     "{rep;movsl (%esi), %es:(%edi)|rep movsd es:[edi], [esi]}",
                     [(X86rep_movs i32)]>, REP, AdSize32, OpSize32,
@@ -1447,6 +1455,7 @@ def IA16_FIRMWARE_FRAME32 : PseudoI<(outs), (ins i8imm:$vector, i8imm:$chain), [
 def IA16_FIRMWARE_FOREIGN_STACK : PseudoI<(outs), (ins i8imm:$axonly), []>;
 def IA16_FIRMWARE_INTRCHAIN32_STACK : PseudoI<(outs), (ins), []>;
 def IA16_FIRMWARE_FARCALL32_STACK : PseudoI<(outs), (ins), []>;
+def IA16_FIRMWARE_FARCALL32_PM_STACK : PseudoI<(outs), (ins i16imm:$count), []>;
 }
 let Defs = [EFLAGS, DF, FPSW] in {
 multiclass IA16RegisterFrame<list<Register> Inputs> {
