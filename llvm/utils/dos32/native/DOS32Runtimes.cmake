@@ -27,10 +27,10 @@ ExternalProject_Add(dos32_compiler_rt
   INSTALL_COMMAND "")
 
 set(dos32_cxx_flags
-    "-march=i386 -nostdlibinc -isystem \"${sdk_headers}\" -isystem \"${libc}/include\"")
+    "-march=i386 -nostdlibinc -isystem \"${sdk_headers}\" -isystem \"${libc}/include\" -DLIBC_TARGET_OS_IS_DOS32")
 if(DOS32_ENABLE_COOPERATIVE_THREADS)
   string(APPEND dos32_cxx_flags
-    " -DLIBC_TARGET_OS_IS_DOS32 -femulated-tls -I\"${CMAKE_CURRENT_LIST_DIR}/threads/include\"")
+    " -femulated-tls -I\"${CMAKE_CURRENT_LIST_DIR}/threads/include\"")
 endif()
 set(dos32_cxx_archives
     "${dos32_runtime_build}/lib/libc++.a"
@@ -56,7 +56,7 @@ ExternalProject_Add(dos32_cxx
     -DLIBCXX_ENABLE_MONOTONIC_CLOCK=ON
     -DLIBCXX_ENABLE_FILESYSTEM=OFF
     -DLIBCXX_ENABLE_LOCALIZATION=ON
-    -DLIBCXX_ENABLE_WIDE_CHARACTERS=OFF
+    -DLIBCXX_ENABLE_WIDE_CHARACTERS=ON
     -DLIBCXX_ENABLE_RANDOM_DEVICE=OFF
     -DLIBCXX_ENABLE_TIME_ZONE_DATABASE=OFF
     -DLIBCXX_USE_COMPILER_RT=ON

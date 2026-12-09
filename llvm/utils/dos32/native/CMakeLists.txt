@@ -93,11 +93,30 @@ set(dos32_ctype_functions isalnum isalpha isblank iscntrl isdigit isgraph
 set(dos32_math_functions
     acos asin atan atan2 ceil ceilf cos exp exp2 expm1 fabs fabsf fabsl floor
     floorf fmod frexp ldexp log log10 log1p log2 log2f logb lround modf pow
-    rint round sin sqrt sqrtf tan trunc)
+    rint round sin sqrt sqrtf tan trunc nextafter)
 set(dos32_stdio_functions clearerr fclose feof ferror fflush fgetc fgets fopen fprintf
                           fputc fputs fread fseek fseeko ftell ftello fwrite
                           getc getchar perror printf putc putchar puts ungetc
                           vfprintf vprintf)
+set(dos32_wchar_functions
+    wcslen wcsnlen wctob btowc mbrtowc mbsnrtowcs mbsrtowcs mbsinit mbrlen
+    wmemset wcschr wcsncmp wcscmp wcscasecmp wcsncasecmp wcscoll wcspbrk
+    wcsrchr wcsspn wcscspn wmemcmp wmemchr wmempcpy wmemcpy wmemmove wcsncpy
+    wcscat wcslcat wcsstr wcsncat wcsnrtombs wcsrtombs wcrtomb wcscpy wcsdup
+    wcslcpy wcstok wcpcpy wcpncpy wcstol wcstoll wcstoul wcstoull wcstof wcstod
+    wcstold wcsxfrm fgetwc fgetws fputwc fputws fwide getwc getwchar putwc
+    putwchar ungetwc)
+set(dos32_wctype_functions
+    iswalpha iswupper iswcntrl iswgraph iswdigit iswlower iswspace iswblank
+    iswxdigit iswalnum iswpunct iswprint iswctype wctype towlower towupper)
+set(dos32_wchar_sources)
+foreach(function IN LISTS dos32_wchar_functions)
+  list(APPEND dos32_wchar_sources "${libc}/src/wchar/${function}.cpp")
+endforeach()
+set(dos32_wctype_sources)
+foreach(function IN LISTS dos32_wctype_functions)
+  list(APPEND dos32_wctype_sources "${libc}/src/wctype/${function}.cpp")
+endforeach()
 add_dos32_header(assert __assert_fail)
 add_dos32_header(ctype ${dos32_ctype_functions})
 add_dos32_header(dirent closedir opendir readdir rewinddir seekdir telldir)
@@ -107,6 +126,7 @@ add_dos32_header(fcntl open fcntl setmode)
 add_dos32_header(io setmode)
 add_dos32_header(fenv ${dos32_fenv_functions})
 add_dos32_header(inttypes imaxabs imaxdiv strtoimax strtoumax)
+add_dos32_header(limits)
 add_dos32_header(locale duplocale freelocale localeconv newlocale setlocale
                         uselocale)
 add_dos32_header(math ${dos32_math_functions})
@@ -117,7 +137,7 @@ add_dos32_header(stdio ${dos32_stdio_functions} asprintf fdopen fileno freopen
                         sprintf sscanf vsnprintf vsprintf)
 add_dos32_header(stdlib _Exit abort abs aligned_alloc atol atexit atof atoi
                         bsearch calloc div exit free getenv labs ldiv llabs
-                        lldiv malloc qsort realloc realpath strtod strtof strtol strtold
+                        lldiv malloc mbtowc qsort realloc realpath strtod strtof strtol strtold
                         strtoll strtoul strtoull system)
 add_dos32_header(string ${dos32_string_functions})
 add_dos32_header(strings bcmp strcasecmp strncasecmp)
@@ -131,7 +151,8 @@ if(DOS32_ENABLE_COOPERATIVE_THREADS)
 endif()
 add_dos32_header(sys/types)
 add_dos32_header(sys/wait wait waitpid)
-add_dos32_header(wchar wcslen)
+add_dos32_header(wchar ${dos32_wchar_functions})
+add_dos32_header(wctype ${dos32_wctype_functions})
 add_dos32_header(time clock clock_getres clock_gettime difftime gmtime gmtime_r localtime localtime_r mktime
                        nanosleep strftime time timespec_get tzset)
 add_dos32_header(sys/time gettimeofday)
@@ -208,6 +229,8 @@ add_library(dos32_runtime STATIC
   "${libc}/src/stdlib/ldiv.cpp"
   "${libc}/src/stdlib/llabs.cpp"
   "${libc}/src/stdlib/lldiv.cpp"
+  "${libc}/src/stdlib/mbtowc.cpp"
+  "${libc}/src/__support/wchar/mbrtowc.cpp"
   "${libc}/src/stdlib/baremetal/aligned_alloc.cpp"
   "${libc}/src/stdlib/baremetal/calloc.cpp"
   "${libc}/src/stdlib/baremetal/free.cpp"
@@ -240,7 +263,8 @@ add_library(dos32_runtime STATIC
   "${libc}/src/time/dos/timespec_get.cpp"
   "${libc}/src/sys/time/gettimeofday.cpp"
   "${libc}/src/time/dos/tzset.cpp"
-  "${libc}/src/wchar/wcslen.cpp"
+  ${dos32_wchar_sources}
+  ${dos32_wctype_sources}
   "${libc}/src/dirent/dos/dirent.cpp"
   "${libc}/src/sys/file/dos/flock.cpp"
   "${libc}/src/sys/stat/dos/fchmod.cpp"

@@ -307,7 +307,7 @@ struct initial_string<string> {
   }
 };
 
-#if _LIBCPP_HAS_WIDE_CHARACTERS
+#if _LIBCPP_HAS_WIDE_CHARACTERS && !(defined(LIBC_TARGET_OS_IS_DOS32) && _LIBCPP_LIBC_LLVM_LIBC)
 template <>
 struct initial_string<wstring> {
   wstring operator()() const {
@@ -363,9 +363,19 @@ string to_string(double val) { return as_string(snprintf, initial_string< string
 string to_string(long double val) { return as_string(snprintf, initial_string< string>()(), "%Lf", val); }
 
 #if _LIBCPP_HAS_WIDE_CHARACTERS
+#  if defined(LIBC_TARGET_OS_IS_DOS32) && _LIBCPP_LIBC_LLVM_LIBC
+// The DOS32 SDK uses the C locale. Its formatted numeric strings consist of
+// ASCII characters, so widening the existing narrow result preserves it.
+static wstring widen_dos32_number(const string& s) { return wstring(s.begin(), s.end()); }
+
+wstring to_wstring(float val) { return widen_dos32_number(to_string(val)); }
+wstring to_wstring(double val) { return widen_dos32_number(to_string(val)); }
+wstring to_wstring(long double val) { return widen_dos32_number(to_string(val)); }
+#  else
 wstring to_wstring(float val) { return as_string(get_swprintf(), initial_string<wstring>()(), L"%f", val); }
 wstring to_wstring(double val) { return as_string(get_swprintf(), initial_string<wstring>()(), L"%f", val); }
 wstring to_wstring(long double val) { return as_string(get_swprintf(), initial_string<wstring>()(), L"%Lf", val); }
+#  endif
 #endif
 
 _LIBCPP_END_EXPLICIT_ABI_ANNOTATIONS

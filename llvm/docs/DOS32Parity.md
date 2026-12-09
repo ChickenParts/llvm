@@ -154,6 +154,12 @@ ninja -C "$DOS32_BUILD/native" install
 Explicit `-lc` and `-lm` use the SDK's linker-script aliases for `DOS32.A`.
 These aliases are also included in the DOS-hosted compiler package.
 
+The native SDK provides wide string and character APIs through `<wchar.h>`
+and `<wctype.h>`. The bundled libc++ builds with wide characters enabled,
+including `std::wstring` and `std::char_traits<wchar_t>`. Locale support is
+limited to the C/POSIX locale. The installed `<limits.h>` supplies
+`_POSIX_PATH_MAX`.
+
 Native DOS32 defaults to i386 code and links an MZ with a DPMI payload in one
 LLD job. The linker script addresses the payload from zero and places its bytes
 after the conventional-memory loader on disk. The runtime subset currently
