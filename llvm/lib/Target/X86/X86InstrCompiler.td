@@ -1615,6 +1615,48 @@ def IA16_READ_SP : PseudoI<(outs GR16:$dst), (ins),
     [(set GR16:$dst, (int_x86_ia16_read_sp))]>, Requires<[IsIA16Target, Has386]>;
 }
 
+// Visible segment selectors can be read by unprivileged 386 code. Keep each
+// read tied to its live segment register and ordered by its side-effecting IR
+// intrinsic. The assembler printer emits MOV r16, Sreg.
+let isPseudo = 1, isCodeGenOnly = 1, hasSideEffects = 1,
+    hasNoSchedulingInfo = 1 in {
+let Uses = [DS] in
+def X86_READ_DS : PseudoI<(outs GR16:$dst), (ins),
+    [(set GR16:$dst, (int_x86_read_ds))]>, Requires<[Not64BitMode, Has386]>;
+let Uses = [ES] in
+def X86_READ_ES : PseudoI<(outs GR16:$dst), (ins),
+    [(set GR16:$dst, (int_x86_read_es))]>, Requires<[Not64BitMode, Has386]>;
+let Uses = [SS] in
+def X86_READ_SS : PseudoI<(outs GR16:$dst), (ins),
+    [(set GR16:$dst, (int_x86_read_ss))]>, Requires<[Not64BitMode, Has386]>;
+}
+
+// Keep the ES override and selector restoration in one compiler-owned
+// operation. It remains one machine instruction until assembler emission, so
+// no scheduler or spill insertion can enter the temporary-ES window. The
+// early-clobber output reserves a GPR16 for the saved selector without
+// borrowing stack space.
+let isPseudo = 1, isCodeGenOnly = 1, hasSideEffects = 1, mayLoad = 1,
+    mayStore = 1, hasNoSchedulingInfo = 1, Uses = [ES], Defs = [ES] in {
+let Constraints = "@earlyclobber $old_es" in
+def X86_STORE_ES8 : PseudoI<(outs GR16:$old_es),
+    (ins GR16:$selector, GR32:$offset, GR8:$value),
+    [(set GR16:$old_es,
+      (int_x86_store_es8 GR16:$selector, GR32:$offset, GR8:$value))]>,
+    Requires<[Not64BitMode, Has386]>;
+let Constraints = "@earlyclobber $old_es" in
+def X86_STORE_ES16 : PseudoI<(outs GR16:$old_es),
+    (ins GR16:$selector, GR32:$offset, GR16:$value),
+    [(set GR16:$old_es,
+      (int_x86_store_es16 GR16:$selector, GR32:$offset, GR16:$value))]>,
+    Requires<[Not64BitMode, Has386]>;
+let Constraints = "@earlyclobber $old_es" in
+def X86_STORE_ES32 : PseudoI<(outs GR16:$old_es),
+    (ins GR16:$selector, GR32:$offset, GR32:$value),
+    [(set GR16:$old_es,
+      (int_x86_store_es32 GR16:$selector, GR32:$offset, GR32:$value))]>,
+    Requires<[Not64BitMode, Has386]>;
+}
 // A returning far callback bridge consumes an SS-qualified five-word record
 // and returns its AX result. The pseudo preserves the caller's stack pair and
 // FLAGS; the far Watcall target owns its ordinary callee-saved registers.

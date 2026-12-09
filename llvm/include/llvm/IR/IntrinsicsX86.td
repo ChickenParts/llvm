@@ -4,7 +4,6 @@
 // See https://llvm.org/LICENSE.txt for license information.
 // SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 //
-//===----------------------------------------------------------------------===//
 //
 // This file defines all of the X86-specific intrinsics.
 //
@@ -2820,6 +2819,7 @@ let TargetPrefix = "x86" in {  // All intrinsics start with "llvm.x86.".
               Intrinsic<[], [llvm_i32_ty], []>;
 }
 //===----------------------------------------------------------------------===//
+
 // Half float conversion
 
 let TargetPrefix = "x86" in {  // All intrinsics start with "llvm.x86.".
@@ -2848,6 +2848,7 @@ let TargetPrefix = "x86" in {  // All intrinsics start with "llvm.x86.".
 }
 
 //===----------------------------------------------------------------------===//
+
 // TBM
 
 let TargetPrefix = "x86" in {  // All intrinsics start with "llvm.x86.".
@@ -7542,3 +7543,23 @@ let TargetPrefix = "x86" in {
                  NoCapture<ArgIndex<0>>]>;
 }
 //===----------------------------------------------------------------------===//
+
+// Keep new freestanding i386 segment-register intrinsics at the end so
+// existing target intrinsic IDs remain stable.
+let TargetPrefix = "x86" in {
+  def int_x86_read_ds : Intrinsic<[llvm_i16_ty], [], [IntrHasSideEffects]>;
+  def int_x86_read_es : Intrinsic<[llvm_i16_ty], [], [IntrHasSideEffects]>;
+  def int_x86_read_ss : Intrinsic<[llvm_i16_ty], [], [IntrHasSideEffects]>;
+
+  // These internal results hold the previous ES selector in an early-clobber
+  // GPR while the selector-relative store executes. The C builtins are void.
+  def int_x86_store_es8 : Intrinsic<[llvm_i16_ty],
+      [llvm_i16_ty, llvm_i32_ty, llvm_i8_ty],
+      [IntrWriteMem, IntrHasSideEffects, IntrNoDuplicate]>;
+  def int_x86_store_es16 : Intrinsic<[llvm_i16_ty],
+      [llvm_i16_ty, llvm_i32_ty, llvm_i16_ty],
+      [IntrWriteMem, IntrHasSideEffects, IntrNoDuplicate]>;
+  def int_x86_store_es32 : Intrinsic<[llvm_i16_ty],
+      [llvm_i16_ty, llvm_i32_ty, llvm_i32_ty],
+      [IntrWriteMem, IntrHasSideEffects, IntrNoDuplicate]>;
+}

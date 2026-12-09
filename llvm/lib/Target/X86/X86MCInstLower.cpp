@@ -4504,6 +4504,51 @@ void X86AsmPrinter::emitInstruction(const MachineInstr *MI) {
         MCInstBuilder(X86::MOV32rc).addReg(Dst).addReg(ControlReg));
     return;
   }
+  case X86::X86_READ_DS:
+  case X86::X86_READ_ES:
+  case X86::X86_READ_SS: {
+    Register Dst = MI->getOperand(0).getReg();
+    Register Segment = MI->getOpcode() == X86::X86_READ_DS ? X86::DS
+                       : MI->getOpcode() == X86::X86_READ_ES ? X86::ES
+                                                             : X86::SS;
+    EmitAndCountInstruction(
+        MCInstBuilder(X86::MOV16rs).addReg(Dst).addReg(Segment));
+    return;
+  }
+  case X86::X86_STORE_ES8:
+  case X86::X86_STORE_ES16:
+  case X86::X86_STORE_ES32: {
+    if (MI->getNumExplicitOperands() != 4)
+      report_fatal_error("malformed selector-relative ES store pseudo");
+
+    // Keep this operation as one MachineInstr through scheduling and register
+    // allocation. Emitting the sequence here prevents compiler-inserted
+    // instructions or spills from observing the temporary ES value.
+    NoAutoPaddingScope NoPadding(*OutStreamer);
+    const Register OldES = MI->getOperand(0).getReg();
+    const Register Selector = MI->getOperand(1).getReg();
+    const Register Offset = MI->getOperand(2).getReg();
+    const Register Value = MI->getOperand(3).getReg();
+    EmitAndCountInstruction(
+        MCInstBuilder(X86::MOV16rs).addReg(OldES).addReg(X86::ES));
+    EmitAndCountInstruction(
+        MCInstBuilder(X86::MOV16sr).addReg(X86::ES).addReg(Selector));
+
+    const unsigned StoreOpcode =
+        MI->getOpcode() == X86::X86_STORE_ES8  ? X86::MOV8mr
+        : MI->getOpcode() == X86::X86_STORE_ES16 ? X86::MOV16mr
+                                                 : X86::MOV32mr;
+    EmitAndCountInstruction(MCInstBuilder(StoreOpcode)
+                                .addReg(Offset)
+                                .addImm(1)
+                                .addReg(0)
+                                .addImm(0)
+                                .addReg(X86::ES)
+                                .addReg(Value));
+    EmitAndCountInstruction(
+        MCInstBuilder(X86::MOV16sr).addReg(X86::ES).addReg(OldES));
+    return;
+  }
   case X86::X86_INTCALL32: {
     NoAutoPaddingScope NoPadding(*OutStreamer);
     auto Emit = [&](const MCInst &Inst) {

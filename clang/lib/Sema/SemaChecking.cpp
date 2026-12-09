@@ -2367,6 +2367,12 @@ bool Sema::CheckTSBuiltinFunctionCall(const TargetInfo &TI, unsigned BuiltinID,
         BuiltinID == clang::X86::BI__builtin_x86_sldt ||
         BuiltinID == clang::X86::BI__builtin_x86_read_cr0 ||
         BuiltinID == clang::X86::BI__builtin_x86_read_cr4 ||
+        BuiltinID == clang::X86::BI__builtin_x86_read_ds ||
+        BuiltinID == clang::X86::BI__builtin_x86_read_es ||
+        BuiltinID == clang::X86::BI__builtin_x86_read_ss ||
+        BuiltinID == clang::X86::BI__builtin_x86_store_es8 ||
+        BuiltinID == clang::X86::BI__builtin_x86_store_es16 ||
+        BuiltinID == clang::X86::BI__builtin_x86_store_es32 ||
         BuiltinID == clang::X86::BI__builtin_x86_ltr ||
         BuiltinID == clang::X86::BI__builtin_x86_str ||
         BuiltinID == clang::X86::BI__builtin_ia16_alloca_exact ||

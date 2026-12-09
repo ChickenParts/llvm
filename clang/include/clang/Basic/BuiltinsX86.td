@@ -5254,3 +5254,20 @@ let Attributes = [NoThrow, NoReturn] in {
       X86NoPrefixBuiltin<"void(void const *, _Constant int)">;
   def __builtin_x86_resume_cpl3_32 : X86NoPrefixBuiltin<"void(void const *)">;
 }
+
+// Freestanding i386 segment-selector reads. Keep these at the end so the
+// generated builtin IDs above remain stable.
+let Attributes = [NoThrow] in {
+  def __builtin_x86_read_ds : X86NoPrefixBuiltin<"unsigned short()">;
+  def __builtin_x86_read_es : X86NoPrefixBuiltin<"unsigned short()">;
+  def __builtin_x86_read_ss : X86NoPrefixBuiltin<"unsigned short()">;
+}
+
+let Attributes = [NoThrow] in {
+  def __builtin_x86_store_es8 :
+      X86NoPrefixBuiltin<"void(unsigned short, unsigned int, unsigned char)">;
+  def __builtin_x86_store_es16 :
+      X86NoPrefixBuiltin<"void(unsigned short, unsigned int, unsigned short)">;
+  def __builtin_x86_store_es32 :
+      X86NoPrefixBuiltin<"void(unsigned short, unsigned int, unsigned int)">;
+}

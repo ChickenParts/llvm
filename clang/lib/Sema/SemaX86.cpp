@@ -766,6 +766,12 @@ static bool isX86_32Builtin(unsigned BuiltinID) {
   case X86::BI__builtin_x86_sldt:
   case X86::BI__builtin_x86_read_cr0:
   case X86::BI__builtin_x86_read_cr4:
+  case X86::BI__builtin_x86_read_ds:
+  case X86::BI__builtin_x86_read_es:
+  case X86::BI__builtin_x86_read_ss:
+  case X86::BI__builtin_x86_store_es8:
+  case X86::BI__builtin_x86_store_es16:
+  case X86::BI__builtin_x86_store_es32:
   case X86::BI__builtin_x86_ltr:
   case X86::BI__builtin_x86_str:
   case X86::BI__builtin_x86_enter_cpl3_16:
@@ -800,6 +806,18 @@ bool SemaX86::CheckBuiltinFunctionCall(const TargetInfo &TI, unsigned BuiltinID,
                   diag::err_ia16_exact_alloca_private_stack);
     return false;
   }
+
+  const bool X86SegmentBuiltin =
+      BuiltinID == X86::BI__builtin_x86_read_ds ||
+      BuiltinID == X86::BI__builtin_x86_read_es ||
+      BuiltinID == X86::BI__builtin_x86_read_ss ||
+      BuiltinID == X86::BI__builtin_x86_store_es8 ||
+      BuiltinID == X86::BI__builtin_x86_store_es16 ||
+      BuiltinID == X86::BI__builtin_x86_store_es32;
+  if (X86SegmentBuiltin &&
+      (TI.getTriple().getArch() != llvm::Triple::x86 ||
+       !SemaRef.getLangOpts().Freestanding))
+    return Diag(TheCall->getBeginLoc(), diag::err_builtin_target_unsupported);
 
   const bool X86IntCall32 = BuiltinID == X86::BI__builtin_x86_intcall32;
   if (X86IntCall32 && TI.getTriple().getArch() != llvm::Triple::x86)
