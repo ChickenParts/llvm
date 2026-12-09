@@ -1907,7 +1907,8 @@ X86FrameLowering::calculateMaxStackAlign(const MachineFunction &MF) const {
   }
 
   if (!Is64Bit && !IsIA16 &&
-      MF.getFunction().getCallingConv() == CallingConv::X86_INTR) {
+      MF.getFunction().getCallingConv() == CallingConv::X86_INTR &&
+      !MF.getFunction().hasFnAttribute("x86-exact-alloca")) {
     if (HasRealign)
       MaxAlign = (MaxAlign > 16) ? MaxAlign : Align(16);
     else

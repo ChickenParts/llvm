@@ -7309,6 +7309,10 @@ the allocation size to the target's ABI stack alignment. The IA-16 builtin
 returns an SS-relative pointer (`void __seg_ss *`); the i386 builtin returns an
 ordinary flat pointer.
 
+The i386 builtin suppresses the usual unconditional stack realignment in the
+interrupt prologue. Stack objects with stronger alignment requirements and
+explicit stack realignment requests can still require prologue realignment.
+
 The builtin is limited to an interrupt handler that makes no calls. Clang
 diagnoses a generated call, including a stack-probe helper call, because a
 partially allocated stack may not meet the ordinary call ABI's alignment. The

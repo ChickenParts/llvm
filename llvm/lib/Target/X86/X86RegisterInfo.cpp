@@ -969,8 +969,11 @@ bool X86RegisterInfo::shouldRealignStack(const MachineFunction &MF) const {
   if (TargetRegisterInfo::shouldRealignStack(MF))
     return true;
 
-  return !Is64Bit && !IsIA16 &&
-         MF.getFunction().getCallingConv() == CallingConv::X86_INTR;
+  const Function &F = MF.getFunction();
+  // Exact allocation handlers are call-free and can manage the interrupted
+  // stack without the usual i386 interrupt prologue's alignment padding.
+  return !Is64Bit && !IsIA16 && F.getCallingConv() == CallingConv::X86_INTR &&
+         !F.hasFnAttribute("x86-exact-alloca");
 }
 
 // tryOptimizeLEAtoMOV - helper function that tries to replace a LEA instruction
