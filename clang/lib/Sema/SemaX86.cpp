@@ -994,8 +994,10 @@ bool SemaX86::CheckBuiltinFunctionCall(const TargetInfo &TI, unsigned BuiltinID,
              << TheCall->getArg(4)->getSourceRange();
     if (SemaRef.BuiltinConstantArgRange(TheCall, 4, 0, 32739))
       return true;
-    if (auto Words = TheCall->getArg(3)->getIntegerConstantExpr(getASTContext());
-        Words && Words->isZero() && !Count->isZero())
+    Expr::EvalResult Words;
+    if (!Count->isZero() &&
+        TheCall->getArg(3)->EvaluateAsInt(Words, getASTContext()) &&
+        Words.Val.getInt().isZero())
       return Diag(TheCall->getArg(3)->getExprLoc(),
                   diag::err_ia16_farcall32_on_pm_stack_null_words)
              << TheCall->getArg(3)->getSourceRange();
