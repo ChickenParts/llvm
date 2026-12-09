@@ -5740,17 +5740,18 @@ of the current execution mode. This includes the instruction shadow after
 instructions after `STI`, so a following C statement cannot be assumed to
 execute entirely within that shadow.
 
-#### Freestanding i386 segment-selector operations
+#### i386 segment-selector operations
 
-Freestanding i386 code can read the visible DS, ES, and SS selectors with
-`__builtin_x86_read_ds()`, `__builtin_x86_read_es()`, and
-`__builtin_x86_read_ss()`. Each builtin has type `unsigned short(void)` and
-emits a read of the current selector. These builtins are available only for
-the i386 target with `-ffreestanding`.
+Hosted and freestanding i386 code can read the visible DS, ES, and SS
+selectors with `__builtin_x86_read_ds()`, `__builtin_x86_read_es()`, and
+`__builtin_x86_read_ss()` or their `x86_read_ds()`, `x86_read_es()`, and
+`x86_read_ss()` wrappers in `<x86systemintrin.h>`. Each returns the visible
+selector as an `unsigned short`. Reading these selectors requires no
+special privilege.
 
-Code that needs a selector-relative store without changing the program's ES
-value can use the following builtins (or the corresponding inline wrappers in
-`<x86systemintrin.h>`):
+Freestanding i386 code that needs a selector-relative store without changing
+the program's ES value can use the following builtins or the corresponding
+inline wrappers in `<x86systemintrin.h>`:
 
 ```c
 void __builtin_x86_store_es8(unsigned short selector, unsigned int offset,

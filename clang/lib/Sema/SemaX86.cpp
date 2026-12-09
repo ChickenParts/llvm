@@ -807,16 +807,17 @@ bool SemaX86::CheckBuiltinFunctionCall(const TargetInfo &TI, unsigned BuiltinID,
     return false;
   }
 
-  const bool X86SegmentBuiltin =
+  const bool X86SegmentRead =
       BuiltinID == X86::BI__builtin_x86_read_ds ||
       BuiltinID == X86::BI__builtin_x86_read_es ||
-      BuiltinID == X86::BI__builtin_x86_read_ss ||
+      BuiltinID == X86::BI__builtin_x86_read_ss;
+  const bool X86SegmentStore =
       BuiltinID == X86::BI__builtin_x86_store_es8 ||
       BuiltinID == X86::BI__builtin_x86_store_es16 ||
       BuiltinID == X86::BI__builtin_x86_store_es32;
-  if (X86SegmentBuiltin &&
-      (TI.getTriple().getArch() != llvm::Triple::x86 ||
-       !SemaRef.getLangOpts().Freestanding))
+  if (((X86SegmentRead || X86SegmentStore) &&
+       TI.getTriple().getArch() != llvm::Triple::x86) ||
+      (X86SegmentStore && !SemaRef.getLangOpts().Freestanding))
     return Diag(TheCall->getBeginLoc(), diag::err_builtin_target_unsupported);
 
   const bool X86IntCall32 = BuiltinID == X86::BI__builtin_x86_intcall32;

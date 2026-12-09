@@ -1,9 +1,10 @@
 // REQUIRES: x86-registered-target
 // RUN: %clang_cc1 -triple i386-unknown-none-elf -target-cpu i386 -std=c23 -ffreestanding -I %S/../../../lib/Headers -O2 -emit-llvm -o - %s | FileCheck %s --check-prefix=IR
-// RUN: %clang_cc1 -triple i386-unknown-none-elf -target-cpu i386 -std=c23 -ffreestanding -I %S/../../../lib/Headers -O0 -S -o - %s | FileCheck %s --check-prefix=ASM
-// RUN: %clang_cc1 -triple i386-unknown-none-elf -target-cpu i386 -std=c23 -ffreestanding -I %S/../../../lib/Headers -O2 -S -o - %s | FileCheck %s --check-prefix=ASM
-// RUN: %clang_cc1 -triple i386-unknown-none-elf -target-cpu i386 -std=c23 -ffreestanding -I %S/../../../lib/Headers -Oz -S -o - %s | FileCheck %s --check-prefix=ASM
-// RUN: %clang_cc1 -triple i386-pc-msdos -target-cpu i386 -std=c23 -ffreestanding -I %S/../../../lib/Headers -O2 -S -o - %s | FileCheck %s --check-prefix=ASM
+// RUN: %clang_cc1 -triple i386-unknown-none-elf -target-cpu i386 -std=c23 -ffreestanding -I %S/../../../lib/Headers -O0 -S -o - %s | FileCheck %s --check-prefixes=ASM,STORE
+// RUN: %clang_cc1 -triple i386-unknown-none-elf -target-cpu i386 -std=c23 -ffreestanding -I %S/../../../lib/Headers -O2 -S -o - %s | FileCheck %s --check-prefixes=ASM,STORE
+// RUN: %clang_cc1 -triple i386-unknown-none-elf -target-cpu i386 -std=c23 -ffreestanding -I %S/../../../lib/Headers -Oz -S -o - %s | FileCheck %s --check-prefixes=ASM,STORE
+// RUN: %clang_cc1 -triple i386-pc-msdos -target-cpu i386 -std=c23 -ffreestanding -I %S/../../../lib/Headers -O2 -S -o - %s | FileCheck %s --check-prefixes=ASM,STORE
+// RUN: %clang -target i386-pc-msdos -march=i386 -std=c23 -O2 -S -o - %s | FileCheck %s --check-prefix=ASM
 
 #include <x86systemintrin.h>
 
@@ -26,6 +27,7 @@ void store_then_read_ss(unsigned *address) {
   (void)__builtin_x86_read_ss();
 }
 
+#if !__STDC_HOSTED__
 void store_es8(unsigned short selector, unsigned offset, unsigned char value) {
   x86_store_es8(selector, offset, value);
 }
@@ -44,6 +46,7 @@ void store_es_between(unsigned *address, unsigned short selector,
   x86_store_es8(selector, offset, value);
   address[1] = 2;
 }
+#endif
 
 // Selector reads observe live machine state and remain ordered even when the
 // result is unused. Repeated reads must not be common-subexpression folded.
@@ -98,23 +101,23 @@ void store_es_between(unsigned *address, unsigned short selector,
 // ASM-LABEL: store_then_read_ss:
 // ASM: movl $1,
 // ASM: movw %ss,
-// ASM-LABEL: store_es8:
-// ASM: movw %es, [[OLD8:%[a-z]+]]
-// ASM-NEXT: movw {{%[a-z]+}}, %es
-// ASM-NEXT: movb {{%[a-z]+}}, %es:({{%[a-z]+}})
-// ASM-NEXT: movw [[OLD8]], %es
-// ASM-LABEL: store_es16:
-// ASM: movw %es, [[OLD16:%[a-z]+]]
-// ASM-NEXT: movw {{%[a-z]+}}, %es
-// ASM-NEXT: movw {{%[a-z]+}}, %es:({{%[a-z]+}})
-// ASM-NEXT: movw [[OLD16]], %es
-// ASM-LABEL: store_es32:
-// ASM: movw %es, [[OLD32:%[a-z]+]]
-// ASM-NEXT: movw {{%[a-z]+}}, %es
-// ASM-NEXT: movl {{%[a-z]+}}, %es:({{%[a-z]+}})
-// ASM-NEXT: movw [[OLD32]], %es
-// ASM-LABEL: store_es_between:
-// ASM: movw %es, [[OLD_BETWEEN:%[a-z]+]]
-// ASM-NEXT: movw {{%[a-z]+}}, %es
-// ASM-NEXT: movb {{%[a-z]+}}, %es:({{%[a-z]+}})
-// ASM-NEXT: movw [[OLD_BETWEEN]], %es
+// STORE-LABEL: store_es8:
+// STORE: movw %es, [[OLD8:%[a-z]+]]
+// STORE-NEXT: movw {{%[a-z]+}}, %es
+// STORE-NEXT: movb {{%[a-z]+}}, %es:({{%[a-z]+}})
+// STORE-NEXT: movw [[OLD8]], %es
+// STORE-LABEL: store_es16:
+// STORE: movw %es, [[OLD16:%[a-z]+]]
+// STORE-NEXT: movw {{%[a-z]+}}, %es
+// STORE-NEXT: movw {{%[a-z]+}}, %es:({{%[a-z]+}})
+// STORE-NEXT: movw [[OLD16]], %es
+// STORE-LABEL: store_es32:
+// STORE: movw %es, [[OLD32:%[a-z]+]]
+// STORE-NEXT: movw {{%[a-z]+}}, %es
+// STORE-NEXT: movl {{%[a-z]+}}, %es:({{%[a-z]+}})
+// STORE-NEXT: movw [[OLD32]], %es
+// STORE-LABEL: store_es_between:
+// STORE: movw %es, [[OLD_BETWEEN:%[a-z]+]]
+// STORE-NEXT: movw {{%[a-z]+}}, %es
+// STORE-NEXT: movb {{%[a-z]+}}, %es:({{%[a-z]+}})
+// STORE-NEXT: movw [[OLD_BETWEEN]], %es

@@ -4,10 +4,10 @@
 // RUN: %clang_cc1 -triple i386-unknown-none-elf -target-cpu i386 -std=c23 -fsyntax-only -verify=hosted %s
 
 #if defined(__i386__) && !defined(__ia16__)
-#if !__STDC_HOSTED__
 unsigned short read_ds(void) { return __builtin_x86_read_ds(); }
 unsigned short read_es(void) { return __builtin_x86_read_es(); }
 unsigned short read_ss(void) { return __builtin_x86_read_ss(); }
+#if !__STDC_HOSTED__
 void store_es8(unsigned short s, unsigned o, unsigned char v) {
   __builtin_x86_store_es8(s, o, v);
 }
@@ -19,9 +19,6 @@ void store_es32(unsigned short s, unsigned o, unsigned v) {
 }
 #else
 void wrong_hosted(void) {
-  (void)__builtin_x86_read_ds(); // hosted-error {{builtin is not supported on this target}}
-  (void)__builtin_x86_read_es(); // hosted-error {{builtin is not supported on this target}}
-  (void)__builtin_x86_read_ss(); // hosted-error {{builtin is not supported on this target}}
   __builtin_x86_store_es8(0, 0, 0); // hosted-error {{builtin is not supported on this target}}
   __builtin_x86_store_es16(0, 0, 0); // hosted-error {{builtin is not supported on this target}}
   __builtin_x86_store_es32(0, 0, 0); // hosted-error {{builtin is not supported on this target}}

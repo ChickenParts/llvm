@@ -65,7 +65,7 @@ static __inline__ void __X86_SYSTEM_FN_ATTRS x86_outl(unsigned short __port,
   __builtin_x86_outl(__port, __value);
 }
 
-#if defined(__i386__) && !__STDC_HOSTED__
+#if defined(__i386__) && !defined(__ia16__)
 /// Reads the visible DS selector.
 static __inline__ unsigned short __X86_SYSTEM_FN_ATTRS x86_read_ds(void) {
   return __builtin_x86_read_ds();
@@ -81,6 +81,7 @@ static __inline__ unsigned short __X86_SYSTEM_FN_ATTRS x86_read_ss(void) {
   return __builtin_x86_read_ss();
 }
 
+#if !__STDC_HOSTED__
 /// Stores a byte through selector:offset, restoring ES before returning.
 static __inline__ void __X86_SYSTEM_FN_ATTRS
 x86_store_es8(unsigned short __selector, unsigned int __offset,
@@ -101,6 +102,7 @@ x86_store_es32(unsigned short __selector, unsigned int __offset,
                unsigned int __value) {
   __builtin_x86_store_es32(__selector, __offset, __value);
 }
+#endif
 #endif
 
 #undef __X86_SYSTEM_FN_ATTRS
