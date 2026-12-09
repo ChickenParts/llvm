@@ -57,6 +57,8 @@ configure_file("${libc}/include/dos/dos32/filesystem.h"
                "${sdk_headers}/dos32/filesystem.h" COPYONLY)
 configure_file("${libc}/include/dos/dos32/bridge.h"
                "${sdk_headers}/dos32/bridge.h" COPYONLY)
+configure_file("${libc}/include/dos/dos32/process.h"
+               "${sdk_headers}/dos32/process.h" COPYONLY)
 
 # Generate the public declarations for the entrypoints built below.
 function(add_dos32_header name)
@@ -424,6 +426,8 @@ install(FILES "${libc}/include/dos/signal.h"
 install(FILES "${libc}/include/dos/dos32/filesystem.h"
         DESTINATION lib/dos32/include/dos32)
 install(FILES "${libc}/include/dos/dos32/bridge.h"
+        DESTINATION lib/dos32/include/dos32)
+install(FILES "${libc}/include/dos/dos32/process.h"
         DESTINATION lib/dos32/include/dos32)
 install(DIRECTORY "${libc}/include/llvm-libc-macros"
                   "${libc}/include/llvm-libc-types"

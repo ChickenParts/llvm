@@ -6,6 +6,7 @@
 #include <string.h>
 #include <sys/wait.h>
 #include <unistd.h>
+#include <dos32/process.h>
 
 #ifndef O_CLOEXEC
 #define O_CLOEXEC 0x10000
@@ -13,6 +14,9 @@
 #else
 #define TEST_HAS_O_CLOEXEC 1
 #endif
+
+_Static_assert(sizeof(dos32_process_status) == 2,
+               "DOS process status must expose the raw AH/AL pair");
 
 extern char **environ;
 extern int __llvm_libc_dos_exec_wait(const char *, const char *);
@@ -22,11 +26,65 @@ static int fail(int code, const char *where) {
   return code;
 }
 
+static int check_redirected_spawn(void) {
+  static const char Expected[] = "CHILD-REDIRECT-OK";
+  const int output = open("REDIRECT.OUT",
+                          O_WRONLY | O_CREAT | O_TRUNC | O_BINARY, 0600);
+  const int saved_stdout = dup(STDOUT_FILENO);
+  if (output < 0 || saved_stdout < 0 || fflush(stdout) != 0 ||
+      dup2(output, STDOUT_FILENO) != STDOUT_FILENO) {
+    if (output >= 0)
+      close(output);
+    if (saved_stdout >= 0)
+      close(saved_stdout);
+    return fail(41, "prepare redirected spawn");
+  }
+  if (close(output) != 0) {
+    (void)dup2(saved_stdout, STDOUT_FILENO);
+    (void)close(saved_stdout);
+    return fail(42, "close redirected source");
+  }
+
+  dos32_process_status status = {0xff, 0xa5};
+  errno = EDOM;
+  const int spawn_result = dos32_spawn_wait("CHILD.EXE", " REDIRECT", &status);
+  const int spawn_errno = errno;
+  const int restore_result = dup2(saved_stdout, STDOUT_FILENO);
+  const int close_result = close(saved_stdout);
+  if (spawn_result != 0 ||
+      status.termination_type != DOS32_PROCESS_TERMINATION_NORMAL ||
+      status.exit_code != 29 || spawn_errno != EDOM ||
+      restore_result != STDOUT_FILENO || close_result != 0) {
+    printf("FAIL redirect result=%d type=%u code=%u spawn_errno=%d "
+           "restore=%d close=%d errno=%d\n",
+           spawn_result, status.termination_type, status.exit_code, spawn_errno,
+           restore_result, close_result, errno);
+    return 43;
+  }
+
+  const int input = open("REDIRECT.OUT", O_RDONLY | O_BINARY);
+  char actual[sizeof(Expected)];
+  const ssize_t count = input < 0 ? -1 : read(input, actual, sizeof(actual));
+  const int input_close = input < 0 ? 0 : close(input);
+  if (count != (ssize_t)(sizeof(Expected) - 1) ||
+      memcmp(actual, Expected, sizeof(Expected) - 1) != 0 || input_close != 0 ||
+      unlink("REDIRECT.OUT") != 0)
+    return fail(44, "redirected child output");
+  return 0;
+}
+
 int main(void) {
   char args[80];
   if (getpid() <= 0 || getppid() <= 0)
     return printf("FAIL 1 errno=%d\n", errno), 1;
   snprintf(args, sizeof(args), " %ld \"one two\" \"\"", (long)getpid());
+  dos32_process_status spawned = {0xff, 0xa5};
+  errno = EDOM;
+  if (dos32_spawn_wait("CHILD.EXE", args, &spawned) != 0 ||
+      spawned.termination_type != DOS32_PROCESS_TERMINATION_NORMAL ||
+      spawned.exit_code != 23 || errno != EDOM)
+    return printf("FAIL public spawn errno=%d type=%u code=%u\n", errno,
+                  spawned.termination_type, spawned.exit_code), 40;
   int direct = __llvm_libc_dos_exec_wait("CHILD.EXE", args);
   if (direct != 23)
     return printf("FAIL 2 errno=%d status=%d\n", errno, direct), 2;
@@ -82,9 +140,12 @@ int main(void) {
 
   snprintf(args, sizeof(args), " CLOEXEC %d %d %d %d %d", close_on_exec_fd,
            mutable_fd, inherited_fd, duplicated_fd, dup2_target);
-  direct = __llvm_libc_dos_exec_wait("CHILD.EXE", args);
-  if (direct != 23)
-    return printf("FAIL 25 errno=%d status=%d\n", errno, direct), 25;
+  errno = EDOM;
+  if (dos32_spawn_wait("CHILD.EXE", args, &spawned) != 0 ||
+      spawned.termination_type != DOS32_PROCESS_TERMINATION_NORMAL ||
+      spawned.exit_code != 23 || errno != EDOM)
+    return printf("FAIL 25 errno=%d type=%u code=%u\n", errno,
+                  spawned.termination_type, spawned.exit_code), 25;
   if (fcntl(close_on_exec_fd, F_GETFD) != FD_CLOEXEC ||
       fcntl(mutable_fd, F_GETFD) != FD_CLOEXEC ||
       fcntl(inherited_fd, F_GETFD) != 0 || fcntl(duplicated_fd, F_GETFD) != 0 ||
@@ -92,10 +153,28 @@ int main(void) {
     return fail(26, "EXEC parent flag restoration");
 
   errno = 0;
-  if (__llvm_libc_dos_exec_wait("MISSING.EXE", "") != -1 || errno != ENOENT ||
+  spawned.termination_type = 0xa5;
+  spawned.exit_code = 0x5a;
+  if (dos32_spawn_wait("MISSING.EXE", "", &spawned) != -1 ||
+      errno != ENOENT || spawned.termination_type != 0xa5 ||
+      spawned.exit_code != 0x5a ||
       fcntl(close_on_exec_fd, F_GETFD) != FD_CLOEXEC ||
       fcntl(mutable_fd, F_GETFD) != FD_CLOEXEC)
     return fail(27, "EXEC failure restoration");
+
+  errno = 0;
+  if (dos32_spawn_wait("CHILD.EXE", "", NULL) != -1 || errno != EFAULT)
+    return fail(45, "null process status");
+  char long_tail[128];
+  memset(long_tail, 'x', sizeof(long_tail) - 1);
+  long_tail[sizeof(long_tail) - 1] = 0;
+  errno = 0;
+  spawned.termination_type = 0xa5;
+  spawned.exit_code = 0x5a;
+  if (dos32_spawn_wait("CHILD.EXE", long_tail, &spawned) != -1 ||
+      errno != E2BIG || spawned.termination_type != 0xa5 ||
+      spawned.exit_code != 0x5a)
+    return fail(46, "long command tail");
 
   char command[80];
   snprintf(command, sizeof(command), "CHILD.EXE CLOEXEC %d %d %d %d %d",
@@ -118,6 +197,9 @@ int main(void) {
       close(close_on_exec_fd) || unlink("MUTABLE.TMP") ||
       unlink("INHERIT.TMP") || unlink("DUP2.TMP"))
     return fail(31, "close and cleanup");
+
+  if (check_redirected_spawn() != 0)
+    return 47;
 
   int nul_fd = open("NUL", O_RDONLY | O_BINARY);
   if (nul_fd < 0)

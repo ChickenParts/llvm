@@ -17,6 +17,7 @@
 #include "src/unistd/execv.h"
 #include "src/unistd/execve.h"
 #include "src/unistd/getppid.h"
+#include <dos32/process.h>
 #include <stdint.h>
 
 extern "C" uint16_t __llvm_libc_dos_parent_psp;
@@ -136,5 +137,23 @@ LLVM_LIBC_FUNCTION(int, system, (const char *command)) {
     libc_errno = ENOTSUP;
     return -1;
   }
+}
+
+extern "C" int dos32_spawn_wait(const char *path, const char *command_tail,
+                                dos32_process_status *status) {
+  if (!path || !command_tail || !status) {
+    libc_errno = EFAULT;
+    return -1;
+  }
+
+  const int saved_errno = libc_errno;
+  const int dos_status = __llvm_libc_dos_exec_wait(path, command_tail);
+  if (dos_status < 0)
+    return -1;
+
+  status->termination_type = static_cast<uint8_t>((dos_status >> 8) & 0xff);
+  status->exit_code = static_cast<uint8_t>(dos_status & 0xff);
+  libc_errno = saved_errno;
+  return 0;
 }
 } // namespace LIBC_NAMESPACE_DECL

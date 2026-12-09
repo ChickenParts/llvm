@@ -15,6 +15,13 @@ static int descriptor_has_flags(int fd, int expected) {
 }
 
 int main(int argc, char **argv) {
+  if (argc == 2 && strcmp(argv[1], "REDIRECT") == 0) {
+    static const char output[] = "CHILD-REDIRECT-OK";
+    return write(STDOUT_FILENO, output, sizeof(output) - 1) ==
+                   (ssize_t)(sizeof(output) - 1)
+               ? 29
+               : 58;
+  }
   if (argc == 7 && !strcmp(argv[1], "CLOEXEC")) {
     int open_close_on_exec = (int)strtol(argv[2], NULL, 10);
     int mutable_close_on_exec = (int)strtol(argv[3], NULL, 10);
