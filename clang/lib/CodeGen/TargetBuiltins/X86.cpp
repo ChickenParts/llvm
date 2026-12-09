@@ -4240,14 +4240,11 @@ Value *CodeGenFunction::EmitX86BuiltinExpr(unsigned BuiltinID,
   case X86::BI__builtin_x86_read_ss:
     return Builder.CreateCall(CGM.getIntrinsic(Intrinsic::x86_read_ss));
   case X86::BI__builtin_x86_store_es8:
-    Builder.CreateCall(CGM.getIntrinsic(Intrinsic::x86_store_es8), Ops);
-    return nullptr;
+    return Builder.CreateCall(CGM.getIntrinsic(Intrinsic::x86_store_es8), Ops);
   case X86::BI__builtin_x86_store_es16:
-    Builder.CreateCall(CGM.getIntrinsic(Intrinsic::x86_store_es16), Ops);
-    return nullptr;
+    return Builder.CreateCall(CGM.getIntrinsic(Intrinsic::x86_store_es16), Ops);
   case X86::BI__builtin_x86_store_es32:
-    Builder.CreateCall(CGM.getIntrinsic(Intrinsic::x86_store_es32), Ops);
-    return nullptr;
+    return Builder.CreateCall(CGM.getIntrinsic(Intrinsic::x86_store_es32), Ops);
   case X86::BI__builtin_x86_ltr:
     return Builder.CreateCall(CGM.getIntrinsic(Intrinsic::x86_ltr), {Ops[0]});
   case X86::BI__builtin_x86_str:

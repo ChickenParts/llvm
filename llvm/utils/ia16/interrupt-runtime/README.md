@@ -35,3 +35,8 @@ on a 386 or later. The probe installs an actual vector 6 handler, checks the
 faulting bytes on each visit, advances IP by two, and checks that both
 continuations execute with the original SP. It restores the old vector and
 reports `UD2_PASS` on port E9h and zero on port F4h.
+
+Build with `-DCHECK_EXACT_ALLOCA=1` to exercise byte-exact allocation while
+handling each fault. The handler checks the actual SP after subtracting
+5 bytes and then a variable odd count, with writes through SS-qualified
+pointers in both allocated regions.

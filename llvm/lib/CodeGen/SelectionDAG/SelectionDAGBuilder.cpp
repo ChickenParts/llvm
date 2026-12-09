@@ -6789,7 +6789,7 @@ void SelectionDAGBuilder::visitIntrinsicCall(const CallInst &I,
     SDValue DSA = DAG.getNode(ISD::DYNAMIC_STACKALLOC, sdl, VTs, Ops);
     setValue(&I, DSA);
     DAG.setRoot(DSA.getValue(1));
-    assert(DAG.getMachineFunction()->getFrameInfo().hasVarSizedObjects() &&
+    assert(DAG.getMachineFunction().getFrameInfo().hasVarSizedObjects() &&
            "exact stack allocation must be tracked in the machine frame");
     return;
   }

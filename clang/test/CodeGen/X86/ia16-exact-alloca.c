@@ -1,9 +1,9 @@
 // RUN: %clang_cc1 -triple ia16-pc-msdos -target-cpu i386 -std=gnu23 \
-// RUN:   -ffreestanding -fno-stack-protector -Wno-excessive-regsave -O2 \
-// RUN:   -emit-llvm -o - %s | FileCheck %s --check-prefixes=O2,IA16
+// RUN:   -ffreestanding -Wno-excessive-regsave -O2 \
+// RUN:   -emit-llvm -o - %s | FileCheck %s --check-prefix=IA16
 // RUN: %clang_cc1 -triple ia16-pc-msdos -target-cpu i386 -std=gnu23 \
-// RUN:   -ffreestanding -fno-stack-protector -Wno-excessive-regsave -Oz \
-// RUN:   -emit-llvm -o - %s | FileCheck %s --check-prefixes=OZ,IA16
+// RUN:   -ffreestanding -Wno-excessive-regsave -Oz \
+// RUN:   -emit-llvm -o - %s | FileCheck %s --check-prefix=IA16
 
 typedef struct {
   unsigned short ip, cs, flags;
@@ -28,8 +28,6 @@ extern volatile unsigned short dynamic_size;
 }
 
 // IA16-LABEL: define{{.*}} void @exact_constant(
-// IA16: call ptr addrspace(2) @llvm.x86.ia16.alloca.exact(i16 5)
+// IA16: call addrspace(1) ptr addrspace(2) @llvm.x86.ia16.alloca.exact(i16 5)
 // IA16-LABEL: define{{.*}} void @exact_variable(
-// IA16: call ptr addrspace(2) @llvm.x86.ia16.alloca.exact(i16
-// O2: @llvm.x86.ia16.alloca.exact
-// OZ: @llvm.x86.ia16.alloca.exact
+// IA16: call addrspace(1) ptr addrspace(2) @llvm.x86.ia16.alloca.exact(i16

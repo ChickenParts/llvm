@@ -44,6 +44,7 @@ SECTIONS {
   provider_debug_low = DEFINED(provider_debug) ? provider_debug - 0x10000 : 0;
   provider_debug_base_low = DEFINED(provider_debug_base) ? provider_debug_base - 0x10000 : 0;
   provider_exception_low = DEFINED(provider_exception) ? provider_exception - 0x10000 : 0;
+  provider_exact_alloca_low = DEFINED(provider_exact_alloca) ? provider_exact_alloca - 0x10000 : 0;
   provider_stack_low = provider_stack - 0x10000;
   provider_result_low = provider_result - 0x10000;
   provider_client_esps_low = provider_client_esps - 0x10000;

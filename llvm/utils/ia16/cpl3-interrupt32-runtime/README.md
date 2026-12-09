@@ -83,3 +83,14 @@ the default 32-bit stack. The C client faults twice on a misaligned word
 load. The first edited continuation retains AC and the second clears it,
 letting the load and the DOS recovery complete. The provider checks the
 interrupted ESP, the zero error code and sanitized privilege flags.
+
+Pass `--segment-access` to check the protected-mode provider's DS, ES and SS
+reads with a separate SS selector. It writes byte, word and dword values
+through another selector with a
+different base. The provider verifies the resulting bytes, adjacent
+canaries, and restoration of its original ES before the ordinary CPL3 and
+DOS return checks. Run with QEMU and with `--bochs`.
+
+Pass `--exact-alloca` to run an ordinary i386 interrupt handler twice at
+CPL0. It checks 5-byte fixed and 11- and 13-byte dynamic stack adjustments
+and writes to each reserved region before the normal DOS recovery.

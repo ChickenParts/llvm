@@ -15,13 +15,16 @@ extern unsigned char provider_debug_low[], provider_debug_base_low[];
 #if CPL3_EXCEPTION
 extern unsigned char provider_exception_low[];
 #endif
+#if CPL3_EXACT_ALLOCA
+extern unsigned char provider_exact_alloca_low[];
+#endif
 extern unsigned char launch_top_low[], interrupt_top_low[];
 extern unsigned char provider_stack_low[], client_stack_low[];
 extern unsigned char client_result_low[], provider_result_low[];
 extern unsigned char provider_client_esps_low[];
 extern unsigned char monitor_stack_top[];
 
-static unsigned char gdt[(CPL3_MIXED_STACK ? 14 : CPL3_EXCEPTION ? 13 : CPL3_STACK16 ? 12 : 11) * 8]
+static unsigned char gdt[(CPL3_MIXED_STACK ? 14 : CPL3_EXCEPTION ? 13 : CPL3_STACK16 || CPL3_SEGMENT_ACCESS ? 12 : 11) * 8]
     __attribute__((aligned(8)));
 static unsigned char idt[(CPL3_VECTOR ? 256 : 0x32) * 8]
     __attribute__((aligned(8), section(".monitor_idt")));
@@ -139,6 +142,10 @@ static void descriptor(unsigned index, unsigned long base, unsigned long limit,
   descriptor(8, code - 0x10000UL, 0x1ffffUL, 0x9b, 0x40);
   descriptor(9, data - 0x10000UL, 0x1ffffUL, 0x93, 0x40);
   descriptor(10, data + (unsigned short)tss, sizeof(tss) - 1, 0x89, 0);
+#if CPL3_SEGMENT_ACCESS
+  // Give the provider a different SS selector with the same base as DS.
+  descriptor(ReturnStack >> 3, data - 0x10000UL, 0x1ffffUL, 0x93, 0x40);
+#endif
 
   // A 32-bit TSS uses offsets 4/8 for ESP0/SS0. Its I/O bitmap begins
   // beyond the descriptor limit, so the IOPL=0 client cannot use ports.
@@ -206,6 +213,17 @@ static void descriptor(unsigned index, unsigned long base, unsigned long limit,
   out[6] = gate >> 16;
   out[7] = gate >> 24;
 
+#if CPL3_EXACT_ALLOCA
+  unsigned long exact = 0x10000UL + (unsigned short)provider_exact_alloca_low;
+  unsigned char *irq = &idt[0x30 * 8];
+  irq[0] = exact;
+  irq[1] = exact >> 8;
+  irq[2] = ProviderCode;
+  irq[5] = 0x8e;
+  irq[6] = exact >> 16;
+  irq[7] = exact >> 24;
+#endif
+
   monitor_address(client_stack_low)[0] = 0x39;
   monitor_address(client_stack_low)[ClientStackSize - 1] = 0x93;
   monitor_address(provider_stack_low)[0] = 0x72;
@@ -221,7 +239,11 @@ static void descriptor(unsigned index, unsigned long base, unsigned long limit,
       .cs = ProviderCode,
       .ds = ProviderData,
       .es = ProviderData,
+#if CPL3_SEGMENT_ACCESS
+      .ss = ReturnStack,
+#else
       .ss = ProviderData,
+#endif
       .eip = 0x10000UL + (unsigned short)provider_start_low,
       .esp = 0x10000UL + (unsigned short)launch_top_low,
       .eflags = 2};

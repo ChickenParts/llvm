@@ -316,7 +316,64 @@ static void exercise_provider_debug(void) {
 }
 #endif
 
+#if CPL3_EXACT_ALLOCA
+static volatile unsigned exact_count, exact_result;
+struct ordinary_frame {
+  unsigned eip, cs, eflags;
+};
+
+[[gnu::interrupt]] void provider_exact_alloca(struct ordinary_frame *frame) {
+  (void)frame;
+  unsigned count = exact_count;
+  volatile unsigned char *first = __builtin_x86_alloca_exact(3);
+  volatile unsigned char *second = __builtin_x86_alloca_exact(5);
+  volatile unsigned char *third = __builtin_x86_alloca_exact(count);
+  first[0] = 0x21;
+  second[0] = 0x43;
+  third[0] = 0x65;
+  third[count - 1] = 0x87;
+  exact_result = (unsigned)first - (unsigned)second == 5 &&
+                 (unsigned)second - (unsigned)third == count &&
+                 first[0] == 0x21 && second[0] == 0x43 && third[0] == 0x65 &&
+                 third[count - 1] == 0x87;
+}
+#endif
+
 [[noreturn]] void provider_start(void) {
+#if CPL3_EXACT_ALLOCA
+  x86_intcall32_regs_t input = {0};
+  exact_count = 11;
+  x86_intcall32(0x30, &input);
+  failure |= exact_result != 1;
+  exact_count = 13;
+  exact_result = 0;
+  x86_intcall32(0x30, &input);
+  failure |= exact_result != 1;
+#endif
+#if CPL3_SEGMENT_ACCESS
+  // ClientData has a base 0x1000 above ProviderData. Both selectors map
+  // these bytes with different offsets, so a plain DS store cannot pass.
+  static volatile unsigned values[3];
+  unsigned offset = (unsigned)&values[0] - 0x1000u;
+  values[0] = 0xaabbccddu;
+  values[1] = 0x20304050u;
+  values[2] = 0x50607080u;
+  failure |= __builtin_x86_read_ds() != ProviderData ||
+             __builtin_x86_read_es() != ProviderData ||
+             __builtin_x86_read_ss() != ReturnStack;
+  __builtin_x86_store_es8(ClientData, offset + 1, 0x23);
+  failure |= values[0] != 0xaabb23ddu ||
+             __builtin_x86_read_es() != ProviderData;
+  __builtin_x86_store_es16(ClientData, offset + 2, 0x789a);
+  failure |= values[0] != 0x789a23ddu ||
+             __builtin_x86_read_es() != ProviderData;
+  __builtin_x86_store_es32(ClientData, offset + 4, 0x12345678u);
+  failure |= values[0] != 0x789a23ddu || values[1] != 0x12345678u ||
+             values[2] != 0x50607080u ||
+             __builtin_x86_read_es() != ProviderData ||
+             __builtin_x86_read_ds() != ProviderData ||
+             __builtin_x86_read_ss() != ReturnStack;
+#endif
   x86_ltr(TaskSelector);
   if (x86_str() != TaskSelector)
     failure = 1;

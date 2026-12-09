@@ -2230,6 +2230,10 @@ void X86FrameLowering::emitPrologue(MachineFunction &MF,
     Fn.getContext().diagnose(DiagnosticInfoUnsupported(
         Fn,
         "exact stack allocation cannot be used in a function that makes calls"));
+  if (MBB.isEntryBlock() && Fn.hasFnAttribute("x86-exact-alloca") &&
+      MF.hasInlineAsm())
+    Fn.getContext().diagnose(DiagnosticInfoUnsupported(
+        Fn, "exact stack allocation cannot be used with inline assembly"));
   X86MachineFunctionInfo *X86FI = MF.getInfo<X86MachineFunctionInfo>();
   uint64_t MaxAlign = calculateMaxStackAlign(MF); // Desired stack alignment.
   uint64_t StackSize = MFI.getStackSize(); // Number of bytes to allocate.

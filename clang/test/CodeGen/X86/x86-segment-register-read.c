@@ -3,12 +3,17 @@
 // RUN: %clang_cc1 -triple i386-unknown-none-elf -target-cpu i386 -std=c23 -ffreestanding -I %S/../../../lib/Headers -O0 -S -o - %s | FileCheck %s --check-prefix=ASM
 // RUN: %clang_cc1 -triple i386-unknown-none-elf -target-cpu i386 -std=c23 -ffreestanding -I %S/../../../lib/Headers -O2 -S -o - %s | FileCheck %s --check-prefix=ASM
 // RUN: %clang_cc1 -triple i386-unknown-none-elf -target-cpu i386 -std=c23 -ffreestanding -I %S/../../../lib/Headers -Oz -S -o - %s | FileCheck %s --check-prefix=ASM
+// RUN: %clang_cc1 -triple i386-pc-msdos -target-cpu i386 -std=c23 -ffreestanding -I %S/../../../lib/Headers -O2 -S -o - %s | FileCheck %s --check-prefix=ASM
 
 #include <x86systemintrin.h>
 
 unsigned short read_ds(void) { return __builtin_x86_read_ds(); }
 unsigned short read_es(void) { return __builtin_x86_read_es(); }
 unsigned short read_ss(void) { return __builtin_x86_read_ss(); }
+
+unsigned short header_read_ds(void) { return x86_read_ds(); }
+unsigned short header_read_es(void) { return x86_read_es(); }
+unsigned short header_read_ss(void) { return x86_read_ss(); }
 
 unsigned short read_ss_twice(void) {
   return __builtin_x86_read_ss() ^ __builtin_x86_read_ss();
@@ -20,10 +25,6 @@ void store_then_read_ss(unsigned *address) {
   *address = 1;
   (void)__builtin_x86_read_ss();
 }
-
-unsigned short header_read_ds(void) { return x86_read_ds(); }
-unsigned short header_read_es(void) { return x86_read_es(); }
-unsigned short header_read_ss(void) { return x86_read_ss(); }
 
 void store_es8(unsigned short selector, unsigned offset, unsigned char value) {
   x86_store_es8(selector, offset, value);

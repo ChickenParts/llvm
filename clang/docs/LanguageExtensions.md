@@ -7312,7 +7312,8 @@ ordinary flat pointer.
 The builtin is limited to an interrupt handler that makes no calls. Clang
 diagnoses a generated call, including a stack-probe helper call, because a
 partially allocated stack may not meet the ordinary call ABI's alignment. The
-handler must provide any needed alignment itself and must not call out. The
+handler must provide any needed alignment itself and must not call out.
+Inline assembly is unsupported because it could contain an untracked call. The
 IA-16 form is not supported with `ia16_private_stack`, whose separate entry
 contract does not support dynamic allocation.
 

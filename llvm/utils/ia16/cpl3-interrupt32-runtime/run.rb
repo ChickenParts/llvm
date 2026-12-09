@@ -35,6 +35,8 @@ chain = !!ARGV.delete('--chain')
 vector_table = !!ARGV.delete('--vector-table')
 far_return = !!ARGV.delete('--far-return')
 far_handler = !!ARGV.delete('--far-handler')
+segment_access = !!ARGV.delete('--segment-access')
+exact_alloca = !!ARGV.delete('--exact-alloca')
 wrong_error = !!ARGV.delete('--wrong-error')
 opt_level_arg = ARGV.find { |arg| arg.start_with?('--opt-level=') }
 opt_level = opt_level_arg&.split('=', 2)&.last
@@ -42,7 +44,8 @@ ARGV.delete(opt_level_arg) if opt_level_arg
 opt_level ||= 'O2'
 abort '--opt-level must be O0, O2 or Oz' unless %w[O0 O2 Oz].include?(opt_level)
 abort '--opt-level is only supported with --far-handler' if opt_level_arg && !far_handler
-abort 'Choose only one guest profile' if [exception, !!resume_ac, mixed_debug, chain, vector_table, far_return, far_handler].count(true) > 1
+abort 'Choose only one guest profile' if [exception, !!resume_ac, mixed_debug, chain, vector_table, far_return, far_handler, segment_access, exact_alloca].count(true) > 1
+abort 'Segment-access and exact-alloca use the ordinary 32-bit stack profile' if (segment_access || exact_alloca) && stack16
 abort '--mixed-stack requires --vector-table and already selects the alias' if mixed_stack && (!vector_table || stack16)
 abort '--stack16 is unavailable for the mixed debug and far return profiles' if stack16 && (mixed_debug || far_return || far_handler)
 abort 'Wrong-error control requires the exception profile' if wrong_error && !exception
@@ -51,7 +54,7 @@ exception ||= !!resume_ac
 bochs_model ||= !!resume_ac
 bochs_model ||= mixed_debug
 ia16_client = stack16 || exception
-abort 'Usage: run.rb [--build-only] [--stack16] [--exception [--wrong-error]] [--resume-ac=ENABLEAM.COM] [--mixed-debug] [--chain] [--vector-table [--mixed-stack]] [--far-return] [--far-handler [--opt-level=O0|O2|Oz]] [--bochs] TOOLCHAIN DOS_FLOPPY NEW_OUTPUT' unless ARGV.size == 3
+abort 'Usage: run.rb [--build-only] [--stack16] [--exception [--wrong-error]] [--resume-ac=ENABLEAM.COM] [--mixed-debug] [--chain] [--vector-table [--mixed-stack]] [--far-return] [--far-handler [--opt-level=O0|O2|Oz]] [--segment-access] [--exact-alloca] [--bochs] TOOLCHAIN DOS_FLOPPY NEW_OUTPUT' unless ARGV.size == 3
 toolchain, image, out = ARGV.map { |arg| File.expand_path(arg) }
 root = File.realpath(File.join(__dir__, '../../../..'))
 abort 'Paths with whitespace are unsupported' if [root, toolchain, image, out].any? { |p| p.match?(/\s/) }
@@ -112,7 +115,9 @@ common = [clang, '-std=gnu23', '-ffreestanding', '-fno-builtin', '-fno-pic', '-f
           "-DCPL3_CHAIN=#{chain ? 1 : 0}", "-DCPL3_VECTOR=#{vector_table ? 1 : 0}",
           "-DCPL3_MIXED_STACK=#{mixed_stack ? 1 : 0}", "-DCPL3_FAR_RETURN=#{far_return ? 1 : 0}",
           "-DCPL3_FAR_HANDLER=#{far_handler ? 1 : 0}",
-          "-DCPL3_RESUME_AC=#{resume_ac ? 1 : 0}"]
+          "-DCPL3_RESUME_AC=#{resume_ac ? 1 : 0}",
+          "-DCPL3_SEGMENT_ACCESS=#{segment_access ? 1 : 0}",
+          "-DCPL3_EXACT_ALLOCA=#{exact_alloca ? 1 : 0}"]
 common << '-fomit-frame-pointer' if resume_ac
 ia16 = Shellwords.join(common + %w[--target=ia16-pc-msdos -mmemory-model=tiny])
 i386 = Shellwords.join(common + %w[--target=i386-unknown-none-elf -mgeneral-regs-only -fomit-frame-pointer])
@@ -287,6 +292,10 @@ if bochs_model
               'IOPL0 LCALL/RETF leaf'
             elsif far_handler
               "IOPL0 nonempty C far handler (#{opt_level})"
+            elsif segment_access
+              'provider segment reads and selector-relative stores'
+            elsif exact_alloca
+              'provider exact interrupt stack allocation'
             else
               '32-bit stack'
             end
@@ -397,6 +406,10 @@ elsif far_return
   puts 'PASS CPL3 IOPL0 LCALL/RETF AL=0/1, GPR/flags/segments/ESP and DOS recovery'
 elsif far_handler
   puts "PASS CPL3 nonempty C far handler (#{opt_level}), helper call, IRETD/LCALL/LRETL and DOS recovery"
+elsif segment_access
+  puts 'PASS provider segment reads, three ES store widths, ES restoration and DOS recovery'
+elsif exact_alloca
+  puts 'PASS byte-exact odd i386 interrupt stack allocations and DOS recovery'
 else
   puts 'PASS CPL3 INT31 return, callback IRETD and terminal DOS recovery'
 end

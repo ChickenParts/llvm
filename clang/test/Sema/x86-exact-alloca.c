@@ -7,4 +7,5 @@ void ordinary(void) {
   (void)__builtin_x86_alloca_exact(5);
 }
 
+// CONTEXT: error: exact stack allocation is only supported in an x86 interrupt handler
 // TARGET: error: builtin is not supported on this target
