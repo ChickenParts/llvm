@@ -32,6 +32,7 @@
 #include "llvm/IR/Instructions.h"
 #include "llvm/IR/IntrinsicInst.h"
 #include "llvm/IR/Intrinsics.h"
+#include "llvm/IR/IntrinsicsX86.h"
 #include "llvm/IR/Module.h"
 #include "llvm/Support/Debug.h"
 #include "llvm/Support/ErrorHandling.h"
@@ -184,6 +185,13 @@ void FunctionLoweringInfo::set(const Function &fn, MachineFunction &mf,
               Alignment <= StackAlign ? Align(1) : Alignment, AI);
         }
       } else if (auto *Call = dyn_cast<CallBase>(&I)) {
+        if (const Function *Callee = Call->getCalledFunction()) {
+          Intrinsic::ID ID = Callee->getIntrinsicID();
+          if (ID == Intrinsic::x86_alloca_exact ||
+              ID == Intrinsic::x86_ia16_alloca_exact)
+            MF->getFrameInfo().CreateVariableSizedObject(Align(1), nullptr);
+        }
+
         // Look for inline asm that clobbers the SP register.
         if (Call->isInlineAsm()) {
           Register SP = TLI->getStackPointerRegisterToSaveRestore();

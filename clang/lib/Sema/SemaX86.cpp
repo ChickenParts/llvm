@@ -780,6 +780,27 @@ static bool isX86_32Builtin(unsigned BuiltinID) {
 
 bool SemaX86::CheckBuiltinFunctionCall(const TargetInfo &TI, unsigned BuiltinID,
                                        CallExpr *TheCall) {
+  const bool IA16ExactAlloca =
+      BuiltinID == X86::BI__builtin_ia16_alloca_exact;
+  const bool X86ExactAlloca = BuiltinID == X86::BI__builtin_x86_alloca_exact;
+  if (IA16ExactAlloca || X86ExactAlloca) {
+    const bool IsIA16 = TI.getTriple().getArch() == llvm::Triple::ia16;
+    const bool IsX86 = TI.getTriple().getArch() == llvm::Triple::x86;
+    if ((IA16ExactAlloca && !IsIA16) || (X86ExactAlloca && !IsX86) ||
+        (IsX86 && !SemaRef.getLangOpts().Freestanding))
+      return Diag(TheCall->getBeginLoc(), diag::err_builtin_target_unsupported);
+
+    const FunctionDecl *FD = SemaRef.getCurFunctionDecl();
+    if (!FD || (!FD->hasAttr<AnyX86InterruptAttr>() &&
+                !FD->hasAttr<IA16InterruptService32Attr>()))
+      return Diag(TheCall->getBeginLoc(),
+                  diag::err_x86_exact_alloca_builtin_context);
+    if (IA16ExactAlloca && FD->hasAttr<IA16PrivateStackAttr>())
+      return Diag(TheCall->getBeginLoc(),
+                  diag::err_ia16_exact_alloca_private_stack);
+    return false;
+  }
+
   const bool X86IntCall32 = BuiltinID == X86::BI__builtin_x86_intcall32;
   if (X86IntCall32 && TI.getTriple().getArch() != llvm::Triple::x86)
     return Diag(TheCall->getBeginLoc(), diag::err_builtin_target_unsupported);

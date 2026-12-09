@@ -457,6 +457,10 @@ def err_x86_interrupt_gprs_builtin_target : Error<
   "builtin is only available on a 32-bit x86 target">;
 def err_x86_interrupt_gprs_builtin_context : Error<
   "builtin is only available in an x86_interrupt_gprs handler">;
+def err_x86_exact_alloca_builtin_context : Error<
+  "exact stack allocation is only supported in an x86 interrupt handler">;
+def err_ia16_exact_alloca_private_stack : Error<
+  "exact stack allocation is not supported in an IA-16 private-stack handler">;
 def err_ia16_interrupt_context : Error<
   "saved interrupt registers are only available in an IA16 interrupt handler">;
 def err_ia16_interrupt_registers32_cpu : Error<

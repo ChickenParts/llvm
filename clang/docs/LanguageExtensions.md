@@ -7264,6 +7264,23 @@ across a debug-register access. This lets monitor code arm a data breakpoint
 before the watched C store. The intrinsics do not save, restore, or otherwise
 manage debug-register state.
 
+## Exact stack allocation in X86 interrupt handlers
+
+Freestanding i386 interrupt handlers may use
+`__builtin_x86_alloca_exact(size)`, and IA-16 interrupt handlers may use
+`__builtin_ia16_alloca_exact(size)`, to subtract exactly `size` bytes from the
+current stack pointer. Unlike ordinary `alloca`, these operations do not round
+the allocation size to the target's ABI stack alignment. The IA-16 builtin
+returns an SS-relative pointer (`void __seg_ss *`); the i386 builtin returns an
+ordinary flat pointer.
+
+The builtin is limited to an interrupt handler that makes no calls. Clang
+diagnoses a generated call, including a stack-probe helper call, because a
+partially allocated stack may not meet the ordinary call ABI's alignment. The
+handler must provide any needed alignment itself and must not call out. The
+IA-16 form is not supported with `ia16_private_stack`, whose separate entry
+contract does not support dynamic allocation.
+
 ## IA-16 FLAGS and EFLAGS intrinsics
 
 The IA-16 `<ia16intrin.h>` header provides `__ia16_read_flags` and
