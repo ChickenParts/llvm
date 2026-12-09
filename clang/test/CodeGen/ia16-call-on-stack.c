@@ -4,6 +4,8 @@
 // RUN: %clang -target ia16-pc-msdos -march=8086 -mmemory-model=compact -Oz -S %s -o - | FileCheck %s
 // RUN: %clang -target ia16-pc-msdos -march=8086 -mmemory-model=large -Oz -S %s -o - | FileCheck %s
 // RUN: %clang -target ia16-pc-msdos -march=8086 -mmemory-model=small -O0 -emit-llvm -S %s -o - | FileCheck %s --check-prefix=IR
+// Match newlib's sys/cdefs.h definition; consumers may include it first.
+#define __packed __attribute__((__packed__))
 #include <ia16intrin.h>
 [[clang::ia16_far]] unsigned short __watcall target(unsigned short value) {
   return value + 3;

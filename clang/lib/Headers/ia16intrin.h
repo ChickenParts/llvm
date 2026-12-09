@@ -626,10 +626,11 @@ __ia16_call_on_stack(unsigned short __segment, unsigned short __bottom,
   union {
     __ia16_stack_function_t *function;
     unsigned short word[2];
-  } __packed;
-  __packed.function = __target;
+  } __ia16_target_words;
+  __ia16_target_words.function = __target;
   return __builtin_ia16_call_on_stack(__segment, __bottom, __top,
-                                      __packed.word[0], __packed.word[1],
+                                      __ia16_target_words.word[0],
+                                      __ia16_target_words.word[1],
                                       __context);
 }
 
