@@ -116,7 +116,7 @@ public:
                          function_ref<void(const MCInst &)> Emit)
       : Context(Context), Streamer(Streamer), Emit(Emit) {}
 
-  void emitSystemOperation(unsigned Opcode, unsigned SegmentKind) {
+  void emitSystemOperation(unsigned Opcode, unsigned Immediate) {
     switch (Opcode) {
     case X86::IA16_READ_EFLAGS32:
       op(X86::PUSHF32);
@@ -136,6 +136,22 @@ public:
       load(X86::MOV32rm, X86::EAX, X86::SI, 0);
       regs(X86::MOV32cr, X86::CR4, X86::EAX);
       return;
+    case X86::IA16_READ_DR:
+    case X86::IA16_WRITE_DR: {
+      static constexpr MCPhysReg DebugRegisters[] = {
+          X86::DR0, X86::DR1, X86::DR2, X86::DR3, 0, 0, X86::DR6, X86::DR7};
+      assert(Immediate < 8 && DebugRegisters[Immediate] &&
+             "invalid debug-register number");
+      MCRegister Register = DebugRegisters[Immediate];
+      if (Opcode == X86::IA16_READ_DR) {
+        regs(X86::MOV32rd, X86::EAX, Register);
+        store(X86::MOV32mr, X86::SI, 0, X86::EAX);
+      } else {
+        load(X86::MOV32rm, X86::EAX, X86::SI, 0);
+        regs(X86::MOV32dr, Register, X86::EAX);
+      }
+      return;
+    }
     case X86::IA16_CPUID:
       load(X86::MOV32rm, X86::EAX, X86::SI, 0);
       load(X86::MOV32rm, X86::ECX, X86::SI, 4);
@@ -166,7 +182,7 @@ public:
       // AX holds the raw far segment, and DI holds the target offset.
       // The compiler's expected/desired/result record remains in SS:SI.
       static constexpr MCRegister Segments[] = {0, X86::ES, X86::SS, X86::CS};
-      MCRegister Segment = Segments[SegmentKind];
+      MCRegister Segment = Segments[Immediate];
       if (Segment == X86::ES) {
         op(X86::PUSHES16);
         regs(X86::MOV16sr, X86::ES, X86::AX);

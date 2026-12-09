@@ -2316,7 +2316,9 @@ bool Sema::CheckTSBuiltinFunctionCall(const TargetInfo &TI, unsigned BuiltinID,
     // signatures are 16 bits on IA16 and cannot match the i32 intrinsics.
     // Other IA16 builtins do not yet share the x86-32/x86-64 validation
     // contract.
-    if (BuiltinID == clang::X86::BI__builtin_ia16_intcall ||
+    if (BuiltinID == clang::X86::BI__readdr ||
+        BuiltinID == clang::X86::BI__writedr ||
+        BuiltinID == clang::X86::BI__builtin_ia16_intcall ||
         BuiltinID == clang::X86::BI__builtin_ia16_intcall_push ||
         BuiltinID == clang::X86::BI__builtin_ia16_intcall_on_stack ||
         BuiltinID == clang::X86::BI__builtin_ia16_intcall_on_stack_ax ||

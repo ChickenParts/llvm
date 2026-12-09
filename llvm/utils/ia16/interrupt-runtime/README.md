@@ -40,3 +40,12 @@ Build with `-DCHECK_EXACT_ALLOCA=1` to exercise byte-exact allocation while
 handling each fault. The handler checks the actual SP after subtracting
 5 bytes and then a variable odd count, with writes through SS-qualified
 pointers in both allocated regions.
+
+### Real-mode debug registers
+
+Build `debug-registers.c` as a tiny-model IA16 DOS COM probe for
+`-march=i386`, using the same linker script as the resumable UD2 probe.
+On a disposable guest, it checks a full-width DR0 round trip and verifies
+that writing DR7 with `0x400` clears the breakpoint enables. It restores
+the original DR0, DR7 and FLAGS, reports `IA16_DR_PASS` on port E9h, and
+exits the emulator through port F4h.

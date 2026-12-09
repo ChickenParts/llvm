@@ -28818,6 +28818,8 @@ static SDValue LowerINTRINSIC_W_CHAIN(SDValue Op, const X86Subtarget &Subtarget,
     case Intrinsic::x86_ia16_write_eflags:
     case Intrinsic::x86_ia16_read_cr4:
     case Intrinsic::x86_ia16_write_cr4:
+    case Intrinsic::x86_ia16_read_dr:
+    case Intrinsic::x86_ia16_write_dr:
     case Intrinsic::x86_ia16_cpuid:
     case Intrinsic::x86_ia16_rdtsc:
     case Intrinsic::x86_ia16_rdmsr:
@@ -28842,6 +28844,12 @@ static SDValue LowerINTRINSIC_W_CHAIN(SDValue Op, const X86Subtarget &Subtarget,
         break;
       case Intrinsic::x86_ia16_write_cr4:
         Opcode = X86::IA16_WRITE_CR4;
+        break;
+      case Intrinsic::x86_ia16_read_dr:
+      case Intrinsic::x86_ia16_write_dr:
+        CPUFloor = X86IA16CPUFloor::I80386;
+        Opcode = IntNo == Intrinsic::x86_ia16_read_dr ? X86::IA16_READ_DR
+                                                     : X86::IA16_WRITE_DR;
         break;
       case Intrinsic::x86_ia16_cpuid:
         CPUFloor = X86IA16CPUFloor::I80486;
@@ -28871,6 +28879,14 @@ static SDValue LowerINTRINSIC_W_CHAIN(SDValue Op, const X86Subtarget &Subtarget,
       SDLoc DL(Op);
       SDValue Chain = DAG.getCopyToReg(Op.getOperand(0), DL, X86::SI,
                                        Op.getOperand(2), SDValue());
+      if (Opcode == X86::IA16_READ_DR || Opcode == X86::IA16_WRITE_DR) {
+        unsigned Register = Op.getConstantOperandVal(3);
+        if (Register > 7 || Register == 4 || Register == 5)
+          report_fatal_error("invalid IA16 debug-register number");
+        SDValue Index = DAG.getTargetConstant(Register, DL, MVT::i8);
+        return SDValue(DAG.getMachineNode(Opcode, DL, MVT::Other,
+                                          {Index, Chain, Chain.getValue(1)}), 0);
+      }
       if (Opcode != X86::IA16_CMPXCHG8B)
         return SDValue(DAG.getMachineNode(Opcode, DL, MVT::Other,
                                           {Chain, Chain.getValue(1)}), 0);

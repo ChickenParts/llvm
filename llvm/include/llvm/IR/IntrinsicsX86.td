@@ -7538,6 +7538,15 @@ let TargetPrefix = "x86" in {
   def int_x86_ia16_write_cr4 :
       Intrinsic<[], [LLVMQualPointerType<2>], []>;
 
+  // Debug registers can affect arbitrary memory accesses. Keep their reads
+  // and writes ordered with other memory operations.
+  def int_x86_ia16_read_dr :
+      Intrinsic<[], [LLVMQualPointerType<2>, llvm_i8_ty],
+                [ImmArg<ArgIndex<1>>, NoCapture<ArgIndex<0>>]>;
+  def int_x86_ia16_write_dr :
+      Intrinsic<[], [LLVMQualPointerType<2>, llvm_i8_ty],
+                [ImmArg<ArgIndex<1>>, NoCapture<ArgIndex<0>>]>;
+
   def int_x86_ia16_cmpxchg8b :
       Intrinsic<[], [LLVMQualPointerType<2>, llvm_i16_ty, llvm_i16_ty,
                      llvm_i16_ty],

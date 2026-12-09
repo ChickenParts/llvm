@@ -52,9 +52,8 @@ static_assert((std::size(BuiltinInfos) + std::size(PrefixedBuiltinInfos)) ==
               NumX86Builtins);
 } // namespace X86
 
-// These debug-register builtins are available only on 32-bit x86. Keep the
-// x86-64 and IA-16 builtin ID ranges stable while making the names unavailable
-// on those targets.
+// These debug-register builtins are available on 32-bit x86 and IA-16.
+// Keep the x86-64 builtin IDs stable while hiding these spellings there.
 static llvm::ArrayRef<Builtin::Info> getX86Non32BuiltinInfos() {
   static const auto Infos = [] {
     std::array<Builtin::Info, std::size(X86::BuiltinInfos)> Infos;
@@ -2129,7 +2128,7 @@ void IA16TargetInfo::fillValidCPUList(
 llvm::SmallVector<Builtin::InfosShard>
 IA16TargetInfo::getTargetBuiltins() const {
   return {
-      {&X86::BuiltinStrings, getX86Non32BuiltinInfos()},
+      {&X86::BuiltinStrings, X86::BuiltinInfos},
       {&X86::BuiltinStrings, X86::PrefixedBuiltinInfos, "__builtin_ia32_"},
   };
 }

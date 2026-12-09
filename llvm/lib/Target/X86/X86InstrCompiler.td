@@ -3097,6 +3097,8 @@ let Uses = [SI, SS] in {
 let Defs = [EAX] in {
 def IA16_READ_CR4 : PseudoI<(outs), (ins), []>;
 def IA16_WRITE_CR4 : PseudoI<(outs), (ins), []>;
+def IA16_READ_DR : PseudoI<(outs), (ins i8imm:$reg), []>;
+def IA16_WRITE_DR : PseudoI<(outs), (ins i8imm:$reg), []>;
 }
 let Defs = [EAX, EBX, ECX, EDX, EFLAGS] in
 def IA16_CPUID : PseudoI<(outs), (ins), []>;

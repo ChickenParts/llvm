@@ -4564,6 +4564,8 @@ void X86AsmPrinter::emitInstruction(const MachineInstr *MI) {
   case X86::IA16_WRITE_EFLAGS32:
   case X86::IA16_READ_CR4:
   case X86::IA16_WRITE_CR4:
+  case X86::IA16_READ_DR:
+  case X86::IA16_WRITE_DR:
   case X86::IA16_CPUID:
   case X86::IA16_RDTSC:
   case X86::IA16_RDMSR:
@@ -4575,9 +4577,12 @@ void X86AsmPrinter::emitInstruction(const MachineInstr *MI) {
     X86IA16FirmwareEmitter Emitter(OutContext, *OutStreamer,
                                    EmitSystemInstruction);
     unsigned Opcode = MI->getOpcode();
-    unsigned SegmentKind =
-        Opcode == X86::IA16_CMPXCHG8B ? MI->getOperand(0).getImm() : 0;
-    Emitter.emitSystemOperation(Opcode, SegmentKind);
+    unsigned Immediate =
+        Opcode == X86::IA16_CMPXCHG8B || Opcode == X86::IA16_READ_DR ||
+                Opcode == X86::IA16_WRITE_DR
+            ? MI->getOperand(0).getImm()
+            : 0;
+    Emitter.emitSystemOperation(Opcode, Immediate);
     return;
   }
   case X86::IA16_FIRMWARE_AX16:

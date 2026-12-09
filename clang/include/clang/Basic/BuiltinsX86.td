@@ -44,8 +44,8 @@ def writeeflags_u32 : X86Builtin<"void(unsigned int)"> {
 // Ring-0 access to the architectural debug registers. The register number is
 // an immediate because x86 encodes it in the instruction's ModRM byte.
 let Attributes = [DirectlyAddressable] in {
-  def __readdr : X86NoPrefixBuiltin<"unsigned int(unsigned int)">;
-  def __writedr : X86NoPrefixBuiltin<"void(unsigned int, unsigned int)">;
+  def __readdr : X86NoPrefixBuiltin<"uint32_t(unsigned int)">;
+  def __writedr : X86NoPrefixBuiltin<"void(unsigned int, uint32_t)">;
 }
 
 // MMX

@@ -1052,7 +1052,12 @@ bool SemaX86::CheckBuiltinFunctionCall(const TargetInfo &TI, unsigned BuiltinID,
     }
   }
 
-  const bool Scalar386 = BuiltinID == X86::BI__builtin_ia16_read_eflags ||
+  const bool DebugRegisterBuiltin =
+      BuiltinID == X86::BI__readdr || BuiltinID == X86::BI__writedr;
+  const bool IA16DebugRegister =
+      DebugRegisterBuiltin && TI.getTriple().getArch() == llvm::Triple::ia16;
+  const bool Scalar386 = IA16DebugRegister ||
+                         BuiltinID == X86::BI__builtin_ia16_read_eflags ||
                          BuiltinID == X86::BI__builtin_ia16_write_eflags ||
                          IA16LDTBuiltin;
   const bool Scalar486 = BuiltinID == X86::BI__builtin_ia16_cpuid;
@@ -1160,13 +1165,14 @@ bool SemaX86::CheckBuiltinFunctionCall(const TargetInfo &TI, unsigned BuiltinID,
     return false;
   }
 
-  // Check for 32-bit only builtins on a 64-bit target.
+  // Most 32-bit builtins are specific to the i386 target.
   const llvm::Triple &TT = TI.getTriple();
-  if (TT.getArch() != llvm::Triple::x86 && isX86_32Builtin(BuiltinID))
+  if (TT.getArch() != llvm::Triple::x86 && isX86_32Builtin(BuiltinID) &&
+      !IA16DebugRegister)
     return Diag(TheCall->getCallee()->getBeginLoc(),
                 diag::err_32_bit_builtin_64_bit_tgt);
 
-  if (BuiltinID == X86::BI__readdr || BuiltinID == X86::BI__writedr) {
+  if (DebugRegisterBuiltin) {
     // The register number is encoded in the instruction and the architecture
     // reserves DR4 and DR5. Keep this diagnostic in Sema so invalid accesses
     // are rejected even when the call is in dead or unevaluated code.

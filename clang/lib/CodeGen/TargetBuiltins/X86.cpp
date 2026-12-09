@@ -1617,33 +1617,39 @@ Value *CodeGenFunction::EmitX86BuiltinExpr(unsigned BuiltinID,
     Call->setDoesNotThrow();
     return Call;
   }
-  case X86::BI__readdr: {
-    unsigned Register = cast<ConstantInt>(Ops[0])->getZExtValue();
-    llvm::FunctionType *FTy =
-        llvm::FunctionType::get(ConvertType(E->getType()), false);
-    llvm::InlineAsm::AsmDialect AsmDialect =
-        CGM.getCodeGenOpts().getInlineAsmDialect() == CodeGenOptions::IAD_ATT
-            ? llvm::InlineAsm::AD_ATT
-            : llvm::InlineAsm::AD_Intel;
-    InlineAsm *IA = InlineAsm::get(FTy, getX86DebugRegisterAsm(Register,
-                                                               /*IsWrite=*/false),
-                                   "=r,~{memory}", /*hasSideEffects=*/true,
-                                   /*isAlignStack=*/false, AsmDialect);
-    return Builder.CreateCall(IA);
-  }
+  case X86::BI__readdr:
   case X86::BI__writedr: {
+    const bool Write = BuiltinID == X86::BI__writedr;
     unsigned Register = cast<ConstantInt>(Ops[0])->getZExtValue();
+    if (getTarget().getTriple().getArch() == llvm::Triple::ia16) {
+      // Stage the full value in SS so the 16-bit allocator need not handle a
+      // 32-bit general-purpose register operand.
+      RawAddress Slot = CreateTempAlloca(
+          Int32Ty, getLangASFromTargetAS(2), CharUnits::fromQuantity(2),
+          "ia16.debug.register");
+      Value *Index = Builder.getInt8(Register);
+      if (Write) {
+        Builder.CreateAlignedStore(Ops[1], Slot.getPointer(), Align(2));
+        return Builder.CreateCall(CGM.getIntrinsic(Intrinsic::x86_ia16_write_dr),
+                                  {Slot.getPointer(), Index});
+      }
+      Builder.CreateCall(CGM.getIntrinsic(Intrinsic::x86_ia16_read_dr),
+                         {Slot.getPointer(), Index});
+      return Builder.CreateAlignedLoad(Int32Ty, Slot.getPointer(), Align(2));
+    }
+
     llvm::FunctionType *FTy =
-        llvm::FunctionType::get(VoidTy, {Ops[1]->getType()}, false);
+        Write ? llvm::FunctionType::get(VoidTy, {Ops[1]->getType()}, false)
+              : llvm::FunctionType::get(ConvertType(E->getType()), false);
     llvm::InlineAsm::AsmDialect AsmDialect =
         CGM.getCodeGenOpts().getInlineAsmDialect() == CodeGenOptions::IAD_ATT
             ? llvm::InlineAsm::AD_ATT
             : llvm::InlineAsm::AD_Intel;
-    InlineAsm *IA = InlineAsm::get(FTy, getX86DebugRegisterAsm(Register,
-                                                               /*IsWrite=*/true),
-                                   "r,~{memory}", /*hasSideEffects=*/true,
-                                   /*isAlignStack=*/false, AsmDialect);
-    return Builder.CreateCall(IA, Ops[1]);
+    InlineAsm *IA = InlineAsm::get(
+        FTy, getX86DebugRegisterAsm(Register, Write),
+        Write ? "r,~{memory}" : "=r,~{memory}", /*hasSideEffects=*/true,
+        /*isAlignStack=*/false, AsmDialect);
+    return Builder.CreateCall(IA, ArrayRef(Ops).drop_front());
   }
   case X86::BI_mm_prefetch: {
     Value *Address = Ops[0];

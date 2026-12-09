@@ -7317,6 +7317,14 @@ Inline assembly is unsupported because it could contain an untracked call. The
 IA-16 form is not supported with `ia16_private_stack`, whose separate entry
 contract does not support dynamic allocation.
 
+## IA-16 debug-register intrinsics
+
+On 80386 and later, IA-16 code can use `__readdr(index)` and
+`__writedr(index, value)` in a privileged context, including real mode.
+The index must be the constant 0, 1, 2, 3, 6, or 7. The value read or
+written is a full 32-bit unsigned integer (`unsigned long` on IA-16).
+The operations are ordered against memory accesses.
+
 ## IA-16 FLAGS and EFLAGS intrinsics
 
 The IA-16 `<ia16intrin.h>` header provides `__ia16_read_flags` and
