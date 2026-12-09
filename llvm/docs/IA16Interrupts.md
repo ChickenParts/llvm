@@ -603,6 +603,57 @@ used by the procedure. Keep the monitor stack resident and executable until
 the operation returns. The initial contract is synchronous and non-nested;
 the caller remains responsible for IRQ, debug, and NMI behavior.
 
+### Call a protected-mode far procedure on a runtime SS:ESP
+
+`__ia16_farcall32_on_pm_stack(target, ss, esp, words, count, regs)` is the
+protected-mode counterpart for a host that must call a selected 16-bit code
+selector without losing the caller's full ESP. It is available only inside an
+IA16 function targeted to 80386 or later. The caller and target must both be
+CPL0, the current code selector must be 16-bit, `ss` must be a present writable
+stack-data selector at CPL0, and the packed target must name a present 16-bit
+CPL0 code selector. The builtin uses LAR on the supplied SS to select its
+stack-addressing path, so the same IDT and call site support either SS.B=0 or
+SS.B=1.
+
+`esp` is the runtime full 32-bit target argument-base offset. The operation
+copies `count` words in ascending order to `ss:[esp + 2*i]`; `count` must be a
+compile-time constant from 0 through 32739. A zero count permits a null
+`words` pointer. The target sees its two-word RETF frame at `ss:[esp-4]` and
+`ss:[esp-2]`, with the first argument at entry `SS:SP+4` or `SS:ESP+4`.
+Immediately after the arguments is a 12-byte SS-relative continuation record:
+old monitor ESP (dword), old monitor SS (word), monitor record offset (word),
+and the packed far pointer to the register image (dword). The fixed count
+lets the return landing pad locate this record after RETF even if the target
+changes DS, ES, FS, or GS.
+
+The 46-byte entry area below `esp` holds 36 bytes of GPR and selector state,
+then a six-byte hidden IRET frame, then the four-byte RETF frame. The hidden
+IRET FLAGS word is taken from `regs->flags`, masked to preserve arithmetic
+flags and DF, force bit 1, and clear IF and TF. No extra FLAGS word is copied
+into the first 36 bytes. The continuation captures target FLAGS with PUSHF
+before it changes flags, copies the complete 38-byte returned image to `regs`,
+and restores the caller's original SS:ESP and selectors with LSS and pops.
+Caller IF is restored; DF is cleared before ordinary C resumes. The caller
+must have TF clear, and the target must not enable interrupts or single-step
+during the call.
+
+For SS.B=0, stack accesses use low SP and preserve the upper half of ESP; the
+full supplied value is nevertheless restored at the target and caller
+boundaries. For SS.B=1, stack operations use full ESP. Ordinary IA16 code
+still addresses arguments and locals with 16-bit offsets, so its accessed
+stack window must fit in the low 64KB; a high-ESP B=1 stack is suitable only
+for code that does not use ordinary IA16 stack locals or arguments. The
+arguments, 46-byte bootstrap, and metadata must fit the stack selector limit
+without wrapping. The register image and metadata must be disjoint from the
+Source words, target stack, output register object, monitor record, and saved
+monitor frame must be physically disjoint; source and output far-pointer ranges
+must remain inside their selectors without wrapping. The compiler's monitor
+record and saved frame must remain addressable in the monitor's IA16 SS window
+and stay resident until return. The target must preserve exact SS:ESP and return
+with a plain RETF that consumes only IP and CS. This initial interface is
+synchronous; asynchronous reentry and NMI use of either transition stack are
+unsupported.
+
 ### Reflect a caller-selected real-mode interrupt on a supplied stack
 
 `__ia16_intrchain32_on_stack(target, ss, sp, image, image_words, regs)` is a

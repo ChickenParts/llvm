@@ -461,6 +461,46 @@ _Static_assert(__builtin_offsetof(ia16_context_t, flags) == 26,
       (unsigned long)(ia16_realmode_regs32_t                                   \
                           __attribute__((address_space(3))) *)(regs))
 
+/* Call a same-CPL, 16-bit protected-mode far procedure on the supplied
+ * SS:ESP. The argument count must be a compile-time constant in [0, 32739].
+ * The words are copied in ascending order to SS:[ESP + 2*i]. The operation
+ * reserves 46 bytes below ESP: 36 bytes of GPR/selector state, a six-byte
+ * hidden IRET frame (whose FLAGS word comes from regs->flags), and a four-byte
+ * RETF frame. The procedure sees only its two-word RETF frame at ESP-4; its
+ * first argument is at entry ESP+4. Twelve metadata bytes follow the arguments:
+ * monitor ESP (dword), monitor SS (word), monitor record offset (word), and
+ * the packed far pointer to regs (dword). The fixed argument count lets the
+ * return landing pad find this metadata through SS even if DS/ES/FS/GS change.
+ * The compiler enters with IF/TF clear, captures returned FLAGS before
+ * cleanup, and restores the caller's exact SS:ESP and selectors. IF is restored
+ * from the caller; DF is cleared on return for the IA16 C ABI.
+ *
+ * Caller and target must run at CPL0; CLI protects the transition. The caller
+ * must have TF clear, and the target must not enable interrupts or single-step
+ * during the call. The supplied selector must be a present writable stack
+ * selector at CPL0; the target must be a present 16-bit code selector at CPL0,
+ * must RETF without stack cleanup, and must preserve SS:ESP. B=0 stacks use
+ * the low SP for memory accesses while preserving the full ESP
+ * value. B=1 stacks use full ESP for stack instructions; ordinary IA16 C code
+ * still uses 16-bit BP-relative argument/local accesses, so its accessed
+ * stack window must fit in the low 64KB. The arguments, metadata, and 46-byte
+ * bootstrap must fit in the selector limit without wrapping. Source words,
+ * target stack, output register object, monitor record, and saved monitor
+ * frame must be physically disjoint; source and output far-pointer ranges
+ * must remain inside their selectors without wrapping. The monitor
+ * code and stack must remain resident until return. The operation is
+ * synchronous, masks IRQs during transitions, and does not support asynchronous
+ * reentry or NMI entry. A null words pointer is valid when count is zero.
+ */
+#define __ia16_farcall32_on_pm_stack(target, segment, esp, words, count, regs)  \
+  __builtin_ia16_farcall32_on_pm_stack(                                       \
+      (target), (segment), (esp),                                             \
+      (unsigned long)(const unsigned short                                       \
+                          __attribute__((address_space(3))) *)(words),        \
+      (count),                                                                 \
+      (unsigned long)(ia16_realmode_regs32_t                                   \
+                          __attribute__((address_space(3))) *)(regs))
+
 /* Terminal saved-vector chain, only in an IA16 private-stack interrupt.
  * address is evaluated once and names a valid, non-null packed segment:offset.
  * Restore edited registers and the original hardware-frame address, then JMP

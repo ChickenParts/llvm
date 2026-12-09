@@ -5218,6 +5218,8 @@ let Attributes = [NoThrow] in {
       "void(unsigned long int, unsigned short, unsigned short, unsigned long int, unsigned short, unsigned long int)">;
   def __builtin_ia16_farcall32_on_stack : X86NoPrefixBuiltin<
       "void(unsigned long int, unsigned short, unsigned short, unsigned long int, unsigned short, unsigned long int)">;
+  def __builtin_ia16_farcall32_on_pm_stack : X86NoPrefixBuiltin<
+      "void(unsigned long int, unsigned short, unsigned long int, unsigned long int, unsigned short, unsigned long int)">;
 }
 
 // Freestanding i386 control-register reads. Their ordering and side effects

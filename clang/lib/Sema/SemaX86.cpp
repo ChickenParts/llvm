@@ -899,6 +899,8 @@ bool SemaX86::CheckBuiltinFunctionCall(const TargetInfo &TI, unsigned BuiltinID,
       BuiltinID == X86::BI__builtin_ia16_intrchain32_on_stack;
   const bool FarCall32OnStack =
       BuiltinID == X86::BI__builtin_ia16_farcall32_on_stack;
+  const bool FarCall32OnPMStack =
+      BuiltinID == X86::BI__builtin_ia16_farcall32_on_pm_stack;
   if (ContextTransfer32 && TI.getTriple().getArch() != llvm::Triple::ia16 &&
       TI.getTriple().getArch() != llvm::Triple::x86)
     return Diag(TheCall->getBeginLoc(), diag::err_builtin_target_unsupported);
@@ -913,6 +915,8 @@ bool SemaX86::CheckBuiltinFunctionCall(const TargetInfo &TI, unsigned BuiltinID,
     return Diag(TheCall->getBeginLoc(), diag::err_ia16_mode_model);
   if ((IntrChain32OnStack || FarCall32OnStack) &&
       TI.getTriple().getArch() != llvm::Triple::ia16)
+    return Diag(TheCall->getBeginLoc(), diag::err_builtin_target_unsupported);
+  if (FarCall32OnPMStack && TI.getTriple().getArch() != llvm::Triple::ia16)
     return Diag(TheCall->getBeginLoc(), diag::err_builtin_target_unsupported);
   if (BuiltinID == X86::BI__builtin_ia16_mode_switch &&
       SemaRef.BuiltinConstantArgRange(TheCall, 4, 0, 1))
@@ -982,9 +986,24 @@ bool SemaX86::CheckBuiltinFunctionCall(const TargetInfo &TI, unsigned BuiltinID,
       return true;
   }
 
+  if (FarCall32OnPMStack) {
+    auto Count = TheCall->getArg(4)->getIntegerConstantExpr(getASTContext());
+    if (!Count)
+      return Diag(TheCall->getArg(4)->getExprLoc(),
+                  diag::err_ia16_farcall32_on_pm_stack_count)
+             << TheCall->getArg(4)->getSourceRange();
+    if (SemaRef.BuiltinConstantArgRange(TheCall, 4, 0, 32739))
+      return true;
+    if (auto Words = TheCall->getArg(3)->getIntegerConstantExpr(getASTContext());
+        Words && Words->isZero() && !Count->isZero())
+      return Diag(TheCall->getArg(3)->getExprLoc(),
+                  diag::err_ia16_farcall32_on_pm_stack_null_words)
+             << TheCall->getArg(3)->getSourceRange();
+  }
+
   if (BuiltinID == X86::BI__builtin_ia16_intcall32 || IA16ModeBuiltin ||
       (ContextTransfer32 && TI.getTriple().getArch() == llvm::Triple::ia16) ||
-      IntrChain32OnStack || FarCall32OnStack) {
+      IntrChain32OnStack || FarCall32OnStack || FarCall32OnPMStack) {
     // The inline sequence contains 32-bit pushes and moves even when the
     // translation unit keeps its 8086 baseline. Require the enclosing
     // function's effective feature set to include ISA-386 so a dispatcher
@@ -1022,7 +1041,9 @@ bool SemaX86::CheckBuiltinFunctionCall(const TargetInfo &TI, unsigned BuiltinID,
                             ? diag::err_ia16_intrchain32_on_stack_cpu
                             : FarCall32OnStack
                                   ? diag::err_ia16_farcall32_on_stack_cpu
-                                  : IA16ModeBuiltin || ContextTransfer32
+                                  : FarCall32OnPMStack
+                                        ? diag::err_ia16_farcall32_on_pm_stack_cpu
+                                        : IA16ModeBuiltin || ContextTransfer32
                                         ? diag::err_ia16_mode_cpu
                                         : diag::err_ia16_intcall32_cpu;
       return Diag(TheCall->getBeginLoc(), DiagID);
