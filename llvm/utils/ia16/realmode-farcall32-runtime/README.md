@@ -44,3 +44,19 @@ is set, and IF/TF are clear. This is the compiler interface's entry policy;
 DPMI 0.9 function 0301h does not impose the same IF/TF clearing rule as
 0300h/0302h. The DOS caller owns interrupt, debug, and NMI policy while the
 monitor stack is suspended.
+
+## Protected-mode far-call probe
+
+Build `protected-farcall.c` for `ia16-pc-msdos` using `-march=i386`,
+`-mmemory-model=tiny`, `-ffreestanding` and `-mgeneral-regs-only`. Link it
+with the same `runtime.ld` and run it before the DOS sentinel program. It
+reports `PM_FARCALL_PASS` after returning to real mode. The three calls cover
+a B=0 stack with high ESP bits, a low B=1 stack with arguments and locals,
+and a B=1 stack above 64 KB with a no-argument leaf.
+
+With QEMU interrupt logging enabled, each call produces three software
+INT 30h events. Check that the caller events bracket the target and have
+identical SS:ESP. The target events report SS `0028h`, `0030h` and
+`0040h` with upper ESP halves `A5C3h`, `0000h` and `0001h`
+respectively. The C probe checks the argument words, both incoming IF
+states, register and segment results, and canaries on all three stacks.

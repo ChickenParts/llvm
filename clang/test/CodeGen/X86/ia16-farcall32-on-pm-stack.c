@@ -13,10 +13,10 @@ void call_pm_stack(unsigned short ss, __ia16_u32 esp,
 
 // IR-LABEL: define{{.*}} @call_pm_stack(
 // IR: alloca [{{[0-9]+}} x i16]{{.*}}addrspace(2)
-// IR: call void @llvm.x86.ia16.firmware.farcall32.pm.stack(i16 %{{.*}}, i16 3)
+// IR: call addrspace(1) void @llvm.x86.ia16.firmware.farcall32.pm.stack(i16 %{{.*}}, i16 3)
 // ASM-LABEL: call_pm_stack:
 // ASM: lar
 // ASM: lss
 // ASM: iretw
-// ASM: rep movsw
+// ASM: rep;movsw (%esi), %es:(%edi)
 // ASM-NOT: lretw
