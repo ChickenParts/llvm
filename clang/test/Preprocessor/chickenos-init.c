@@ -9,6 +9,8 @@
 // RUN: %clang_cc1 -E -dM -triple riscv64-unknown-chickenos-mlibc < /dev/null | FileCheck %s
 // RUN: %clang_cc1 -E -dM -triple powerpc-unknown-chickenos-mlibc < /dev/null | FileCheck %s
 // RUN: %clang_cc1 -E -dM -triple m68k-unknown-chickenos-mlibc < /dev/null | FileCheck %s
+// RUN: %clang_cc1 -E -dM -triple vax-unknown-chickenos < /dev/null | FileCheck %s \
+// RUN:   --implicit-check-not='#define __linux' --implicit-check-not='#define __gnu_linux__'
 
 // CHECK-NOT: #define __linux
 // CHECK-NOT: #define __gnu_linux__

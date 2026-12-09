@@ -17,6 +17,9 @@
 // RUN: %clang -### %s --target=i386-unknown-chickenos-mlibc \
 // RUN:   --sysroot=%S/Inputs/chickenos_tree -resource-dir=%S/Inputs/resource_dir \
 // RUN:   2>&1 | FileCheck %s --check-prefixes=MLIBC,DYN -DEMU=elf_i386_chickenos
+// RUN: %clang -### %s --target=vax-unknown-chickenos \
+// RUN:   --sysroot=%S/Inputs/chickenos_tree -resource-dir=%S/Inputs/resource_dir \
+// RUN:   2>&1 | FileCheck %s --check-prefixes=MLIBC,DYN -DEMU=elf32vax_chickenos
 // RUN: %clang -### %s --target=powerpc-unknown-chickenos-mlibc \
 // RUN:   --sysroot=%S/Inputs/chickenos_tree -resource-dir=%S/Inputs/resource_dir \
 // RUN:   2>&1 | FileCheck %s --check-prefixes=MLIBC,DYN -DEMU=elf32ppc_chickenos

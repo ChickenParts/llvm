@@ -161,6 +161,8 @@ std::unique_ptr<TargetInfo> AllocateTarget(const llvm::Triple &Triple,
     return std::make_unique<LanaiTargetInfo>(Triple, Opts);
 
   case llvm::Triple::vax:
+    if (os == llvm::Triple::ChickenOS)
+      return std::make_unique<ChickenOSTargetInfo<VAXTargetInfo>>(Triple, Opts);
     return std::make_unique<VAXTargetInfo>(Triple, Opts);
 
   case llvm::Triple::aarch64_32:
