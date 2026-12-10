@@ -1294,6 +1294,12 @@ static SDValue combineSelectAndUse(SDNode *N, SDValue Slct, SDValue OtherOp,
                                   NonConstantVal, DAG))
     return SDValue();
 
+  // Leave constant-arm selects in the generic combiner's canonical form.
+  // In particular, (add (zext cc), -1) must not become (select cc, 0, -1):
+  // generic folding turns that select into (sext (not cc)), then back to add.
+  if (isa<ConstantSDNode>(OtherOp) && isa<ConstantSDNode>(NonConstantVal))
+    return SDValue();
+
   // Slct is now know to be the desired identity constant when CC is true.
   SDValue TrueVal = OtherOp;
   SDValue FalseVal =
