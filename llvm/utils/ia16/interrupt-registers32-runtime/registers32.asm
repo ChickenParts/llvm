@@ -6,6 +6,10 @@ extern int15_handler
 extern e820_service
 extern fallback_vector
 
+%ifndef FIRMWARE_CF
+%define FIRMWARE_CF 1
+%endif
+
 _start:
   cli
   mov al, 0xff
@@ -32,7 +36,7 @@ _start:
   mov si, 0x99aa
   mov di, 0xbbcc
   mov bp, 0xddee
-  push word 0x0c47
+  push word (0x0c46 | FIRMWARE_CF)
   popf
   int 0x15
   pushf
@@ -98,7 +102,7 @@ _start:
   jne fail_e820_segments
   mov ax, [cs:flags_out]
   and ax, 0x0fd5
-  cmp ax, 0x0445
+  cmp ax, (0x0444 | FIRMWARE_CF)
   jne fail_e820_flags
 
   ; Legacy services execute only the 8086 dispatcher path and preserve all
@@ -225,7 +229,7 @@ e820_vector:
   test ax, 0x0300
   jnz fail_vector_flags
   and ax, 0x0fd5
-  cmp ax, 0x0c45
+  cmp ax, (0x0c44 | FIRMWARE_CF)
   jne fail_vector_flags
   pop eax
   cmp eax, 0xa1a1e820
@@ -260,7 +264,7 @@ e820_vector:
   mov di, 0xbbcd
   push bp
   mov bp, sp
-  mov word [ss:bp+6], 0x0445
+  mov word [ss:bp+6], (0x0444 | FIRMWARE_CF)
   pop bp
   mov bp, 0xddf0
   push ax

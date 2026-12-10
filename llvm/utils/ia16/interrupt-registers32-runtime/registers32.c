@@ -3,6 +3,21 @@
 extern void e820_vector(void);
 extern void fallback_vector(void);
 
+#ifndef FIRMWARE_CF
+#define FIRMWARE_CF 1
+#endif
+
+#ifndef PROVIDER_SEGMENT
+#define PROVIDER_SEGMENT 0x1000UL
+#endif
+
+#ifdef HIMEM_SERVICE_QUALIFICATION
+volatile unsigned short int15_data_signature = 0x2a53;
+extern const unsigned short e820_service_segment;
+[[clang::ia16_far]] unsigned short e820_service_marker(void);
+typedef unsigned short (__far *marker_fn)(void);
+#endif
+
 __attribute__((target("arch=i386,no-x87"), noinline))
 static __ia16_u32 mix_words(__ia16_u32 A, __ia16_u32 B, __ia16_u32 C,
                             __ia16_u32 D) {
@@ -53,12 +68,25 @@ static void e820_service(ia16_saved_registers_ptr_t saved,
     state->eax = 0xbad00017UL;
     return;
   }
-  if (state->flags != 0x0c47) {
+  if (state->flags != (0x0c46 | FIRMWARE_CF)) {
     state->eax = 0xbad00018UL;
     return;
   }
 
-  ia16_intrchain32(0x10000000UL | (unsigned short)e820_vector, state);
+  ia16_intrchain32(((unsigned long)PROVIDER_SEGMENT << 16) |
+                       (unsigned short)e820_vector, state);
+
+#ifdef HIMEM_SERVICE_QUALIFICATION
+  // Enter the linked SERVICE segment. DS must still address CORE data
+  // even after the chained firmware returned a different DS.
+  unsigned short marker_offset = (unsigned short)(unsigned long)e820_service_marker;
+  volatile marker_fn service =
+      (marker_fn)(((unsigned long)e820_service_segment << 16) | marker_offset);
+  if (service() != 0x2a53) {
+    state->eax = 0xbad00029UL;
+    return;
+  }
+#endif
 
   __ia16_u32 mix = mix_words(pressure[4], pressure[5], pressure[6],
                              pressure[7]);
@@ -90,7 +118,7 @@ static void e820_service(ia16_saved_registers_ptr_t saved,
     state->eax = 0xbad00027UL;
     return;
   }
-  if (state->flags != 0x0447) {
+  if (state->flags != (0x0446 | FIRMWARE_CF)) {
     state->eax = 0xbad00028UL;
     return;
   }
@@ -113,7 +141,8 @@ void int15_handler(ia16_interrupt_frame_ptr_t frame) {
     ia16_regs_t state = {saved->ax, saved->bx, saved->cx, saved->dx,
                          saved->si, saved->di, saved->bp, saved->ds,
                          saved->es, frame->flags};
-    ia16_intrchain(0x10000000UL | (unsigned short)fallback_vector, &state);
+    ia16_intrchain(((unsigned long)PROVIDER_SEGMENT << 16) |
+                       (unsigned short)fallback_vector, &state);
     saved->ax = state.ax;
     saved->bx = state.bx;
     saved->cx = state.cx;

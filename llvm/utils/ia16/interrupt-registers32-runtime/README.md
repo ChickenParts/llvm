@@ -31,3 +31,24 @@ IA16_BIN=/path/to/llvm/bin RIPLEY_SOURCE=/path/to/RIPLey \
 
 The standalone C consumer uses a 640 KB conventional-memory baseline and
 13,920 KB extended-memory range.
+
+## HIMEM CORE and driver qualification
+
+Run `ruby run-himem.rb /path/to/toolchain /path/to/new-output` with NASM,
+Ninja and QEMU available. This builds separate small-model CORE and
+tiny-model driver fixtures at different real-mode load segments with
+`-Oz -flto -ffunction-sections`.
+
+The 8086-targeted INT 15h dispatcher uses `ia16_loadds` on an interrupted
+stack whose segment differs from both the caller's DS and the provider's
+CS. The out-of-line 386 service chains to synthetic firmware, then calls
+a C callback in the separately linked far SERVICE segment. The callback
+checks its CS and reads a marker through the provider's DS. The caller
+checks the full returned registers, FLAGS and the restored stack, and each
+build runs firmware variants for both carry values.
+
+The runner records linked symbol sizes for the hook, service32 function
+and far callback. The qualified images measure 347, 1,320, and 20 bytes
+respectively. These fixture sizes include the C bodies as well as the
+compiler-generated entry and exit sequences. Separate ChickenDOS
+integration is outside this fixture.

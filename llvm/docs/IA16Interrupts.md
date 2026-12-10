@@ -462,6 +462,14 @@ segments, and returned FLAGS are copied back to `state`; the helper's live
 registers and IF are preserved, and DF is clear on return. The target must
 preserve SS:SP and return with IRET.
 
+The [HIMEM runtime fixture](../utils/ia16/interrupt-registers32-runtime/README.md#himem-core-and-driver-qualification)
+qualifies the same service with `ia16_loadds`, a far SERVICE callback, and
+`-Oz -flto -ffunction-sections` in separate small- and tiny-model images.
+Both test firmware carry results on an interrupted stack and verify that
+the callback sees provider data through DS. Its linked service32 function
+uses 1,320 bytes, including the fixture's own C logic and the entry, exit,
+and chaining code.
+
 The foreground runtime fixture checks two synthetic vectors with distinct
 upper-half sentinels, EBX continuation, carry in both directions, and DF
 cleanup. It also calls the BIOS INT 15h E820 service with a 24-byte result
