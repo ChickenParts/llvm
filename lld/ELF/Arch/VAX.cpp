@@ -5,11 +5,11 @@
 // SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 //
 //===----------------------------------------------------------------------===//
-// LLD ELF backend for VAX (static, little-endian). Supports the static
-// relocations emitted by the native backend and GNU as:
+// LLD ELF backend for VAX (little-endian). Supports static relocations and
+// relocation-free ET_DYN/PIE output:
 //   R_VAX_32/16/8 (absolute), R_VAX_PC32/PC16/PC8 (PC-relative, relative to
 //   the end of the patched field per binutils semantics), plus the static-link
-//   form of R_VAX_GOT32. Dynamic GOT/PLT relocations are not supported.
+//   form of R_VAX_GOT32.
 //===----------------------------------------------------------------------===//
 
 #include "Symbols.h"
@@ -47,8 +47,6 @@ VAX::VAX(Ctx &ctx) : TargetInfo(ctx) {
   relativeRel = R_VAX_RELATIVE;
   symbolicRel = R_VAX_32;
 
-  if (ctx.arg.shared || ctx.arg.pie)
-    Err(ctx) << "VAX ELF shared objects and PIE are not supported";
 }
 
 RelExpr VAX::getRelExpr(RelType type, const Symbol &s,

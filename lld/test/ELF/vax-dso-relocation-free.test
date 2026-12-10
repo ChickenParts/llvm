@@ -1,0 +1,74 @@
+# REQUIRES: vax
+# RUN: split-file %s %t
+# RUN: yaml2obj %t/anchor.yaml -o %t/anchor.o
+# RUN: ld.lld -m elf32vax -shared --no-dynamic-linker -T %t/vdso.lds %t/anchor.o -o %t/shared
+# RUN: llvm-readobj --file-headers --program-headers --dyn-relocations %t/shared | FileCheck %s --check-prefix=OUT
+# RUN: llvm-objdump -s -j .text %t/shared | FileCheck %s --check-prefix=TEXT
+# RUN: llvm-readobj --sections %t/shared | FileCheck %s --check-prefix=SECTIONS --implicit-check-not=.got
+# RUN: ld.lld -m elf32vax -pie --no-dynamic-linker -T %t/vdso.lds %t/anchor.o -o %t/pie
+# RUN: llvm-readobj --file-headers --program-headers --dyn-relocations %t/pie | FileCheck %s --check-prefix=OUT
+# RUN: llvm-objdump -s -j .text %t/pie | FileCheck %s --check-prefix=TEXT
+# RUN: llvm-readobj --sections %t/pie | FileCheck %s --check-prefix=SECTIONS --implicit-check-not=.got
+
+# A linker-script absolute anchor used by PIC code must be folded directly.
+# The vDSO script supplies the symbol; its hidden undefined declaration causes
+# the compiler to emit GOT32, which must remain a direct PC-relative reference
+# and must not cause a runtime relocation or GOT allocation.
+# OUT: Type: SharedObject (0x3)
+# OUT: ProgramHeaderCount: 1
+# OUT: Type: PT_LOAD (0x1)
+# OUT: VirtualAddress: 0x0
+# OUT: Flags [ (0x5)
+# OUT: PF_R (0x4)
+# OUT: PF_X (0x1)
+# OUT: Dynamic Relocations {
+# OUT-NEXT: }
+# TEXT: d0ef
+# SECTIONS: Name: .text
+
+#--- vdso.lds
+ENTRY(_start)
+PHDRS { text PT_LOAD FLAGS(5) FILEHDR PHDRS; }
+SECTIONS {
+  . = SIZEOF_HEADERS;
+  __vdso_image_start = 0;
+  .text : { *(.text) } :text
+  /DISCARD/ : { *(.comment) }
+}
+
+#--- anchor.yaml
+--- !ELF
+FileHeader:
+  Class: ELFCLASS32
+  Data: ELFDATA2LSB
+  Type: ET_REL
+  Machine: EM_VAX
+Sections:
+  - Name: .text
+    Type: SHT_PROGBITS
+    Flags: [ SHF_ALLOC, SHF_EXECINSTR ]
+    AddressAlign: 1
+    Content: 'd0ef0000000004'
+  - Name: .rela.text
+    Type: SHT_RELA
+    Flags: [ SHF_INFO_LINK ]
+    Link: .symtab
+    Info: .text
+    AddressAlign: 4
+    Relocations:
+      - Offset: 2
+        Symbol: __vdso_image_start
+        Type: 7
+        Addend: 0
+Symbols:
+  - Name: _start
+    Type: STT_FUNC
+    Binding: STB_GLOBAL
+    Section: .text
+    Size: 7
+  - Name: __vdso_image_start
+    Type: STT_NOTYPE
+    Binding: STB_GLOBAL
+    Other: [ STV_HIDDEN ]
+    Index: SHN_UNDEF
+...
