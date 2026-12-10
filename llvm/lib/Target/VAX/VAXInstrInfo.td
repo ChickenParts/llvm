@@ -120,7 +120,7 @@ def BrTarget : Operand<OtherVT> {
 def CallTargetAsmOperand : AsmOperandClass {
   let Name = "CallTarget";
   let PredicateMethod = "isCallTarget";
-  let RenderMethod = "addCallTargetOperands";
+  let RenderMethod = "addVAXReadOperands";
 }
 def CallTarget : Operand<i32> {
   let ParserMatchClass = CallTargetAsmOperand;
@@ -128,6 +128,15 @@ def CallTarget : Operand<i32> {
   let OperandType = "OPERAND_UNKNOWN";
 }
 
+def VAXReadAsmOperand : AsmOperandClass {
+  let Name = "VAXRead";
+  let PredicateMethod = "isVAXOp";
+  let RenderMethod = "addVAXReadOperands";
+}
+def VAXReadOp : Operand<i32> {
+  let ParserMatchClass = VAXReadAsmOperand;
+  let PrintMethod = "printVAXOp";
+}
 
 // Address expressions are packed into assembler operands during MC lowering.
 
@@ -505,3 +514,127 @@ let isCodeGenOnly = 1, hasSideEffects = 0 in {
   let mayStore = 1 in
   def SPILL32 : VAXPseudo<(outs), (ins GPR:$src, memaddr:$addr), "", []>;
 }
+
+// Assembler and disassembler coverage. No instruction selection patterns.
+class VAXAsmOnly<dag ins, string asmstr>
+    : VAXInst<(outs), ins, asmstr, []> {
+  let hasSideEffects = 1;
+}
+
+def REI : VAXAsmOnly<(ins), "rei">;
+def BPT : VAXAsmOnly<(ins), "bpt">;
+def RSB : VAXAsmOnly<(ins), "rsb">;
+def LDPCTX : VAXAsmOnly<(ins), "ldpctx">;
+def SVPCTX : VAXAsmOnly<(ins), "svpctx">;
+def INDEX : VAXAsmOnly<
+    (ins VAXReadOp:$op0, VAXReadOp:$op1, VAXReadOp:$op2, VAXReadOp:$op3,
+         VAXReadOp:$op4, VAXMemOp:$op5),
+    "index\t$op0, $op1, $op2, $op3, $op4, $op5">;
+def CRC : VAXAsmOnly<
+    (ins VAXMemoryOnly:$op0, VAXReadOp:$op1, VAXReadOp:$op2, VAXMemoryOnly:$op3),
+    "crc\t$op0, $op1, $op2, $op3">;
+def PROBER : VAXAsmOnly<
+    (ins VAXReadOp:$op0, VAXReadOp:$op1, VAXMemoryOnly:$op2),
+    "prober\t$op0, $op1, $op2">;
+def PROBEW : VAXAsmOnly<
+    (ins VAXReadOp:$op0, VAXReadOp:$op1, VAXMemoryOnly:$op2),
+    "probew\t$op0, $op1, $op2">;
+def INSQUE : VAXAsmOnly<
+    (ins VAXMemoryOnly:$op0, VAXMemoryOnly:$op1),
+    "insque\t$op0, $op1">;
+def REMQUE : VAXAsmOnly<
+    (ins VAXMemoryOnly:$op0, VAXMemOp:$op1),
+    "remque\t$op0, $op1">;
+def MOVC3 : VAXAsmOnly<
+    (ins VAXReadOp:$op0, VAXMemoryOnly:$op1, VAXMemoryOnly:$op2),
+    "movc3\t$op0, $op1, $op2">;
+def CMPC3 : VAXAsmOnly<
+    (ins VAXReadOp:$op0, VAXMemoryOnly:$op1, VAXMemoryOnly:$op2),
+    "cmpc3\t$op0, $op1, $op2">;
+def MOVC5 : VAXAsmOnly<
+    (ins VAXReadOp:$op0, VAXMemoryOnly:$op1, VAXReadOp:$op2, VAXReadOp:$op3,
+         VAXMemoryOnly:$op4),
+    "movc5\t$op0, $op1, $op2, $op3, $op4">;
+def MOVTUC : VAXAsmOnly<
+    (ins VAXReadOp:$op0, VAXMemoryOnly:$op1, VAXReadOp:$op2, VAXMemoryOnly:$op3,
+         VAXReadOp:$op4, VAXMemoryOnly:$op5),
+    "movtuc\t$op0, $op1, $op2, $op3, $op4, $op5">;
+def LOCC : VAXAsmOnly<
+    (ins VAXReadOp:$op0, VAXReadOp:$op1, VAXMemoryOnly:$op2),
+    "locc\t$op0, $op1, $op2">;
+def ADAWI : VAXAsmOnly<
+    (ins VAXReadOp:$op0, VAXMemOp:$op1),
+    "adawi\t$op0, $op1">;
+def INSQHI : VAXAsmOnly<
+    (ins VAXMemoryOnly:$op0, VAXMemoryOnly:$op1),
+    "insqhi\t$op0, $op1">;
+def INSQTI : VAXAsmOnly<
+    (ins VAXMemoryOnly:$op0, VAXMemoryOnly:$op1),
+    "insqti\t$op0, $op1">;
+def REMQHI : VAXAsmOnly<
+    (ins VAXMemoryOnly:$op0, VAXMemOp:$op1),
+    "remqhi\t$op0, $op1">;
+def REMQTI : VAXAsmOnly<
+    (ins VAXMemoryOnly:$op0, VAXMemOp:$op1),
+    "remqti\t$op0, $op1">;
+def ASHQ : VAXAsmOnly<
+    (ins VAXReadOp:$op0, VAXReadOp:$op1, VAXMemOp:$op2),
+    "ashq\t$op0, $op1, $op2">;
+def EMUL : VAXAsmOnly<
+    (ins VAXReadOp:$op0, VAXReadOp:$op1, VAXReadOp:$op2, VAXMemOp:$op3),
+    "emul\t$op0, $op1, $op2, $op3">;
+def EDIV : VAXAsmOnly<
+    (ins VAXReadOp:$op0, VAXReadOp:$op1, VAXMemOp:$op2, VAXMemOp:$op3),
+    "ediv\t$op0, $op1, $op2, $op3">;
+def BISPSW : VAXAsmOnly<
+    (ins VAXReadOp:$op0),
+    "bispsw\t$op0">;
+def BICPSW : VAXAsmOnly<
+    (ins VAXReadOp:$op0),
+    "bicpsw\t$op0">;
+def CHMK : VAXAsmOnly<
+    (ins VAXReadOp:$op0),
+    "chmk\t$op0">;
+def CHME : VAXAsmOnly<
+    (ins VAXReadOp:$op0),
+    "chme\t$op0">;
+def CHMS : VAXAsmOnly<
+    (ins VAXReadOp:$op0),
+    "chms\t$op0">;
+def CHMU : VAXAsmOnly<
+    (ins VAXReadOp:$op0),
+    "chmu\t$op0">;
+def CASEL : VAXAsmOnly<
+    (ins VAXReadOp:$op0, VAXReadOp:$op1, VAXReadOp:$op2),
+    "casel\t$op0, $op1, $op2">;
+def MOVPSL : VAXAsmOnly<
+    (ins VAXMemOp:$op0),
+    "movpsl\t$op0">;
+let isBranch = 1 in
+def BBS : VAXAsmOnly<
+    (ins VAXReadOp:$op0, VAXMemOp:$op1, BrTarget:$op2),
+    "bbs\t$op0, $op1, $op2">;
+let isBranch = 1 in
+def BBC : VAXAsmOnly<
+    (ins VAXReadOp:$op0, VAXMemOp:$op1, BrTarget:$op2),
+    "bbc\t$op0, $op1, $op2">;
+let isBranch = 1 in
+def BBSSI : VAXAsmOnly<
+    (ins VAXReadOp:$op0, VAXMemOp:$op1, BrTarget:$op2),
+    "bbssi\t$op0, $op1, $op2">;
+let isBranch = 1 in
+def BBCCI : VAXAsmOnly<
+    (ins VAXReadOp:$op0, VAXMemOp:$op1, BrTarget:$op2),
+    "bbcci\t$op0, $op1, $op2">;
+def FFS : VAXAsmOnly<
+    (ins VAXReadOp:$op0, VAXReadOp:$op1, VAXMemOp:$op2, VAXMemOp:$op3),
+    "ffs\t$op0, $op1, $op2, $op3">;
+let isBranch = 1 in
+def AOBLSS : VAXAsmOnly<
+    (ins VAXReadOp:$op0, VAXMemOp:$op1, BrTarget:$op2),
+    "aoblss\t$op0, $op1, $op2">;
+let isBranch = 1 in
+def SOBGEQ : VAXAsmOnly<
+    (ins VAXMemOp:$op0, BrTarget:$op1),
+    "sobgeq\t$op0, $op1">;
+def XFC : VAXAsmOnly<(ins), "xfc">;

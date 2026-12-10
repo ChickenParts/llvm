@@ -96,28 +96,27 @@ public:
 
   bool evaluateBranch(const MCInst &Inst, uint64_t Addr, uint64_t Size,
                       uint64_t &Target) const override {
-    if (Inst.getNumOperands() == 0)
-      return false;
     if (!isConditionalBranch(Inst) && !isUnconditionalBranch(Inst) &&
         !isCall(Inst))
       return false;
 
-    if (Info->get(Inst.getOpcode()).operands()[0].OperandType ==
-        MCOI::OPERAND_PCREL) {
-      int64_t Imm = Inst.getOperand(0).getImm();
-      Target = Addr + Size + Imm;
-      return true;
-    } else {
-      int64_t Imm = Inst.getOperand(0).getImm();
-
-      // Skip case where immediate is 0 as that occurs in file that isn't linked
-      // and the branch target inferred would be wrong.
-      if (Imm == 0)
+    const MCInstrDesc &Desc = Info->get(Inst.getOpcode());
+    for (unsigned I = 0; I != Desc.getNumOperands(); ++I) {
+      if (Desc.operands()[I].OperandType != MCOI::OPERAND_PCREL)
+        continue;
+      if (I >= Inst.getNumOperands() || !Inst.getOperand(I).isImm())
         return false;
-
-      Target = Imm;
+      Target = Addr + Size + Inst.getOperand(I).getImm();
       return true;
     }
+    unsigned TargetIndex =
+        Inst.getOpcode() == VAX::CALLS || Inst.getOpcode() == VAX::CALLG ? 1 : 0;
+    if (TargetIndex >= Inst.getNumOperands() ||
+        !Inst.getOperand(TargetIndex).isImm() ||
+        Inst.getOperand(TargetIndex).getImm() == 0)
+      return false;
+    Target = Inst.getOperand(TargetIndex).getImm();
+    return true;
   }
 };
 

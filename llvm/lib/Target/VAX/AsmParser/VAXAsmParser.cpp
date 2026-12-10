@@ -193,7 +193,7 @@ struct VAXOperand : public MCParsedAsmOperand {
   void addBrTargetOperands(MCInst &Inst, unsigned N) const {
     addVAXOpOperands(Inst, N);
   }
-  void addCallTargetOperands(MCInst &Inst, unsigned N) const {
+  void addVAXReadOperands(MCInst &Inst, unsigned N) const {
     assert(N == 1 && isVAXOp());
     if (IsImmediateSyntax)
       addImmOperands(Inst, N);

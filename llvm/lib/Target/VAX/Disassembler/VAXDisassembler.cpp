@@ -82,16 +82,33 @@ static unsigned decodeSpec(ArrayRef<uint8_t> Bytes, size_t Off, MCInst &MI,
     IsImm = false;
     return 1;
   }
-  auto registerExpr = [&]() -> const MCExpr * {
+  auto registerExpr = [&](StringRef Suffix = "") -> const MCExpr * {
     return MCSymbolRefExpr::create(
         Ctx.getOrCreateSymbol(
-            (Twine("%") + VAXInstPrinter::getRegisterName(regFromNum(Reg))).str()),
+            (Twine("%") + VAXInstPrinter::getRegisterName(regFromNum(Reg)) +
+             Suffix).str()),
         Ctx);
   };
   if ((B & 0xF0) == 0x60) {
     MI.addOperand(MCOperand::createExpr(registerExpr()));
     IsImm = false;
     return 1;
+  }
+  if ((B & 0xF0) == 0x80 && Reg != 15) {
+    MI.addOperand(MCOperand::createExpr(registerExpr("+")));
+    IsImm = false;
+    return 1;
+  }
+  if (B == 0x9f) {
+    if (Bytes.size() - Off < 5)
+      return 0;
+    uint32_t Address = support::endian::read32le(Bytes.data() + Off + 1);
+    const MCExpr *Absolute = MCBinaryExpr::createAdd(
+        MCSymbolRefExpr::create(Ctx.getOrCreateSymbol("%abs"), Ctx),
+        MCConstantExpr::create(Address, Ctx), Ctx);
+    MI.addOperand(MCOperand::createExpr(Absolute));
+    IsImm = false;
+    return 5;
   }
   auto addDisplacement = [&](int64_t D) {
     MI.addOperand(MCOperand::createExpr(MCBinaryExpr::createAdd(
@@ -203,7 +220,34 @@ DecodeStatus VAXDisassembler::getInstruction(MCInst &Instr, uint64_t &Size,
     Size = 1 + N + M;
     return MCDisassembler::Success;
   }
-  // Generic 2/3-operand integer ops: decode opcode then N specs.
+  for (const VAXAsmEncoding &Encoding : VAXAsmEncodings) {
+    if (Encoding.Byte != Op)
+      continue;
+    Instr.setOpcode(Encoding.Opcode);
+    size_t Offset = 1;
+    for (char Format : Encoding.Operands) {
+      if (Format == 'p') {
+        if (Offset >= Bytes.size())
+          return Fail();
+        int8_t Displacement = static_cast<int8_t>(Bytes[Offset]);
+        if (!tryAddingSymbolicOperand(Instr, Address + Offset + 1 + Displacement,
+                                      Address, true, Offset, 1, Offset + 1))
+          Instr.addOperand(MCOperand::createImm(Displacement));
+        ++Offset;
+        continue;
+      }
+      bool IsImm;
+      int64_t Imm;
+      unsigned Length = decodeSpec(Bytes, Offset, Instr, IsImm, Imm,
+                                   getContext(), getVAXImmediateSize(Format));
+      if (Length == 0)
+        return Fail();
+      Offset += Length;
+    }
+    Size = Offset;
+    return MCDisassembler::Success;
+  }
+  // Generic integer ops: decode opcode then N specs.
   struct OpEntry { uint8_t Code; unsigned Opc; unsigned NSpecs; };
   static const OpEntry Table[] = {
       {VAXOp::MOVL, VAX::MOVLrm, 2},
@@ -222,7 +266,8 @@ DecodeStatus VAXDisassembler::getInstruction(MCInst &Instr, uint64_t &Size,
       {VAXOp::MOVAB, VAX::MOVAB, 2}, {VAXOp::MOVZBL, VAX::MOVZBL, 2},
       {VAXOp::MOVZWL, VAX::MOVZWL, 2}, {VAXOp::CVTBL, VAX::CVTBL, 2},
       {VAXOp::CVTWL, VAX::CVTWL, 2}, {VAXOp::JMP, VAX::JMP, 1},
-      {VAXOp::JSB, VAX::JSB, 1}, {VAXOp::MTPR, VAX::MTPR, 2},
+      {VAXOp::JSB, VAX::JSB, 1}, {VAXOp::CALLG, VAX::CALLG, 2},
+      {VAXOp::MTPR, VAX::MTPR, 2},
       {VAXOp::MFPR, VAX::MFPR, 2}, {VAXOp::PUSHR, VAX::PUSHR, 1},
       {VAXOp::POPR, VAX::POPR, 1}, {VAXOp::ADWC, VAX::ADWC, 2},
       {VAXOp::MOVQ, VAX::MOVQ, 2}, {VAXOp::SUBB3, VAX::SUBB3, 3},
@@ -274,7 +319,7 @@ DecodeStatus VAXDisassembler::getInstruction(MCInst &Instr, uint64_t &Size,
     bool HasDef = true;
     switch (E.Opc) {
     case VAX::CMPL: case VAX::TSTL: case VAX::PUSHL: case VAX::PUSHAB:
-    case VAX::JMP: case VAX::JSB: case VAX::MTPR: case VAX::PUSHR:
+    case VAX::JMP: case VAX::JSB: case VAX::CALLG: case VAX::MTPR: case VAX::PUSHR:
     case VAX::POPR:
       HasDef = false;
       break;

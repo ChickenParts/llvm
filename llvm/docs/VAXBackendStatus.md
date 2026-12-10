@@ -182,6 +182,14 @@ Indirect branches use register-deferred JMP. The ChickenOS survey's string
 switch passes SIMH for absolute and table-relative jump tables, including
 missing cases and out-of-range inputs.
 
+The integrated assembler and disassembler cover the valid instructions in
+the ChickenOS kernel mnemonic survey, including trap and process-context
+instructions, queue and interlocked bit operations, and string instructions.
+The survey encodings match GNU as, including byte-displacement branches and
+extended immediates. The survey's `wait` spelling is rejected by GNU as and
+LLVM. A SIMH test executes the interlocked bit set/clear, aligned word add,
+and string copy instructions.
+
 ## Atomic runtime ABI
 
 VAX uses the standard `__atomic_*` runtime ABI for atomic memory operations.

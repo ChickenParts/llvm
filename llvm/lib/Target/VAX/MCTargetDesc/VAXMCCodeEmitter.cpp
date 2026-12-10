@@ -338,7 +338,6 @@ void VAXMCCodeEmitter::encodeInstruction(
   case VAX::MOVQ: OpByte = VAXOp::MOVQ; break;
   case VAX::CMPL: case VAX::CMPLri: OpByte = VAXOp::CMPL; break;
   case VAX::TSTL: case VAX::TSTLm: OpByte = VAXOp::TSTL; break;
-  case VAX::SOBGTR: OpByte = VAXOp::SOBGTR; break;
   case VAX::PUSHR: OpByte = VAXOp::PUSHR; break;
   case VAX::POPR: OpByte = VAXOp::POPR; break;
   case VAX::PUSHL: OpByte = VAXOp::PUSHL; break;
@@ -348,8 +347,46 @@ void VAXMCCodeEmitter::encodeInstruction(
   case VAX::MFPR: case VAX::MFPRm: OpByte = VAXOp::MFPR; break;
   case VAX::ENTRY_MASK: case VAX::ADJCALLSTACKDOWN: case VAX::ADJCALLSTACKUP:
     return; // pseudos emit nothing
-  default:
+  default: {
+    for (const VAXAsmEncoding &Encoding : VAXAsmEncodings) {
+      if (Encoding.Opcode != Opc)
+        continue;
+      CB.push_back(char(Encoding.Byte));
+      ++MCNumEmitted;
+      assert(NumOps == Encoding.Operands.size() && "wrong VAX operand count");
+      for (unsigned I = 0; I != NumOps; ++I) {
+        const MCOperand &Operand = MI.getOperand(I);
+        const char Format = Encoding.Operands[I];
+        if (Format != 'p') {
+          emitSpec(Operand, false, false, CB, Fixups,
+                   getVAXImmediateSize(Format));
+          continue;
+        }
+        int64_t Value;
+        if (Operand.isImm() ||
+            (Operand.isExpr() &&
+             Operand.getExpr()->evaluateAsAbsolute(Value))) {
+          if (Operand.isImm())
+            Value = Operand.getImm();
+          if (!isInt<8>(Value)) {
+            Ctx.reportError(MI.getLoc(), "branch displacement must fit in a byte");
+            return;
+          }
+          CB.push_back(char(Value));
+        } else if (Operand.isExpr() && !exprIsRegSym(Operand.getExpr())) {
+          const size_t Offset = CB.size();
+          CB.push_back(0);
+          Fixups.push_back(MCFixup::create(Offset, Operand.getExpr(),
+                                          VAX::FIXUP_VAX_PC8, true));
+        } else {
+          Ctx.reportError(MI.getLoc(), "invalid branch target");
+          return;
+        }
+      }
+      return;
+    }
     llvm_unreachable("unknown VAX opcode in encoder");
+  }
   }
 
   CB.push_back(char(OpByte));
@@ -377,22 +414,6 @@ void VAXMCCodeEmitter::encodeInstruction(
       support::endian::write<int16_t>(CB, 0, llvm::endianness::little);
       Fixups.push_back(
           MCFixup::create(Off, Op.getExpr(), VAX::FIXUP_VAX_PC16, true));
-    }
-    return;
-  }
-  if (Opc == VAX::SOBGTR) {
-    emitReg(0x50, getVAXRegisterNumbering(MI.getOperand(0).getReg()), CB);
-    const MCOperand &Target = MI.getOperand(1);
-    int64_t Value;
-    if (Target.isImm()) {
-      CB.push_back(char(Target.getImm() & 0xff));
-    } else if (Target.getExpr()->evaluateAsAbsolute(Value)) {
-      CB.push_back(char(Value & 0xff));
-    } else {
-      size_t Off = CB.size();
-      CB.push_back(char(0));
-      Fixups.push_back(
-          MCFixup::create(Off, Target.getExpr(), VAX::FIXUP_VAX_PC8, true));
     }
     return;
   }
