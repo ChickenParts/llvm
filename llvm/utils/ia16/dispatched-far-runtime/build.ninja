@@ -10,17 +10,26 @@ rule flat
   command = $sdk/bin/llvm-objcopy -O binary $in $out
 
 build legacy-O0.o: compile $source/guest.c
-  opts = -O0 -DWIDE_TEST=0
+  opts = -O0 -DWIDE_TEST=0 -DOVERFLOW_TEST=0
 build legacy-O2.o: compile $source/guest.c
-  opts = -O2 -DWIDE_TEST=0
+  opts = -O2 -DWIDE_TEST=0 -DOVERFLOW_TEST=0
 build legacy-LTO.o: compile $source/guest.c
-  opts = -Oz -flto -DWIDE_TEST=0
+  opts = -Oz -flto -DWIDE_TEST=0 -DOVERFLOW_TEST=0
 build wide-O0.o: compile $source/guest.c
-  opts = -O0 -DWIDE_TEST=1
+  opts = -O0 -DWIDE_TEST=1 -DOVERFLOW_TEST=0
 build wide-O2.o: compile $source/guest.c
-  opts = -O2 -DWIDE_TEST=1
+  opts = -O2 -DWIDE_TEST=1 -DOVERFLOW_TEST=0
 build wide-LTO.o: compile $source/guest.c
-  opts = -Oz -flto -DWIDE_TEST=1
+  opts = -Oz -flto -DWIDE_TEST=1 -DOVERFLOW_TEST=0
+
+build legacy-overflow-O2.o: compile $source/guest.c
+  opts = -O2 -DWIDE_TEST=0 -DOVERFLOW_TEST=1
+build wide-overflow-O2.o: compile $source/guest.c
+  opts = -O2 -DWIDE_TEST=1 -DOVERFLOW_TEST=1
+build legacy-overflow-LTO.o: compile $source/guest.c
+  opts = -Oz -flto -DWIDE_TEST=0 -DOVERFLOW_TEST=1
+build wide-overflow-LTO.o: compile $source/guest.c
+  opts = -Oz -flto -DWIDE_TEST=1 -DOVERFLOW_TEST=1
 
 build legacy-O0.elf: link legacy-O0.o | $source/guest.ld
 build legacy-O2.elf: link legacy-O2.o | $source/guest.ld
@@ -35,4 +44,12 @@ build legacy-LTO.com: flat legacy-LTO.elf
 build wide-O0.com: flat wide-O0.elf
 build wide-O2.com: flat wide-O2.elf
 build wide-LTO.com: flat wide-LTO.elf
-default legacy-O0.com legacy-O2.com legacy-LTO.com wide-O0.com wide-O2.com wide-LTO.com
+build legacy-overflow-O2.elf: link legacy-overflow-O2.o | $source/guest.ld
+build wide-overflow-O2.elf: link wide-overflow-O2.o | $source/guest.ld
+build legacy-overflow-LTO.elf: link legacy-overflow-LTO.o | $source/guest.ld
+build wide-overflow-LTO.elf: link wide-overflow-LTO.o | $source/guest.ld
+build legacy-overflow-O2.com: flat legacy-overflow-O2.elf
+build wide-overflow-O2.com: flat wide-overflow-O2.elf
+build legacy-overflow-LTO.com: flat legacy-overflow-LTO.elf
+build wide-overflow-LTO.com: flat wide-overflow-LTO.elf
+default legacy-O0.com legacy-O2.com legacy-LTO.com wide-O0.com wide-O2.com wide-LTO.com legacy-overflow-O2.com wide-overflow-O2.com legacy-overflow-LTO.com wide-overflow-LTO.com
