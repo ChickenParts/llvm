@@ -1,0 +1,49 @@
+# REQUIRES: vax
+# RUN: split-file %s %t
+# RUN: yaml2obj %t/plt.yaml -o %t/plt.o
+# RUN: ld.lld -m elf32vax --image-base=0 -static -e _start --section-start=.text=0x1000 %t/plt.o -o %t/plt
+# RUN: llvm-objdump -s -j .text %t/plt | FileCheck %s
+
+# A local PLT32 reference in a static output is a direct PC-relative call.
+# VAX PC-relative fields are based at the end of the relocated dword.
+# CHECK: Contents of section .text:
+# CHECK-NEXT: {{ *}}1000 fb00ef00 000000
+
+#--- plt.yaml
+--- !ELF
+FileHeader:
+  Class: ELFCLASS32
+  Data: ELFDATA2LSB
+  Type: ET_REL
+  Machine: EM_VAX
+Sections:
+  - Name: .text
+    Type: SHT_PROGBITS
+    Flags: [ SHF_ALLOC, SHF_EXECINSTR ]
+    AddressAlign: 4
+    Content: 'fb00ef00000000'
+  - Name: .rela.text
+    Type: SHT_RELA
+    Flags: [ SHF_INFO_LINK ]
+    Link: .symtab
+    Info: .text
+    AddressAlign: 4
+    Relocations:
+      - Offset: 3
+        Symbol: local_target
+        Type: 13
+        Addend: 0
+Symbols:
+  - Name: _start
+    Type: STT_FUNC
+    Binding: STB_GLOBAL
+    Section: .text
+    Size: 7
+  - Name: local_target
+    Type: STT_FUNC
+    Binding: STB_GLOBAL
+    Other: [ STV_HIDDEN ]
+    Section: .text
+    Value: 7
+    Size: 1
+...

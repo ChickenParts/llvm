@@ -9,7 +9,7 @@
 // relocation-free ET_DYN/PIE output:
 //   R_VAX_32/16/8 (absolute), R_VAX_PC32/PC16/PC8 (PC-relative, relative to
 //   the end of the patched field per binutils semantics), plus the static-link
-//   form of R_VAX_GOT32.
+//   form of R_VAX_GOT32, and direct/static R_VAX_PLT32 calls.
 //===----------------------------------------------------------------------===//
 
 #include "Symbols.h"
@@ -64,6 +64,11 @@ RelExpr VAX::getRelExpr(RelType type, const Symbol &s,
   case R_VAX_PC16:
   case R_VAX_PC8:
     return R_PC;
+  case R_VAX_PLT32:
+    // Generic relocation scanning converts a non-preemptible R_PLT_PC back
+    // to R_PC, so static/local calls remain direct while shared calls reserve
+    // a PLT entry.
+    return R_PLT_PC;
   case R_VAX_GOT32:
     // A static link can use the PC-relative form when the symbol is local to
     // the final image. A shared symbol needs the dynamic GOT semantics (and
@@ -113,11 +118,10 @@ void VAX::relocate(uint8_t *loc, const Relocation &rel, uint64_t val) const {
     return;
   case R_VAX_PC32:
   case R_VAX_GOT32:
-    // Both static relocations encode a full-width displacement from the end of
-    // the field. For R_VAX_GOT32 the original 0xef operand is already the
-    // direct form; dynamic GOT links would also set its indirect bit, which
-    // this backend rejects above. The displacement wraps in the 32-bit address
-    // space, as GNU ld does.
+  case R_VAX_PLT32:
+    // These static relocations encode a full-width displacement from the end
+    // of the field. The displacement wraps in the 32-bit address space, as
+    // GNU ld does.
     val -= 4;
     write32le(loc, val);
     return;
