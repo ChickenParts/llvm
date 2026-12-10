@@ -78,6 +78,9 @@ public:
   RuntimeLibType GetDefaultRuntimeLibType() const override {
     return isGlibc() ? ToolChain::RLT_Libgcc : ToolChain::RLT_CompilerRT;
   }
+  std::string getCompilerRT(const llvm::opt::ArgList &Args,
+                            llvm::StringRef Component, FileType Type,
+                            bool IsFortran = false) const override;
   CXXStdlibType GetDefaultCXXStdlibType() const override {
     return isGlibc() ? ToolChain::CST_Libstdcxx : ToolChain::CST_Libcxx;
   }

@@ -98,10 +98,8 @@ VAXTargetLowering::VAXTargetLowering(const TargetMachine &TM,
   for (auto OP : {ISD::ADD, ISD::SUB}) {
     setOperationAction(OP, MVT::i64, Expand);
   }
-  // NOTE: VAX FP uses a non-IEEE representation in this consumer context.
-  // There are no FP instruction patterns; FP ops go through libcalls so
-  // miscompiles are loud undefined-symbol/link errors, not silent IEEE.
-  // Software floating point: route through libcalls explicitly.
+  // LLVM VAX uses software IEEE binary32 and binary64. Type legalization
+  // softens them to integer values and uses the VAX compiler-rt entry points.
   setOperationAction(ISD::FADD, MVT::f32, LibCall);
   setOperationAction(ISD::FADD, MVT::f64, LibCall);
   setOperationAction(ISD::FSUB, MVT::f32, LibCall);

@@ -43,7 +43,7 @@ reusable build steps. Inspect Ninja's dry run before starting the rebuild.
 The current configuration enables Clang and LLD, assertions, and the X86
 (including IA16), ARM, AArch64, LoongArch, Mips, RISCV, PowerPC, and experimental
 M68k and VAX backends. `LLVM_EXPERIMENTAL_TARGETS_TO_BUILD` is `M68k;VAX`.
-The shared build enables VAX integer builtins through a separate runtime
+The shared build enables VAX builtins through a separate runtime
 option. Coordinate additions to the backend and runtime lists before
 reconfiguring the shared build.
 
@@ -74,7 +74,7 @@ ninja -C /path/to/llvm-build clang lld llvm-ar llvm-nm llvm-objcopy llvm-readelf
 
 A new Rooster clang target or ABI needs a matching entry in that profile.
 
-The shared build additionally enables the VAX integer archive. To reproduce
+The shared build additionally enables the VAX integer and soft-IEEE archive. To reproduce
 that configuration, pass `-DROOSTER_BUILD_VAX_BUILTINS=ON` before the
 `-C` argument above. The other runtime targets remain enabled. Rebuild or
 stage VAX alone with `builtins-vax-unknown-none-elf` and

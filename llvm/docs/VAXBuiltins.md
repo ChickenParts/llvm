@@ -1,23 +1,20 @@
-# VAX compiler-rt integer builtins
+# VAX compiler-rt builtins
 
-The VAX backend currently emits compiler runtime calls for 64-bit integer
-multiplication, signed and unsigned division, and signed and unsigned
-remainder. This profile builds those generic compiler-rt implementations from
-source into the conventional VAX per-target archive
-`libclang_rt.builtins.a`. Clang's bare-metal VAX toolchain already selects
-compiler-rt by default; consumers can make that choice explicit with
-`--rtlib=compiler-rt`, and `-print-libgcc-file-name` reports the archive path.
-The archive exports these five helpers plus `__udivmoddi4`, the shared
-division/remainder implementation used by signed and unsigned wrappers.
+The VAX archive provides the compiler-rt helpers for 64-bit integer
+multiplication, division, and remainder, along with software IEEE binary32
+and binary64 arithmetic, comparisons, and conversions. LLVM VAX passes the
+floating-point bit patterns in the ordinary CALLS argument list and returns
+them in R0 for binary32 or R0 and R1 for binary64, with the low word first.
+The software runtime uses round-to-nearest, ties-to-even.
 
-The VAX archive is intentionally limited to the validated integer helpers and
-their compiler-rt dependencies. It does not include the generic IEEE
-floating-point routines: VAX floating-point representation and lowering remain
-unvalidated. The backend's `memcpy`, `memmove`, and `memset` calls are separate
-platform memory-provider interfaces and are not included in the compiler-rt
-archive. A consumer still needs a provider for those symbols when its code
-uses them. Division by zero and signed `INT64_MIN / -1` retain C's undefined
-behavior.
+Bare-metal VAX and ChickenOS mlibc select compiler-rt by default. Use
+`--rtlib=compiler-rt` to select it explicitly. The
+`-print-libgcc-file-name` compatibility query reports the archive path for
+both targets. The ChickenOS driver first checks its own resource path and
+then uses the freestanding VAX archive with the same builtins ABI.
+
+The platform supplies `memcpy`, `memmove`, and `memset` when needed. Integer
+division by zero and signed `INT64_MIN / -1` retain C's undefined behavior.
 
 ## Standalone build and staged install
 

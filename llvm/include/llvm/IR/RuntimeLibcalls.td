@@ -111,6 +111,7 @@ def IsBPF : LibcallPredicate<[{TT.isBPF()}]>;
 def IsArchCSKY : LibcallPredicate<[{TT.getArch() == Triple::csky}]>;
 def IsArchArc : LibcallPredicate<[{TT.getArch() == Triple::arc}]>;
 def IsArchM68k : LibcallPredicate<[{TT.getArch() == Triple::m68k}]>;
+def IsArchVAX : LibcallPredicate<[{TT.getArch() == Triple::vax}]>;
 def IsArchXtensa : LibcallPredicate<[{TT.getArch() == Triple::xtensa}]>;
 
 /// Libcall Predicates
@@ -3669,6 +3670,29 @@ def WasmSystemLibrary
                              __small_sprintf,
                              __small_fprintf), isOSEmscripten>,
            __stack_chk_fail, __stack_chk_guard)>;
+
+// LLVM VAX softens IEEE binary32 and binary64 to integer values using the
+// ordinary CALLS convention. The builtins archive supplies arithmetic and
+// conversions. Operations such as sqrt and fma use the platform's libm.
+defvar VAXLibmCalls =
+    !filter(entry, AllDefaultRuntimeLibcallImpls,
+            !and(!not(entry.IsCompilerRT),
+                 !not(!match(entry.LibCallFuncName, "^__")),
+                 !match(!cast<string>(entry.Provides), "_F(32|64)$")));
+def isVAX : RuntimeLibcallAvailability<(all_of IsArchVAX)>;
+def VAXSystemLibrary
+    : SystemRuntimeLibrary<isVAX,
+      (add VAXLibmCalls,
+           __addsf3, __adddf3, __subsf3, __subdf3,
+           __mulsf3, __muldf3, __divsf3, __divdf3, __powisf2, __powidf2,
+           __eqsf2, __eqdf2, __nesf2, __nedf2, __gesf2, __gedf2,
+           __ltsf2, __ltdf2, __lesf2, __ledf2, __gtsf2, __gtdf2,
+           __unordsf2, __unorddf2,
+           __extendsfdf2, __truncdfsf2,
+           __fixsfsi, __fixsfdi, __fixdfsi, __fixdfdi,
+           __fixunssfsi, __fixunssfdi, __fixunsdfsi, __fixunsdfdi,
+           __floatsisf, __floatsidf, __floatdisf, __floatdidf,
+           __floatunsisf, __floatunsidf, __floatundisf, __floatundidf)>;
 
 //===----------------------------------------------------------------------===//
 // Legacy Default Runtime Libcalls

@@ -15,6 +15,7 @@
 #include "clang/Options/Options.h"
 #include "llvm/Option/ArgList.h"
 #include "llvm/Support/Path.h"
+#include "llvm/Support/VirtualFileSystem.h"
 
 using namespace clang::driver;
 using namespace clang::driver::toolchains;
@@ -210,6 +211,20 @@ Tool *ChickenOS::buildLinker() const {
   if (isGlibc())
     return new tools::gnutools::Linker(*this);
   return new tools::chickenos::Linker(*this);
+}
+
+std::string ChickenOS::getCompilerRT(const ArgList &Args, StringRef Component,
+                                      FileType Type, bool IsFortran) const {
+  std::string Path = ToolChain::getCompilerRT(Args, Component, Type, IsFortran);
+  if (getArch() != llvm::Triple::vax || isGlibc() || Component != "builtins" ||
+      Type != FT_Static || IsFortran || getVFS().exists(Path))
+    return Path;
+
+  // ChickenOS mlibc and freestanding VAX use the same compiler-rt builtins ABI.
+  SmallString<128> BareMetalPath(getDriver().ResourceDir);
+  llvm::sys::path::append(BareMetalPath, "lib", "vax-unknown-none-elf",
+                          "libclang_rt.builtins.a");
+  return getVFS().exists(BareMetalPath) ? std::string(BareMetalPath) : Path;
 }
 
 Tool *ChickenOS::buildAssembler() const {

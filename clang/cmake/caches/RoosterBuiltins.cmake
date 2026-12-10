@@ -30,7 +30,7 @@ set(ROOSTER_BUILTIN_TARGETS
   arm-unknown-none-eabi loongarch64-unknown-none-elf mips-unknown-none-elf
   riscv64-unknown-none-elf riscv32-unknown-none-elf powerpc-unknown-none-elf)
 option(ROOSTER_BUILD_VAX_BUILTINS
-  "Build the opt-in freestanding VAX compiler-rt integer builtins archive" OFF)
+  "Build the opt-in freestanding VAX compiler-rt builtins archive" OFF)
 set(VAX_BUILTIN_TARGET vax-unknown-none-elf)
 set(_rooster_builtin_targets ${LLVM_BUILTIN_TARGETS} ${ROOSTER_BUILTIN_TARGETS})
 if(ROOSTER_BUILD_VAX_BUILTINS)

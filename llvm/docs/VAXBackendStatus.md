@@ -107,10 +107,9 @@ build from source, and the conventional Clang resource path is selected by
 `--rtlib=compiler-rt` and the `-print-libgcc-file-name` compatibility query.
 An LLVM-only driver link and a SIMH VAXstation run pass signed and unsigned
 division/remainder and multiplication at `-O0` and `-O2`; each mode also rejects
-a wrong-result control. The archive excludes platform memory providers and
-floating-point routines. Floating-point representation and helper behavior
-remain unvalidated. See `llvm/docs/VAXBuiltins.md` for standalone and opt-in
-Rooster build commands.
+a wrong-result control. The archive also provides IEEE binary32 and binary64
+software arithmetic, comparisons, and conversions using the VAX CALLS ABI.
+See `llvm/docs/VAXBuiltins.md` for standalone and opt-in Rooster build commands.
 
 Global and function address values now materialize with MOVAB while folded
 global loads and direct calls retain their memory and call forms. Tests cover
@@ -218,8 +217,8 @@ provider.
 - The MC parser still lacks indexed operands. Explicitly over-aligned static
   stack objects need separate frame-alignment validation; the dynamic-allocation
   checks do not certify that case.
-- Floating-point representation and lowering are unvalidated. IEEE values and
-  VAX formats cannot be made interoperable merely by selecting libcalls.
+- Native VAX F/D/G formats and their ABI remain open. ChickenOS mlibc still
+  needs its VAX architecture headers and floating-point environment support.
 - Full CFA/prologue/epilogue unwind rules, carry-dependent instruction forms,
   and platform atomic runtime behavior are unvalidated.
   Dynamic linking, PIC/GOT/PLT and TLS
