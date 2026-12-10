@@ -1,4 +1,4 @@
-# Standalone VAX compiler-rt integer builtins profile.
+# Standalone VAX compiler-rt integer and IEEE soft-float builtins profile.
 #
 # The compiler must include the VAX backend. Supply CMAKE_C_COMPILER,
 # CMAKE_CXX_COMPILER, CMAKE_ASM_COMPILER, CMAKE_AR, and CMAKE_RANLIB when

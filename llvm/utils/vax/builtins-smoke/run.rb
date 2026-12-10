@@ -44,16 +44,25 @@ archive_symbols = lambda do
   text.lines.map { |line| line.split.last }.compact.reject { |symbol| symbol.end_with?(':') }
       .to_h { |symbol| [symbol, true] }
 end.call
-required_archive_symbols = %w[__muldi3 __divdi3 __udivdi3 __moddi3 __umoddi3 __udivmoddi4]
-missing_archive_symbols = required_archive_symbols.reject { |symbol| archive_symbols[symbol] }
-raise "archive is missing required integer helpers: #{missing_archive_symbols.join(', ')}" unless missing_archive_symbols.empty?
-unexpected_archive_symbols = archive_symbols.keys - required_archive_symbols
-unless unexpected_archive_symbols.empty?
-  raise "archive includes helpers outside the validated integer scope: #{unexpected_archive_symbols.join(', ')}"
+expected_archive_symbols = %w[
+  __adddf3 __addsf3 __clzdi2 __clzsi2
+  __cmpdf2 __eqdf2 __gedf2 __gtdf2 __ledf2 __ltdf2 __nedf2 __unorddf2
+  __cmpsf2 __eqsf2 __gesf2 __gtsf2 __lesf2 __ltsf2 __nesf2 __unordsf2
+  __ctzdi2 __ctzsi2 __divdf3 __divdi3 __divsf3 __extendsfdf2
+  __fixdfdi __fixdfsi __fixsfdi __fixsfsi
+  __fixunsdfdi __fixunsdfsi __fixunssfdi __fixunssfsi
+  __floatdidf __floatdisf __floatsidf __floatsisf
+  __floatundidf __floatundisf __floatunsidf __floatunsisf
+  __fe_getround __fe_raise_inexact __moddi3 __muldf3 __muldi3 __mulsf3
+  __negdf2 __negsf2 __powidf2 __powisf2 __subdf3 __subsf3 __truncdfsf2
+  __udivdi3 __udivmoddi4 __umoddi3
+]
+missing_archive_symbols = expected_archive_symbols.reject { |symbol| archive_symbols[symbol] }
+unexpected_archive_symbols = archive_symbols.keys - expected_archive_symbols
+unless missing_archive_symbols.empty? && unexpected_archive_symbols.empty?
+  raise "archive symbol inventory mismatch: missing #{missing_archive_symbols.join(', ')}; " \
+        "unexpected #{unexpected_archive_symbols.join(', ')}"
 end
-unvalidated_fp_symbols = %w[__adddf3 __addsf3 __subdf3 __subsf3 __muldf3 __mulsf3 __divdf3 __divsf3]
-present_fp_symbols = unvalidated_fp_symbols.select { |symbol| archive_symbols[symbol] }
-raise "integer-only archive unexpectedly defines floating helpers: #{present_fp_symbols.join(', ')}" unless present_fp_symbols.empty?
 
 query, query_status = Open3.capture2e(options[:clang], "-resource-dir=#{resource_dir}",
                                      '--target=vax-unknown-none-elf',

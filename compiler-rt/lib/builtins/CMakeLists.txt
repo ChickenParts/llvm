@@ -1066,13 +1066,50 @@ set(ve_SOURCES
   ${GENERIC_TF_SOURCES}
   ${GENERIC_SOURCES})
 
-# Keep the VAX archive to the integer helpers emitted by the validated
-# backend. In particular, do not ship generic IEEE floating-point routines:
-# VAX floating-point representation and lowering have not been validated.
+# The default VAX ABI uses IEEE binary32/binary64 values in integer
+# registers, with soft-float lowering. Keep native VAX F/D formats separate;
+# these generic compiler-rt routines operate on IEEE representations only.
 set(vax_SOURCES
+  adddf3.c
+  addsf3.c
+  clzdi2.c
+  clzsi2.c
+  comparedf2.c
+  comparesf2.c
+  ctzdi2.c
+  ctzsi2.c
+  divdf3.c
   divdi3.c
+  divsf3.c
+  extendsfdf2.c
+  fixdfdi.c
+  fixdfsi.c
+  fixsfdi.c
+  fixsfsi.c
+  fixunsdfdi.c
+  fixunsdfsi.c
+  fixunssfdi.c
+  fixunssfsi.c
+  floatdidf.c
+  floatdisf.c
+  floatsidf.c
+  floatsisf.c
+  floatundidf.c
+  floatundisf.c
+  floatunsidf.c
+  floatunsisf.c
+  fp_mode.c
   moddi3.c
+  muldf3.c
   muldi3.c
+  mulsf3.c
+  negdf2.c
+  negsf2.c
+  powidf2.c
+  powisf2.c
+  subdf3.c
+  subsf3.c
+  truncdfsf2.c
   udivdi3.c
   udivmoddi4.c
   umoddi3.c)
