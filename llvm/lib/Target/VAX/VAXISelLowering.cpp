@@ -1103,11 +1103,17 @@ SDValue VAXTargetLowering::LowerFRAMEADDR(SDValue Op,
 }
 
 SDValue VAXTargetLowering::LowerConstantPool(SDValue Op,
-                                               SelectionDAG &DAG) const {
+                                            SelectionDAG &DAG) const {
   SDLoc DL(Op);
   ConstantPoolSDNode *N = cast<ConstantPoolSDNode>(Op);
-  return DAG.getTargetConstantPool(N->getConstVal(), MVT::i32, N->getAlign(),
-                                   N->getOffset());
+  EVT VT = Op.getValueType();
+  SDValue TargetAddress =
+      N->isMachineConstantPoolEntry()
+          ? DAG.getTargetConstantPool(N->getMachineCPVal(), VT, N->getAlign(),
+                                      N->getOffset(), N->getTargetFlags())
+          : DAG.getTargetConstantPool(N->getConstVal(), VT, N->getAlign(),
+                                      N->getOffset(), N->getTargetFlags());
+  return DAG.getNode(VAXISD::WRAPPER, DL, VT, TargetAddress);
 }
 
 SDValue VAXTargetLowering::LowerGlobalAddress(SDValue Op,
