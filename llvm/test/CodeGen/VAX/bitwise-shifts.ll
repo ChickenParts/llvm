@@ -11,8 +11,9 @@ define i32 @and32(i32 %a, i32 %b) {
 
 define i32 @logical_right(i32 %a, i32 %count) {
 ; CHECK-LABEL: logical_right:
-; CHECK: subl3
-; CHECK: extzv
+; CHECK: bicl3 $-32, {{%r[0-9]+}}, [[COUNT:%r[0-9]+]]
+; CHECK: subl3 [[COUNT]], {{%r[0-9]+}}, [[WIDTH:%r[0-9]+]]
+; CHECK: extzv [[COUNT]], [[WIDTH]],
   %v = lshr i32 %a, %count
   ret i32 %v
 }

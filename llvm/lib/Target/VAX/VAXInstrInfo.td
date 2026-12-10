@@ -262,8 +262,7 @@ def ASHL  : VAXOp<(outs GPR:$dst), (ins GPR:$cnt, GPR:$src),
 let isAsmParserOnly = 1 in
 def ASHLri : VAXOp<(outs GPR:$dst), (ins VAXImmediate:$cnt, GPR:$src),
                    "ashl\t$cnt, $src, $dst", [], 0x78>;
-// EXTZV extracts an unsigned field from a register. For a defined i32 shift,
-// count is 0..31 and the field width is 32-count.
+// EXTZV extracts an unsigned field from a register.
 def EXTZV : VAXOp<(outs GPR:$dst),
                    (ins vaxop:$pos, vaxop:$size, GPR:$src),
                    "extzv\t$pos, $size, $src, $dst", [], 0xEF>;
@@ -499,9 +498,13 @@ let usesCustomInserter = 1, isCodeGenOnly = 1, hasSideEffects = 0 in
     [(set GPR:$dst, (VAXSelectCC GPR:$lhs, GPR:$rhs, GPR:$tv,
                                              GPR:$fv, timm:$cc))]>;
 
-// Register-only bitwise and right-shift selections.
+// An out-of-range IR shift produces poison and may be speculated. Restrict
+// the position to 0..31 so neither it nor the width can fault in EXTZV.
 def : Pat<(srl GPR:$src, GPR:$count),
-          (EXTZV GPR:$count, (SUBL3 GPR:$count, (MOVLri 32)), GPR:$src)>;
+          (EXTZV (BICL3 -32, GPR:$count),
+                 (SUBL3 (BICL3 -32, GPR:$count), (MOVLri 32)), GPR:$src)>;
+
+// Register-only bitwise and arithmetic right-shift selections.
 def : Pat<(and GPR:$a, GPR:$b),
           (BICL3 (MCOML GPR:$a), GPR:$b)>;
 def : Pat<(sra GPR:$src, GPR:$count),

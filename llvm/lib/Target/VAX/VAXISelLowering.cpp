@@ -1213,8 +1213,8 @@ SDValue VAXTargetLowering::LowerSHL_PARTS(SDValue Op,
   SDValue Mask = DAG.getConstant(31, DL, VT);
   SDValue Count = DAG.getNode(ISD::AND, DL, VT, Amount, Mask);
   SDValue Reverse = DAG.getNode(ISD::SUB, DL, VT, Mask, Count);
-  // Split the cross-word shift into two defined shifts. In particular, a
-  // zero count must not speculate an i32 shift by 32 (EXTZV would trap).
+  // Split the cross-word shift into two defined shifts, even for a zero count
+  // where a single shift by 32 would produce poison.
   SDValue Carry = DAG.getNode(
       ISD::SRL, DL, VT, DAG.getNode(ISD::SRL, DL, VT, Lo, One), Reverse);
   SDValue SmallLo = DAG.getNode(ISD::SHL, DL, VT, Lo, Count);
