@@ -152,6 +152,25 @@ void VAXMCCodeEmitter::emitSpec(const MCOperand &Op, bool IsCallTarget,
                            &SpecifierExpr)) {
       const MCExpr *ValueExpr = SpecifierExpr->getSubExpr();
       switch (SpecifierKind) {
+      case VAXMCExpr::Kind::Index: {
+        if (RegNo == 15) {
+          Ctx.reportError(SMLoc(),
+                          "program counter cannot be an index register");
+          return;
+        }
+        VAXMCExpr::Kind BaseKind;
+        unsigned BaseRegNo;
+        if (VAXMCExpr::getKind(ValueExpr, BaseKind, BaseRegNo) &&
+            (BaseKind == VAXMCExpr::Kind::Index ||
+             BaseKind == VAXMCExpr::Kind::Immediate)) {
+          Ctx.reportError(SMLoc(), "invalid indexed operand base");
+          return;
+        }
+        CB.push_back(char(0x40 | RegNo));
+        emitSpec(MCOperand::createExpr(ValueExpr), IsCallTarget,
+                 IsBranchTarget, CB, Fixups, ImmSize);
+        return;
+      }
       case VAXMCExpr::Kind::Absolute:
         CB.push_back(char(0x9F));
         if (ValueExpr->evaluateAsAbsolute(V)) {
@@ -197,8 +216,29 @@ void VAXMCCodeEmitter::emitSpec(const MCOperand &Op, bool IsCallTarget,
       case VAXMCExpr::Kind::RegisterIndirect:
         emitReg(0x60, RegNo, CB);
         return;
+      case VAXMCExpr::Kind::RegisterAutoDecrement:
+        if (RegNo == 15) {
+          Ctx.reportError(SMLoc(),
+                          "program counter cannot use auto-decrement");
+          return;
+        }
+        emitReg(0x70, RegNo, CB);
+        return;
       case VAXMCExpr::Kind::RegisterAutoIncrement:
+        if (RegNo == 15) {
+          Ctx.reportError(SMLoc(),
+                          "program counter auto-increment needs an explicit payload");
+          return;
+        }
         emitReg(0x80, RegNo, CB);
+        return;
+      case VAXMCExpr::Kind::RegisterAutoIncrementDeferred:
+        if (RegNo == 15) {
+          Ctx.reportError(SMLoc(),
+                          "program counter auto-increment deferred needs an explicit payload");
+          return;
+        }
+        emitReg(0x90, RegNo, CB);
         return;
       case VAXMCExpr::Kind::RegisterDisplacement:
         if (ValueExpr->evaluateAsAbsolute(V)) {
@@ -225,6 +265,27 @@ void VAXMCCodeEmitter::emitSpec(const MCOperand &Op, bool IsCallTarget,
           Fixups.push_back(MCFixup::create(
               Off, ValueExpr, VAX::FIXUP_VAX_PC32));
         }
+        return;
+      case VAXMCExpr::Kind::RegisterDisplacementDeferred:
+        if (ValueExpr->evaluateAsAbsolute(V)) {
+          if (V >= -128 && V <= 127) {
+            emitReg(0xB0, RegNo, CB);
+            CB.push_back(char(V & 0xFF));
+            return;
+          }
+          if (V >= -32768 && V <= 32767) {
+            emitReg(0xD0, RegNo, CB);
+            support::endian::write<int16_t>(CB, int16_t(V),
+                                            llvm::endianness::little);
+            return;
+          }
+          emitReg(0xF0, RegNo, CB);
+          support::endian::write<int32_t>(CB, int32_t(V),
+                                          llvm::endianness::little);
+          return;
+        }
+        Ctx.reportError(SMLoc(),
+                        "deferred displacement must be an absolute constant");
         return;
       case VAXMCExpr::Kind::GOT32:
       case VAXMCExpr::Kind::PLT32:

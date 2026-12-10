@@ -9,17 +9,17 @@
 //   movl %r1, %r2 | addl3 %r1, %r2, %r3 | movl $42, %r0
 //   subl2 $16, %sp | cmpl %r0, $10 | beql target | calls $2, func
 //   mtpr $31, $18 | mfpr $18, %r0 | 4(%ap) style memory
-// Register-deferred operands are supported; other deferred/indexed forms
-// are diagnosed as unsupported.
+// VAX register-deferred and indexed operands are parsed as packed address
+// specifiers and emitted by the MC code emitter.
 // `symbol@GOT32` and `symbol@PLT32` provide explicit round-trip spellings for
 // VAX ELF PIC relocations; GNU as selects these relocations contextually with
 // `-k` instead.
 // Registers accept an optional `%` prefix (`r0` and `%r0` both parse).
 //===----------------------------------------------------------------------===//
 
+#include "MCTargetDesc/VAXBaseInfo.h"
 #include "MCTargetDesc/VAXMCExpr.h"
 #include "MCTargetDesc/VAXMCTargetDesc.h"
-#include "MCTargetDesc/VAXBaseInfo.h"
 #include "TargetInfo/VAXTargetInfo.h"
 #include "llvm/ADT/StringRef.h"
 #include "llvm/ADT/StringSwitch.h"
@@ -58,8 +58,7 @@ class VAXAsmParser : public MCTargetAsmParser {
 
   bool parseInstruction(ParseInstructionInfo &Info, StringRef Name,
                         SMLoc NameLoc, OperandVector &Operands) override;
-  bool parseRegister(MCRegister &Reg, SMLoc &StartLoc,
-                     SMLoc &EndLoc) override;
+  bool parseRegister(MCRegister &Reg, SMLoc &StartLoc, SMLoc &EndLoc) override;
   ParseStatus tryParseRegister(MCRegister &Reg, SMLoc &StartLoc,
                                SMLoc &EndLoc) override;
   bool matchAndEmitInstruction(SMLoc IdLoc, unsigned &Opcode,
@@ -74,13 +73,14 @@ public:
       : MCTargetAsmParser(STI, MII) {
     MCAsmParserExtension::Initialize(Parser);
     Parser.addAliasForDirective(".word", ".2byte");
-    setAvailableFeatures(
-        ComputeAvailableFeatures(STI.getFeatureBits()));
+    setAvailableFeatures(ComputeAvailableFeatures(STI.getFeatureBits()));
   }
 
 private:
   std::unique_ptr<VAXOperand> parseVAXRegister(bool RestorePercent);
-  std::unique_ptr<VAXOperand> parseVAXOperand(bool AllowDeferred = false);
+  std::unique_ptr<VAXOperand> parseVAXOperand(bool ParseIndex = true);
+  std::unique_ptr<VAXOperand> parseVAXIndex(std::unique_ptr<VAXOperand> Operand,
+                                            SMLoc Start);
 };
 
 // A parsed VAX operand: either a register or a generic expression
@@ -134,18 +134,23 @@ struct VAXOperand : public MCParsedAsmOperand {
     assert(isToken());
     return StringRef(U.Tok.Data, U.Tok.Length);
   }
-  bool isVAXOp() const { return Kind == k_Register || Kind == k_Expr; }
-  bool isVAXImmediate() const {
-    return Kind == k_Expr && IsImmediateSyntax;
+  bool isVAXOp() const {
+    return Kind == k_Expr || (Kind == k_Register && getReg() != VAX::PSL);
   }
+  bool isVAXImmediate() const { return Kind == k_Expr && IsImmediateSyntax; }
   bool isVAXMem() const {
-    return Kind == k_Register || (Kind == k_Expr && !IsImmediateSyntax);
+    return (Kind == k_Register && getReg() != VAX::PSL) ||
+           (Kind == k_Expr && !IsImmediateSyntax);
   }
-  bool isVAXMemoryOnly() const {
-    return Kind == k_Expr && !IsImmediateSyntax;
-  }
+  bool isVAXMemoryOnly() const { return Kind == k_Expr && !IsImmediateSyntax; }
   bool isVAXAddr() const { return isVAXOp(); }
-  bool isBrTarget() const { return isVAXOp(); }
+  bool isBrTarget() const {
+    if (Kind != k_Expr || IsImmediateSyntax)
+      return false;
+    VAXMCExpr::Kind ExprKind;
+    unsigned RegNo;
+    return !VAXMCExpr::getKind(getExpr(), ExprKind, RegNo);
+  }
   bool isCallTarget() const { return isVAXOp(); }
   const MCExpr *getExpr() const {
     assert(Kind == k_Expr);
@@ -207,8 +212,7 @@ struct VAXOperand : public MCParsedAsmOperand {
     Op->StartLoc = Op->EndLoc = Loc;
     return Op;
   }
-  static std::unique_ptr<VAXOperand> createReg(MCRegister R, SMLoc S,
-                                               SMLoc E) {
+  static std::unique_ptr<VAXOperand> createReg(MCRegister R, SMLoc S, SMLoc E) {
     auto Op = std::make_unique<VAXOperand>(k_Register);
     Op->U.Reg.Reg = R;
     Op->StartLoc = S;
@@ -229,6 +233,62 @@ struct VAXOperand : public MCParsedAsmOperand {
 };
 
 } // namespace
+
+static const MCExpr *makeDeferredVAXExpr(const MCExpr *Expr, MCContext &Ctx,
+                                         StringRef &ErrorMessage) {
+  VAXMCExpr::Kind Kind;
+  unsigned RegNo;
+  const MCSpecifierExpr *Specifier = nullptr;
+  if (!VAXMCExpr::getKind(Expr, Kind, RegNo, &Specifier)) {
+    int64_t Value;
+    if (Expr->evaluateAsAbsolute(Value))
+      return VAXMCExpr::createExpr(Expr, VAXMCExpr::Kind::Absolute, 0, Ctx);
+    return VAXMCExpr::createExpr(Expr, VAXMCExpr::Kind::Deferred, 0, Ctx);
+  }
+  if (!Specifier) {
+    ErrorMessage = "deferred dynamic relocation operands are not supported";
+    return nullptr;
+  }
+
+  const MCExpr *Value = Specifier->getSubExpr();
+  switch (Kind) {
+  case VAXMCExpr::Kind::Absolute:
+    return VAXMCExpr::createExpr(Value, VAXMCExpr::Kind::Absolute, 0, Ctx);
+  case VAXMCExpr::Kind::Index: {
+    const MCExpr *Base = makeDeferredVAXExpr(Value, Ctx, ErrorMessage);
+    if (!Base)
+      return nullptr;
+    return VAXMCExpr::createExpr(Base, VAXMCExpr::Kind::Index, RegNo, Ctx);
+  }
+  case VAXMCExpr::Kind::RegisterIndirect:
+    // GNU as represents *(Rn) as byte-displacement-deferred with zero offset.
+    return VAXMCExpr::createRegisterExpr(
+        0, RegNo, VAXMCExpr::Kind::RegisterDisplacementDeferred, Ctx);
+  case VAXMCExpr::Kind::RegisterAutoIncrement:
+    if (RegNo == 15) {
+      ErrorMessage = "program counter auto-increment needs an explicit payload";
+      return nullptr;
+    }
+    return VAXMCExpr::createRegisterExpr(
+        0, RegNo, VAXMCExpr::Kind::RegisterAutoIncrementDeferred, Ctx);
+  case VAXMCExpr::Kind::RegisterDisplacement: {
+    int64_t Displacement;
+    if (!Value->evaluateAsAbsolute(Displacement)) {
+      ErrorMessage = "deferred displacement must be an absolute constant";
+      return nullptr;
+    }
+    return VAXMCExpr::createRegisterExpr(
+        Displacement, RegNo, VAXMCExpr::Kind::RegisterDisplacementDeferred,
+        Ctx);
+  }
+  case VAXMCExpr::Kind::RegisterAutoDecrement:
+    ErrorMessage = "auto-decrement cannot be deferred";
+    return nullptr;
+  default:
+    ErrorMessage = "unsupported deferred operand form";
+    return nullptr;
+  }
+}
 
 void VAXOperand::print(raw_ostream &O, const MCAsmInfo &MAI) const {
   switch (Kind) {
@@ -271,39 +331,162 @@ VAXAsmParser::parseVAXRegister(bool RestorePercent) {
   return nullptr;
 }
 
-// Parse a register, immediate, signed constant displacement(base), or symbol.
 std::unique_ptr<VAXOperand>
-VAXAsmParser::parseVAXOperand(bool AllowDeferred) {
+VAXAsmParser::parseVAXIndex(std::unique_ptr<VAXOperand> Operand, SMLoc Start) {
+  AsmLexer &Lexer = getParser().getLexer();
+  if (Lexer.getKind() != AsmToken::LBrac)
+    return Operand;
+  // A bare register is an operand in its own right, not an indexed memory
+  // base (GNU rejects `%r1[%r2]`).  Parenthesized and displacement forms are
+  // represented as expressions and may carry an index prefix.
+  if (!Operand->isVAXMem() || Operand->isReg()) {
+    Error(getParser().getTok().getLoc(),
+          Operand->isVAXImmediate() ? "immediate operand cannot be indexed"
+                                    : "indexed operand requires a memory base");
+    return nullptr;
+  }
+
+  getParser().Lex();
+  auto Index = parseVAXRegister(/*RestorePercent=*/false);
+  if (!Index) {
+    Error(getParser().getTok().getLoc(), "expected index register");
+    return nullptr;
+  }
+  if (Index->getReg() == VAX::PSL) {
+    Error(Index->getStartLoc(), "condition code register cannot be an index");
+    return nullptr;
+  }
+  unsigned IndexReg = getVAXRegisterNumbering(Index->getReg());
+  if (IndexReg == 15) {
+    Error(Index->getStartLoc(), "program counter cannot be an index register");
+    return nullptr;
+  }
+  if (Lexer.getKind() != AsmToken::RBrac) {
+    Error(getParser().getTok().getLoc(), "expected ']' after index register");
+    return nullptr;
+  }
+  getParser().Lex();
+  if (Lexer.getKind() == AsmToken::LBrac) {
+    Error(getParser().getTok().getLoc(),
+          "multiple index registers are not supported");
+    return nullptr;
+  }
+
+  MCContext &Ctx = getParser().getContext();
+  const MCExpr *BaseExpr = Operand->getExpr();
+  int64_t AbsoluteValue;
+  VAXMCExpr::Kind BaseKind;
+  unsigned BaseReg;
+  if (!VAXMCExpr::getKind(BaseExpr, BaseKind, BaseReg) &&
+      BaseExpr->evaluateAsAbsolute(AbsoluteValue))
+    BaseExpr = VAXMCExpr::createExpr(BaseExpr, VAXMCExpr::Kind::Absolute, 0,
+                                    Ctx);
+  const MCExpr *Expr = VAXMCExpr::createExpr(
+      BaseExpr, VAXMCExpr::Kind::Index, IndexReg, Ctx);
+  return VAXOperand::createExpr(Expr, Start, getParser().getTok().getLoc(),
+                                Ctx);
+}
+
+// Parse a register, immediate, signed constant displacement(base), or symbol.
+std::unique_ptr<VAXOperand> VAXAsmParser::parseVAXOperand(bool ParseIndex) {
   AsmLexer &Lexer = getParser().getLexer();
   SMLoc Start = getParser().getTok().getLoc();
+  auto MaybeParseIndex = [&](std::unique_ptr<VAXOperand> Operand) {
+    if (ParseIndex)
+      return parseVAXIndex(std::move(Operand), Start);
+    return Operand;
+  };
   if (Lexer.getKind() == AsmToken::Star) {
-    if (!AllowDeferred) {
-      Error(Start, "deferred operands are not supported");
+    getParser().Lex();
+    if (Lexer.getKind() == AsmToken::Star) {
+      Error(Start, "nested deferred operands are not supported");
       return nullptr;
     }
-    getParser().Lex();
-    const MCExpr *E = nullptr;
-    if (getParser().parseExpression(E))
+
+    auto Operand = parseVAXOperand(/*ParseIndex=*/false);
+    if (!Operand)
       return nullptr;
     MCContext &Ctx = getParser().getContext();
-    return VAXOperand::createExpr(
-                                  VAXMCExpr::createExpr(
-                                      E, VAXMCExpr::Kind::Deferred, 0, Ctx),
-                                  Start,
-                                  getParser().getTok().getLoc(), Ctx);
+    const MCExpr *Expr = nullptr;
+    if (Operand->isReg()) {
+      if (Operand->getReg() == VAX::PSL) {
+        Error(Start, "condition code register has no operand specifier");
+        return nullptr;
+      }
+      Expr = VAXMCExpr::createRegisterExpr(
+          0, getVAXRegisterNumbering(Operand->getReg()),
+          VAXMCExpr::Kind::RegisterIndirect, Ctx);
+    } else if (Operand->isVAXImmediate()) {
+      Expr = VAXMCExpr::createExpr(Operand->getExpr(),
+                                   VAXMCExpr::Kind::Absolute, 0, Ctx);
+    } else {
+      StringRef ErrorMessage;
+      Expr = makeDeferredVAXExpr(Operand->getExpr(), Ctx, ErrorMessage);
+      if (!Expr) {
+        if (ErrorMessage.empty())
+          ErrorMessage = "unsupported deferred operand form";
+        Error(Start, ErrorMessage);
+        return nullptr;
+      }
+    }
+    return MaybeParseIndex(VAXOperand::createExpr(
+        Expr, Start, getParser().getTok().getLoc(), Ctx));
   }
+
+  // Recognize the auto-decrement form before generic unary-minus expression
+  // parsing. A minus not followed by '(' remains part of the expression.
+  if (Lexer.getKind() == AsmToken::Minus) {
+    AsmToken Minus = getParser().getTok();
+    getParser().Lex();
+    if (Lexer.getKind() == AsmToken::LParen) {
+      AsmToken LParen = getParser().getTok();
+      getParser().Lex();
+      auto Base = parseVAXRegister(/*RestorePercent=*/true);
+      if (!Base) {
+        // `-(constant)` is also a valid unary-minus expression. Restore the
+        // two tokens so the ordinary expression parser can handle it.
+        Lexer.UnLex(LParen);
+        Lexer.UnLex(Minus);
+      } else if (Base->getReg() == VAX::PSL) {
+        Error(getParser().getTok().getLoc(),
+              "expected base register in auto-decrement operand");
+        return nullptr;
+      } else {
+        if (Lexer.getKind() != AsmToken::RParen) {
+          Error(getParser().getTok().getLoc(),
+                "expected ')' after base register");
+          return nullptr;
+        }
+        getParser().Lex();
+        unsigned RegNo = getVAXRegisterNumbering(Base->getReg());
+        if (RegNo == 15) {
+          Error(Start, "program counter cannot use auto-decrement");
+          return nullptr;
+        }
+        MCContext &Ctx = getParser().getContext();
+        const MCExpr *Expr = VAXMCExpr::createRegisterExpr(
+            0, RegNo, VAXMCExpr::Kind::RegisterAutoDecrement, Ctx);
+        return MaybeParseIndex(VAXOperand::createExpr(
+            Expr, Start, getParser().getTok().getLoc(), Ctx));
+      }
+    } else {
+      Lexer.UnLex(Minus);
+    }
+  }
+
   if (Lexer.getKind() == AsmToken::Percent ||
       Lexer.getKind() == AsmToken::Identifier) {
     if (auto R = parseVAXRegister(/*RestorePercent=*/true))
-      return R;
+      return MaybeParseIndex(std::move(R));
   }
   if (Lexer.getKind() == AsmToken::Dollar) {
     getParser().Lex();
     const MCExpr *E = nullptr;
     if (getParser().parseExpression(E))
       return nullptr;
-    return VAXOperand::createExpr(E, Start, getParser().getTok().getLoc(),
-                                  getParser().getContext(), true);
+    MCContext &Ctx = getParser().getContext();
+    return MaybeParseIndex(VAXOperand::createExpr(
+        E, Start, getParser().getTok().getLoc(), Ctx, true));
   }
 
   if (Lexer.getKind() == AsmToken::LParen) {
@@ -311,7 +494,7 @@ VAXAsmParser::parseVAXOperand(bool AllowDeferred) {
     auto Base = parseVAXRegister(/*RestorePercent=*/false);
     if (!Base || Base->getReg() == VAX::PSL) {
       Error(getParser().getTok().getLoc(),
-            "expected base register in deferred operand");
+            "expected base register in register-indirect operand");
       return nullptr;
     }
     if (Lexer.getKind() != AsmToken::RParen) {
@@ -324,18 +507,24 @@ VAXAsmParser::parseVAXOperand(bool AllowDeferred) {
       AutoIncrement = true;
       getParser().Lex();
     }
-    if (Lexer.getKind() == AsmToken::LBrac) {
-      Error(getParser().getTok().getLoc(), "indexed operands are not supported");
-      return nullptr;
+    unsigned RegNo = getVAXRegisterNumbering(Base->getReg());
+    if (AutoIncrement && RegNo == 15) {
+      // PC autoincrement is the immediate operand mode.  With no explicit
+      // expression, GNU syntax denotes the zero literal; representing that
+      // as an immediate also prevents it from matching a memory destination.
+      MCContext &Ctx = getParser().getContext();
+      return MaybeParseIndex(VAXOperand::createExpr(
+          MCConstantExpr::create(0, Ctx), Start, getParser().getTok().getLoc(),
+          Ctx, /*Immediate=*/true));
     }
     MCContext &Ctx = getParser().getContext();
     const MCExpr *Reg = VAXMCExpr::createRegisterExpr(
-        0, getVAXRegisterNumbering(Base->getReg()),
+        0, RegNo,
         AutoIncrement ? VAXMCExpr::Kind::RegisterAutoIncrement
                       : VAXMCExpr::Kind::RegisterIndirect,
         Ctx);
-    return VAXOperand::createExpr(Reg, Start,
-                                  getParser().getTok().getLoc(), Ctx);
+    return MaybeParseIndex(VAXOperand::createExpr(
+        Reg, Start, getParser().getTok().getLoc(), Ctx));
   }
 
   const MCExpr *E = nullptr;
@@ -367,18 +556,14 @@ VAXAsmParser::parseVAXOperand(bool AllowDeferred) {
         Disp, getVAXRegisterNumbering(Base->getReg()),
         VAXMCExpr::Kind::RegisterDisplacement, Ctx);
   }
-  if (Lexer.getKind() == AsmToken::LBrac) {
-    Error(getParser().getTok().getLoc(), "indexed operands are not supported");
-    return nullptr;
-  }
-  return VAXOperand::createExpr(E, Start, getParser().getTok().getLoc(),
-                                getParser().getContext());
+  MCContext &Ctx = getParser().getContext();
+  return MaybeParseIndex(
+      VAXOperand::createExpr(E, Start, getParser().getTok().getLoc(), Ctx));
 }
 
 bool VAXAsmParser::parseOperand(OperandVector &Operands,
-                                   StringRef Mnemonic) {
-  bool IsCallGTarget = Mnemonic == "callg" && Operands.size() == 2;
-  if (auto Op = parseVAXOperand(IsCallGTarget)) {
+                                StringRef /*Mnemonic*/) {
+  if (auto Op = parseVAXOperand()) {
     Operands.push_back(std::move(Op));
     return false;
   }
@@ -441,8 +626,8 @@ bool VAXAsmParser::matchAndEmitInstruction(SMLoc IdLoc, unsigned &Opcode,
                                            MCStreamer &Out, uint64_t &ErrorInfo,
                                            bool MatchingInlineAsm) {
   MCInst Inst;
-  unsigned MatchResult = MatchInstructionImpl(Operands, Inst, ErrorInfo,
-                                              MatchingInlineAsm);
+  unsigned MatchResult =
+      MatchInstructionImpl(Operands, Inst, ErrorInfo, MatchingInlineAsm);
   switch (MatchResult) {
   case Match_Success:
     Inst.setLoc(IdLoc);
@@ -461,8 +646,7 @@ bool VAXAsmParser::matchAndEmitInstruction(SMLoc IdLoc, unsigned &Opcode,
   }
 }
 
-extern "C" LLVM_ABI LLVM_EXTERNAL_VISIBILITY void
-LLVMInitializeVAXAsmParser() {
+extern "C" LLVM_ABI LLVM_EXTERNAL_VISIBILITY void LLVMInitializeVAXAsmParser() {
   RegisterMCAsmParser<VAXAsmParser> X(getTheVAXTarget());
 }
 

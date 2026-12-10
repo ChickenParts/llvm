@@ -31,7 +31,7 @@ constexpr auto AtSpecifiers = BUILD_ENUM_STRINGS(AtSpecifierDefs);
 void VAXMCAsmInfo::anchor() {}
 
 VAXMCAsmInfo::VAXMCAsmInfo(const Triple & /*TheTriple*/,
-                               const MCTargetOptions &Options)
+                           const MCTargetOptions &Options)
     : MCAsmInfoELF(Options) {
   IsLittleEndian = true;
   InternalSymbolPrefix = ".L";
@@ -54,7 +54,7 @@ VAXMCAsmInfo::VAXMCAsmInfo(const Triple & /*TheTriple*/,
 }
 
 void VAXMCAsmInfo::printSpecifierExpr(raw_ostream &OS,
-                                        const MCSpecifierExpr &Expr) const {
+                                      const MCSpecifierExpr &Expr) const {
   if (Expr.getSpecifier() == 0) {
     printExpr(OS, *Expr.getSubExpr());
     return;
@@ -77,23 +77,57 @@ void VAXMCAsmInfo::printSpecifierExpr(raw_ostream &OS,
       printExpr(OS, *Value);
       return;
     case VAXMCExpr::Kind::RegisterIndirect:
-      OS << '(' << '%' << StringRef(VAXInstPrinter::getRegisterName(
-                                  getVAXRegisterFromNumbering(RegNo)))
-                             .lower()
+      OS << '(' << '%'
+         << StringRef(VAXInstPrinter::getRegisterName(
+                          getVAXRegisterFromNumbering(RegNo)))
+                .lower()
+         << ')';
+      return;
+    case VAXMCExpr::Kind::RegisterAutoDecrement:
+      OS << "-(" << '%'
+         << StringRef(VAXInstPrinter::getRegisterName(
+                          getVAXRegisterFromNumbering(RegNo)))
+                .lower()
          << ')';
       return;
     case VAXMCExpr::Kind::RegisterAutoIncrement:
-      OS << '(' << '%' << StringRef(VAXInstPrinter::getRegisterName(
-                                  getVAXRegisterFromNumbering(RegNo)))
-                             .lower()
+      OS << '(' << '%'
+         << StringRef(VAXInstPrinter::getRegisterName(
+                          getVAXRegisterFromNumbering(RegNo)))
+                .lower()
+         << ")+";
+      return;
+    case VAXMCExpr::Kind::RegisterAutoIncrementDeferred:
+      OS << "*(" << '%'
+         << StringRef(VAXInstPrinter::getRegisterName(
+                          getVAXRegisterFromNumbering(RegNo)))
+                .lower()
          << ")+";
       return;
     case VAXMCExpr::Kind::RegisterDisplacement:
       printExpr(OS, *Value);
-      OS << '(' << '%' << StringRef(VAXInstPrinter::getRegisterName(
-                                  getVAXRegisterFromNumbering(RegNo)))
-                             .lower()
+      OS << '(' << '%'
+         << StringRef(VAXInstPrinter::getRegisterName(
+                          getVAXRegisterFromNumbering(RegNo)))
+                .lower()
          << ')';
+      return;
+    case VAXMCExpr::Kind::RegisterDisplacementDeferred:
+      OS << '*';
+      printExpr(OS, *Value);
+      OS << '(' << '%'
+         << StringRef(VAXInstPrinter::getRegisterName(
+                          getVAXRegisterFromNumbering(RegNo)))
+                .lower()
+         << ')';
+      return;
+    case VAXMCExpr::Kind::Index:
+      printExpr(OS, *Value);
+      OS << '[' << '%'
+         << StringRef(VAXInstPrinter::getRegisterName(
+                          getVAXRegisterFromNumbering(RegNo)))
+                .lower()
+         << ']';
       return;
     case VAXMCExpr::Kind::GOT32:
       printExpr(OS, *Value);

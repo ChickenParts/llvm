@@ -24,8 +24,12 @@ enum class Kind : uint8_t {
   Absolute,
   Deferred,
   RegisterIndirect,
+  RegisterAutoDecrement,
   RegisterAutoIncrement,
+  RegisterAutoIncrementDeferred,
   RegisterDisplacement,
+  RegisterDisplacementDeferred,
+  Index,
   GOT32,
   PLT32,
 };
@@ -41,6 +45,10 @@ enum : uint16_t {
   S_RegisterDisplacement = 0x130,
   S_GOT32 = 0x140,
   S_PLT32 = 0x141,
+  S_RegisterAutoIncrementDeferred = 0x150,
+  S_RegisterDisplacementDeferred = 0x160,
+  S_RegisterAutoDecrement = 0x170,
+  S_Index = 0x180,
 };
 
 inline uint16_t getSpecifier(Kind K, unsigned RegNo = 0) {
@@ -60,6 +68,18 @@ inline uint16_t getSpecifier(Kind K, unsigned RegNo = 0) {
   case Kind::RegisterDisplacement:
     assert(RegNo < 16 && "invalid VAX register number");
     return S_RegisterDisplacement + RegNo;
+  case Kind::RegisterAutoIncrementDeferred:
+    assert(RegNo < 16 && "invalid VAX register number");
+    return S_RegisterAutoIncrementDeferred + RegNo;
+  case Kind::RegisterDisplacementDeferred:
+    assert(RegNo < 16 && "invalid VAX register number");
+    return S_RegisterDisplacementDeferred + RegNo;
+  case Kind::RegisterAutoDecrement:
+    assert(RegNo < 16 && "invalid VAX register number");
+    return S_RegisterAutoDecrement + RegNo;
+  case Kind::Index:
+    assert(RegNo < 16 && "invalid VAX register number");
+    return S_Index + RegNo;
   case Kind::GOT32:
     return S_GOT32;
   case Kind::PLT32:
@@ -106,19 +126,43 @@ inline bool decodeSpecifier(uint16_t Specifier, Kind &K, unsigned &RegNo) {
     RegNo = Specifier - S_RegisterDisplacement;
     return true;
   }
+  if (Specifier >= S_RegisterAutoIncrementDeferred &&
+      Specifier < S_RegisterAutoIncrementDeferred + 16) {
+    K = Kind::RegisterAutoIncrementDeferred;
+    RegNo = Specifier - S_RegisterAutoIncrementDeferred;
+    return true;
+  }
+  if (Specifier >= S_RegisterDisplacementDeferred &&
+      Specifier < S_RegisterDisplacementDeferred + 16) {
+    K = Kind::RegisterDisplacementDeferred;
+    RegNo = Specifier - S_RegisterDisplacementDeferred;
+    return true;
+  }
+  if (Specifier >= S_RegisterAutoDecrement &&
+      Specifier < S_RegisterAutoDecrement + 16) {
+    K = Kind::RegisterAutoDecrement;
+    RegNo = Specifier - S_RegisterAutoDecrement;
+    return true;
+  }
+  if (Specifier >= S_Index && Specifier < S_Index + 16) {
+    K = Kind::Index;
+    RegNo = Specifier - S_Index;
+    return true;
+  }
   return false;
 }
 
 inline const MCExpr *createExpr(const MCExpr *Value, Kind K, unsigned RegNo,
-                               MCContext &Ctx) {
+                                MCContext &Ctx) {
   return MCSpecifierExpr::create(Value, getSpecifier(K, RegNo), Ctx);
 }
 
 inline const MCExpr *createRegisterExpr(int64_t Displacement, unsigned RegNo,
                                         Kind K, MCContext &Ctx) {
-  assert((K == Kind::RegisterIndirect ||
-          K == Kind::RegisterAutoIncrement ||
-          K == Kind::RegisterDisplacement) &&
+  assert((K == Kind::RegisterIndirect || K == Kind::RegisterAutoIncrement ||
+          K == Kind::RegisterDisplacement || K == Kind::RegisterAutoDecrement ||
+          K == Kind::RegisterAutoIncrementDeferred ||
+          K == Kind::RegisterDisplacementDeferred) &&
          "expected a VAX register-addressing kind");
   return createExpr(MCConstantExpr::create(Displacement, Ctx), K, RegNo, Ctx);
 }
@@ -146,9 +190,11 @@ inline bool getKind(const MCExpr *Expr, Kind &K, unsigned &RegNo,
 }
 
 inline bool isRegisterKind(Kind K) {
-  return K == Kind::RegisterIndirect ||
-         K == Kind::RegisterAutoIncrement ||
-         K == Kind::RegisterDisplacement;
+  return K == Kind::RegisterIndirect || K == Kind::RegisterAutoIncrement ||
+         K == Kind::RegisterDisplacement ||
+         K == Kind::RegisterAutoIncrementDeferred ||
+         K == Kind::RegisterDisplacementDeferred ||
+         K == Kind::RegisterAutoDecrement || K == Kind::Index;
 }
 
 } // namespace VAXMCExpr

@@ -69,6 +69,31 @@ static unsigned decodeSpec(ArrayRef<uint8_t> Bytes, size_t Off, MCInst &MI,
     return 1;
   }
   uint8_t Reg = B & 0xF;
+  if ((B & 0xF0) == 0x40) {
+    // A second index prefix is invalid. Check it before recursing so malformed
+    // input cannot cause unbounded decoder recursion.
+    if (Reg == 15 || Off + 1 >= Bytes.size() ||
+        (Bytes[Off + 1] & 0xF0) == 0x40)
+      return 0;
+    MCInst Base;
+    bool BaseIsImm = false;
+    int64_t BaseImm = 0;
+    unsigned BaseLength =
+        decodeSpec(Bytes, Off + 1, Base, BaseIsImm, BaseImm, Ctx, ImmSize);
+    if (BaseLength == 0 || Base.getNumOperands() != 1 ||
+        !Base.getOperand(0).isExpr())
+      return 0;
+    VAXMCExpr::Kind BaseKind;
+    unsigned BaseReg;
+    if (VAXMCExpr::getKind(Base.getOperand(0).getExpr(), BaseKind, BaseReg) &&
+        (BaseKind == VAXMCExpr::Kind::Index ||
+         BaseKind == VAXMCExpr::Kind::Immediate))
+      return 0;
+    MI.addOperand(MCOperand::createExpr(VAXMCExpr::createExpr(
+        Base.getOperand(0).getExpr(), VAXMCExpr::Kind::Index, Reg, Ctx)));
+    IsImm = false;
+    return 1 + BaseLength;
+  }
   if ((B & 0xF0) == 0x50) {
     MI.addOperand(MCOperand::createReg(getVAXRegisterFromNumbering(Reg)));
     IsImm = false;
@@ -78,8 +103,14 @@ static unsigned decodeSpec(ArrayRef<uint8_t> Bytes, size_t Off, MCInst &MI,
     return VAXMCExpr::createRegisterExpr(0, Reg, Kind, Ctx);
   };
   if ((B & 0xF0) == 0x60) {
+    MI.addOperand(
+        MCOperand::createExpr(registerExpr(VAXMCExpr::Kind::RegisterIndirect)));
+    IsImm = false;
+    return 1;
+  }
+  if ((B & 0xF0) == 0x70 && Reg != 15) {
     MI.addOperand(MCOperand::createExpr(
-        registerExpr(VAXMCExpr::Kind::RegisterIndirect)));
+        registerExpr(VAXMCExpr::Kind::RegisterAutoDecrement)));
     IsImm = false;
     return 1;
   }
@@ -89,20 +120,26 @@ static unsigned decodeSpec(ArrayRef<uint8_t> Bytes, size_t Off, MCInst &MI,
     IsImm = false;
     return 1;
   }
+  if ((B & 0xF0) == 0x90 && Reg != 15) {
+    MI.addOperand(MCOperand::createExpr(
+        registerExpr(VAXMCExpr::Kind::RegisterAutoIncrementDeferred)));
+    IsImm = false;
+    return 1;
+  }
   if (B == 0x9f) {
     if (Bytes.size() - Off < 5)
       return 0;
     uint32_t Address = support::endian::read32le(Bytes.data() + Off + 1);
-    const MCExpr *Absolute = VAXMCExpr::createExpr(
-        MCConstantExpr::create(Address, Ctx), VAXMCExpr::Kind::Absolute, 0,
-        Ctx);
+    const MCExpr *Absolute =
+        VAXMCExpr::createExpr(MCConstantExpr::create(Address, Ctx),
+                              VAXMCExpr::Kind::Absolute, 0, Ctx);
     MI.addOperand(MCOperand::createExpr(Absolute));
     IsImm = false;
     return 5;
   }
-  auto addDisplacement = [&](int64_t D) {
-    MI.addOperand(MCOperand::createExpr(VAXMCExpr::createRegisterExpr(
-        D, Reg, VAXMCExpr::Kind::RegisterDisplacement, Ctx)));
+  auto addDisplacement = [&](int64_t D, VAXMCExpr::Kind Kind) {
+    MI.addOperand(MCOperand::createExpr(
+        VAXMCExpr::createRegisterExpr(D, Reg, Kind, Ctx)));
     IsImm = false;
   };
   // Byte displacement: 0xA0|reg .. 0xAF|reg + 1 byte.
@@ -110,7 +147,7 @@ static unsigned decodeSpec(ArrayRef<uint8_t> Bytes, size_t Off, MCInst &MI,
     if (Off + 1 >= Bytes.size())
       return 0;
     int8_t D = (int8_t)Bytes[Off + 1];
-    addDisplacement(D);
+    addDisplacement(D, VAXMCExpr::Kind::RegisterDisplacement);
     return 2;
   }
   // Word displacement: 0xC0|reg + 2 bytes; long: 0xE0|reg + 4 bytes.
@@ -118,14 +155,37 @@ static unsigned decodeSpec(ArrayRef<uint8_t> Bytes, size_t Off, MCInst &MI,
     if (Off + 2 >= Bytes.size())
       return 0;
     int16_t D = (int16_t)support::endian::read16le(Bytes.data() + Off + 1);
-    addDisplacement(D);
+    addDisplacement(D, VAXMCExpr::Kind::RegisterDisplacement);
     return 3;
   }
   if ((B & 0xF0) == 0xE0) {
     if (Off + 4 >= Bytes.size())
       return 0;
     int32_t D = (int32_t)support::endian::read32le(Bytes.data() + Off + 1);
-    addDisplacement(D);
+    addDisplacement(D, VAXMCExpr::Kind::RegisterDisplacement);
+    return 5;
+  }
+  // Deferred byte/word/long displacement modes mirror the ordinary modes
+  // with the indirection bit set.
+  if ((B & 0xF0) == 0xB0) {
+    if (Off + 1 >= Bytes.size())
+      return 0;
+    int8_t D = (int8_t)Bytes[Off + 1];
+    addDisplacement(D, VAXMCExpr::Kind::RegisterDisplacementDeferred);
+    return 2;
+  }
+  if ((B & 0xF0) == 0xD0) {
+    if (Off + 2 >= Bytes.size())
+      return 0;
+    int16_t D = (int16_t)support::endian::read16le(Bytes.data() + Off + 1);
+    addDisplacement(D, VAXMCExpr::Kind::RegisterDisplacementDeferred);
+    return 3;
+  }
+  if ((B & 0xF0) == 0xF0) {
+    if (Off + 4 >= Bytes.size())
+      return 0;
+    int32_t D = (int32_t)support::endian::read32le(Bytes.data() + Off + 1);
+    addDisplacement(D, VAXMCExpr::Kind::RegisterDisplacementDeferred);
     return 5;
   }
   // Immediate payload size is determined by the instruction operand type.
