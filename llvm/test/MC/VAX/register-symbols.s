@@ -21,7 +21,7 @@
 # INST: <MCOperand Expr:(%ap)>>
 # INST: <MCOperand Expr:(%r2)+>>
 # INST: <MCOperand Expr:8(%fp)>>
-# INST: <MCOperand Expr:$scb+2147483648>>
+# INST: <MCOperand Expr:$scb+2147483648>
 
 # OBJ: Relocations [
 # OBJ: R_VAX_PC32 external 0x4
