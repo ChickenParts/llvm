@@ -147,8 +147,9 @@ void legacy(ia16_dispatched_far_regs16_ptr_t regs) {
     __builtin_ia16_outb(0x21, irq_original_master_mask & (unsigned char)~1);
     irq_stage = 2;
     __builtin_ia16_sti();
+    // IRQ0 masks itself, so it must not race with a subsequent HLT.
     while (!irq_ticks)
-      __builtin_ia16_hlt();
+      continue;
     __builtin_ia16_cli();
     if (guard != 0x39c7 || irq_stage != 3 || irq_ticks != 1 ||
         control.active_depth != depth || regs->ax != saved_ax ||
@@ -225,7 +226,7 @@ void wide(ia16_dispatched_far_regs32_ptr_t regs) {
     irq_stage = 2;
     __builtin_ia16_sti();
     while (!irq_ticks)
-      __builtin_ia16_hlt();
+      continue;
     __builtin_ia16_cli();
     if (guard != 0x39c7 || irq_stage != 3 || irq_ticks != 1 ||
         control.active_depth != depth || regs->eax != saved_eax ||
