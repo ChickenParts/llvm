@@ -1,0 +1,341 @@
+# REQUIRES: vax
+# RUN: split-file %s %t
+# RUN: yaml2obj %t/exec.yaml -o %t/exec.o
+# RUN: yaml2obj %t/dependency.yaml -o %t/dependency.o
+# RUN: ld.lld -m elf32vax -shared %t/dependency.o -o %t/dependency.so
+# RUN: ld.lld -m elf32vax -z now -z text --image-base=0 -e _start --section-start=.text=0x1000 %t/exec.o %t/dependency.so -o %t/exec
+# RUN: llvm-readobj --dyn-relocations --expand-relocs %t/exec | FileCheck %s --check-prefix=EXEC-DYN
+# RUN: llvm-objdump -s -j .text %t/exec | FileCheck %s --check-prefix=EXEC-TEXT
+# RUN: yaml2obj %t/dynamic.yaml -o %t/dynamic.o
+# RUN: ld.lld -m elf32vax -shared -z now %t/dynamic.o -o %t/dynamic.so
+# RUN: not ld.lld -m elf32vax -shared --apply-dynamic-relocs %t/dynamic.o -o %t/apply.so 2>&1 | FileCheck %s --check-prefix=APPLY
+# RUN: llvm-readobj --dyn-relocations --expand-relocs %t/dynamic.so | FileCheck %s --check-prefix=DYN
+# RUN: llvm-objdump -s -j .text %t/dynamic.so | FileCheck %s --check-prefix=TEXT
+# RUN: llvm-objdump -s -j .plt %t/dynamic.so | FileCheck %s --check-prefix=PLT
+# RUN: llvm-objdump -s -j .got.plt %t/dynamic.so | FileCheck %s --check-prefix=GOTPLT
+# RUN: llvm-objdump -s -j .got %t/dynamic.so | FileCheck %s --check-prefix=GOT
+# RUN: yaml2obj %t/conflict.yaml -o %t/conflict.o
+# RUN: not ld.lld -m elf32vax -shared %t/conflict.o -o %t/conflict.so 2>&1 | FileCheck %s --check-prefix=CONFLICT
+# RUN: yaml2obj %t/plt-conflict.yaml -o %t/plt-conflict.o
+# RUN: not ld.lld -m elf32vax -shared %t/plt-conflict.o -o %t/plt-conflict.so 2>&1 | FileCheck %s --check-prefix=PLT-CONFLICT
+# RUN: yaml2obj %t/plt-invalid.yaml -o %t/plt-invalid.o
+# RUN: not ld.lld -m elf32vax -shared %t/plt-invalid.o -o %t/plt-invalid.so 2>&1 | FileCheck %s --check-prefix=PLT-INVALID
+# RUN: not ld.lld -m elf32vax -shared -z rel %t/dynamic.o -o %t/rel.so 2>&1 | FileCheck %s --check-prefix=REL
+
+# Dynamic GOT references to the same preemptible symbol share one slot. Its
+# addend is carried by GLOB_DAT, not the PC-relative displacement at the use.
+# The hidden local target remains a direct 0xef operand. A weak undefined
+# absolute target uses a GOT slot containing its absolute addend, avoiding a
+# load-bias-dependent direct PC-relative reference.
+# DYN: Dynamic Relocations {
+# DYN-DAG: Type: {{.*}} (22)
+# DYN-DAG: Symbol: - (0)
+# DYN-DAG: Type: {{.*}} (20)
+# DYN-DAG: Symbol: external_data
+# DYN-DAG: Addend: 0x4
+# DYN-DAG: Type: {{.*}} (20)
+# DYN-DAG: Symbol: public_data
+# DYN-DAG: Type: {{.*}} (4)
+# DYN-DAG: Symbol: external_data
+# DYN-DAG: Addend: 0x8
+# DYN-DAG: Type: {{.*}} (21)
+# DYN-DAG: Symbol: external_function
+# DYN-DAG: Addend: 0x0
+# DYN-DAG: Type: {{.*}} (21)
+# DYN-DAG: Symbol: external_jump
+# DYN-DAG: Addend: 0x2
+# DYN: }
+# TEXT-DAG: d0ff
+# TEXT-DAG: d0ef
+# TEXT-DAG: fb00ff
+# PLT-DAG: ddef
+# PLT-DAG: 17ff
+# PLT-DAG: fc0f16ef
+# GOTPLT: Contents of section .got.plt:
+# GOT: Contents of section .got:
+# GOT-DAG: 04000000
+# CONFLICT: conflicting VAX R_VAX_GOT32 addends for symbol external_data
+# PLT-CONFLICT: conflicting VAX PLT/GOTPLT call addends for symbol external_function
+# PLT-INVALID: unsupported VAX PLT/GOTPLT call addend for symbol external_function (only 0 and 2 are supported)
+# REL: VAX requires RELA dynamic relocations
+# APPLY: VAX does not support --apply-dynamic-relocs
+# EXEC-DYN: Type: {{.*}} (21)
+# EXEC-DYN: Symbol: external_function
+# EXEC-TEXT: 0000fb00 ff
+
+#--- dynamic.yaml
+--- !ELF
+FileHeader:
+  Class: ELFCLASS32
+  Data: ELFDATA2LSB
+  Type: ET_REL
+  Machine: EM_VAX
+Sections:
+  - Name: .text
+    Type: SHT_PROGBITS
+    Flags: [ SHF_ALLOC, SHF_EXECINSTR ]
+    AddressAlign: 4
+    Content: 'd0ef00000000d0ef00000000d0ef00000000fb00ef00000000fb00ef00000000d0ef00000000d0ef00000000'
+  - Name: .rela.text
+    Type: SHT_RELA
+    Flags: [ SHF_INFO_LINK ]
+    Link: .symtab
+    Info: .text
+    AddressAlign: 4
+    Relocations:
+      - Offset: 2
+        Symbol: external_data
+        Type: 7
+        Addend: 4
+      - Offset: 8
+        Symbol: external_data
+        Type: 7
+        Addend: 4
+      - Offset: 14
+        Symbol: local_value
+        Type: 7
+        Addend: 0
+      - Offset: 21
+        Symbol: external_function
+        Type: 13
+        Addend: 0
+      - Offset: 28
+        Symbol: external_jump
+        Type: 13
+        Addend: 2
+      - Offset: 34
+        Symbol: public_data
+        Type: 7
+        Addend: 0
+      - Offset: 40
+        Symbol: weak_absolute
+        Type: 7
+        Addend: 4
+  - Name: .data
+    Type: SHT_PROGBITS
+    Flags: [ SHF_ALLOC, SHF_WRITE ]
+    AddressAlign: 4
+    Content: '0000000000000000'
+  - Name: .rela.data
+    Type: SHT_RELA
+    Flags: [ SHF_INFO_LINK ]
+    Link: .symtab
+    Info: .data
+    AddressAlign: 4
+    Relocations:
+      - Offset: 0
+        Symbol: local_value
+        Type: 1
+        Addend: 0
+      - Offset: 4
+        Symbol: external_data
+        Type: 4
+        Addend: 8
+Symbols:
+  - Name: _start
+    Type: STT_FUNC
+    Binding: STB_GLOBAL
+    Section: .text
+    Size: 44
+  - Name: external_data
+    Type: STT_OBJECT
+    Binding: STB_GLOBAL
+    Index: SHN_UNDEF
+  - Name: public_data
+    Type: STT_OBJECT
+    Binding: STB_GLOBAL
+    Index: SHN_UNDEF
+  - Name: external_function
+    Type: STT_FUNC
+    Binding: STB_GLOBAL
+    Index: SHN_UNDEF
+  - Name: external_jump
+    Type: STT_FUNC
+    Binding: STB_GLOBAL
+    Index: SHN_UNDEF
+  - Name: local_value
+    Type: STT_OBJECT
+    Binding: STB_GLOBAL
+    Other: [ STV_HIDDEN ]
+    Section: .data
+    Value: 4
+    Size: 4
+  - Name: weak_absolute
+    Type: STT_OBJECT
+    Binding: STB_WEAK
+    Other: [ STV_HIDDEN ]
+    Index: SHN_UNDEF
+...
+
+#--- conflict.yaml
+--- !ELF
+FileHeader:
+  Class: ELFCLASS32
+  Data: ELFDATA2LSB
+  Type: ET_REL
+  Machine: EM_VAX
+Sections:
+  - Name: .text
+    Type: SHT_PROGBITS
+    Flags: [ SHF_ALLOC, SHF_EXECINSTR ]
+    AddressAlign: 1
+    Content: 'd0ef00000000d0ef00000000'
+  - Name: .rela.text
+    Type: SHT_RELA
+    Flags: [ SHF_INFO_LINK ]
+    Link: .symtab
+    Info: .text
+    AddressAlign: 4
+    Relocations:
+      - Offset: 2
+        Symbol: external_data
+        Type: 7
+        Addend: 0
+      - Offset: 8
+        Symbol: external_data
+        Type: 7
+        Addend: 4
+Symbols:
+  - Name: _start
+    Type: STT_FUNC
+    Binding: STB_GLOBAL
+    Section: .text
+    Size: 12
+  - Name: external_data
+    Type: STT_OBJECT
+    Binding: STB_GLOBAL
+    Index: SHN_UNDEF
+...
+
+#--- plt-conflict.yaml
+--- !ELF
+FileHeader:
+  Class: ELFCLASS32
+  Data: ELFDATA2LSB
+  Type: ET_REL
+  Machine: EM_VAX
+Sections:
+  - Name: .text
+    Type: SHT_PROGBITS
+    Flags: [ SHF_ALLOC, SHF_EXECINSTR ]
+    AddressAlign: 1
+    Content: 'fb00ef000000fb00ef000000'
+  - Name: .rela.text
+    Type: SHT_RELA
+    Flags: [ SHF_INFO_LINK ]
+    Link: .symtab
+    Info: .text
+    AddressAlign: 4
+    Relocations:
+      - Offset: 3
+        Symbol: external_function
+        Type: 13
+        Addend: 0
+      - Offset: 9
+        Symbol: external_function
+        Type: 13
+        Addend: 2
+Symbols:
+  - Name: _start
+    Type: STT_FUNC
+    Binding: STB_GLOBAL
+    Section: .text
+    Size: 12
+  - Name: external_function
+    Type: STT_FUNC
+    Binding: STB_GLOBAL
+    Index: SHN_UNDEF
+...
+
+#--- plt-invalid.yaml
+--- !ELF
+FileHeader:
+  Class: ELFCLASS32
+  Data: ELFDATA2LSB
+  Type: ET_REL
+  Machine: EM_VAX
+Sections:
+  - Name: .text
+    Type: SHT_PROGBITS
+    Flags: [ SHF_ALLOC, SHF_EXECINSTR ]
+    AddressAlign: 1
+    Content: 'fb00ef000000'
+  - Name: .rela.text
+    Type: SHT_RELA
+    Flags: [ SHF_INFO_LINK ]
+    Link: .symtab
+    Info: .text
+    AddressAlign: 4
+    Relocations:
+      - Offset: 3
+        Symbol: external_function
+        Type: 13
+        Addend: 4
+Symbols:
+  - Name: _start
+    Type: STT_FUNC
+    Binding: STB_GLOBAL
+    Section: .text
+    Size: 6
+  - Name: external_function
+    Type: STT_FUNC
+    Binding: STB_GLOBAL
+    Index: SHN_UNDEF
+...
+
+#--- exec.yaml
+--- !ELF
+FileHeader:
+  Class: ELFCLASS32
+  Data: ELFDATA2LSB
+  Type: ET_REL
+  Machine: EM_VAX
+Sections:
+  - Name: .text
+    Type: SHT_PROGBITS
+    Flags: [ SHF_ALLOC, SHF_EXECINSTR ]
+    AddressAlign: 4
+    Content: '0000fb00ef00000004'
+  - Name: .rela.text
+    Type: SHT_RELA
+    Flags: [ SHF_INFO_LINK ]
+    Link: .symtab
+    Info: .text
+    AddressAlign: 4
+    Relocations:
+      - Offset: 5
+        Symbol: external_function
+        Type: 4
+        Addend: 0
+Symbols:
+  - Name: _start
+    Type: STT_FUNC
+    Binding: STB_GLOBAL
+    Section: .text
+    Size: 9
+  - Name: external_function
+    Type: STT_FUNC
+    Binding: STB_GLOBAL
+    Index: SHN_UNDEF
+...
+
+#--- dependency.yaml
+--- !ELF
+FileHeader:
+  Class: ELFCLASS32
+  Data: ELFDATA2LSB
+  Type: ET_REL
+  Machine: EM_VAX
+Sections:
+  - Name: .text
+    Type: SHT_PROGBITS
+    Flags: [ SHF_ALLOC, SHF_EXECINSTR ]
+    AddressAlign: 1
+    Content: '04'
+Symbols:
+  - Name: external_function
+    Type: STT_FUNC
+    Binding: STB_GLOBAL
+    Section: .text
+    Size: 1
+...

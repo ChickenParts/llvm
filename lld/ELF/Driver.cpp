@@ -1438,7 +1438,8 @@ static SmallVector<StringRef, 0> getSymbolOrderingFile(Ctx &ctx,
 static bool getIsRela(Ctx &ctx, opt::InputArgList &args) {
   // The psABI specifies the default relocation entry format.
   bool rela =
-      is_contained({EM_AARCH64, EM_AMDGPU, EM_HEXAGON, EM_LOONGARCH, EM_68K, EM_PPC,
+      is_contained({EM_AARCH64, EM_AMDGPU, EM_HEXAGON, EM_LOONGARCH, EM_68K,
+                    EM_VAX, EM_PPC,
                     EM_PPC64, EM_RISCV, EM_S390, EM_SPARCV9, EM_X86_64},
                    ctx.arg.emachine);
   // If -z rel or -z rela is specified, use the last option.
@@ -2212,14 +2213,19 @@ static void setConfigs(Ctx &ctx, opt::InputArgList &args) {
   ctx.arg.isRela = getIsRela(ctx, args);
   if (ctx.arg.emachine == EM_68K && !ctx.arg.isRela)
     Err(ctx) << "M68k requires RELA dynamic relocations";
+  if (ctx.arg.emachine == EM_VAX && !ctx.arg.isRela)
+    Err(ctx) << "VAX requires RELA dynamic relocations";
 
   // If the output uses REL relocations we must store the dynamic relocation
   // addends to the output sections. We also store addends for RELA relocations
   // if --apply-dynamic-relocs is used.
   // RELA addends are normally available in r_addend.
-  ctx.arg.writeAddends = args.hasFlag(OPT_apply_dynamic_relocs,
-                                      OPT_no_apply_dynamic_relocs, false) ||
-                         !ctx.arg.isRela;
+  const bool applyDynamicRelocs =
+      args.hasFlag(OPT_apply_dynamic_relocs, OPT_no_apply_dynamic_relocs,
+                   false);
+  if (ctx.arg.emachine == EM_VAX && applyDynamicRelocs)
+    Err(ctx) << "VAX does not support --apply-dynamic-relocs";
+  ctx.arg.writeAddends = applyDynamicRelocs || !ctx.arg.isRela;
   // Validation of dynamic relocation addends is on by default for assertions
   // builds and disabled otherwise. This check is enabled when writeAddends is
   // true.

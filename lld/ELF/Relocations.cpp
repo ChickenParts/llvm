@@ -754,35 +754,40 @@ template <class PltSection, class GotPltSection>
 static void addPltEntry(Ctx &ctx, PltSection &plt, GotPltSection &gotPlt,
                         RelocationBaseSection &rel, RelType type, Symbol &sym) {
   plt.addEntry(sym);
+  int64_t addend = ctx.arg.emachine == EM_VAX ? getVAXPltAddend(ctx, sym) : 0;
   bool isPreemptible = sym.isPreemptible;
   RelExpr expr = isPreemptible ? R_ADDEND : R_ABS;
   if (!ctx.target->usesGotPlt) {
     rel.addReloc(
-        {type, &plt, sym.getPltOffset(ctx), isPreemptible, sym, 0, expr});
+        {type, &plt, sym.getPltOffset(ctx), isPreemptible, sym, addend, expr});
     return;
   }
   gotPlt.addEntry(sym);
   rel.addReloc(
-      {type, &gotPlt, sym.getGotPltOffset(ctx), isPreemptible, sym, 0, expr});
+      {type, &gotPlt, sym.getGotPltOffset(ctx), isPreemptible, sym, addend,
+       expr});
 }
 
 void elf::addGotEntry(Ctx &ctx, Symbol &sym) {
   ctx.in.got->addEntry(sym);
   uint64_t off = sym.getGotOffset(ctx);
+  int64_t addend = ctx.arg.emachine == EM_VAX ? getVAXGotAddend(ctx, sym) : 0;
 
   // If preemptible, emit a GLOB_DAT relocation.
   if (sym.isPreemptible) {
     ctx.in.relaDyn->addReloc(
-        {ctx.target->gotRel, ctx.in.got.get(), off, true, sym, 0, R_ADDEND});
+        {ctx.target->gotRel, ctx.in.got.get(), off, true, sym, addend,
+         R_ADDEND});
     return;
   }
 
   // Otherwise, the value is either a link-time constant or the load base
   // plus a constant.
   if (!ctx.arg.isPic || isAbsolute(sym))
-    ctx.in.got->addConstant({R_ABS, ctx.target->symbolicRel, off, 0, &sym});
+    ctx.in.got->addConstant(
+        {R_ABS, ctx.target->symbolicRel, off, addend, &sym});
   else {
-    addRelativeReloc(ctx, *ctx.in.got, off, sym, 0, R_ABS,
+    addRelativeReloc(ctx, *ctx.in.got, off, sym, addend, R_ABS,
                      ctx.target->symbolicRel);
     // M68k dynamic loaders can read their GOT before self-relocation. RELR
     // and --apply-dynamic-relocs already initialize the slot.

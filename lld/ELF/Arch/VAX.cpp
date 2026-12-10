@@ -5,18 +5,22 @@
 // SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 //
 //===----------------------------------------------------------------------===//
-// LLD ELF backend for VAX (little-endian). Supports static relocations and
-// relocation-free ET_DYN/PIE output:
+// LLD ELF backend for VAX (little-endian). Supports dynamic GOT/PLT
+// relocations, static relocations and relocation-free ET_DYN/PIE output:
 //   R_VAX_32/16/8 (absolute), R_VAX_PC32/PC16/PC8 (PC-relative, relative to
-//   the end of the patched field per binutils semantics), plus the static-link
-//   form of R_VAX_GOT32, and direct/static R_VAX_PLT32 calls.
+//   the end of the patched field per binutils semantics), plus direct/static
+//   R_VAX_GOT32 and R_VAX_PLT32 forms.
 //===----------------------------------------------------------------------===//
 
 #include "Symbols.h"
+#include "SyntheticSections.h"
 #include "Target.h"
+#include "llvm/ADT/DenseMap.h"
+#include "llvm/ADT/DenseSet.h"
 #include "lld/Common/ErrorHandler.h"
 #include "llvm/BinaryFormat/ELF.h"
 #include "llvm/Support/Endian.h"
+#include <mutex>
 
 using namespace llvm;
 using namespace llvm::object;
@@ -29,10 +33,34 @@ namespace {
 class VAX final : public TargetInfo {
 public:
   VAX(Ctx &);
+  RelType getDynRel(RelType type) const override;
+  int64_t getImplicitAddend(const uint8_t *buf, RelType type) const override;
   RelExpr getRelExpr(RelType type, const Symbol &s,
                      const uint8_t *loc) const override;
+  void writeGotPltHeader(uint8_t *buf) const override;
+  void writeGotPlt(uint8_t *buf, const Symbol &sym) const override;
+  void writePltHeader(uint8_t *buf) const override;
+  void writePlt(uint8_t *buf, const Symbol &sym,
+                uint64_t pltEntryAddr) const override;
+  void scanSection(InputSectionBase &sec, unsigned shard) override;
+  void finalizeRelocScan() override;
   void relocate(uint8_t *loc, const Relocation &rel,
                 uint64_t val) const override;
+
+  int64_t gotAddend(const Symbol &sym) const;
+  int64_t pltAddend(const Symbol &sym) const;
+
+private:
+  void recordAddend(DenseMap<const Symbol *, int64_t> &addends,
+                    DenseSet<const Symbol *> &conflicts, const Symbol &sym,
+                    int64_t addend);
+
+  std::mutex addendMutex;
+  DenseMap<const Symbol *, int64_t> gotAddends;
+  DenseMap<const Symbol *, int64_t> pltAddends;
+  DenseSet<const Symbol *> conflictingGotAddends;
+  DenseSet<const Symbol *> conflictingPltAddends;
+  DenseSet<const Symbol *> invalidPltAddends;
 };
 } // namespace
 
@@ -46,7 +74,121 @@ VAX::VAX(Ctx &ctx) : TargetInfo(ctx) {
   pltRel = R_VAX_JMP_SLOT;
   relativeRel = R_VAX_RELATIVE;
   symbolicRel = R_VAX_32;
+  pltHeaderSize = 12;
+  pltEntrySize = 12;
+  gotPltHeaderEntriesNum = 3;
+}
 
+RelType VAX::getDynRel(RelType type) const {
+  switch (type) {
+  case R_VAX_8:
+  case R_VAX_16:
+  case R_VAX_32:
+  case R_VAX_PC8:
+  case R_VAX_PC16:
+  case R_VAX_PC32:
+    return type;
+  default:
+    return 0;
+  }
+}
+
+int64_t VAX::getImplicitAddend(const uint8_t *buf, RelType type) const {
+  switch (type) {
+  case R_VAX_8:
+  case R_VAX_PC8:
+    return static_cast<int8_t>(*buf);
+  case R_VAX_16:
+  case R_VAX_PC16:
+    return static_cast<int16_t>(read16le(buf));
+  case R_VAX_32:
+  case R_VAX_PC32:
+  case R_VAX_GOT32:
+  case R_VAX_PLT32:
+  case R_VAX_GLOB_DAT:
+  case R_VAX_JMP_SLOT:
+  case R_VAX_RELATIVE:
+    return static_cast<int32_t>(read32le(buf));
+  default:
+    return 0;
+  }
+}
+
+void VAX::writeGotPltHeader(uint8_t *buf) const {
+  write32le(buf, ctx.in.dynamic->getVA());
+}
+
+void VAX::writeGotPlt(uint8_t *buf, const Symbol &sym) const {
+  write32le(buf, sym.getPltVA(ctx) + pltAddend(sym));
+}
+
+void VAX::writePltHeader(uint8_t *buf) const {
+  // The first instruction loads the resolver cookie from .got.plt[1]. The
+  // second loads the resolver address from .got.plt[2]. Both displacements use
+  // the end of their 32-bit fields as the PC base.
+  const uint8_t code[] = {0xdd, 0xef, 0x12, 0x11, 0, 0,
+                          0x17, 0xff, 0x10, 0x11, 0, 0};
+  memcpy(buf, code, sizeof(code));
+  const uint64_t plt = ctx.in.plt->getVA();
+  const uint64_t gotPlt = ctx.in.gotPlt->getVA();
+  write32le(buf + 2, gotPlt + 4 - (plt + 6));
+  write32le(buf + 8, gotPlt + 8 - (plt + 12));
+}
+
+void VAX::writePlt(uint8_t *buf, const Symbol &sym,
+                   uint64_t pltEntryAddr) const {
+  const uint8_t code[] = {0xfc, 0x0f, 0x16, 0xef, 0, 0,
+                          0,    0,    0,    0,    0, 0};
+  memcpy(buf, code, sizeof(code));
+  write32le(buf + 4, ctx.in.plt->getVA() - (pltEntryAddr + 8));
+  write32le(buf + 8, ctx.in.relaPlt->entsize * sym.getPltIdx(ctx));
+}
+
+void VAX::recordAddend(DenseMap<const Symbol *, int64_t> &addends,
+                       DenseSet<const Symbol *> &conflicts,
+                       const Symbol &sym, int64_t addend) {
+  std::lock_guard<std::mutex> lock(addendMutex);
+  auto [it, inserted] = addends.try_emplace(&sym, addend);
+  if (!inserted && it->second != addend)
+    conflicts.insert(&sym);
+}
+
+void VAX::scanSection(InputSectionBase &sec, unsigned shard) {
+  TargetInfo::scanSection(sec, shard);
+  for (const Relocation &rel : sec.relocs()) {
+    if (rel.type == R_VAX_GOT32 && rel.expr == R_GOT_PC)
+      recordAddend(gotAddends, conflictingGotAddends, *rel.sym, rel.addend);
+    else if ((rel.type == R_VAX_PLT32 || rel.type == R_VAX_PC32) &&
+             rel.expr == R_GOTPLT_PC) {
+      if (rel.addend != 0 && rel.addend != 2) {
+        std::lock_guard<std::mutex> lock(addendMutex);
+        invalidPltAddends.insert(rel.sym);
+      }
+      recordAddend(pltAddends, conflictingPltAddends, *rel.sym, rel.addend);
+    }
+  }
+}
+
+void VAX::finalizeRelocScan() {
+  for (const Symbol *sym : conflictingGotAddends)
+    Err(ctx) << "conflicting VAX R_VAX_GOT32 addends for symbol "
+             << sym->getName();
+  for (const Symbol *sym : conflictingPltAddends)
+    Err(ctx) << "conflicting VAX PLT/GOTPLT call addends for symbol "
+             << sym->getName();
+  for (const Symbol *sym : invalidPltAddends)
+    Err(ctx) << "unsupported VAX PLT/GOTPLT call addend for symbol "
+             << sym->getName() << " (only 0 and 2 are supported)";
+}
+
+int64_t VAX::gotAddend(const Symbol &sym) const {
+  auto it = gotAddends.find(&sym);
+  return it == gotAddends.end() ? 0 : it->second;
+}
+
+int64_t VAX::pltAddend(const Symbol &sym) const {
+  auto it = pltAddends.find(&sym);
+  return it == pltAddends.end() ? 0 : it->second;
 }
 
 RelExpr VAX::getRelExpr(RelType type, const Symbol &s,
@@ -61,30 +203,55 @@ RelExpr VAX::getRelExpr(RelType type, const Symbol &s,
   case R_VAX_8:
     return R_ABS;
   case R_VAX_PC32:
+    if (s.isGnuIFunc()) {
+      Err(ctx) << getErrorLoc(ctx, loc)
+               << "VAX does not support GNU IFUNC PC32 relocations";
+      return R_NONE;
+    }
+    // A non-PIC executable may contain a direct CALLS reference to a
+    // preemptible function from a DSO. As with PLT32, route it through the
+    // GOTPLT slot so -z now can resolve the call without a text relocation.
+    if (!ctx.arg.isPic && !ctx.arg.shared && s.isShared() &&
+        s.isPreemptible && s.isFunc())
+      return R_GOTPLT_PC;
+    return R_PC;
   case R_VAX_PC16:
   case R_VAX_PC8:
     return R_PC;
   case R_VAX_PLT32:
-    // Generic relocation scanning converts a non-preemptible R_PLT_PC back
-    // to R_PC, so static/local calls remain direct while shared calls reserve
-    // a PLT entry.
-    return R_PLT_PC;
-  case R_VAX_GOT32:
-    // A static link can use the PC-relative form when the symbol is local to
-    // the final image. A shared symbol needs the dynamic GOT semantics (and
-    // the 0xef -> 0xff indirect-operand relaxation), which are unsupported.
-    if (s.isShared()) {
+    if (s.isGnuIFunc()) {
       Err(ctx) << getErrorLoc(ctx, loc)
-               << "unsupported VAX R_VAX_GOT32 relocation against shared symbol "
-               << &s;
+               << "VAX does not support GNU IFUNC PLT relocations";
       return R_NONE;
     }
+    // VAX CALLS sites use a GOTPLT slot for preemptible calls. Generic
+    // relocation scanning folds local R_PLT_PC references back to R_PC.
+    return s.isPreemptible ? R_GOTPLT_PC : R_PLT_PC;
+  case R_VAX_GOT32:
+    if (s.isGnuIFunc()) {
+      Err(ctx) << getErrorLoc(ctx, loc)
+               << "VAX does not support GNU IFUNC GOT relocations";
+      return R_NONE;
+    }
+    // Local hidden references keep the direct 0xef form. Preemptible symbols
+    // and PIC absolute/undefined weak references use one canonical GOT slot.
+    if (s.isPreemptible ||
+        (ctx.arg.isPic && isAbsolute(s) && !s.scriptDefined))
+      return R_GOT_PC;
     return R_PC;
   default:
     Err(ctx) << getErrorLoc(ctx, loc) << "unsupported VAX relocation "
              << type;
     return R_NONE;
   }
+}
+
+int64_t elf::getVAXGotAddend(Ctx &ctx, const Symbol &sym) {
+  return static_cast<VAX &>(*ctx.target).gotAddend(sym);
+}
+
+int64_t elf::getVAXPltAddend(Ctx &ctx, const Symbol &sym) {
+  return static_cast<VAX &>(*ctx.target).pltAddend(sym);
 }
 
 void VAX::relocate(uint8_t *loc, const Relocation &rel, uint64_t val) const {
@@ -119,9 +286,21 @@ void VAX::relocate(uint8_t *loc, const Relocation &rel, uint64_t val) const {
   case R_VAX_PC32:
   case R_VAX_GOT32:
   case R_VAX_PLT32:
-    // These static relocations encode a full-width displacement from the end
-    // of the field. The displacement wraps in the 32-bit address space, as
-    // GNU ld does.
+    // Dynamic GOT and GOTPLT references target one canonical slot per symbol;
+    // their addend is carried by the slot relocation/value instead of each
+    // call site.
+    if (rel.expr == R_GOT_PC || rel.expr == R_GOTPLT_PC) {
+      if (rel.offset == 0 || loc[-1] != 0xef) {
+        Err(ctx) << getErrorLoc(ctx, loc)
+                 << "invalid VAX indirect operand for dynamic GOT relocation";
+        return;
+      }
+      loc[-1] = 0xff;
+      val -= rel.addend;
+    }
+    // These relocations encode a full-width displacement from the end of the
+    // field. The displacement wraps in the 32-bit address space, as GNU ld
+    // does.
     val -= 4;
     write32le(loc, val);
     return;

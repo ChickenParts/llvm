@@ -4,8 +4,6 @@
 # RUN: ld.lld -m elf32vax --image-base=0 -static -e _start --section-start=.text=0x1000 --defsym=target=0x2000 %t.o -o %t
 # RUN: llvm-objdump -s -j .text %t | FileCheck %s --check-prefix=TEXT
 # RUN: llvm-readobj -S %t | FileCheck %s --check-prefix=SECTIONS --implicit-check-not=.got
-# RUN: yaml2obj %S/Inputs/vax-got32-shared.yaml -o %t.so
-# RUN: not ld.lld -m elf32vax --image-base=0 -e _start --section-start=.text=0x1000 %t.o %t.so -o %t.shared 2>&1 | FileCheck %s --check-prefix=SHARED
 # RUN: yaml2obj %S/Inputs/vax-got32-weak.yaml -o %t.weak.o
 # RUN: ld.lld -m elf32vax --image-base=0 -static -e _start --section-start=.text=0x1000 %t.weak.o -o %t.weak
 # RUN: llvm-objdump -s -j .text %t.weak | FileCheck %s --check-prefix=WEAK
@@ -16,7 +14,6 @@
 # RELOC: R_VAX_GOT32 target 0x4
 # TEXT: 1000 d0effa0f 000050d0 eff70f00 005104
 # SECTIONS: Name: .text
-# SHARED: unsupported VAX R_VAX_GOT32 relocation against shared symbol target
 # WEAK: 1000 d0effaef ffff5104
 --- !ELF
 FileHeader:

@@ -28,6 +28,12 @@ template <class RelTy> struct Relocs;
 
 std::string toStr(Ctx &, RelType type);
 
+// VAX stores addends in canonical GOT/GOTPLT slots. These target-specific
+// queries are used by the generic slot allocator without changing TargetInfo's
+// virtual layout for other architectures.
+int64_t getVAXGotAddend(Ctx &, const Symbol &);
+int64_t getVAXPltAddend(Ctx &, const Symbol &);
+
 class TargetInfo {
 public:
   TargetInfo(Ctx &ctx) : ctx(ctx) {}
