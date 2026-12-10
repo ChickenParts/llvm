@@ -269,8 +269,18 @@ template <typename Inst>
 static bool atomicSizeSupported(const TargetLowering *TLI, Inst *I) {
   unsigned Size = getAtomicOpSize(I);
   Align Alignment = I->getAlign();
+  if (Alignment < Size)
+    return false;
+
   unsigned MaxSize = TLI->getMaxAtomicSizeInBitsSupported() / 8;
-  return Alignment >= Size && Size <= MaxSize;
+  if (Size <= MaxSize)
+    return true;
+
+  if (auto *LI = dyn_cast<LoadInst>(I))
+    if (TLI->shouldExpandAtomicLoadInIR(LI) ==
+        TargetLoweringBase::AtomicExpansionKind::Native)
+      return true;
+  return false;
 }
 
 template <typename Inst>
@@ -649,6 +659,7 @@ AtomicExpandImpl::convertAtomicXchgToIntegerType(AtomicRMWInst *RMWI) {
 
 bool AtomicExpandImpl::tryExpandAtomicLoad(LoadInst *LI) {
   switch (TLI->shouldExpandAtomicLoadInIR(LI)) {
+  case TargetLoweringBase::AtomicExpansionKind::Native:
   case TargetLoweringBase::AtomicExpansionKind::None:
     return false;
   case TargetLoweringBase::AtomicExpansionKind::LLSC:
@@ -674,6 +685,7 @@ bool AtomicExpandImpl::tryExpandAtomicLoad(LoadInst *LI) {
 
 bool AtomicExpandImpl::tryExpandAtomicStore(StoreInst *SI) {
   switch (TLI->shouldExpandAtomicStoreInIR(SI)) {
+  case TargetLoweringBase::AtomicExpansionKind::Native:
   case TargetLoweringBase::AtomicExpansionKind::None:
     return false;
   case TargetLoweringBase::AtomicExpansionKind::CustomExpand:

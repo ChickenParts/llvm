@@ -479,6 +479,16 @@ let isCodeGenOnly = 1, hasSideEffects = 0, Defs = [PSL] in {
 def : Pat<(i32 (VAXWrapper VAXAddr:$addr)), (LEA32 VAXAddr:$addr)>;
 def : Pat<(extloadi8 VAXAddr:$addr), (LOAD8Z VAXAddr:$addr)>;
 def : Pat<(extloadi16 VAXAddr:$addr), (LOAD16Z VAXAddr:$addr)>;
+def : Pat<(i32 (atomic_load_azext_8 VAXAddr:$addr)),
+          (LOAD8Z VAXAddr:$addr)>;
+def : Pat<(i32 (atomic_load_asext_8 VAXAddr:$addr)),
+          (LOAD8S VAXAddr:$addr)>;
+def : Pat<(i32 (atomic_load_azext_16 VAXAddr:$addr)),
+          (LOAD16Z VAXAddr:$addr)>;
+def : Pat<(i32 (atomic_load_asext_16 VAXAddr:$addr)),
+          (LOAD16S VAXAddr:$addr)>;
+def : Pat<(i32 (atomic_load_nonext_32 VAXAddr:$addr)),
+          (LOAD32 VAXAddr:$addr)>;
 def SDT_VAXSelectCC : SDTypeProfile<1, 5, [SDTCisVT<0, i32>,
     SDTCisSameAs<0, 1>, SDTCisSameAs<0, 2>, SDTCisSameAs<0, 3>,
     SDTCisSameAs<0, 4>, SDTCisVT<5, i32>]>;

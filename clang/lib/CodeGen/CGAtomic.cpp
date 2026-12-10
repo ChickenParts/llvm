@@ -24,6 +24,23 @@
 namespace {
 class AtomicInfo;
 
+static bool hasInlineAtomicLoad(const clang::TargetInfo &Target,
+                                uint64_t AtomicSizeInBits,
+                                uint64_t AlignmentInBits) {
+  if (Target.hasBuiltinAtomic(AtomicSizeInBits, AlignmentInBits))
+    return true;
+
+  // VAX guarantees atomic aligned byte, word, and longword reads, but has no
+  // native read-modify-write instruction. Do not advertise these widths
+  // through hasBuiltinAtomic(), which also controls lock-free queries.
+  if (Target.getTriple().getArch() != llvm::Triple::vax ||
+      AtomicSizeInBits > AlignmentInBits)
+    return false;
+
+  return AtomicSizeInBits == 8 || AtomicSizeInBits == 16 ||
+         AtomicSizeInBits == 32;
+}
+
 class ScalarStorageOrderAtomicInfo {
   clang::CodeGen::CodeGenFunction &CGF;
   clang::CodeGen::LValue LogicalLValue;
@@ -293,6 +310,11 @@ namespace {
     uint64_t getValueSizeInBits() const { return ValueSizeInBits; }
     TypeEvaluationKind getEvaluationKind() const { return EvaluationKind; }
     bool shouldUseLibcall() const { return UseLibcall; }
+    bool shouldUseLibcallForLoad() const {
+      return !hasInlineAtomicLoad(
+          CGF.getContext().getTargetInfo(), AtomicSizeInBits,
+          CGF.getContext().toBits(LVal.getAlignment()));
+    }
     const LValue &getAtomicLValue() const { return LVal; }
     llvm::Value *getAtomicPointer() const {
       if (LVal.isSimple())
@@ -1123,12 +1145,32 @@ RValue CodeGenFunction::EmitAtomicExpr(AtomicExpr *E) {
   auto TInfo = getContext().getTypeInfoInChars(AtomicTy);
   uint64_t Size = TInfo.Width.getQuantity();
   unsigned MaxInlineWidthInBits = getTarget().getMaxAtomicInlineWidth();
+  bool IsStore = E->getOp() == AtomicExpr::AO__c11_atomic_store ||
+                 E->getOp() == AtomicExpr::AO__opencl_atomic_store ||
+                 E->getOp() == AtomicExpr::AO__hip_atomic_store ||
+                 E->getOp() == AtomicExpr::AO__atomic_store ||
+                 E->getOp() == AtomicExpr::AO__atomic_store_n ||
+                 E->getOp() == AtomicExpr::AO__scoped_atomic_store ||
+                 E->getOp() == AtomicExpr::AO__scoped_atomic_store_n ||
+                 E->getOp() == AtomicExpr::AO__atomic_clear;
+  bool IsLoad = E->getOp() == AtomicExpr::AO__c11_atomic_load ||
+                E->getOp() == AtomicExpr::AO__opencl_atomic_load ||
+                E->getOp() == AtomicExpr::AO__hip_atomic_load ||
+                E->getOp() == AtomicExpr::AO__atomic_load ||
+                E->getOp() == AtomicExpr::AO__atomic_load_n ||
+                E->getOp() == AtomicExpr::AO__scoped_atomic_load ||
+                E->getOp() == AtomicExpr::AO__scoped_atomic_load_n;
 
   CharUnits MaxInlineWidth =
       getContext().toCharUnitsFromBits(MaxInlineWidthInBits);
   DiagnosticsEngine &Diags = CGM.getDiags();
   bool Misaligned = !Ptr.getAlignment().isMultipleOf(TInfo.Width);
-  bool Oversized = getContext().toBits(TInfo.Width) > MaxInlineWidthInBits;
+  bool InlineLoad =
+      IsLoad && hasInlineAtomicLoad(
+                           getTarget(), getContext().toBits(TInfo.Width),
+                           getContext().toBits(Ptr.getAlignment()));
+  bool Oversized = getContext().toBits(TInfo.Width) > MaxInlineWidthInBits &&
+                   !InlineLoad;
   if (Misaligned) {
     Diags.Report(E->getBeginLoc(), diag::warn_atomic_op_misaligned)
         << (int)TInfo.Width.getQuantity()
@@ -1537,22 +1579,6 @@ RValue CodeGenFunction::EmitAtomicExpr(AtomicExpr *E) {
                                RValTy, E->getExprLoc());
   }
 
-  bool IsStore = E->getOp() == AtomicExpr::AO__c11_atomic_store ||
-                 E->getOp() == AtomicExpr::AO__opencl_atomic_store ||
-                 E->getOp() == AtomicExpr::AO__hip_atomic_store ||
-                 E->getOp() == AtomicExpr::AO__atomic_store ||
-                 E->getOp() == AtomicExpr::AO__atomic_store_n ||
-                 E->getOp() == AtomicExpr::AO__scoped_atomic_store ||
-                 E->getOp() == AtomicExpr::AO__scoped_atomic_store_n ||
-                 E->getOp() == AtomicExpr::AO__atomic_clear;
-  bool IsLoad = E->getOp() == AtomicExpr::AO__c11_atomic_load ||
-                E->getOp() == AtomicExpr::AO__opencl_atomic_load ||
-                E->getOp() == AtomicExpr::AO__hip_atomic_load ||
-                E->getOp() == AtomicExpr::AO__atomic_load ||
-                E->getOp() == AtomicExpr::AO__atomic_load_n ||
-                E->getOp() == AtomicExpr::AO__scoped_atomic_load ||
-                E->getOp() == AtomicExpr::AO__scoped_atomic_load_n;
-
   if (isa<llvm::ConstantInt>(Order)) {
     auto ord = cast<llvm::ConstantInt>(Order)->getZExtValue();
     // We should not ever get to a case where the ordering isn't a valid C ABI
@@ -1832,7 +1858,7 @@ RValue AtomicInfo::EmitAtomicLoad(AggValueSlot ResultSlot, SourceLocation Loc,
                                   bool AsValue, llvm::AtomicOrdering AO,
                                   bool IsVolatile) {
   // Check whether we should use a library call.
-  if (shouldUseLibcall()) {
+  if (shouldUseLibcallForLoad()) {
     Address TempAddr = Address::invalid();
     if (LVal.isSimple() && !ResultSlot.isIgnored()) {
       assert(getEvaluationKind() == TEK_Aggregate);
@@ -2472,7 +2498,8 @@ bool ScalarStorageOrderAtomicInfo::shouldUseLibcall() const {
 llvm::Value *
 ScalarStorageOrderAtomicInfo::loadRaw(llvm::AtomicOrdering Order,
                                       bool IsVolatile) {
-  if (!shouldUseLibcall()) {
+  if (hasInlineAtomicLoad(CGF.getContext().getTargetInfo(), AtomicSizeInBits,
+                          CGF.getContext().toBits(AtomicAlignment))) {
     llvm::LoadInst *Load =
         CGF.Builder.CreateLoad(getRawAddress(), "sso.atomic.raw.load");
     Load->setAtomic(Order);

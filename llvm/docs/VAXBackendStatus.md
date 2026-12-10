@@ -191,12 +191,30 @@ and string copy instructions.
 
 ## Atomic runtime ABI
 
-VAX uses the standard `__atomic_*` runtime ABI for atomic memory operations.
-Aligned 1-, 2-, 4-, and 8-byte operations use sized entry points where the
-ABI defines them. Other sizes or alignments use the generic entry points,
-including compare-exchange loops for read-modify-write operations without a
-matching sized entry point. Clang does not guarantee lock-free atomic
-operations at any width.
+VAX emits naturally aligned 1-, 2-, and 4-byte atomic loads as native byte,
+word, and longword reads. It preserves relaxed, acquire, and sequentially
+consistent load ordering in LLVM IR; the VAX architecture documents that
+aligned memory reads are single-copy atomic and that reads and writes are
+observed in program order. Only the system and single-thread scopes use this
+path. Other load sizes, alignments, scopes, or orderings use the standard
+`__atomic_*` runtime ABI.
+
+Atomic stores, read-modify-write operations, and compare-exchange remain on the
+runtime ABI, including naturally aligned byte, word, and longword stores. A
+native store could interleave with a lock-based runtime read-modify-write and
+break its atomicity. Keeping stores on the ABI preserves that shared-lock
+protocol. The runtime must publish each successful read-modify-write with one
+aligned store of the matching width so native loads can observe its old or new
+value atomically. Clang does not guarantee lock-free atomic operations at any
+width; `__atomic_always_lock_free` remains false for byte, word, and longword
+objects.
+
+The ordering basis is VSI's *OpenVMS Programming Concepts Manual*, volume I,
+sections 6.2.1–6.2.3: VAX aligned byte, word, and longword accesses are atomic
+with respect to threads on uniprocessors and multiprocessors, and reads and
+writes appear in program order. The manual cautions that unaligned accesses may
+take multiple operations and does not give multiprocessor atomicity to
+quadwords. See [the manual's concurrency chapter][vax-memory-order].
 
 System-scope fences call the platform's full `__sync_synchronize()` barrier.
 Single-thread fences, including C's `atomic_signal_fence()`, retain a compiler
@@ -207,7 +225,10 @@ memory orders and coordinate locking across the sized and generic entry points
 that can access the same object. The integer compiler-rt profile does not
 provide an atomic runtime. The SIMH ABI check exercises data and order
 arguments, failed compare-exchange writeback, and fence dispatch using a test
-provider.
+provider; native aligned load execution and mixed load/runtime-RMW behavior are
+separate acceptance cases.
+
+[vax-memory-order]: https://docs.vmssoftware.com/docs/vsi-openvms-programming-concepts-manual-volume-i.pdf#page=172
 
 ## Remaining acceptance gates
 

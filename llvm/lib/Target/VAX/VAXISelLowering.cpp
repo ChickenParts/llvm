@@ -42,6 +42,7 @@ enum : uint8_t {
 #include "llvm/IR/DerivedTypes.h"
 #include "llvm/IR/Function.h"
 #include "llvm/IR/GlobalValue.h"
+#include "llvm/IR/Module.h"
 #include "llvm/Support/Casting.h"
 #include "llvm/Support/CodeGen.h"
 #include "llvm/Support/CommandLine.h"
@@ -74,6 +75,39 @@ static cl::opt<int> VAXLowerConstantMulThreshold(
     cl::desc("Maximum number of instruction to generate when lowering constant "
              "multiplication instead of calling library function [default=14]"),
     cl::init(14));
+
+static bool isVAXNativeAtomicSize(Type *Ty, const DataLayout &DL,
+                                  Align Alignment) {
+  TypeSize StoreSize = DL.getTypeStoreSize(Ty);
+  if (StoreSize.isScalable())
+    return false;
+
+  uint64_t Size = StoreSize.getFixedValue();
+  return (Size == 1 || Size == 2 || Size == 4) &&
+         Alignment.value() >= Size;
+}
+
+static bool isVAXAtomicSyncScope(SyncScope::ID Scope) {
+  return Scope == SyncScope::System || Scope == SyncScope::SingleThread;
+}
+
+TargetLoweringBase::AtomicExpansionKind
+VAXTargetLowering::shouldExpandAtomicLoadInIR(LoadInst *LI) const {
+  if (!isVAXNativeAtomicSize(LI->getType(), LI->getModule()->getDataLayout(),
+                             LI->getAlign()) ||
+      !isVAXAtomicSyncScope(LI->getSyncScopeID()))
+    return AtomicExpansionKind::None;
+
+  switch (LI->getOrdering()) {
+  case AtomicOrdering::Unordered:
+  case AtomicOrdering::Monotonic:
+  case AtomicOrdering::Acquire:
+  case AtomicOrdering::SequentiallyConsistent:
+    return AtomicExpansionKind::Native;
+  default:
+    return AtomicExpansionKind::None;
+  }
+}
 
 VAXTargetLowering::VAXTargetLowering(const TargetMachine &TM,
                                          const VAXSubtarget &STI)
@@ -199,7 +233,12 @@ VAXTargetLowering::VAXTargetLowering(const TargetMachine &TM,
   // Booleans always contain 0 or 1.
   setBooleanContents(ZeroOrOneBooleanContent);
 
+  // The maximum width remains zero because the target runtime, rather than
+  // native instructions, implements stores, RMW, and compare-exchange. Loads
+  // are enabled separately only for the widths with a native aligned access.
   setMaxAtomicSizeInBitsSupported(0);
+  for (MVT VT : {MVT::i8, MVT::i16, MVT::i32})
+    setOperationAction(ISD::ATOMIC_LOAD, VT, Legal);
   setOperationAction(ISD::ATOMIC_FENCE, MVT::Other, Custom);
 }
 

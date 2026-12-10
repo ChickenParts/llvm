@@ -291,7 +291,11 @@ public:
 
     // Rewrite to a non-atomic form for use in a known non-preemptible
     // environment.
-    NotAtomic
+    NotAtomic,
+    // Do not expand the atomic instruction. Loads may use this to bypass the
+    // maximum-width check after operation-specific validation. Added last to
+    // preserve prior values.
+    Native
   };
 
   /// Enum that specifies when a multiplication should be expanded.
@@ -2494,7 +2498,11 @@ public:
   }
 
   /// Returns how the given (atomic) load should be expanded by the
-  /// IR-level AtomicExpand pass.
+  /// IR-level AtomicExpand pass. Native means that this particular load may
+  /// remain atomic even if it is wider than getMaxAtomicSizeInBitsSupported();
+  /// targets must only use it when the operation's size, alignment, ordering,
+  /// and scope are all supported. Atomic stores do not use this load-specific
+  /// exception to the maximum-width check.
   virtual AtomicExpansionKind shouldExpandAtomicLoadInIR(LoadInst *LI) const {
     return AtomicExpansionKind::None;
   }
@@ -2508,8 +2516,8 @@ public:
   }
 
   /// Returns how the given (atomic) store should be expanded by the IR-level
-  /// AtomicExpand pass into. For instance AtomicExpansionKind::CustomExpand
-  /// will try to use an atomicrmw xchg.
+  /// AtomicExpand pass. For instance AtomicExpansionKind::CustomExpand will
+  /// try to use an atomicrmw xchg.
   virtual AtomicExpansionKind shouldExpandAtomicStoreInIR(StoreInst *SI) const {
     return AtomicExpansionKind::None;
   }
