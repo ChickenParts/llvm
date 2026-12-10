@@ -1,5 +1,5 @@
-; RUN: llc -mtriple=vax-unknown-elf -verify-machineinstrs < %s | FileCheck %s
-; RUN: llc -mtriple=vax-unknown-elf -verify-machineinstrs -filetype=obj < %s -o %t
+; RUN: llc -mtriple=vax-unknown-elf -relocation-model=static -verify-machineinstrs < %s | FileCheck %s
+; RUN: llc -mtriple=vax-unknown-elf -relocation-model=static -verify-machineinstrs -filetype=obj < %s -o %t
 
 @object = global [8 x i32] zeroinitializer, align 4
 @other = global [8 x i32] zeroinitializer, align 4

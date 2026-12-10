@@ -6,6 +6,7 @@
 //
 //===----------------------------------------------------------------------===//
 
+#include "MCTargetDesc/VAXBaseInfo.h"
 #include "VAXISelLowering.h"
 #include "VAXTargetMachine.h"
 #include "llvm/CodeGen/MachineFrameInfo.h"
@@ -74,8 +75,14 @@ bool VAXDAGToDAGISel::SelectVAXAddr(SDValue Addr, SDValue &Base,
       Addr = Addr.getOperand(BaseOperand);
     }
   }
-  if (Addr.getOpcode() == VAXISD::WRAPPER)
-    Addr = Addr.getOperand(0);
+  if (Addr.getOpcode() == VAXISD::WRAPPER) {
+    SDValue Symbol = Addr.getOperand(0);
+    const auto *GA = dyn_cast<GlobalAddressSDNode>(Symbol);
+    // Keep a displacement from a GOT address separate from the relocation
+    // so the linker can use one slot for all references to the symbol.
+    if (!Offset || !GA || GA->getTargetFlags() != VAXII::MO_GOT32)
+      Addr = Symbol;
+  }
   if (auto *FI = dyn_cast<FrameIndexSDNode>(Addr))
     Base = CurDAG->getTargetFrameIndex(FI->getIndex(), MVT::i32);
   else

@@ -1,4 +1,4 @@
-; RUN: llc -mtriple=vax -verify-machineinstrs < %s | FileCheck %s
+; RUN: llc -mtriple=vax -relocation-model=static -verify-machineinstrs < %s | FileCheck %s
 ;
 ; CALLS arguments are at AP+4, not at FP. Memory operands must dereference
 ; their base; frame-index elimination must not create post-RA virtual regs.

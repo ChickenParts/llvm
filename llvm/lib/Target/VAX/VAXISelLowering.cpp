@@ -806,13 +806,23 @@ SDValue VAXTargetLowering::LowerCCCCallTo(
   // If the callee is a GlobalAddress node (quite common, every direct call is)
   // turn it into a TargetGlobalAddress node so that legalize doesn't hack it.
   // Likewise ExternalSymbol -> TargetExternalSymbol.
-  uint8_t OpFlag = VAXII::MO_NO_FLAG;
+  EVT PtrVT = getPointerTy(DAG.getDataLayout());
   if (G) {
-    Callee = DAG.getTargetGlobalAddress(
-        G->getGlobal(), DL, getPointerTy(DAG.getDataLayout()), 0, OpFlag);
+    const GlobalValue *GV = G->getGlobal();
+    if (G->getOffset()) {
+      // The PLT entry is callable at its start. Form a computed address if
+      // the IR requests an offset into the function.
+      Callee = LowerGlobalAddress(Callee, DAG);
+    } else {
+      bool UsePLT = isPositionIndependent() &&
+                    !getTargetMachine().shouldAssumeDSOLocal(GV);
+      unsigned Flags = UsePLT ? VAXII::MO_PLT32 : VAXII::MO_NO_FLAG;
+      Callee = DAG.getTargetGlobalAddress(GV, DL, PtrVT, 0, Flags);
+    }
   } else if (ExternalSymbolSDNode *E = dyn_cast<ExternalSymbolSDNode>(Callee)) {
-    Callee = DAG.getTargetExternalSymbol(
-        E->getSymbol(), getPointerTy(DAG.getDataLayout()), OpFlag);
+    unsigned Flags =
+        isPositionIndependent() ? VAXII::MO_PLT32 : VAXII::MO_NO_FLAG;
+    Callee = DAG.getTargetExternalSymbol(E->getSymbol(), PtrVT, Flags);
   }
 
   // Returns a chain & a flag for retval copy to use.
@@ -1115,19 +1125,28 @@ SDValue VAXTargetLowering::LowerConstantPool(SDValue Op,
 }
 
 SDValue VAXTargetLowering::LowerGlobalAddress(SDValue Op,
-                                                SelectionDAG &DAG) const {
+                                              SelectionDAG &DAG) const {
   SDLoc DL(Op);
-  const GlobalValue *GV = cast<GlobalAddressSDNode>(Op)->getGlobal();
-  int64_t Offset = cast<GlobalAddressSDNode>(Op)->getOffset();
-  SDValue TargetAddress =
-      DAG.getTargetGlobalAddress(GV, DL, getPointerTy(DAG.getDataLayout()),
-                                 Offset);
-  return DAG.getNode(VAXISD::WRAPPER, DL, getPointerTy(DAG.getDataLayout()),
-                     TargetAddress);
+  const auto *GA = cast<GlobalAddressSDNode>(Op);
+  const GlobalValue *GV = GA->getGlobal();
+  EVT PtrVT = getPointerTy(DAG.getDataLayout());
+  int64_t Offset = GA->getOffset();
+  bool UseGOT =
+      isPositionIndependent() && !getTargetMachine().shouldAssumeDSOLocal(GV);
+  SDValue Symbol =
+      DAG.getTargetGlobalAddress(GV, DL, PtrVT, UseGOT ? 0 : Offset,
+                                 UseGOT ? VAXII::MO_GOT32 : VAXII::MO_NO_FLAG);
+  SDValue Address = DAG.getNode(VAXISD::WRAPPER, DL, PtrVT, Symbol);
+  // A dynamic GOT slot stores the address of the symbol itself. Emit an
+  // ordinary displacement from that address for each distinct addend.
+  if (UseGOT && Offset)
+    Address = DAG.getNode(ISD::ADD, DL, PtrVT, Address,
+                          DAG.getSignedConstant(Offset, DL, PtrVT));
+  return Address;
 }
 
 SDValue VAXTargetLowering::LowerBlockAddress(SDValue Op,
-                                               SelectionDAG &DAG) const {
+                                             SelectionDAG &DAG) const {
   SDLoc DL(Op);
   const BlockAddress *BA = cast<BlockAddressSDNode>(Op)->getBlockAddress();
   return DAG.getBlockAddress(BA, MVT::i32, true);

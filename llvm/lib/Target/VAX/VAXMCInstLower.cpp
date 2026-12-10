@@ -70,6 +70,10 @@ MCOperand VAXMCInstLower::LowerSymbolOperand(const MachineOperand &MO,
   if (!MO.isJTI() && MO.getOffset())
     Expr = MCBinaryExpr::createAdd(
         Expr, MCConstantExpr::create(MO.getOffset(), Ctx), Ctx);
+  if (MO.getTargetFlags() == VAXII::MO_GOT32)
+    Expr = VAXMCExpr::createExpr(Expr, VAXMCExpr::Kind::GOT32, 0, Ctx);
+  else if (MO.getTargetFlags() == VAXII::MO_PLT32)
+    Expr = VAXMCExpr::createExpr(Expr, VAXMCExpr::Kind::PLT32, 0, Ctx);
   return MCOperand::createExpr(Expr);
 }
 
