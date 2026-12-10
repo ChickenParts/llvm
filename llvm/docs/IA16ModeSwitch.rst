@@ -27,10 +27,12 @@ The caller must arrange every condition below before entering the sequence:
 
 * Run natively at real mode or protected ring 0, on a 386 or later with paging
   off; enter only when PE is clear and leave only when PE is set.
-* Clear IF and TF, and quiesce NMI and other asynchronous events until the
-  original real-mode IDTR and segments have been restored. The caller owns
-  interrupt controller and NMI policy. A fault at any point is not recoverable
-  unless the caller has arranged suitable exception machinery.
+* Clear IF and TF and quiesce NMI and other asynchronous events during each
+  transition. A protected-mode window can enable NMI after the caller
+  installs a suitable protected IDT and validates its handler and stack.
+  Quiesce NMI again before leaving and keep it masked until the original
+  real-mode IDTR and segments are restored. The caller owns interrupt
+  controller, NMI and exception policy.
 * Use tiny or small model with 16-bit stack and code. Protected-mode CS, DS,
   ES and SS descriptors must be present ring-0 descriptors with 16-bit defaults,
   byte granularity, 64KB limits, and bases equal to the physical bases of the

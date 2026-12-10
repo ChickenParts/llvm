@@ -16,13 +16,14 @@ clang = File.join(toolchain, 'bin/clang')
 ld = File.join(toolchain, 'bin/ld.lld')
 objcopy = File.join(toolchain, 'bin/llvm-objcopy')
 objdump = File.join(toolchain, 'bin/llvm-objdump')
+nm = File.join(toolchain, 'bin/llvm-nm')
 filecheck = File.join(toolchain, 'bin/FileCheck')
 probe = File.join(__dir__, 'probe.c')
 script = File.join(__dir__, 'runtime.ld')
 header = File.join(root, 'clang/lib/Headers/ia16intrin.h')
 codegen_test = File.join(root, 'clang/test/CodeGen/X86/ia16-interrupt-pm16.c')
 abort 'paths with spaces are not supported in the Ninja graph' if [root, output, toolchain].any? { |p| p.match?(/\s/) }
-%w[clang ld objcopy objdump FileCheck].zip([clang, ld, objcopy, objdump, filecheck]).each do |name, path|
+%w[clang ld objcopy objdump nm FileCheck].zip([clang, ld, objcopy, objdump, nm, filecheck]).each do |name, path|
   abort "missing #{name}: #{path}" unless File.executable?(path)
 end
 qemu_request = ENV.fetch('QEMU_BIN', 'qemu-system-i386')
@@ -50,7 +51,7 @@ mcopy = resolve_tool(ENV.fetch('MCOPY_BIN', 'mcopy'))
 inputs = { 'image' => image, 'header' => header, 'probe' => probe,
            'codegen_test' => codegen_test, 'runner' => __FILE__,
            'linker_script' => script, 'clang' => clang, 'ld' => ld,
-           'objcopy' => objcopy, 'objdump' => objdump, 'FileCheck' => filecheck,
+           'objcopy' => objcopy, 'objdump' => objdump, 'nm' => nm, 'FileCheck' => filecheck,
            'ninja' => ninja, 'mcopy' => mcopy, 'qemu' => qemu }
 input_hashes = inputs.transform_values { |path| Digest::SHA256.file(path).hexdigest }
 
@@ -93,12 +94,19 @@ lanes.each_key do |name|
   ir = File.read(File.join(output, "#{name}.ll"))
   abort "#{name}: inline assembly found in LLVM IR" if ir.match?(/\basm\b/)
   abort "#{name}: missing native mode intrinsic" unless ir.include?('@llvm.x86.ia16.mode.switch')
-  disassembly, status = Open3.capture2(objdump, '-d', '--mattr=+16bit-mode',
-                                       File.join(output, "#{name}.elf"))
+  elf = File.join(output, "#{name}.elf")
+  disassembly, status = Open3.capture2(objdump, '-d', '--mattr=+16bit-mode', elf)
   abort "#{name}: linked disassembly failed" unless status.success?
   File.write(File.join(output, "#{name}.dis"), disassembly)
-  handler = disassembly.split(/<pm_nmi>:\n/, 2)[1]&.split("\n\n", 2)&.first
-  abort "#{name}: cannot locate PM NMI handler" unless handler
+  symbols, status = Open3.capture2(nm, '--defined-only', '--format=posix', '--print-size', elf)
+  abort "#{name}: symbol lookup failed" unless status.success?
+  match = symbols.match(/^pm_nmi\s+[Tt]\s+(\h+)\s+(\h+)$/i)
+  abort "#{name}: cannot locate PM NMI handler" unless match && match[2].to_i(16) > 0
+  start, size = match.captures.map { |field| field.to_i(16) }
+  handler, status = Open3.capture2(objdump, '-d', '--mattr=+16bit-mode',
+                                  "--start-address=#{start}", "--stop-address=#{start + size}",
+                                  elf)
+  abort "#{name}: handler disassembly failed" unless status.success?
   abort "#{name}: PM NMI handler did not return with IRETW" unless handler.match?(/\biretw\b/i)
   abort "#{name}: PM NMI handler unexpectedly calls out" if handler.match?(/\bcall[lw]?\b/i)
   abort "#{name}: PM NMI handler has an explicit DS memory reference" if handler.match?(/%ds:/i)
@@ -114,6 +122,7 @@ lanes.each do |name, (_, _, _, expected)|
   File.binwrite(autoexec, "@ECHO OFF\r\nPROBE.COM\r\n")
   run!(mcopy, '-o', '-i', disk, File.join(output, "#{name}.com"), '::PROBE.COM')
   run!(mcopy, '-o', '-i', disk, autoexec, '::AUTOEXEC.BAT')
+  run!(mcopy, '-o', '-i', disk, autoexec, '::FDAUTO.BAT')
   command = [qemu, '-name', "issue422-pm16-nmi-#{name}-#{Process.pid}", '-machine', 'pc',
              '-cpu', '486', '-m', '16', '-display', 'none', '-serial', 'none',
              '-monitor', 'none', '-no-reboot', '-boot', 'a', '-nic', 'none',

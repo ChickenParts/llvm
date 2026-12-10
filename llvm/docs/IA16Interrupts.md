@@ -184,9 +184,7 @@ the interrupted DS or access globals. The handler returns with IRETW. The
 `llvm/utils/ia16/mode-switch-runtime` fixture qualifies this exact shape at
 O0, Oz and Oz with LTO. It installs a 16-bit NMI gate, injects an NMI while
 the protected-mode continuation is halted with IF clear, checks that CF, DF
-and IF are restored, and completes DOS recovery. This does not qualify a
-data-using/calling NMI handler, NMI during the mode-transition sequence, V86
-mode or physical 386 hardware.
+and IF are restored, and completes DOS recovery on QEMU's 486 CPU profile.
 
 Code-generation tests check the adjacent switches and compiler frame layout.
 Runtime results must separately identify tested emulator profiles, wrapped

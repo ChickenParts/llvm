@@ -33,13 +33,13 @@ __attribute__((section(".start"), noreturn)) void _start(void) {
   ia16_mode_segments_t original = __ia16_read_mode_segments();
   ia16_mode_segments_t pm = {8, 16, 24, 32};
   unsigned short flags = __ia16_read_flags();
-  unsigned char nmi_mask = __builtin_ia16_inb(0x70);
   unsigned char master_mask = __builtin_ia16_inb(0x21);
   unsigned char slave_mask = __builtin_ia16_inb(0xa1);
   unsigned short result = 0;
   visits = 0;
   __builtin_ia16_cli();
-  __builtin_ia16_outb(0x70, nmi_mask | 0x80);
+  /* The disposable VM owns the CMOS index and NMI enable setting. */
+  __builtin_ia16_outb(0x70, 0x80);
   __builtin_ia16_outb(0x21, 0xff);
   __builtin_ia16_outb(0xa1, 0xff);
   __ia16_sgdt(&oldg); __ia16_sidt(&oldi);
@@ -65,7 +65,7 @@ __attribute__((section(".start"), noreturn)) void _start(void) {
       /* The handler has no data references and no loadds attribute. Its
        * generated prologue may use the interrupted stack, but must not rely
        * on DS, which is not a part of this protected-mode NMI gate contract. */
-      __builtin_ia16_outb(0x70, nmi_mask & 0x7f);
+      __builtin_ia16_outb(0x70, 0);
       debug_text("PM16_NMI_READY\n");
       __ia16_write_flags(0x0403); /* CF=1, DF=1, IF=0. */
       __builtin_ia16_hlt();
@@ -76,7 +76,7 @@ __attribute__((section(".start"), noreturn)) void _start(void) {
       /* C code outside the gate uses the ordinary DF-clear convention. */
       __ia16_write_flags(returned_flags & ~0x0400);
       debug_text("PM16_NMI_RESUMED\n");
-      __builtin_ia16_outb(0x70, nmi_mask | 0x80);
+      __builtin_ia16_outb(0x70, 0x80);
     }
     __ia16_leave_protected_mode(original);
     if (__ia16_read_cr0() & 1) result |= 2;
@@ -95,7 +95,7 @@ __attribute__((section(".start"), noreturn)) void _start(void) {
       checki.base != oldi.base || checki.limit != oldi.limit ||
       restored.cs != original.cs || restored.ds != original.ds ||
       restored.es != original.es || restored.ss != original.ss) result |= 4;
-  __builtin_ia16_outb(0x70, nmi_mask);
+  __builtin_ia16_outb(0x70, 0);
   __builtin_ia16_outb(0x21, master_mask);
   __builtin_ia16_outb(0xa1, slave_mask);
   __ia16_write_flags(flags);
