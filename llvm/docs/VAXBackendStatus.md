@@ -247,15 +247,23 @@ one-page file budget with `-Os`, or with `-O2` and `--hash-style=sysv`. See
 [the validation notes](plans/2026-12-09-vax-pic-atomics.md) for the measured
 cases.
 
+## VAX assembly addressing
+
+The longword ADD, SUB, and MUL instructions accept memory source and
+destination operands without interpreting address specifiers as immediate
+values. The assembler also accepts the reported CMPL and BICL2 operand
+forms. Supported address spellings include auto-decrement, deferred
+auto-increment and displacement, and a single index on a memory base.
+LLVM disassembles deferred PC-relative operands, including the form used
+by linked GOT and PLT references.
+
 ## Remaining acceptance gates
 
 - GNU interoperability for arbitrary aggregates, byval, varargs, structure
   return, recursion and substantial register/stack pressure is not established
   by the bounded compiler tests and consumer run.
-- The MC parser still lacks indexed operands. Explicitly over-aligned static
-  stack objects need separate frame-alignment validation; the dynamic-allocation
-  checks do not certify that case.
-- LLVM disassembly coverage for the deferred PC-relative GOT and PLT operand
+- Explicitly over-aligned static stack objects need separate frame-alignment
+  validation. Coverage of untested VAX instruction and operand combinations
   remains open.
 - Native VAX F/D/G formats and their ABI remain open. ChickenOS mlibc still
   needs its VAX architecture headers and floating-point environment support.
