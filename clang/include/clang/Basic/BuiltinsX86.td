@@ -5157,6 +5157,8 @@ let Attributes = [NoThrow] in {
   def __builtin_ia16_lgdt : X86NoPrefixBuiltin<"void(void *)">;
   def __builtin_ia16_lidt : X86NoPrefixBuiltin<"void(void *)">;
   def __builtin_ia16_read_cr0 : X86NoPrefixBuiltin<"unsigned long int()">;
+  def __builtin_ia16_pm_memmove32 : X86NoPrefixBuiltin<
+      "void(unsigned short, unsigned long int, unsigned short, unsigned long int, unsigned long int, unsigned char)">;
   def __builtin_ia16_read_cs : X86NoPrefixBuiltin<"unsigned short()">;
   def __builtin_ia16_read_ds : X86NoPrefixBuiltin<"unsigned short()">;
   def __builtin_ia16_read_es : X86NoPrefixBuiltin<"unsigned short()">;

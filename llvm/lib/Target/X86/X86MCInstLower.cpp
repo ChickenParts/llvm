@@ -4734,6 +4734,122 @@ void X86AsmPrinter::emitInstruction(const MachineInstr *MI) {
     }
     return;
   }
+  case X86::IA16_PM_MEMMOVE32: {
+    if (MI->getNumExplicitOperands() != 1)
+      report_fatal_error("malformed IA16 protected-mode memmove32 pseudo");
+    NoAutoPaddingScope NoPadding(*OutStreamer);
+    const Register Ptr = MI->getOperand(0).getReg();
+    MCSymbol *Backward = OutContext.createTempSymbol();
+    MCSymbol *Done = OutContext.createTempSymbol();
+
+    auto Emit = [&](const MCInst &Inst) {
+      MCInst Copy = Inst;
+      EmitAndCountInstruction(Copy);
+    };
+    auto Load = [&](unsigned Opcode, Register Dst, int Offset) {
+      Emit(MCInstBuilder(Opcode)
+               .addReg(Dst)
+               .addReg(X86::BX)
+               .addImm(1)
+               .addReg(0)
+               .addImm(Offset)
+               .addReg(X86::SS));
+    };
+    auto Reg = [&](unsigned Opcode, Register Dst, Register Src) {
+      Emit(MCInstBuilder(Opcode).addReg(Dst).addReg(Src));
+    };
+    auto Branch = [&](unsigned Condition, const MCSymbol *Target) {
+      Emit(MCInstBuilder(X86::JCC_1)
+               .addExpr(MCSymbolRefExpr::create(Target, OutContext))
+               .addImm(Condition));
+    };
+    auto Jump = [&](const MCSymbol *Target) {
+      Emit(MCInstBuilder(X86::JMP_1)
+               .addExpr(MCSymbolRefExpr::create(Target, OutContext)));
+    };
+    auto EmitCopy = [&](bool IsBackward) {
+      // All source values are staged before borrowing DS and ES. Pack the
+      // original selectors into EBX until the shared restoration point.
+      Reg(X86::MOV16rs, X86::BX, X86::DS);
+      Emit(MCInstBuilder(X86::SHL32ri)
+               .addReg(X86::EBX).addReg(X86::EBX).addImm(16));
+      Reg(X86::MOV16rs, X86::BX, X86::ES);
+      Reg(X86::MOV16sr, X86::DS, X86::DX);
+      Reg(X86::MOV16sr, X86::ES, X86::AX);
+
+      if (IsBackward) {
+        // A zero count must not underflow the end pointers. Copy the tail
+        // bytes first, then align to the first byte of each descending dword.
+        Emit(MCInstBuilder(X86::TEST32rr)
+                 .addReg(X86::ECX).addReg(X86::ECX));
+        Branch(X86::COND_E, Done);
+        Reg(X86::MOV32rr, X86::EAX, X86::ECX);
+        Emit(MCInstBuilder(X86::DEC32r)
+                 .addReg(X86::EAX).addReg(X86::EAX));
+        Emit(MCInstBuilder(X86::ADD32rr)
+                 .addReg(X86::ESI).addReg(X86::ESI).addReg(X86::EAX));
+        Emit(MCInstBuilder(X86::ADD32rr)
+                 .addReg(X86::EDI).addReg(X86::EDI).addReg(X86::EAX));
+        Emit(MCInstBuilder(X86::INC32r)
+                 .addReg(X86::EAX).addReg(X86::EAX));
+        Emit(MCInstBuilder(X86::AND32ri8)
+                 .addReg(X86::EAX).addReg(X86::EAX).addImm(3));
+        Reg(X86::MOV32rr, X86::EDX, X86::ECX);
+        Emit(MCInstBuilder(X86::SHR32ri)
+                 .addReg(X86::EDX).addReg(X86::EDX).addImm(2));
+        Emit(MCInstBuilder(X86::STD));
+        Reg(X86::MOV32rr, X86::ECX, X86::EAX);
+        Emit(MCInstBuilder(X86::REP_MOVSB_32));
+        Emit(MCInstBuilder(X86::TEST32rr)
+                 .addReg(X86::EDX).addReg(X86::EDX));
+        Branch(X86::COND_E, Done);
+        Emit(MCInstBuilder(X86::SUB32ri8)
+                 .addReg(X86::ESI).addReg(X86::ESI).addImm(3));
+        Emit(MCInstBuilder(X86::SUB32ri8)
+                 .addReg(X86::EDI).addReg(X86::EDI).addImm(3));
+        Reg(X86::MOV32rr, X86::ECX, X86::EDX);
+        Emit(MCInstBuilder(X86::REP_MOVSD_32));
+        return;
+      }
+
+      Reg(X86::MOV32rr, X86::EAX, X86::ECX);
+      Emit(MCInstBuilder(X86::AND32ri8)
+               .addReg(X86::EAX).addReg(X86::EAX).addImm(3));
+      Emit(MCInstBuilder(X86::SHR32ri)
+               .addReg(X86::ECX).addReg(X86::ECX).addImm(2));
+      Emit(MCInstBuilder(X86::CLD));
+      Emit(MCInstBuilder(X86::REP_MOVSD_32));
+      Reg(X86::MOV32rr, X86::ECX, X86::EAX);
+      Emit(MCInstBuilder(X86::REP_MOVSB_32));
+    };
+
+    // The record is SS-relative. Copy its address to BX because the pointer
+    // may otherwise be overwritten while loading the full-width offsets.
+    if (Ptr != X86::BX)
+      Reg(X86::MOV16rr, X86::BX, Ptr);
+    Load(X86::MOV16rm, X86::AX, 0);   // destination selector
+    Load(X86::MOV32rm, X86::EDI, 2);  // destination offset
+    Load(X86::MOV16rm, X86::DX, 6);   // source selector
+    Load(X86::MOV32rm, X86::ESI, 8);  // source offset
+    Load(X86::MOV32rm, X86::ECX, 12); // byte count
+    Load(X86::MOV8rm, X86::BL, 16);   // backward direction
+    Emit(MCInstBuilder(X86::PUSHF32));
+    Emit(MCInstBuilder(X86::TEST8rr)
+             .addReg(X86::BL).addReg(X86::BL));
+    Branch(X86::COND_NE, Backward);
+    EmitCopy(/*IsBackward=*/false);
+    Jump(Done);
+    OutStreamer->emitLabel(Backward);
+    EmitCopy(/*IsBackward=*/true);
+    OutStreamer->emitLabel(Done);
+    Reg(X86::MOV16sr, X86::ES, X86::BX);
+    Emit(MCInstBuilder(X86::SHR32ri)
+             .addReg(X86::EBX).addReg(X86::EBX).addImm(16));
+    Reg(X86::MOV16sr, X86::DS, X86::BX);
+    Emit(MCInstBuilder(X86::POPF32));
+    Emit(MCInstBuilder(X86::CLD));
+    return;
+  }
   case TargetOpcode::DBG_VALUE:
     llvm_unreachable("Should be handled target independently");
 

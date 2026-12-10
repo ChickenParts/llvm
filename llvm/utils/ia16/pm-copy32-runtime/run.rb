@@ -79,7 +79,7 @@ Dir.chdir(output) do
     rule link
       command = #{command(ld, '-m', 'elf_ia16', '-T', script)} $in -o $out
     rule binary
-      command = #{command(objcopy, '-O', 'binary')} $in $out
+      command = #{command(objcopy, '-O', 'binary', '-R', '.bss')} $in $out
     build boot.bin: boot
     build monitor.o: monitor
     build probe.ll: ir

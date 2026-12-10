@@ -4339,6 +4339,20 @@ Value *CodeGenFunction::EmitX86BuiltinExpr(unsigned BuiltinID,
                        {Slot.getPointer()});
     return Builder.CreateAlignedLoad(Int32Ty, Slot.getPointer(), llvm::Align(2));
   }
+  case X86::BI__builtin_ia16_pm_memmove32: {
+    // Match the packed SS record in the X86 pseudo expansion. In particular,
+    // offsets and counts must not undergo 16-bit integer legalization here.
+    constexpr unsigned Offsets[] = {0, 2, 6, 8, 12, 16};
+    RawAddress Frame = CreateTempAlloca(llvm::ArrayType::get(Int8Ty, 17),
+                                       getLangASFromTargetAS(2),
+                                       CharUnits::fromQuantity(2), "ia16.pm.copy");
+    Value *Ptr = Frame.getPointer();
+    for (auto [Index, Offset] : llvm::enumerate(Offsets))
+      Builder.CreateAlignedStore(
+          Ops[Index], Builder.CreateConstGEP1_32(Int8Ty, Ptr, Offset), Align(2));
+    return Builder.CreateCall(CGM.getIntrinsic(Intrinsic::x86_ia16_pm_memmove32),
+                              {Ptr});
+  }
   case X86::BI__builtin_ia16_mode_switch: {
     RawAddress Frame = CreateTempAlloca(llvm::ArrayType::get(Int16Ty, 5),
                                      getLangASFromTargetAS(2),

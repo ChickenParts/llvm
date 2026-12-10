@@ -698,6 +698,14 @@ void __ia16_leave_protected_mode(ia16_mode_segments_t) __IA16_MODE_UNAVAILABLE;
  * site so that the effective CPU of the calling function is checked. */
 #define __ia16_read_msw() __builtin_ia16_read_msw()
 
+/* Copy through protected-mode selectors and 32-bit offsets. The caller
+ * supplies a nonzero backward argument for a high-to-low copy. Preconditions
+ * are specified in IA16ModeSwitch.rst. */
+#define __ia16_pm_memmove32(dst_sel, dst_offset, src_sel, src_offset, count,     \
+                            backward)                                         \
+  __builtin_ia16_pm_memmove32((dst_sel), (dst_offset), (src_sel), (src_offset),  \
+                             (count), (backward))
+
 /* Return and replace the raw 16-bit FLAGS image. These operations do not
  * normalize reserved bits or check whether a requested bit is writable. */
 static __inline__ unsigned short __IA16_FLAGS_FN_ATTRS

@@ -154,7 +154,7 @@ unsigned short copy_probe(void) {
   __ia16_lgdt(&old_gdt);
   __ia16_lidt(&old_idt);
   __builtin_ia16_outb(0x70, 0);
-  if (!result && (__ia16_read_cr0() & 1))
+  if (!result && (__ia16_read_msw() & 1))
     result = 5;
   if (result) {
     text("PM_COPY_FAIL ");

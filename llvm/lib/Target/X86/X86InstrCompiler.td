@@ -1607,6 +1607,13 @@ let Defs = [EAX, EFLAGS, CS, DS, ES, SS], Uses = [SS, ESP] in
 def IA16_MODE_SWITCH : PseudoI<(outs), (ins GR16_ADDR:$ptr, i16imm:$enter),
     [(int_x86_ia16_mode_switch GR16_ADDR:$ptr, (i16 timm:$enter))]>,
     Requires<[IsIA16Target, Has386]>;
+let isPseudo = 1, isCodeGenOnly = 1, hasSideEffects = 1, mayLoad = 1,
+    mayStore = 1, hasNoSchedulingInfo = 1,
+    Defs = [EAX, EBX, ECX, EDX, ESI, EDI, DF, DS, ES],
+    Uses = [SS, ESP, DS, ES] in
+def IA16_PM_MEMMOVE32 : PseudoI<(outs), (ins GR16_ADDR:$ptr),
+    [(int_x86_ia16_pm_memmove32 GR16_ADDR:$ptr)]>,
+    Requires<[IsIA16Target, Has386]>;
 let Uses = [CS] in
 def IA16_READ_CS : PseudoI<(outs GR16:$dst), (ins),
     [(set GR16:$dst, (int_x86_ia16_read_cs))]>, Requires<[IsIA16Target, Has386]>;

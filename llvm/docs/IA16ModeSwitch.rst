@@ -57,3 +57,26 @@ registers, SP, GDTR, IDTR, restored IF and a DOS INT 21h call. It includes an
 incorrect-visit-count negative control. The FreeDOS/QEMU 486 qualification
 passes at ``-O0`` and ``-Oz``, with assembly-free LLVM IR. See
 ``llvm/utils/ia16/mode-switch-runtime/README.md`` for the runner.
+
+Protected-mode copying
+----------------------
+
+``__ia16_pm_memmove32(dst_selector, dst_offset, src_selector, src_offset,
+count, backward)`` copies a 32-bit byte count between 32-bit offsets in
+the two supplied protected-mode segments. A nonzero direction byte
+copies from high addresses to low addresses. The caller chooses the
+direction from the ranges' linear addresses when they overlap, including
+when distinct selectors name overlapping ranges.
+
+Use the intrinsic on 386 or later in the tiny or small memory model, at
+protected CPL0 with a 16-bit stack and IF and TF clear. The caller provides
+readable source and writable destination descriptors, and ranges that fit
+within the 32-bit offset space. The original DS and ES must remain
+reloadable with equivalent descriptor contents until the operation finishes. The caller
+owns interrupt, NMI and fault policy.
+
+The compiler stages the arguments before borrowing DS and ES. It restores
+both selectors before returning, leaves FS and GS untouched, and clears DF
+while preserving the caller's other flags. It performs no stack accesses
+while the copy selectors are installed and acts as a compiler memory
+barrier.
