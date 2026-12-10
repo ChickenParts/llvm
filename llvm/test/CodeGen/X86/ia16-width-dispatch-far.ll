@@ -33,8 +33,8 @@ define void @dispatch_overflow() naked nounwind "ia16-dispatched-far-entry" "ia1
 ; CHECK-NEXT: 90
 ; CHECK-NEXT: 90
 ; CHECK-NEXT: 90
-; CHECK: {{.*}}movw $0, %ax
-; CHECK-NEXT: {{.*}}movb $128, %bl
+; CHECK: b8 00 00{{.*}}movw
+; CHECK-NEXT: b3 80{{.*}}movb
 ; CHECK-NEXT: {{.*}}popfw
 ; CHECK-NEXT: {{.*}}stc
 ; CHECK-NEXT: {{.*}}lretw

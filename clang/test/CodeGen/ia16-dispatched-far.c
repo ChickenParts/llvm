@@ -39,15 +39,15 @@ void dispatch_overflow_zero(void) {}
 // IR-SAME: @full_handler
 // IR-SAME: @word_handler
 // IR: define{{.*}} void @dispatch() addrspace(1) #[[ATTR:[0-9]+]]
+// IR: define{{.*}} void @dispatch_overflow() addrspace(1) #[[OVERFLOW_ATTR:[0-9]+]]
+// IR: define{{.*}} void @dispatch_overflow_zero() addrspace(1) #[[ZERO_ATTR:[0-9]+]]
 // IR: attributes #[[ATTR]] = { {{.*}}naked
 // IR-SAME: "ia16-dispatched-far-control"="cpu"
 // IR-SAME: "ia16-dispatched-far-legacy"="word_handler"
 // IR-SAME: "ia16-dispatched-far-stack-stride"="512"
 // IR-SAME: "ia16-dispatched-far-stack-top"="stack_top"
 // IR-SAME: "ia16-dispatched-far-wide"="full_handler"
-// IR: define{{.*}} void @dispatch_overflow() addrspace(1) #[[OVERFLOW_ATTR:[0-9]+]]
 // IR: attributes #[[OVERFLOW_ATTR]] = { {{.*}}"ia16-dispatched-far-overflow-code"="128"
-// IR: define{{.*}} void @dispatch_overflow_zero() addrspace(1) #[[ZERO_ATTR:[0-9]+]]
 // IR: attributes #[[ZERO_ATTR]] = { {{.*}}"ia16-dispatched-far-overflow-code"="0"
 // CHECK-LABEL: <dispatch>:
 // CHECK-NEXT: eb 03
@@ -62,14 +62,14 @@ void dispatch_overflow_zero(void) {}
 // CHECK-NEXT: 90
 // CHECK-NEXT: 90
 // CHECK-NEXT: 90
-// CHECK: movw $0, %ax
-// CHECK-NEXT: movb $128, %bl
+// CHECK: b8 00 00{{.*}}movw
+// CHECK-NEXT: b3 80{{.*}}movb
 // CHECK-NEXT: popfw
 // CHECK-NEXT: stc
 // CHECK-NEXT: lretw
 // CHECK-LABEL: <dispatch_overflow_zero>:
-// CHECK: movw $0, %ax
-// CHECK-NEXT: movb $0, %bl
+// CHECK: b8 00 00{{.*}}movw
+// CHECK-NEXT: b3 00{{.*}}movb
 // CHECK-NEXT: popfw
 // CHECK-NEXT: stc
 // CHECK-NEXT: lretw
