@@ -225,10 +225,27 @@ memory orders and coordinate locking across the sized and generic entry points
 that can access the same object. The integer compiler-rt profile does not
 provide an atomic runtime. The SIMH ABI check exercises data and order
 arguments, failed compare-exchange writeback, and fence dispatch using a test
-provider; native aligned load execution and mixed load/runtime-RMW behavior are
-separate acceptance cases.
+provider. The vDSO probe exercises native aligned loads. Mixed native-load and
+runtime-RMW behavior needs qualification with the platform's provider.
 
 [vax-memory-order]: https://docs.vmssoftware.com/docs/vsi-openvms-programming-concepts-manual-volume-i.pdf#page=172
+
+## VAX ELF PIC and dynamic linking
+
+Clang emits GNU VAX `R_VAX_GOT32` and `R_VAX_PLT32` for interposable
+references in PIC. Local and hidden references use direct PC-relative
+operands. LLD uses the GNU VAX RELA numbers and the GOT-indirect operand
+form for dynamic bindings. It emits a single slot for each symbol in each
+table and diagnoses inconsistent addends to that slot. LLVM assembly can
+spell these relocations explicitly as `symbol@GOT32` and `symbol@PLT32`.
+VAX uses standard RELA output. LLD diagnoses `--apply-dynamic-relocs` for VAX
+because the lazy GOTPLT slots contain trampoline addresses.
+
+SIMH user-mode probes cover eager and lazy binding, local and imported PIE,
+and the unchanged ChickenOS vDSO at two load addresses. The vDSO fits its
+one-page file budget with `-Os`, or with `-O2` and `--hash-style=sysv`. See
+[the validation notes](plans/2026-12-09-vax-pic-atomics.md) for the measured
+cases.
 
 ## Remaining acceptance gates
 
@@ -238,11 +255,12 @@ separate acceptance cases.
 - The MC parser still lacks indexed operands. Explicitly over-aligned static
   stack objects need separate frame-alignment validation; the dynamic-allocation
   checks do not certify that case.
+- LLVM disassembly coverage for the deferred PC-relative GOT and PLT operand
+  remains open.
 - Native VAX F/D/G formats and their ABI remain open. ChickenOS mlibc still
   needs its VAX architecture headers and floating-point environment support.
 - Full CFA/prologue/epilogue unwind rules, carry-dependent instruction forms,
   and platform atomic runtime behavior are unvalidated.
-  Dynamic linking, PIC/GOT/PLT and TLS
-  remain outside the initial static target.
+- Full userspace dynamic-loader acceptance and ELF TLS remain open.
 - Interactive menu/input/timer acceptance and stronger VAX handoff metadata
   remain consumer/emulator work distinct from the immediate-boot milestone.
