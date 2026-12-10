@@ -313,12 +313,15 @@ void VAXMCCodeEmitter::encodeInstruction(
   case VAX::CLRL: case VAX::CLRLm: OpByte = VAXOp::CLRL; break;
   case VAX::CLRBm: OpByte = VAXOp::CLRB; break;
   case VAX::ADDL2rr: case VAX::ADDL2ri: case VAX::ADDL2riSP:
+  case VAX::ADDL2rm: case VAX::ADDL2rmSP:
     OpByte = VAXOp::ADDL2; break;
   case VAX::ADDL3: OpByte = VAXOp::ADDL3; break;
   case VAX::SUBL2rr: case VAX::SUBL2ri: case VAX::SUBL2riSP:
+  case VAX::SUBL2rm: case VAX::SUBL2rmSP:
     OpByte = VAXOp::SUBL2; break;
   case VAX::SUBL3: OpByte = VAXOp::SUBL3; break;
-  case VAX::MULL2: OpByte = VAXOp::MULL2; break;
+  case VAX::MULL2: case VAX::MULL2rm: case VAX::MULL2rmSP:
+    OpByte = VAXOp::MULL2; break;
   case VAX::MULL3: OpByte = VAXOp::MULL3; break;
   case VAX::DIVL3: OpByte = VAXOp::DIVL3; break;
   case VAX::BISL3: OpByte = VAXOp::BISL3; break;

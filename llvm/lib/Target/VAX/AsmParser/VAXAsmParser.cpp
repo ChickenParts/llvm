@@ -123,7 +123,7 @@ struct VAXOperand : public MCParsedAsmOperand {
   SMLoc getEndLoc() const override { return EndLoc; }
   bool isToken() const override { return Kind == k_Token; }
   bool isReg() const override { return Kind == k_Register; }
-  bool isImm() const override { return Kind == k_Expr; }
+  bool isImm() const override { return isVAXImmediate(); }
   bool isMem() const override { return isVAXMem(); }
   void print(raw_ostream &O, const MCAsmInfo &MAI) const override;
   MCRegister getReg() const override {
