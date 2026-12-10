@@ -1,0 +1,33 @@
+--- !ELF
+FileHeader:
+  Class: ELFCLASS32
+  Data: ELFDATA2LSB
+  Type: ET_REL
+  Machine: EM_VAX
+Sections:
+  - Name: .text
+    Type: SHT_PROGBITS
+    Flags: [ SHF_ALLOC, SHF_EXECINSTR ]
+    AddressAlign: 1
+    Content: 'd0ef000000005104'
+  - Name: .rela.text
+    Type: SHT_RELA
+    Flags: [ SHF_INFO_LINK ]
+    Link: .symtab
+    Info: .text
+    AddressAlign: 4
+    Relocations:
+      - Offset: 2
+        Symbol: target
+        Type: 0x7
+        Addend: 0
+Symbols:
+  - Name: _start
+    Type: STT_FUNC
+    Section: .text
+    Binding: STB_GLOBAL
+    Size: 8
+  - Name: target
+    Type: STT_NOTYPE
+    Binding: STB_WEAK
+...

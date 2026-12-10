@@ -1,0 +1,25 @@
+--- !ELF
+FileHeader:
+  Class: ELFCLASS32
+  Data: ELFDATA2LSB
+  Type: ET_DYN
+  Machine: EM_VAX
+Sections:
+  - Name: .text
+    Type: SHT_PROGBITS
+    Flags: [ SHF_ALLOC, SHF_EXECINSTR ]
+    Address: 0x1000
+    AddressAlign: 1
+    Content: '00'
+  - Name: .dynsym
+    Type: SHT_DYNSYM
+    Flags: [ SHF_ALLOC ]
+    Address: 0x2000
+    Info: 1
+DynamicSymbols:
+  - Name: target
+    Type: STT_FUNC
+    Binding: STB_GLOBAL
+    Section: .text
+    Value: 0
+...

@@ -1,0 +1,57 @@
+# REQUIRES: vax
+# RUN: yaml2obj %s -o %t.o
+# RUN: llvm-readobj -r %t.o | FileCheck %s --check-prefix=RELOC
+# RUN: ld.lld -m elf32vax --image-base=0 -static -e _start --section-start=.text=0x1000 --defsym=target=0x2000 %t.o -o %t
+# RUN: llvm-objdump -s -j .text %t | FileCheck %s --check-prefix=TEXT
+# RUN: llvm-readobj -S %t | FileCheck %s --check-prefix=SECTIONS --implicit-check-not=.got
+# RUN: yaml2obj %S/Inputs/vax-got32-shared.yaml -o %t.so
+# RUN: not ld.lld -m elf32vax --image-base=0 -e _start --section-start=.text=0x1000 %t.o %t.so -o %t.shared 2>&1 | FileCheck %s --check-prefix=SHARED
+# RUN: yaml2obj %S/Inputs/vax-got32-weak.yaml -o %t.weak.o
+# RUN: ld.lld -m elf32vax --image-base=0 -static -e _start --section-start=.text=0x1000 %t.weak.o -o %t.weak
+# RUN: llvm-objdump -s -j .text %t.weak | FileCheck %s --check-prefix=WEAK
+
+# Static R_VAX_GOT32 resolves directly: the operand specifier stays 0xef, and
+# the field stores S+A-(P+4), with the addend applied to S.
+# RELOC: R_VAX_GOT32 target 0x0
+# RELOC: R_VAX_GOT32 target 0x4
+# TEXT: 1000 d0effa0f 000050d0 eff70f00 005104
+# SECTIONS: Name: .text
+# SHARED: unsupported VAX R_VAX_GOT32 relocation against shared symbol target
+# WEAK: 1000 d0effaef ffff5104
+--- !ELF
+FileHeader:
+  Class: ELFCLASS32
+  Data: ELFDATA2LSB
+  Type: ET_REL
+  Machine: EM_VAX
+Sections:
+  - Name: .text
+    Type: SHT_PROGBITS
+    Flags: [ SHF_ALLOC, SHF_EXECINSTR ]
+    AddressAlign: 1
+    Content: 'd0ef0000000050d0ef000000005104'
+  - Name: .rela.text
+    Type: SHT_RELA
+    Flags: [ SHF_INFO_LINK ]
+    Link: .symtab
+    Info: .text
+    AddressAlign: 4
+    Relocations:
+      - Offset: 2
+        Symbol: target
+        Type: 0x7
+        Addend: 0
+      - Offset: 9
+        Symbol: target
+        Type: 0x7
+        Addend: 4
+Symbols:
+  - Name: _start
+    Type: STT_FUNC
+    Section: .text
+    Binding: STB_GLOBAL
+    Size: 15
+  - Name: target
+    Type: STT_NOTYPE
+    Binding: STB_GLOBAL
+...
