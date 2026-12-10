@@ -14,8 +14,9 @@
 // Registers accept an optional `%` prefix (`r0` and `%r0` both parse).
 //===----------------------------------------------------------------------===//
 
-#include "MCTargetDesc/VAXInstPrinter.h"
+#include "MCTargetDesc/VAXMCExpr.h"
 #include "MCTargetDesc/VAXMCTargetDesc.h"
+#include "MCTargetDesc/VAXBaseInfo.h"
 #include "TargetInfo/VAXTargetInfo.h"
 #include "llvm/ADT/StringRef.h"
 #include "llvm/ADT/StringSwitch.h"
@@ -43,13 +44,6 @@ using namespace llvm;
 
 static MCRegister MatchRegisterName(StringRef Name);
 static MCRegister MatchRegisterAltName(StringRef Name);
-
-static const MCExpr *tagVAXExpr(const MCExpr *E, StringRef Tag,
-                                MCContext &Ctx) {
-  const MCExpr *Marker =
-      MCSymbolRefExpr::create(Ctx.getOrCreateSymbol(Tag), Ctx);
-  return MCBinaryExpr::createAdd(E, Marker, Ctx);
-}
 
 namespace {
 
@@ -159,8 +153,8 @@ struct VAXOperand : public MCParsedAsmOperand {
     if (const auto *CE = dyn_cast<MCConstantExpr>(getExpr()))
       Inst.addOperand(MCOperand::createImm(CE->getValue()));
     else
-      Inst.addOperand(MCOperand::createExpr(
-          tagVAXExpr(getExpr(), "%imm", *Context)));
+      Inst.addOperand(MCOperand::createExpr(VAXMCExpr::createExpr(
+          getExpr(), VAXMCExpr::Kind::Immediate, 0, *Context)));
   }
   void addRegOperands(MCInst &Inst, unsigned N) const {
     assert(N == 1 && isReg());
@@ -187,7 +181,7 @@ struct VAXOperand : public MCParsedAsmOperand {
     int64_t Value;
     const MCExpr *E = getExpr();
     if (E->evaluateAsAbsolute(Value))
-      E = tagVAXExpr(E, "%abs", *Context);
+      E = VAXMCExpr::createExpr(E, VAXMCExpr::Kind::Absolute, 0, *Context);
     Inst.addOperand(MCOperand::createExpr(E));
   }
   void addBrTargetOperands(MCInst &Inst, unsigned N) const {
@@ -289,7 +283,10 @@ VAXAsmParser::parseVAXOperand(bool AllowDeferred) {
     if (getParser().parseExpression(E))
       return nullptr;
     MCContext &Ctx = getParser().getContext();
-    return VAXOperand::createExpr(tagVAXExpr(E, "%deferred", Ctx), Start,
+    return VAXOperand::createExpr(
+                                  VAXMCExpr::createExpr(
+                                      E, VAXMCExpr::Kind::Deferred, 0, Ctx),
+                                  Start,
                                   getParser().getTok().getLoc(), Ctx);
   }
   if (Lexer.getKind() == AsmToken::Percent ||
@@ -329,13 +326,13 @@ VAXAsmParser::parseVAXOperand(bool AllowDeferred) {
       return nullptr;
     }
     MCContext &Ctx = getParser().getContext();
-    const MCExpr *Reg = MCSymbolRefExpr::create(
-        Ctx.getOrCreateSymbol(
-            (Twine("%") + VAXInstPrinter::getRegisterName(Base->getReg()) +
-             (AutoIncrement ? "+" : "")).str()),
+    const MCExpr *Reg = VAXMCExpr::createRegisterExpr(
+        0, getVAXRegisterNumbering(Base->getReg()),
+        AutoIncrement ? VAXMCExpr::Kind::RegisterAutoIncrement
+                      : VAXMCExpr::Kind::RegisterIndirect,
         Ctx);
-    return VAXOperand::createExpr(Reg, Start, getParser().getTok().getLoc(),
-                                  Ctx);
+    return VAXOperand::createExpr(Reg, Start,
+                                  getParser().getTok().getLoc(), Ctx);
   }
 
   const MCExpr *E = nullptr;
@@ -363,11 +360,9 @@ VAXAsmParser::parseVAXOperand(bool AllowDeferred) {
     }
     getParser().Lex();
     MCContext &Ctx = getParser().getContext();
-    const MCExpr *Reg = MCSymbolRefExpr::create(
-        Ctx.getOrCreateSymbol(
-            (Twine("%") + VAXInstPrinter::getRegisterName(Base->getReg())).str()),
-        Ctx);
-    E = MCBinaryExpr::createAdd(MCConstantExpr::create(Disp, Ctx), Reg, Ctx);
+    E = VAXMCExpr::createRegisterExpr(
+        Disp, getVAXRegisterNumbering(Base->getReg()),
+        VAXMCExpr::Kind::RegisterDisplacement, Ctx);
   }
   if (Lexer.getKind() == AsmToken::LBrac) {
     Error(getParser().getTok().getLoc(), "indexed operands are not supported");

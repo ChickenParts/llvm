@@ -14,6 +14,7 @@
 #include "llvm/MC/MCExpr.h"
 #include "llvm/Support/DataTypes.h"
 #include "llvm/Support/ErrorHandling.h"
+#include <cassert>
 
 namespace llvm {
 
@@ -49,6 +50,15 @@ static inline unsigned getVAXRegisterNumbering(MCRegister Reg) {
   default:
     llvm_unreachable("Unknown VAX register number!");
   }
+}
+
+static inline MCRegister getVAXRegisterFromNumbering(unsigned Number) {
+  static const MCRegister Map[16] = {
+      VAX::R0, VAX::R1, VAX::R2, VAX::R3, VAX::R4, VAX::R5,
+      VAX::R6, VAX::R7, VAX::R8, VAX::R9, VAX::R10, VAX::R11,
+      VAX::AP, VAX::FP, VAX::SP, VAX::PC};
+  assert(Number < 16 && "invalid VAX register number");
+  return Map[Number];
 }
 
 // VAX opcode bytes (integer subset, validated against GNU objdump).

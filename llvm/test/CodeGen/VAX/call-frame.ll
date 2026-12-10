@@ -1,4 +1,11 @@
 ; RUN: llc -mtriple=vax -verify-machineinstrs < %s | FileCheck %s
+; RUN: llc -mtriple=vax -filetype=obj < %s -o %t.o
+; RUN: llvm-nm --undefined-only %t.o | FileCheck %s --check-prefix=UNDEF
+
+; UNDEF-NOT: U %
+; UNDEF: U callee
+; UNDEF: U noargs
+; UNDEF-NOT: U %
 
 declare i32 @callee(i32,i32)
 define i32 @direct(i32 %a,i32 %b) {

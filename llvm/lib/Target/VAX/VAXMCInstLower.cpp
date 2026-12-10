@@ -12,11 +12,11 @@
 //===----------------------------------------------------------------------===//
 
 #include "VAXMCInstLower.h"
-#include "MCTargetDesc/VAXInstPrinter.h"
 #include "VAXInstrInfo.h"
 
 #include "MCTargetDesc/VAXBaseInfo.h"
 #include "MCTargetDesc/VAXMCAsmInfo.h"
+#include "MCTargetDesc/VAXMCExpr.h"
 #include "llvm/ADT/SmallString.h"
 #include "llvm/CodeGen/AsmPrinter.h"
 #include "llvm/CodeGen/MachineBasicBlock.h"
@@ -96,9 +96,10 @@ void VAXMCInstLower::Lower(const MachineInstr *MI, MCInst &OutMI) const {
     const MachineOperand &BaseMO = MI->getOperand(1);
     const MCExpr *Expr;
     if (BaseMO.isReg()) {
-      std::string Base = "%";
-      Base += VAXInstPrinter::getRegisterName(BaseMO.getReg());
-      Expr = MCSymbolRefExpr::create(Ctx.getOrCreateSymbol(Base), Ctx);
+      Expr = VAXMCExpr::createRegisterExpr(
+          MI->getOperand(2).getImm(),
+          getVAXRegisterNumbering(BaseMO.getReg()),
+          VAXMCExpr::Kind::RegisterDisplacement, Ctx);
     } else {
       MCSymbol *Symbol;
       switch (BaseMO.getType()) {
@@ -121,10 +122,11 @@ void VAXMCInstLower::Lower(const MachineInstr *MI, MCInst &OutMI) const {
         llvm_unreachable("unsupported VAX memory base");
       }
       Expr = LowerSymbolOperand(BaseMO, Symbol).getExpr();
+      if (MI->getOperand(2).getImm())
+        Expr = MCBinaryExpr::createAdd(
+            MCConstantExpr::create(MI->getOperand(2).getImm(), Ctx), Expr,
+            Ctx);
     }
-    if (BaseMO.isReg() || MI->getOperand(2).getImm())
-      Expr = MCBinaryExpr::createAdd(
-          MCConstantExpr::create(MI->getOperand(2).getImm(), Ctx), Expr, Ctx);
     if (Opc == VAX::SPILL32) {
       OutMI.addOperand(MCOperand::createImm(0));
       OutMI.addOperand(MCOperand::createImm(32));
@@ -152,10 +154,9 @@ void VAXMCInstLower::Lower(const MachineInstr *MI, MCInst &OutMI) const {
       if ((Opc == VAX::CALLS && &MO == &MI->getOperand(1)) ||
           (Opc == VAX::JMP && &MO == &MI->getOperand(0))) {
         // A computed control-transfer target uses register-deferred mode.
-        std::string Base = "%";
-        Base += VAXInstPrinter::getRegisterName(MO.getReg());
-        MCOp = MCOperand::createExpr(
-            MCSymbolRefExpr::create(Ctx.getOrCreateSymbol(Base), Ctx));
+        MCOp = MCOperand::createExpr(VAXMCExpr::createRegisterExpr(
+            0, getVAXRegisterNumbering(MO.getReg()),
+            VAXMCExpr::Kind::RegisterIndirect, Ctx));
         break;
       }
       // Ignore all implicit register operands.

@@ -20,9 +20,9 @@
 
 #include "MCTargetDesc/VAXBaseInfo.h"
 #include "MCTargetDesc/VAXFixupKinds.h"
+#include "MCTargetDesc/VAXMCExpr.h"
 #include "llvm/ADT/SmallVector.h"
 #include "llvm/ADT/Statistic.h"
-#include "llvm/ADT/StringSwitch.h"
 #include "llvm/MC/MCCodeEmitter.h"
 #include "llvm/MC/MCContext.h"
 #include "llvm/MC/MCExpr.h"
@@ -86,48 +86,11 @@ private:
 
 } // end anonymous namespace
 
-// Classify an MCExpr: returns (isSymbolic, isAddWithRegSym).
-static unsigned regSymNum(const MCExpr *E);
-
-static bool exprIsRegSym(const MCExpr *E) {
-  if (E->getKind() != MCExpr::SymbolRef)
-    return false;
-  StringRef N = cast<MCSymbolRefExpr>(E)->getSymbol().getName();
-  return N.starts_with("%") && regSymNum(E) != 0xff;
-}
-
-static unsigned regSymNum(const MCExpr *E) {
-  StringRef N = cast<MCSymbolRefExpr>(E)->getSymbol().getName().drop_front(1);
-  if (N.ends_with("+"))
-    N = N.drop_back();
-  return StringSwitch<unsigned>(N)
-      .Case("r0", 0).Case("r1", 1).Case("r2", 2).Case("r3", 3)
-      .Case("r4", 4).Case("r5", 5).Case("r6", 6).Case("r7", 7)
-      .Case("r8", 8).Case("r9", 9).Case("r10", 10).Case("r11", 11)
-      .Case("ap", 12).Case("fp", 13).Case("sp", 14).Case("pc", 15)
-      .Default(0xff);
-}
-
-static bool exprHasVAXTag(const MCExpr *E, StringRef Tag,
-                          const MCExpr *&Value) {
-  if (E->getKind() != MCExpr::Binary)
-    return false;
-  const auto *BE = cast<MCBinaryExpr>(E);
-  if (BE->getOpcode() != MCBinaryExpr::Add)
-    return false;
-  auto IsTag = [Tag](const MCExpr *Part) {
-    const auto *Sym = dyn_cast<MCSymbolRefExpr>(Part);
-    return Sym && Sym->getSymbol().getName() == Tag;
-  };
-  if (IsTag(BE->getLHS())) {
-    Value = BE->getRHS();
-    return true;
-  }
-  if (IsTag(BE->getRHS())) {
-    Value = BE->getLHS();
-    return true;
-  }
-  return false;
+static bool exprIsVAXRegister(const MCExpr *E) {
+  VAXMCExpr::Kind Kind;
+  unsigned RegNo;
+  return VAXMCExpr::getKind(E, Kind, RegNo) &&
+         VAXMCExpr::isRegisterKind(Kind);
 }
 
 void VAXMCCodeEmitter::emitSpec(const MCOperand &Op, bool IsCallTarget,
@@ -141,48 +104,88 @@ void VAXMCCodeEmitter::emitSpec(const MCOperand &Op, bool IsCallTarget,
   }
   int64_t V;
   if (Op.isExpr()) {
-    const MCExpr *ValueExpr = nullptr;
-    if (exprHasVAXTag(Op.getExpr(), "%abs", ValueExpr)) {
-      CB.push_back(char(0x9F));
-      if (ValueExpr->evaluateAsAbsolute(V)) {
-        support::endian::write<uint32_t>(CB, uint32_t(V),
-                                         llvm::endianness::little);
-      } else {
+    const MCSpecifierExpr *SpecifierExpr = nullptr;
+    VAXMCExpr::Kind SpecifierKind;
+    unsigned RegNo;
+    if (VAXMCExpr::getKind(Op.getExpr(), SpecifierKind, RegNo,
+                           &SpecifierExpr)) {
+      const MCExpr *ValueExpr = SpecifierExpr->getSubExpr();
+      switch (SpecifierKind) {
+      case VAXMCExpr::Kind::Absolute:
+        CB.push_back(char(0x9F));
+        if (ValueExpr->evaluateAsAbsolute(V)) {
+          support::endian::write<uint32_t>(CB, uint32_t(V),
+                                           llvm::endianness::little);
+        } else {
+          size_t Off = CB.size();
+          support::endian::write<uint32_t>(CB, 0, llvm::endianness::little);
+          Fixups.push_back(MCFixup::create(Off, ValueExpr,
+                                           VAX::FIXUP_VAX_32));
+        }
+        return;
+      case VAXMCExpr::Kind::Immediate:
+        CB.push_back(char(0x8F));
+        if (ValueExpr->evaluateAsAbsolute(V)) {
+          if (!isIntN(ImmSize * 8, V) && !isUIntN(ImmSize * 8, V)) {
+            Ctx.reportError(SMLoc(),
+                            "immediate is out of range for operand width");
+            return;
+          }
+          for (unsigned I = 0; I != ImmSize; ++I)
+            CB.push_back(char(uint64_t(V) >> (I * 8)));
+        } else {
+          size_t Off = CB.size();
+          for (unsigned I = 0; I != ImmSize; ++I)
+            CB.push_back(char(0));
+          MCFixupKind FixupKind = ImmSize == 1 ? VAX::FIXUP_VAX_8
+                                   : ImmSize == 2 ? VAX::FIXUP_VAX_16
+                                                  : VAX::FIXUP_VAX_32;
+          Fixups.push_back(MCFixup::create(Off, ValueExpr, FixupKind));
+        }
+        return;
+      case VAXMCExpr::Kind::Deferred: {
+        // Use the long deferred PC-relative specifier so any 32-bit target is
+        // representable without needing instruction relaxation.
+        CB.push_back(char(0xFF));
         size_t Off = CB.size();
-        support::endian::write<uint32_t>(CB, 0, llvm::endianness::little);
-        Fixups.push_back(MCFixup::create(Off, ValueExpr, VAX::FIXUP_VAX_32));
+        support::endian::write<int32_t>(CB, 0, llvm::endianness::little);
+        Fixups.push_back(
+            MCFixup::create(Off, ValueExpr, VAX::FIXUP_VAX_PC32, true));
+        return;
       }
-      return;
-    }
-    if (exprHasVAXTag(Op.getExpr(), "%imm", ValueExpr)) {
-      CB.push_back(char(0x8F));
-      if (ValueExpr->evaluateAsAbsolute(V)) {
-        if (!isIntN(ImmSize * 8, V) && !isUIntN(ImmSize * 8, V)) {
-          Ctx.reportError(SMLoc(), "immediate is out of range for operand width");
+      case VAXMCExpr::Kind::RegisterIndirect:
+        emitReg(0x60, RegNo, CB);
+        return;
+      case VAXMCExpr::Kind::RegisterAutoIncrement:
+        emitReg(0x80, RegNo, CB);
+        return;
+      case VAXMCExpr::Kind::RegisterDisplacement:
+        if (ValueExpr->evaluateAsAbsolute(V)) {
+          if (V >= -128 && V <= 127) {
+            emitReg(0xA0, RegNo, CB);
+            CB.push_back(char(V & 0xFF));
+            return;
+          }
+          if (V >= -32768 && V <= 32767) {
+            emitReg(0xC0, RegNo, CB);
+            support::endian::write<int16_t>(CB, int16_t(V),
+                                            llvm::endianness::little);
+            return;
+          }
+          emitReg(0xE0, RegNo, CB);
+          support::endian::write<int32_t>(CB, int32_t(V),
+                                          llvm::endianness::little);
           return;
         }
-        for (unsigned I = 0; I != ImmSize; ++I)
-          CB.push_back(char(uint64_t(V) >> (I * 8)));
-      } else {
-        size_t Off = CB.size();
-        for (unsigned I = 0; I != ImmSize; ++I)
-          CB.push_back(char(0));
-        MCFixupKind Kind = ImmSize == 1 ? VAX::FIXUP_VAX_8
-                           : ImmSize == 2 ? VAX::FIXUP_VAX_16
-                                          : VAX::FIXUP_VAX_32;
-        Fixups.push_back(MCFixup::create(Off, ValueExpr, Kind));
+        emitReg(0xE0, RegNo, CB);
+        {
+          size_t Off = CB.size();
+          support::endian::write<int32_t>(CB, 0, llvm::endianness::little);
+          Fixups.push_back(MCFixup::create(
+              Off, ValueExpr, VAX::FIXUP_VAX_PC32));
+        }
+        return;
       }
-      return;
-    }
-    if (exprHasVAXTag(Op.getExpr(), "%deferred", ValueExpr)) {
-      // Use the long deferred PC-relative specifier so any 32-bit target is
-      // representable without needing instruction relaxation.
-      CB.push_back(char(0xFF));
-      size_t Off = CB.size();
-      support::endian::write<int32_t>(CB, 0, llvm::endianness::little);
-      Fixups.push_back(
-          MCFixup::create(Off, ValueExpr, VAX::FIXUP_VAX_PC32, true));
-      return;
     }
   }
   if (Op.isImm() || (Op.isExpr() && Op.getExpr()->evaluateAsAbsolute(V))) {
@@ -203,54 +206,6 @@ void VAXMCCodeEmitter::emitSpec(const MCOperand &Op, bool IsCallTarget,
   }
   assert(Op.isExpr());
   const MCExpr *E = Op.getExpr();
-  // `D(B)` from ISel lowering arrives as FrameIndex already resolved to
-  // (FP + imm) via eliminateFrameIndex, or as Add(regsym, disp).
-  if (E->getKind() == MCExpr::Binary) {
-    const auto *BE = cast<MCBinaryExpr>(E);
-    if (BE->getOpcode() == MCBinaryExpr::Add) {
-      const MCExpr *L = BE->getLHS(), *R = BE->getRHS();
-      const MCExpr *RegE = nullptr, *DispE = nullptr;
-      if (exprIsRegSym(L)) { RegE = L; DispE = R; }
-      else if (exprIsRegSym(R)) { RegE = R; DispE = L; }
-      if (RegE) {
-        unsigned RN = regSymNum(RegE);
-        // Constant displacement => byte/word/long displacement spec.
-        int64_t D = 0;
-        if (DispE->getKind() == MCExpr::Constant) {
-          D = cast<MCConstantExpr>(DispE)->getValue();
-          if (D >= -128 && D <= 127) {
-            emitReg(0xA0, RN, CB);
-            CB.push_back(char(D & 0xFF));
-            return;
-          }
-          if (D >= -32768 && D <= 32767) {
-            emitReg(0xC0, RN, CB);
-            support::endian::write<int16_t>(CB, (int16_t)D,
-                                            llvm::endianness::little);
-            return;
-          }
-          emitReg(0xE0, RN, CB);
-          support::endian::write<int32_t>(CB, (int32_t)D,
-                                          llvm::endianness::little);
-          return;
-        }
-        // Symbolic displacement => long displacement + R_VAX_PC32.
-        emitReg(0xE0, RN, CB);
-        size_t Off = CB.size();
-        support::endian::write<int32_t>(CB, 0, llvm::endianness::little);
-        Fixups.push_back(MCFixup::create(Off, DispE, VAX::FIXUP_VAX_PC32));
-        return;
-      }
-    }
-  }
-  if (E->getKind() == MCExpr::SymbolRef && exprIsRegSym(E)) {
-    StringRef Name = cast<MCSymbolRefExpr>(E)->getSymbol().getName();
-    if (Name.ends_with("+"))
-      emitReg(0x80, regSymNum(E), CB);
-    else
-      emitReg(0x60, regSymNum(E), CB);
-    return;
-  }
   // Plain symbolic: PC-relative long displacement (matches GNU as for
   // `movl sym, %r0` => D0 EF ....) or absolute for `$sym`.
   if (IsCallTarget || IsBranchTarget || true) {
@@ -373,7 +328,8 @@ void VAXMCCodeEmitter::encodeInstruction(
             return;
           }
           CB.push_back(char(Value));
-        } else if (Operand.isExpr() && !exprIsRegSym(Operand.getExpr())) {
+        } else if (Operand.isExpr() &&
+                   !exprIsVAXRegister(Operand.getExpr())) {
           const size_t Offset = CB.size();
           CB.push_back(0);
           Fixups.push_back(MCFixup::create(Offset, Operand.getExpr(),

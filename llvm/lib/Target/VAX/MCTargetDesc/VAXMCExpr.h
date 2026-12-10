@@ -1,0 +1,131 @@
+//===-- VAXMCExpr.h - VAX MC expression helpers ----------------*- C++ -*-===//
+//
+// Part of the LLVM Project, under the Apache License v2.0 with LLVM Exceptions.
+// See https://llvm.org/LICENSE.txt for license information.
+// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+//
+//===----------------------------------------------------------------------===//
+
+#ifndef LLVM_LIB_TARGET_VAX_MCTARGETDESC_VAXMCEXPR_H
+#define LLVM_LIB_TARGET_VAX_MCTARGETDESC_VAXMCEXPR_H
+
+#include "llvm/MC/MCContext.h"
+#include "llvm/MC/MCExpr.h"
+#include "llvm/Support/Casting.h"
+#include "llvm/Support/ErrorHandling.h"
+#include <cassert>
+#include <cstdint>
+
+namespace llvm {
+namespace VAXMCExpr {
+
+enum class Kind : uint8_t {
+  Immediate,
+  Absolute,
+  Deferred,
+  RegisterIndirect,
+  RegisterAutoIncrement,
+  RegisterDisplacement,
+};
+
+// Keep these target-private expression specifiers separate from the older
+// VAX::S_ABS_HI/S_ABS_LO expressions printed by VAXMCAsmInfo.
+enum : uint16_t {
+  S_Immediate = 0x100,
+  S_Absolute = 0x101,
+  S_Deferred = 0x102,
+  S_RegisterIndirect = 0x110,
+  S_RegisterAutoIncrement = 0x120,
+  S_RegisterDisplacement = 0x130,
+};
+
+inline uint16_t getSpecifier(Kind K, unsigned RegNo = 0) {
+  switch (K) {
+  case Kind::Immediate:
+    return S_Immediate;
+  case Kind::Absolute:
+    return S_Absolute;
+  case Kind::Deferred:
+    return S_Deferred;
+  case Kind::RegisterIndirect:
+    assert(RegNo < 16 && "invalid VAX register number");
+    return S_RegisterIndirect + RegNo;
+  case Kind::RegisterAutoIncrement:
+    assert(RegNo < 16 && "invalid VAX register number");
+    return S_RegisterAutoIncrement + RegNo;
+  case Kind::RegisterDisplacement:
+    assert(RegNo < 16 && "invalid VAX register number");
+    return S_RegisterDisplacement + RegNo;
+  }
+  llvm_unreachable("unknown VAX expression kind");
+}
+
+inline bool decodeSpecifier(uint16_t Specifier, Kind &K, unsigned &RegNo) {
+  RegNo = 0;
+  switch (Specifier) {
+  case S_Immediate:
+    K = Kind::Immediate;
+    return true;
+  case S_Absolute:
+    K = Kind::Absolute;
+    return true;
+  case S_Deferred:
+    K = Kind::Deferred;
+    return true;
+  default:
+    break;
+  }
+  if (Specifier >= S_RegisterIndirect && Specifier < S_RegisterIndirect + 16) {
+    K = Kind::RegisterIndirect;
+    RegNo = Specifier - S_RegisterIndirect;
+    return true;
+  }
+  if (Specifier >= S_RegisterAutoIncrement &&
+      Specifier < S_RegisterAutoIncrement + 16) {
+    K = Kind::RegisterAutoIncrement;
+    RegNo = Specifier - S_RegisterAutoIncrement;
+    return true;
+  }
+  if (Specifier >= S_RegisterDisplacement &&
+      Specifier < S_RegisterDisplacement + 16) {
+    K = Kind::RegisterDisplacement;
+    RegNo = Specifier - S_RegisterDisplacement;
+    return true;
+  }
+  return false;
+}
+
+inline const MCExpr *createExpr(const MCExpr *Value, Kind K, unsigned RegNo,
+                               MCContext &Ctx) {
+  return MCSpecifierExpr::create(Value, getSpecifier(K, RegNo), Ctx);
+}
+
+inline const MCExpr *createRegisterExpr(int64_t Displacement, unsigned RegNo,
+                                        Kind K, MCContext &Ctx) {
+  assert((K == Kind::RegisterIndirect ||
+          K == Kind::RegisterAutoIncrement ||
+          K == Kind::RegisterDisplacement) &&
+         "expected a VAX register-addressing kind");
+  return createExpr(MCConstantExpr::create(Displacement, Ctx), K, RegNo, Ctx);
+}
+
+inline bool getKind(const MCExpr *Expr, Kind &K, unsigned &RegNo,
+                    const MCSpecifierExpr **SpecifierExpr = nullptr) {
+  const auto *SE = dyn_cast<MCSpecifierExpr>(Expr);
+  if (!SE || !decodeSpecifier(SE->getSpecifier(), K, RegNo))
+    return false;
+  if (SpecifierExpr)
+    *SpecifierExpr = SE;
+  return true;
+}
+
+inline bool isRegisterKind(Kind K) {
+  return K == Kind::RegisterIndirect ||
+         K == Kind::RegisterAutoIncrement ||
+         K == Kind::RegisterDisplacement;
+}
+
+} // namespace VAXMCExpr
+} // namespace llvm
+
+#endif // LLVM_LIB_TARGET_VAX_MCTARGETDESC_VAXMCEXPR_H

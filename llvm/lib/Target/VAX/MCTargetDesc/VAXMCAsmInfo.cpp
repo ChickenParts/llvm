@@ -11,6 +11,10 @@
 //===----------------------------------------------------------------------===//
 
 #include "VAXMCAsmInfo.h"
+#include "VAXBaseInfo.h"
+#include "VAXInstPrinter.h"
+#include "VAXMCExpr.h"
+#include "llvm/ADT/StringRef.h"
 #include "llvm/MC/MCExpr.h"
 #include "llvm/Support/raw_ostream.h"
 #include "llvm/TargetParser/Triple.h"
@@ -45,6 +49,44 @@ void VAXMCAsmInfo::printSpecifierExpr(raw_ostream &OS,
   if (Expr.getSpecifier() == 0) {
     printExpr(OS, *Expr.getSubExpr());
     return;
+  }
+
+  VAXMCExpr::Kind Kind;
+  unsigned RegNo;
+  if (VAXMCExpr::getKind(&Expr, Kind, RegNo)) {
+    const MCExpr *Value = Expr.getSubExpr();
+    switch (Kind) {
+    case VAXMCExpr::Kind::Immediate:
+      OS << '$';
+      printExpr(OS, *Value);
+      return;
+    case VAXMCExpr::Kind::Absolute:
+      printExpr(OS, *Value);
+      return;
+    case VAXMCExpr::Kind::Deferred:
+      OS << '*';
+      printExpr(OS, *Value);
+      return;
+    case VAXMCExpr::Kind::RegisterIndirect:
+      OS << '(' << '%' << StringRef(VAXInstPrinter::getRegisterName(
+                                  getVAXRegisterFromNumbering(RegNo)))
+                             .lower()
+         << ')';
+      return;
+    case VAXMCExpr::Kind::RegisterAutoIncrement:
+      OS << '(' << '%' << StringRef(VAXInstPrinter::getRegisterName(
+                                  getVAXRegisterFromNumbering(RegNo)))
+                             .lower()
+         << ")+";
+      return;
+    case VAXMCExpr::Kind::RegisterDisplacement:
+      printExpr(OS, *Value);
+      OS << '(' << '%' << StringRef(VAXInstPrinter::getRegisterName(
+                                  getVAXRegisterFromNumbering(RegNo)))
+                             .lower()
+         << ')';
+      return;
+    }
   }
 
   switch (Expr.getSpecifier()) {

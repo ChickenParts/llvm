@@ -14,7 +14,7 @@
 #include "VAXDisassembler.h"
 
 #include "MCTargetDesc/VAXBaseInfo.h"
-#include "MCTargetDesc/VAXInstPrinter.h"
+#include "MCTargetDesc/VAXMCExpr.h"
 #include "MCTargetDesc/VAXMCTargetDesc.h"
 #include "TargetInfo/VAXTargetInfo.h"
 #include "llvm/ADT/SmallVector.h"
@@ -51,14 +51,6 @@ LLVMInitializeVAXDisassembler() {
 VAXDisassembler::VAXDisassembler(const MCSubtargetInfo &STI, MCContext &Ctx)
     : MCDisassembler(STI, Ctx) {}
 
-static unsigned regFromNum(unsigned N) {
-  static const unsigned Map[16] = {
-      VAX::R0, VAX::R1, VAX::R2, VAX::R3, VAX::R4, VAX::R5,
-      VAX::R6, VAX::R7, VAX::R8, VAX::R9, VAX::R10, VAX::R11,
-      VAX::AP, VAX::FP, VAX::SP, VAX::PC};
-  return Map[N & 15];
-}
-
 // Decode one operand specifier at Bytes[Off..]. Returns bytes consumed,
 // or 0 on failure. Produces an immediate (literal/short-literal) or a
 // register; supported displacement operands use the same single expression
@@ -78,24 +70,22 @@ static unsigned decodeSpec(ArrayRef<uint8_t> Bytes, size_t Off, MCInst &MI,
   }
   uint8_t Reg = B & 0xF;
   if ((B & 0xF0) == 0x50) {
-    MI.addOperand(MCOperand::createReg(regFromNum(Reg)));
+    MI.addOperand(MCOperand::createReg(getVAXRegisterFromNumbering(Reg)));
     IsImm = false;
     return 1;
   }
-  auto registerExpr = [&](StringRef Suffix = "") -> const MCExpr * {
-    return MCSymbolRefExpr::create(
-        Ctx.getOrCreateSymbol(
-            (Twine("%") + VAXInstPrinter::getRegisterName(regFromNum(Reg)) +
-             Suffix).str()),
-        Ctx);
+  auto registerExpr = [&](VAXMCExpr::Kind Kind) -> const MCExpr * {
+    return VAXMCExpr::createRegisterExpr(0, Reg, Kind, Ctx);
   };
   if ((B & 0xF0) == 0x60) {
-    MI.addOperand(MCOperand::createExpr(registerExpr()));
+    MI.addOperand(MCOperand::createExpr(
+        registerExpr(VAXMCExpr::Kind::RegisterIndirect)));
     IsImm = false;
     return 1;
   }
   if ((B & 0xF0) == 0x80 && Reg != 15) {
-    MI.addOperand(MCOperand::createExpr(registerExpr("+")));
+    MI.addOperand(MCOperand::createExpr(
+        registerExpr(VAXMCExpr::Kind::RegisterAutoIncrement)));
     IsImm = false;
     return 1;
   }
@@ -103,16 +93,16 @@ static unsigned decodeSpec(ArrayRef<uint8_t> Bytes, size_t Off, MCInst &MI,
     if (Bytes.size() - Off < 5)
       return 0;
     uint32_t Address = support::endian::read32le(Bytes.data() + Off + 1);
-    const MCExpr *Absolute = MCBinaryExpr::createAdd(
-        MCSymbolRefExpr::create(Ctx.getOrCreateSymbol("%abs"), Ctx),
-        MCConstantExpr::create(Address, Ctx), Ctx);
+    const MCExpr *Absolute = VAXMCExpr::createExpr(
+        MCConstantExpr::create(Address, Ctx), VAXMCExpr::Kind::Absolute, 0,
+        Ctx);
     MI.addOperand(MCOperand::createExpr(Absolute));
     IsImm = false;
     return 5;
   }
   auto addDisplacement = [&](int64_t D) {
-    MI.addOperand(MCOperand::createExpr(MCBinaryExpr::createAdd(
-        MCConstantExpr::create(D, Ctx), registerExpr(), Ctx)));
+    MI.addOperand(MCOperand::createExpr(VAXMCExpr::createRegisterExpr(
+        D, Reg, VAXMCExpr::Kind::RegisterDisplacement, Ctx)));
     IsImm = false;
   };
   // Byte displacement: 0xA0|reg .. 0xAF|reg + 1 byte.
