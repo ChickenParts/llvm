@@ -5169,6 +5169,7 @@ let Attributes = [NoThrow] in {
 // IA-16 scalar/system intrinsics. Keep the architectural 32-bit values as
 // unsigned long in the IA-16 data model; unsigned int is only 16 bits here.
 let Attributes = [NoThrow] in {
+  def __builtin_ia16_read_msw : X86NoPrefixBuiltin<"unsigned short()">;
   def __builtin_ia16_read_flags : X86NoPrefixBuiltin<"unsigned short()">;
   def __builtin_ia16_write_flags : X86NoPrefixBuiltin<"void(unsigned short)">;
   def __builtin_ia16_read_eflags : X86NoPrefixBuiltin<"unsigned long int()">;

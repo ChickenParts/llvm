@@ -514,6 +514,7 @@ let Predicates = [HasUSERMSR, HasEGPR, In64BitMode] in
 let Defs = [RAX, RDX], Uses = [ECX] in
 def RDPMC : I<0x33, RawFrm, (outs), (ins), "rdpmc", []>, TB;
 
+let hasSideEffects = 1 in
 def SMSW16r : I<0x01, MRM4r, (outs GR16:$dst), (ins),
                 "smsw{w}\t$dst", []>, OpSize16, TB;
 def SMSW32r : I<0x01, MRM4r, (outs GR32:$dst), (ins),
@@ -535,6 +536,9 @@ def LMSW16m : I<0x01, MRM6m, (outs), (ins i16mem:$src),
 let Defs = [EAX, EBX, ECX, EDX], Uses = [EAX, ECX] in
   def CPUID : I<0xA2, RawFrm, (outs), (ins), "cpuid", []>, TB;
 } // SchedRW
+
+def : Pat<(int_x86_ia16_read_msw), (SMSW16r)>,
+      Requires<[IsIA16Target, Has286]>;
 
 //===----------------------------------------------------------------------===//
 // Cache instructions

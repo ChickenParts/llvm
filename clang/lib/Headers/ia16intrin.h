@@ -694,6 +694,10 @@ void __ia16_leave_protected_mode(ia16_mode_segments_t) __IA16_MODE_UNAVAILABLE;
 #undef __IA16_MODE_UNAVAILABLE
 #endif
 
+/* Read CR0[15:0] with SMSW on 286 or later. Keep the builtin at the call
+ * site so that the effective CPU of the calling function is checked. */
+#define __ia16_read_msw() __builtin_ia16_read_msw()
+
 /* Return and replace the raw 16-bit FLAGS image. These operations do not
  * normalize reserved bits or check whether a requested bit is writable. */
 static __inline__ unsigned short __IA16_FLAGS_FN_ATTRS

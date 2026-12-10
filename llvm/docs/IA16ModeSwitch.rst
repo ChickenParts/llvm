@@ -7,6 +7,13 @@ IA16 386 mode transition
 base; ``__ia16_read_cr0`` reads CR0. All are compiler memory barriers. These
 operations require an i386 or later and privilege to execute the instructions.
 
+``__ia16_read_msw()`` uses the 16-bit form of SMSW on 286 and later in any
+IA-16 memory model. It reads the machine status word (CR0[15:0] on 386 and
+later) without changing the processor state. Bit 0 (PE) is clear in
+real-address mode and set in protected mode, including virtual-8086 mode.
+On processors with user-mode instruction prevention, a privileged monitor
+must keep CR4.UMIP clear if an unprivileged client is to execute SMSW directly.
+
 ``__ia16_read_mode_segments`` captures CS, DS, ES and SS. The paired
 ``__ia16_enter_protected_mode`` and ``__ia16_leave_protected_mode`` operations
 accept ``ia16_mode_segments_t``. Each changes only CR0.PE, immediately far

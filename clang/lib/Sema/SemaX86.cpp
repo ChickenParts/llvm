@@ -940,6 +940,7 @@ bool SemaX86::CheckBuiltinFunctionCall(const TargetInfo &TI, unsigned BuiltinID,
        BuiltinID == X86::BI__builtin_ia16_interrupted_stack ||
        BuiltinID == X86::BI__builtin_ia16_interrupt_registers ||
        BuiltinID == X86::BI__builtin_ia16_context_transfer ||
+       BuiltinID == X86::BI__builtin_ia16_read_msw ||
        BuiltinID == X86::BI__builtin_ia16_read_flags ||
        BuiltinID == X86::BI__builtin_ia16_write_flags ||
        BuiltinID == X86::BI__builtin_ia16_read_eflags ||
@@ -1057,6 +1058,7 @@ bool SemaX86::CheckBuiltinFunctionCall(const TargetInfo &TI, unsigned BuiltinID,
       BuiltinID == X86::BI__readdr || BuiltinID == X86::BI__writedr;
   const bool IA16DebugRegister =
       DebugRegisterBuiltin && TI.getTriple().getArch() == llvm::Triple::ia16;
+  const bool Scalar286 = BuiltinID == X86::BI__builtin_ia16_read_msw;
   const bool Scalar386 = IA16DebugRegister ||
                          BuiltinID == X86::BI__builtin_ia16_read_eflags ||
                          BuiltinID == X86::BI__builtin_ia16_write_eflags ||
@@ -1068,18 +1070,24 @@ bool SemaX86::CheckBuiltinFunctionCall(const TargetInfo &TI, unsigned BuiltinID,
                              BuiltinID == X86::BI__builtin_ia16_read_cr4 ||
                              BuiltinID == X86::BI__builtin_ia16_write_cr4 ||
                              BuiltinID == X86::BI__builtin_ia16_cmpxchg8b;
-  if (Scalar386 || Scalar486 || ScalarPentium) {
+  if (Scalar286 || Scalar386 || Scalar486 || ScalarPentium) {
     std::string CPU = TI.getTargetOpts().CPU;
     auto CPUKind = [&] {
       return llvm::X86::parseArchX86(
           llvm::X86::canonicalizeIA16CPUName(CPU));
     };
     bool GPR32 = CPUKind() >= llvm::X86::CK_i386;
+    bool ISA286 = CPUKind() == llvm::X86::CK_80286 || GPR32;
     bool CX8 = CPUKind() >= llvm::X86::CK_i586;
     auto ApplyFeature = [&](StringRef Feature) {
-      if (Feature == "+isa-386")
+      if (Feature == "+isa-286")
+        ISA286 = true;
+      else if (Feature == "-isa-286")
+        ISA286 = false;
+      else if (Feature == "+isa-386") {
+        ISA286 = true;
         GPR32 = true;
-      else if (Feature == "-isa-386")
+      } else if (Feature == "-isa-386")
         GPR32 = false;
       else if (Feature == "+cx8")
         CX8 = true;
@@ -1094,6 +1102,7 @@ bool SemaX86::CheckBuiltinFunctionCall(const TargetInfo &TI, unsigned BuiltinID,
         if (!Parsed.CPU.empty() && TI.isValidCPUName(Parsed.CPU)) {
           CPU = Parsed.CPU;
           GPR32 = CPUKind() >= llvm::X86::CK_i386;
+          ISA286 = CPUKind() == llvm::X86::CK_80286 || GPR32;
           CX8 = CPUKind() >= llvm::X86::CK_i586;
         }
         for (StringRef Feature : Parsed.Features)
@@ -1101,7 +1110,10 @@ bool SemaX86::CheckBuiltinFunctionCall(const TargetInfo &TI, unsigned BuiltinID,
       }
     }
     StringRef Required;
-    if (!GPR32)
+    if (Scalar286) {
+      if (!ISA286)
+        Required = "80286 or later";
+    } else if (!GPR32)
       Required = "80386 or later";
     else if (Scalar486 && CPUKind() < llvm::X86::CK_i486)
       Required = "80486 or later";

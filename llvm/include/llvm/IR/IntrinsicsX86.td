@@ -75,6 +75,7 @@ let TargetPrefix = "x86" in {
   def int_x86_ia16_lgdt : Intrinsic<[], [llvm_ptr_ty], [IntrHasSideEffects]>;
   def int_x86_ia16_lidt : Intrinsic<[], [llvm_ptr_ty], [IntrHasSideEffects]>;
   def int_x86_ia16_read_cr0 : Intrinsic<[], [LLVMQualPointerType<2>], [IntrHasSideEffects]>;
+  def int_x86_ia16_read_msw : Intrinsic<[llvm_i16_ty], [], [IntrHasSideEffects]>;
   def int_x86_ia16_read_cs : Intrinsic<[llvm_i16_ty], [], [IntrHasSideEffects]>;
   def int_x86_ia16_read_ds : Intrinsic<[llvm_i16_ty], [], [IntrHasSideEffects]>;
   def int_x86_ia16_read_es : Intrinsic<[llvm_i16_ty], [], [IntrHasSideEffects]>;
