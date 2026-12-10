@@ -176,6 +176,18 @@ and NMI handlers sharing transition scratch are unsupported. Platforms or CPU
 revisions without the required transition protection need a separate
 platform workaround before using this interface.
 
+For a CPL0 protected-mode NMI gate using 16-bit code and data descriptors, an
+ordinary `[[gnu::interrupt]]` handler can omit `ia16_loadds` when its body has
+no data references and makes no calls. The compiler may save registers,
+including DS and ES, by pushing them to the active SS stack; it must not load
+the interrupted DS or access globals. The handler returns with IRETW. The
+`llvm/utils/ia16/mode-switch-runtime` fixture qualifies this exact shape at
+O0, Oz and Oz with LTO. It installs a 16-bit NMI gate, injects an NMI while
+the protected-mode continuation is halted with IF clear, checks that CF, DF
+and IF are restored, and completes DOS recovery. This does not qualify a
+data-using/calling NMI handler, NMI during the mode-transition sequence, V86
+mode or physical 386 hardware.
+
 Code-generation tests check the adjacent switches and compiler frame layout.
 Runtime results must separately identify tested emulator profiles, wrapped
 stack offsets, register/frame edits, guard integrity, and tail-vector state.
