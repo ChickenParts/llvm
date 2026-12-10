@@ -367,6 +367,10 @@ public:
                     RetainedSymbol(Entry->getLegacy()));
       Fn->addFnAttr("ia16-dispatched-far-wide",
                     RetainedSymbol(Entry->getWide()));
+      if (Entry->getOverflowCode())
+        Fn->addFnAttr(
+            "ia16-dispatched-far-overflow-code",
+            getIA16RawEntryOperandName(CGM, Entry->getOverflowCode()));
       Fn->addFnAttr(llvm::Attribute::NoIPA);
       return;
     }

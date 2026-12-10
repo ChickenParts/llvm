@@ -5,6 +5,10 @@ define void @dispatch() naked nounwind "ia16-dispatched-far-entry" "ia16-dispatc
   unreachable
 }
 
+define void @dispatch_overflow() naked nounwind "ia16-dispatched-far-entry" "ia16-dispatched-far-control"="control" "ia16-dispatched-far-stack-top"="stack_top" "ia16-dispatched-far-stack-stride"="512" "ia16-dispatched-far-legacy"="legacy" "ia16-dispatched-far-wide"="wide" "ia16-dispatched-far-overflow-code"="128" {
+  unreachable
+}
+
 ; CHECK-LABEL: <dispatch>:
 ; CHECK-NEXT: eb 03
 ; CHECK-NEXT: 90
@@ -22,4 +26,15 @@ define void @dispatch() naked nounwind "ia16-dispatched-far-entry" "ia16-dispatc
 ; CHECK: R_386_PC16 wide
 ; CHECK: {{.*}}popal
 ; CHECK-NEXT: {{.*}}popfw
+; CHECK-NEXT: {{.*}}lretw
+
+; CHECK-LABEL: <dispatch_overflow>:
+; CHECK-NEXT: eb 03
+; CHECK-NEXT: 90
+; CHECK-NEXT: 90
+; CHECK-NEXT: 90
+; CHECK: {{.*}}movw $0, %ax
+; CHECK-NEXT: {{.*}}movb $128, %bl
+; CHECK-NEXT: {{.*}}popfw
+; CHECK-NEXT: {{.*}}stc
 ; CHECK-NEXT: {{.*}}lretw

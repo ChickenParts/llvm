@@ -4217,7 +4217,8 @@ def IA16DispatchedFarEntry : InheritableAttr, TargetSpecificAttr<TargetIA16> {
   let Spellings = [Clang<"ia16_dispatched_far_entry">];
   let Args = [ExprArgument<"Control">, ExprArgument<"StackTop">,
               UnsignedArgument<"Stride">, ExprArgument<"Legacy">,
-              ExprArgument<"Wide">];
+              ExprArgument<"Wide">,
+              ExprArgument<"OverflowCode", /*opt=*/1>];
   let Subjects = SubjectList<[HasFunctionProto], ErrorDiag>;
   let HasCustomParsing = 1;
   let Documentation = [Undocumented];

@@ -13,6 +13,22 @@ void full_handler(ia16_dispatched_far_regs32_ptr_t);
                                   full_handler)]]
 void good(void) {}
 
+[[clang::ia16_dispatched_far_entry(cpu, stack_top, 512, word_handler,
+                                  full_handler, 0x80)]]
+void xms_overflow(void) {}
+
+[[clang::ia16_dispatched_far_entry(cpu, stack_top, 512, word_handler,
+                                  full_handler, 0)]]
+void zero_overflow(void) {}
+
+[[clang::ia16_dispatched_far_entry(cpu, stack_top, 512, word_handler,
+                                  full_handler, 256)]] // expected-error {{overflow code must fit in one byte}}
+void bad_overflow(void) {}
+
+[[clang::ia16_dispatched_far_entry(cpu, stack_top, 512, word_handler,
+                                  full_handler, -1)]] // expected-error {{overflow code must fit in one byte}}
+void negative_overflow(void) {}
+
 void bad_call(void) {
   good(); // expected-error {{cannot be called}}
 }

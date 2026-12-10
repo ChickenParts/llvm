@@ -1470,6 +1470,8 @@ class IA16DispatchedFarEntryEmitter {
   const MCExpr *Depth;
   const MCExpr *StackTop;
   unsigned Stride;
+  bool HasOverflowCode;
+  unsigned OverflowCode;
 
   static constexpr int SavedSP = 40;
   static constexpr int SavedSS = 42;
@@ -1641,12 +1643,14 @@ public:
       function_ref<void(const MCInst &, bool)> EmitInstruction,
                                MCStreamer &Streamer, MCContext &Context,
                                const MCExpr *Control, const MCExpr *StackTop,
-                               unsigned Stride)
+                               unsigned Stride, bool HasOverflowCode,
+                               unsigned OverflowCode)
       : EmitInstruction(EmitInstruction), Streamer(Streamer), Context(Context),
         Control(Control),
         Depth(MCBinaryExpr::createAdd(Control, MCConstantExpr::create(1, Context),
                                       Context)),
-        StackTop(StackTop), Stride(Stride) {}
+        StackTop(StackTop), Stride(Stride), HasOverflowCode(HasOverflowCode),
+        OverflowCode(OverflowCode) {}
 
   void emit(const MCSymbol *Legacy, const MCSymbol *Wide) {
     // External loaders inspect these exact bytes at the symbol.
@@ -1656,6 +1660,12 @@ public:
     MCSymbol *Space = Context.createTempSymbol();
     testByte(X86::CMP8mi, Depth, 4);
     branchShort(X86::COND_B, Space);
+    if (HasOverflowCode) {
+      // The code is a caller-selected byte in BL. MOV preserves the upper
+      // halves of EAX/EBX and does not disturb the saved FLAGS word.
+      Emit(MCInstBuilder(X86::MOV16ri).addReg(X86::AX).addImm(0));
+      Emit(MCInstBuilder(X86::MOV8ri).addReg(X86::BL).addImm(OverflowCode));
+    }
     op(X86::POPF16);
     op(X86::STC);
     op(X86::LRET16);
@@ -1688,6 +1698,16 @@ void X86AsmPrinter::emitIA16DispatchedFarEntry() {
   StringRef StackTop = getAttribute("ia16-dispatched-far-stack-top");
   StringRef Legacy = getAttribute("ia16-dispatched-far-legacy");
   StringRef Wide = getAttribute("ia16-dispatched-far-wide");
+  StringRef OverflowCodeText =
+      getAttribute("ia16-dispatched-far-overflow-code");
+  unsigned OverflowCode = 0;
+  const bool HasOverflowCode = !OverflowCodeText.empty();
+  if (HasOverflowCode &&
+      (OverflowCodeText.getAsInteger(10, OverflowCode) ||
+       OverflowCode > 0xff)) {
+    OutContext.reportError({}, "invalid IA16 dispatched far overflow code");
+    return;
+  }
   if (!Subtarget->isIA16() || !Subtarget->is16Bit() ||
       !TM.getTargetTriple().isOSBinFormatELF() || TM.isPositionIndependent() ||
       !F.hasFnAttribute(Attribute::Naked) || F.arg_size() != 0 ||
@@ -1727,7 +1747,8 @@ void X86AsmPrinter::emitIA16DispatchedFarEntry() {
   IA16DispatchedFarEntryEmitter Entry(
       Emit, *OutStreamer, OutContext,
       MCSymbolRefExpr::create(symbol(Control), OutContext),
-      MCSymbolRefExpr::create(symbol(StackTop), OutContext), Stride);
+      MCSymbolRefExpr::create(symbol(StackTop), OutContext), Stride,
+      HasOverflowCode, OverflowCode);
   Entry.emit(symbol(Legacy), symbol(Wide));
 }
 

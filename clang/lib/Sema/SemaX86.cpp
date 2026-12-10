@@ -2293,13 +2293,15 @@ void SemaX86::handleIA16DispatchedFarEntryAttr(Decl *D, const ParsedAttr &AL) {
     Diag(AL.getLoc(), diag::err_ia16_dispatched_far_decl);
     return;
   }
-  if (!AL.checkExactlyNumArgs(SemaRef, 5))
+  if (!AL.checkAtLeastNumArgs(SemaRef, 5) ||
+      !AL.checkAtMostNumArgs(SemaRef, 6))
     return;
 
   Expr *ControlExpr = AL.getArgAsExpr(0);
   Expr *StackExpr = AL.getArgAsExpr(1);
   Expr *Legacy = AL.getArgAsExpr(3);
   Expr *Wide = AL.getArgAsExpr(4);
+  Expr *OverflowCode = AL.getNumArgs() == 6 ? AL.getArgAsExpr(5) : nullptr;
   const auto *Control =
       dyn_cast_or_null<VarDecl>(getDispatchedFarOperand(ControlExpr));
   if (!isDispatchedFarControl(Context, Control)) {
@@ -2336,8 +2338,18 @@ void SemaX86::handleIA16DispatchedFarEntryAttr(Decl *D, const ParsedAttr &AL) {
     return;
   }
 
+  uint64_t OverflowCodeValue = 0;
+  if (OverflowCode &&
+      (!evaluateIA16RawEntryInteger(Context, OverflowCode, OverflowCodeValue) ||
+       OverflowCodeValue > 0xff)) {
+    Diag(OverflowCode->getExprLoc(),
+         diag::err_ia16_dispatched_far_overflow_code);
+    return;
+  }
+
   FD->addAttr(::new (Context) IA16DispatchedFarEntryAttr(
-      Context, AL, ControlExpr, StackExpr, Stride, Legacy, Wide));
+      Context, AL, ControlExpr, StackExpr, Stride, Legacy, Wide,
+      OverflowCode));
   if (FT->getCallConv() == CC_C) {
     const FunctionType *Adjusted = Context.adjustFunctionType(
         FT, FT->getExtInfo().withCallingConv(CC_IA16Foreign));
@@ -2362,12 +2374,20 @@ void SemaX86::checkIA16DispatchedFarEntryAttributes(
   auto SameOperand = [](const Expr *LHS, const Expr *RHS) {
     return getDispatchedFarOperand(LHS) == getDispatchedFarOperand(RHS);
   };
+  auto SameOverflowCode = [&](const Expr *LHS, const Expr *RHS) {
+    if (!LHS || !RHS)
+      return LHS == RHS;
+    uint64_t L, R;
+    return evaluateIA16RawEntryInteger(Context, LHS, L) &&
+           evaluateIA16RawEntryInteger(Context, RHS, R) && L == R;
+  };
   if (Previous &&
       (!Old || Old->getStride() != Entry->getStride() ||
        !SameOperand(Old->getControl(), Entry->getControl()) ||
        !SameOperand(Old->getStackTop(), Entry->getStackTop()) ||
        !SameOperand(Old->getLegacy(), Entry->getLegacy()) ||
-       !SameOperand(Old->getWide(), Entry->getWide()))) {
+       !SameOperand(Old->getWide(), Entry->getWide()) ||
+       !SameOverflowCode(Old->getOverflowCode(), Entry->getOverflowCode()))) {
     Diag(FD->getLocation(), diag::err_ia16_dispatched_far_redecl);
     FD->setInvalidDecl();
     return;

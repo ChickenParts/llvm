@@ -25,6 +25,14 @@ void full_handler(ia16_dispatched_far_regs32_ptr_t regs) {
                                   full_handler)]]
 void dispatch(void) {}
 
+[[clang::ia16_dispatched_far_entry(cpu, stack_top, 512, word_handler,
+                                  full_handler, 0x80)]]
+void dispatch_overflow(void) {}
+
+[[clang::ia16_dispatched_far_entry(cpu, stack_top, 512, word_handler,
+                                  full_handler, 0)]]
+void dispatch_overflow_zero(void) {}
+
 // IR: @llvm.used = appending global
 // IR-SAME: @cpu
 // IR-SAME: @dispatch
@@ -37,6 +45,10 @@ void dispatch(void) {}
 // IR-SAME: "ia16-dispatched-far-stack-stride"="512"
 // IR-SAME: "ia16-dispatched-far-stack-top"="stack_top"
 // IR-SAME: "ia16-dispatched-far-wide"="full_handler"
+// IR: define{{.*}} void @dispatch_overflow() addrspace(1) #[[OVERFLOW_ATTR:[0-9]+]]
+// IR: attributes #[[OVERFLOW_ATTR]] = { {{.*}}"ia16-dispatched-far-overflow-code"="128"
+// IR: define{{.*}} void @dispatch_overflow_zero() addrspace(1) #[[ZERO_ATTR:[0-9]+]]
+// IR: attributes #[[ZERO_ATTR]] = { {{.*}}"ia16-dispatched-far-overflow-code"="0"
 // CHECK-LABEL: <dispatch>:
 // CHECK-NEXT: eb 03
 // CHECK-NEXT: 90
@@ -45,3 +57,19 @@ void dispatch(void) {}
 // CHECK: lretw
 // CHECK: lretw
 // CHECK: lretw
+// CHECK-LABEL: <dispatch_overflow>:
+// CHECK-NEXT: eb 03
+// CHECK-NEXT: 90
+// CHECK-NEXT: 90
+// CHECK-NEXT: 90
+// CHECK: movw $0, %ax
+// CHECK-NEXT: movb $128, %bl
+// CHECK-NEXT: popfw
+// CHECK-NEXT: stc
+// CHECK-NEXT: lretw
+// CHECK-LABEL: <dispatch_overflow_zero>:
+// CHECK: movw $0, %ax
+// CHECK-NEXT: movb $0, %bl
+// CHECK-NEXT: popfw
+// CHECK-NEXT: stc
+// CHECK-NEXT: lretw

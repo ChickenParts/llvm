@@ -562,6 +562,8 @@ def err_ia16_dispatched_far_control : Error<
   "dispatched far entry requires an external volatile two-byte CPU and depth record">;
 def err_ia16_dispatched_far_stride : Error<
   "dispatched far entry stack stride must be even and in the range 128 to 16382">;
+def err_ia16_dispatched_far_overflow_code : Error<
+  "dispatched far entry overflow code must fit in one byte">;
 def err_ia16_dispatched_far_handler : Error<
   "dispatched far entry requires distinct external near C handlers taking a writable SS-qualified %select{20-byte word|38-byte full-width}0 register record">;
 def err_ia16_dispatched_far_body : Error<
