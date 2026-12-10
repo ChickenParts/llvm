@@ -14,12 +14,19 @@
 #include "VAXBaseInfo.h"
 #include "VAXInstPrinter.h"
 #include "VAXMCExpr.h"
+#include "llvm/ADT/Enum.h"
 #include "llvm/ADT/StringRef.h"
 #include "llvm/MC/MCExpr.h"
 #include "llvm/Support/raw_ostream.h"
 #include "llvm/TargetParser/Triple.h"
 
 using namespace llvm;
+
+constexpr EnumStringDef<MCAsmInfo::AtSpecifierKind> AtSpecifierDefs[] = {
+    {{"GOT32"}, VAXMCExpr::S_GOT32},
+    {{"PLT32"}, VAXMCExpr::S_PLT32},
+};
+constexpr auto AtSpecifiers = BUILD_ENUM_STRINGS(AtSpecifierDefs);
 
 void VAXMCAsmInfo::anchor() {}
 
@@ -42,6 +49,8 @@ VAXMCAsmInfo::VAXMCAsmInfo(const Triple & /*TheTriple*/,
 
   // VAX instructions are variable length, byte aligned.
   MinInstAlignment = 1;
+
+  initializeAtSpecifiers(AtSpecifiers);
 }
 
 void VAXMCAsmInfo::printSpecifierExpr(raw_ostream &OS,
@@ -85,6 +94,14 @@ void VAXMCAsmInfo::printSpecifierExpr(raw_ostream &OS,
                                   getVAXRegisterFromNumbering(RegNo)))
                              .lower()
          << ')';
+      return;
+    case VAXMCExpr::Kind::GOT32:
+      printExpr(OS, *Value);
+      OS << "@GOT32";
+      return;
+    case VAXMCExpr::Kind::PLT32:
+      printExpr(OS, *Value);
+      OS << "@PLT32";
       return;
     }
   }

@@ -5,8 +5,8 @@
 // SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 //
 //===----------------------------------------------------------------------===//
-// VAX ELF relocations (binutils elf/vax.h): NONE/32/16/8/PC32/PC16/PC8
-// plus GOT/PLT/COPY/GLOB_DAT/JMP_SLOT/RELATIVE dynamic entries and the
+// VAX ELF relocations (binutils elf/vax.h): NONE/32/16/8/PC32/PC16/PC8,
+// GOT32, PLT32, plus COPY/GLOB_DAT/JMP_SLOT/RELATIVE dynamic entries and the
 // GNU VTINHERIT/VTENTRY extensions. The static subset below is what the
 // native object writer emits; the rest are recognized for readobj/disasm
 // and rejected with diagnostics by LLD when misused.
@@ -29,6 +29,8 @@ enum Fixups {
   FIXUP_VAX_PC32,                        // R_VAX_PC32
   FIXUP_VAX_PC16,                        // R_VAX_PC16
   FIXUP_VAX_PC8,                         // R_VAX_PC8
+  FIXUP_VAX_GOT32,                       // R_VAX_GOT32
+  FIXUP_VAX_PLT32,                       // R_VAX_PLT32
 
   // Marker
   LastTargetFixupKind,

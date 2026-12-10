@@ -45,6 +45,10 @@ unsigned VAXELFObjectWriter::getRelocType(const MCFixup &Fixup,
     return ELF::R_VAX_NONE;
   case VAX::FIXUP_VAX_PC8:
     return ELF::R_VAX_PC8;
+  case VAX::FIXUP_VAX_GOT32:
+    return ELF::R_VAX_GOT32;
+  case VAX::FIXUP_VAX_PLT32:
+    return ELF::R_VAX_PLT32;
   case VAX::FIXUP_VAX_PC16:
     return ELF::R_VAX_PC16;
   case VAX::FIXUP_VAX_PC32:

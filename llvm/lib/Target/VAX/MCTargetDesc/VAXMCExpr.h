@@ -126,10 +126,22 @@ inline const MCExpr *createRegisterExpr(int64_t Displacement, unsigned RegNo,
 inline bool getKind(const MCExpr *Expr, Kind &K, unsigned &RegNo,
                     const MCSpecifierExpr **SpecifierExpr = nullptr) {
   const auto *SE = dyn_cast<MCSpecifierExpr>(Expr);
-  if (!SE || !decodeSpecifier(SE->getSpecifier(), K, RegNo))
+  if (SE) {
+    if (!decodeSpecifier(SE->getSpecifier(), K, RegNo))
+      return false;
+    if (SpecifierExpr)
+      *SpecifierExpr = SE;
+    return true;
+  }
+
+  // The generic assembler parser stores a suffix directly on a simple
+  // symbol reference. CodeGen-created expressions and suffixes applied to a
+  // compound expression use MCSpecifierExpr instead.
+  const auto *SRE = dyn_cast<MCSymbolRefExpr>(Expr);
+  if (!SRE || !decodeSpecifier(SRE->getSpecifier(), K, RegNo))
     return false;
   if (SpecifierExpr)
-    *SpecifierExpr = SE;
+    *SpecifierExpr = nullptr;
   return true;
 }
 

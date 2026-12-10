@@ -93,6 +93,26 @@ static bool exprIsVAXRegister(const MCExpr *E) {
          VAXMCExpr::isRegisterKind(Kind);
 }
 
+static bool getVAXDynamicRelocationKind(const MCExpr *E,
+                                        VAXMCExpr::Kind &Kind) {
+  unsigned RegNo;
+  if (VAXMCExpr::getKind(E, Kind, RegNo) &&
+      (Kind == VAXMCExpr::Kind::GOT32 || Kind == VAXMCExpr::Kind::PLT32))
+    return true;
+
+  const auto *Binary = dyn_cast<MCBinaryExpr>(E);
+  if (!Binary)
+    return false;
+
+  VAXMCExpr::Kind LHSKind, RHSKind;
+  bool HasLHS = getVAXDynamicRelocationKind(Binary->getLHS(), LHSKind);
+  bool HasRHS = getVAXDynamicRelocationKind(Binary->getRHS(), RHSKind);
+  if (HasLHS == HasRHS)
+    return false;
+  Kind = HasLHS ? LHSKind : RHSKind;
+  return true;
+}
+
 void VAXMCCodeEmitter::emitSpec(const MCOperand &Op, bool IsCallTarget,
                                 bool IsBranchTarget,
                                 SmallVectorImpl<char> &CB,
@@ -104,6 +124,27 @@ void VAXMCCodeEmitter::emitSpec(const MCOperand &Op, bool IsCallTarget,
   }
   int64_t V;
   if (Op.isExpr()) {
+    VAXMCExpr::Kind RelocationKind;
+    if (getVAXDynamicRelocationKind(Op.getExpr(), RelocationKind)) {
+      if (ImmSize != 4) {
+        Ctx.reportError(SMLoc(),
+                        "VAX GOT32/PLT32 relocations require a longword field");
+        return;
+      }
+
+      // GNU VAX ELF uses the long PC-relative addressing mode (0xEF) for
+      // GOT32/PLT32. The dynamic linker may set the indirect bit later when
+      // resolving through a GOT/PLT entry, so leave that choice to the linker.
+      CB.push_back(char(0xEF));
+      size_t Off = CB.size();
+      support::endian::write<int32_t>(CB, 0, llvm::endianness::little);
+      MCFixupKind FixupKind = RelocationKind == VAXMCExpr::Kind::GOT32
+                                  ? VAX::FIXUP_VAX_GOT32
+                                  : VAX::FIXUP_VAX_PLT32;
+      Fixups.push_back(MCFixup::create(Off, Op.getExpr(), FixupKind, true));
+      return;
+    }
+
     const MCSpecifierExpr *SpecifierExpr = nullptr;
     VAXMCExpr::Kind SpecifierKind;
     unsigned RegNo;
@@ -185,6 +226,9 @@ void VAXMCCodeEmitter::emitSpec(const MCOperand &Op, bool IsCallTarget,
               Off, ValueExpr, VAX::FIXUP_VAX_PC32));
         }
         return;
+      case VAXMCExpr::Kind::GOT32:
+      case VAXMCExpr::Kind::PLT32:
+        llvm_unreachable("dynamic VAX relocation should be handled above");
       }
     }
   }

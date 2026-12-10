@@ -72,7 +72,8 @@ void VAXAsmBackend::applyFixup(const MCFragment &F, const MCFixup &Fixup,
   // architecture's field-end bias when it relocates them.
   if (IsResolved && Fixup.isPCRel() &&
       (Kind == VAX::FIXUP_VAX_PC8 || Kind == VAX::FIXUP_VAX_PC16 ||
-       Kind == VAX::FIXUP_VAX_PC32)) {
+       Kind == VAX::FIXUP_VAX_PC32 || Kind == VAX::FIXUP_VAX_GOT32 ||
+       Kind == VAX::FIXUP_VAX_PLT32)) {
     int64_t Displacement = int64_t(Value) - NumBytes;
     if ((Kind == VAX::FIXUP_VAX_PC8 && !isInt<8>(Displacement)) ||
         (Kind == VAX::FIXUP_VAX_PC16 && !isInt<16>(Displacement))) {
@@ -115,13 +116,11 @@ MCFixupKindInfo VAXAsmBackend::getFixupKindInfo(MCFixupKind Kind) const {
   static const MCFixupKindInfo Infos[VAX::NumTargetFixupKinds] = {
       // This table *must* be in same the order of fixup_* kinds in
       // VAXFixupKinds.h: name, offset, bits, flags.
-      {"FIXUP_VAX_NONE", 0, 32, 0},
-      {"FIXUP_VAX_32", 0, 32, 0},
-      {"FIXUP_VAX_16", 0, 16, 0},
-      {"FIXUP_VAX_8", 0, 8, 0},
-      {"FIXUP_VAX_PC32", 0, 32, 0},
-      {"FIXUP_VAX_PC16", 0, 16, 0},
-      {"FIXUP_VAX_PC8", 0, 8, 0},
+      {"FIXUP_VAX_NONE", 0, 32, 0},  {"FIXUP_VAX_32", 0, 32, 0},
+      {"FIXUP_VAX_16", 0, 16, 0},    {"FIXUP_VAX_8", 0, 8, 0},
+      {"FIXUP_VAX_PC32", 0, 32, 0},  {"FIXUP_VAX_PC16", 0, 16, 0},
+      {"FIXUP_VAX_PC8", 0, 8, 0},    {"FIXUP_VAX_GOT32", 0, 32, 0},
+      {"FIXUP_VAX_PLT32", 0, 32, 0},
   };
 
   if (Kind < FirstTargetFixupKind)

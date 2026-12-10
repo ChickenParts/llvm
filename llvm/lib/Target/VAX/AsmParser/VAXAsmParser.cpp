@@ -11,6 +11,9 @@
 //   mtpr $31, $18 | mfpr $18, %r0 | 4(%ap) style memory
 // Register-deferred operands are supported; other deferred/indexed forms
 // are diagnosed as unsupported.
+// `symbol@GOT32` and `symbol@PLT32` provide explicit round-trip spellings for
+// VAX ELF PIC relocations; GNU as selects these relocations contextually with
+// `-k` instead.
 // Registers accept an optional `%` prefix (`r0` and `%r0` both parse).
 //===----------------------------------------------------------------------===//
 
