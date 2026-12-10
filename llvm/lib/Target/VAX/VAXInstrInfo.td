@@ -209,18 +209,6 @@ def ADDL2riSP : VAXOp<(outs SPOnly:$dst), (ins SPOnly:$src0, i32imm:$src),
                       "addl2\t$src, $dst", [], 0xC0> {
   let Constraints = "$src0 = $dst";
 }
-// Memory-source two-operand forms are assembler-only because code generation
-// models ADDL2's read-modify-write destination with a register use/def.
-let isAsmParserOnly = 1 in {
-def ADDL2rm : VAXOp<(outs GPR:$dst), (ins GPR:$src0, VAXMemOp:$src),
-                    "addl2\t$src, $dst", [], 0xC0> {
-  let Constraints = "$src0 = $dst";
-}
-def ADDL2rmSP : VAXOp<(outs SPOnly:$dst), (ins SPOnly:$src0, VAXMemOp:$src),
-                      "addl2\t$src, $dst", [], 0xC0> {
-  let Constraints = "$src0 = $dst";
-}
-}
 def ADDL3   : VAXOp<(outs GPR:$dst), (ins GPR:$a, GPR:$b),
                     "addl3\t$a, $b, $dst",
                     [(set GPR:$dst, (add GPR:$a, GPR:$b))], 0xC1>;
@@ -240,16 +228,6 @@ def SUBL2riSP : VAXOp<(outs SPOnly:$dst), (ins SPOnly:$src0, i32imm:$src),
                       "subl2\t$src, $dst", [], 0xC2> {
   let Constraints = "$src0 = $dst";
 }
-let isAsmParserOnly = 1 in {
-def SUBL2rm : VAXOp<(outs GPR:$dst), (ins GPR:$src0, VAXMemOp:$src),
-                    "subl2\t$src, $dst", [], 0xC2> {
-  let Constraints = "$src0 = $dst";
-}
-def SUBL2rmSP : VAXOp<(outs SPOnly:$dst), (ins SPOnly:$src0, VAXMemOp:$src),
-                      "subl2\t$src, $dst", [], 0xC2> {
-  let Constraints = "$src0 = $dst";
-}
-}
 def SUBL3   : VAXOp<(outs GPR:$dst), (ins GPR:$a, GPR:$b),
                     "subl3\t$a, $b, $dst",
                     [(set GPR:$dst, (sub GPR:$b, GPR:$a))], 0xC3>;
@@ -258,16 +236,6 @@ def MULL2 : VAXOp<(outs GPR:$dst), (ins GPR:$src0, i32imm:$src),
                   "mull2\t$src, $dst",
                   [], 0xC4> {
   let Constraints = "$src0 = $dst";
-}
-let isAsmParserOnly = 1 in {
-def MULL2rm : VAXOp<(outs GPR:$dst), (ins GPR:$src0, VAXMemOp:$src),
-                    "mull2\t$src, $dst", [], 0xC4> {
-  let Constraints = "$src0 = $dst";
-}
-def MULL2rmSP : VAXOp<(outs SPOnly:$dst), (ins SPOnly:$src0, VAXMemOp:$src),
-                      "mull2\t$src, $dst", [], 0xC4> {
-  let Constraints = "$src0 = $dst";
-}
 }
 def MULL3 : VAXOp<(outs GPR:$dst), (ins GPR:$a, GPR:$b),
                   "mull3\t$a, $b, $dst",
@@ -562,6 +530,26 @@ class VAXAsmOnly<dag ins, string asmstr>
     : VAXInst<(outs), ins, asmstr, []> {
   let hasSideEffects = 1;
 }
+
+// Assembly operands use independent read and write modes. The code generator
+// retains its register-specialized instructions and tied definitions above.
+class VAXAsmModify<string mnemonic>
+    : VAXAsmOnly<(ins VAXReadOp:$src, VAXMemOp:$dst),
+                 mnemonic # "\t$src, $dst">;
+
+class VAXAsmBinary<string mnemonic>
+    : VAXAsmOnly<(ins VAXReadOp:$lhs, VAXReadOp:$rhs, VAXMemOp:$dst),
+                 mnemonic # "\t$lhs, $rhs, $dst">;
+
+def ADDL2asm : VAXAsmModify<"addl2">;
+def SUBL2asm : VAXAsmModify<"subl2">;
+def MULL2asm : VAXAsmModify<"mull2">;
+def BICL2 : VAXAsmModify<"bicl2">;
+def ADDL3asm : VAXAsmBinary<"addl3">;
+def SUBL3asm : VAXAsmBinary<"subl3">;
+def MULL3asm : VAXAsmBinary<"mull3">;
+def CMPLasm : VAXAsmOnly<(ins VAXReadOp:$lhs, VAXReadOp:$rhs),
+                        "cmpl\t$lhs, $rhs">;
 
 def REI : VAXAsmOnly<(ins), "rei">;
 def BPT : VAXAsmOnly<(ins), "bpt">;
