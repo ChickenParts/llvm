@@ -13,3 +13,12 @@ define i32 @read_pr() {
   %value = call i32 asm sideeffect "mfpr $1, $0", "=r,i"(i32 18)
   ret i32 %value
 }
+
+@scb = external global i8, align 1
+
+define void @write_scbb() {
+; CHECK-LABEL: write_scbb:
+; CHECK: mtpr $scb-2147483648, $17
+  call void asm sideeffect "mtpr $0, $$0x11", "imr,~{memory}"(i32 ptrtoint (ptr getelementptr (i8, ptr @scb, i32 -2147483648) to i32))
+  ret void
+}

@@ -117,6 +117,11 @@ bool VAXAsmPrinter::PrintAsmOperand(const MachineInstr *MI, unsigned OpNo,
     O << '$' << MO.getImm();
     return false;
   }
+  if (MO.isGlobal()) {
+    O << '$';
+    PrintSymbolOperand(MO, O);
+    return false;
+  }
 
   return AsmPrinter::PrintAsmOperand(MI, OpNo, ExtraCode, O);
 }
