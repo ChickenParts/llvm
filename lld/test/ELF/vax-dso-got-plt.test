@@ -20,6 +20,10 @@
 # RUN: not ld.lld -m elf32vax -shared %t/plt-conflict.o -o %t/plt-conflict.so 2>&1 | FileCheck %s --check-prefix=PLT-CONFLICT
 # RUN: yaml2obj %t/plt-invalid.yaml -o %t/plt-invalid.o
 # RUN: not ld.lld -m elf32vax -shared %t/plt-invalid.o -o %t/plt-invalid.so 2>&1 | FileCheck %s --check-prefix=PLT-INVALID
+# RUN: yaml2obj %t/operand-offset.yaml -o %t/operand-offset.o
+# RUN: not ld.lld -m elf32vax -shared %t/operand-offset.o -o %t/operand-offset.so 2>&1 | FileCheck %s --check-prefix=OPERAND
+# RUN: yaml2obj %t/operand-mode.yaml -o %t/operand-mode.o
+# RUN: not ld.lld -m elf32vax -shared %t/operand-mode.o -o %t/operand-mode.so 2>&1 | FileCheck %s --check-prefix=OPERAND
 # RUN: not ld.lld -m elf32vax -shared -z rel %t/dynamic.o -o %t/rel.so 2>&1 | FileCheck %s --check-prefix=REL
 
 # Dynamic GOT references to the same preemptible symbol share one slot. Its
@@ -57,6 +61,7 @@
 # CONFLICT: conflicting VAX R_VAX_GOT32 addends for symbol external_data
 # PLT-CONFLICT: conflicting VAX PLT/GOTPLT call addends for symbol external_function
 # PLT-INVALID: unsupported VAX PLT/GOTPLT call addend for symbol external_function (only 0 and 2 are supported)
+# OPERAND: invalid VAX indirect operand for dynamic GOT relocation
 # REL: VAX requires RELA dynamic relocations
 # APPLY: VAX does not support --apply-dynamic-relocs
 # EXEC-DYN: Type: {{.*}} (21)
@@ -338,4 +343,66 @@ Symbols:
     Binding: STB_GLOBAL
     Section: .text
     Size: 1
+...
+
+#--- operand-offset.yaml
+--- !ELF
+FileHeader:
+  Class: ELFCLASS32
+  Data: ELFDATA2LSB
+  Type: ET_REL
+  Machine: EM_VAX
+Sections:
+  - Name: .text
+    Type: SHT_PROGBITS
+    Flags: [ SHF_ALLOC, SHF_EXECINSTR ]
+    AddressAlign: 1
+    Content: '00000000'
+  - Name: .rela.text
+    Type: SHT_RELA
+    Flags: [ SHF_INFO_LINK ]
+    Link: .symtab
+    Info: .text
+    AddressAlign: 4
+    Relocations:
+      - Offset: 0
+        Symbol: external_data
+        Type: 7
+        Addend: 0
+Symbols:
+  - Name: external_data
+    Type: STT_OBJECT
+    Binding: STB_GLOBAL
+    Index: SHN_UNDEF
+...
+
+#--- operand-mode.yaml
+--- !ELF
+FileHeader:
+  Class: ELFCLASS32
+  Data: ELFDATA2LSB
+  Type: ET_REL
+  Machine: EM_VAX
+Sections:
+  - Name: .text
+    Type: SHT_PROGBITS
+    Flags: [ SHF_ALLOC, SHF_EXECINSTR ]
+    AddressAlign: 1
+    Content: '0000000000'
+  - Name: .rela.text
+    Type: SHT_RELA
+    Flags: [ SHF_INFO_LINK ]
+    Link: .symtab
+    Info: .text
+    AddressAlign: 4
+    Relocations:
+      - Offset: 1
+        Symbol: external_data
+        Type: 7
+        Addend: 0
+Symbols:
+  - Name: external_data
+    Type: STT_OBJECT
+    Binding: STB_GLOBAL
+    Index: SHN_UNDEF
 ...
