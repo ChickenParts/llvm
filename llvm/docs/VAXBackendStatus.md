@@ -174,6 +174,14 @@ The consumer-required MTPR inline-assembly operands and compiler-generated
 long branches have focused and CPU coverage; this is not validation of every
 privileged instruction or arbitrary assembler relaxation.
 
+The VAX DAG combiner preserves the generic canonical form for inverted
+boolean masks. The reduced ChickenOS reproducer finishes at `-O0`, `-O1`,
+and `-O2`. SIMH checks both boolean values.
+
+Indirect branches use register-deferred JMP. The ChickenOS survey's string
+switch passes SIMH for absolute and table-relative jump tables, including
+missing cases and out-of-range inputs.
+
 ## Atomic runtime ABI
 
 VAX uses the standard `__atomic_*` runtime ABI for atomic memory operations.
@@ -205,7 +213,7 @@ provider.
 - Floating-point representation and lowering are unvalidated. IEEE values and
   VAX formats cannot be made interoperable merely by selecting libcalls.
 - Full CFA/prologue/epilogue unwind rules, carry-dependent instruction forms,
-  platform atomic runtime behavior and jump tables are unvalidated.
+  and platform atomic runtime behavior are unvalidated.
   Dynamic linking, PIC/GOT/PLT and TLS
   remain outside the initial static target.
 - Interactive menu/input/timer acceptance and stronger VAX handoff metadata

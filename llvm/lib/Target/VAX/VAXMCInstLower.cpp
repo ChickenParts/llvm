@@ -149,7 +149,9 @@ void VAXMCInstLower::Lower(const MachineInstr *MI, MCInst &OutMI) const {
     MCOperand MCOp;
     switch (MO.getType()) {
     case MachineOperand::MO_Register:
-      if (Opc == VAX::CALLS && &MO == &MI->getOperand(1)) {
+      if ((Opc == VAX::CALLS && &MO == &MI->getOperand(1)) ||
+          (Opc == VAX::JMP && &MO == &MI->getOperand(0))) {
+        // A computed control-transfer target uses register-deferred mode.
         std::string Base = "%";
         Base += VAXInstPrinter::getRegisterName(MO.getReg());
         MCOp = MCOperand::createExpr(

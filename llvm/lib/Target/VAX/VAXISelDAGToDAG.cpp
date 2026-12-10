@@ -133,6 +133,11 @@ void VAXDAGToDAGISel::Select(SDNode *Node) {
                          Node->getOperand(0), Node->getOperand(3));
     return;
   }
+  if (Node->getOpcode() == ISD::BRIND) {
+    CurDAG->SelectNodeTo(Node, VAX::JMP, MVT::Other, Node->getOperand(1),
+                         Node->getOperand(0));
+    return;
+  }
   SelectCode(Node);
 }
 

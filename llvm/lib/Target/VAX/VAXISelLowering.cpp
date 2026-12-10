@@ -1133,8 +1133,10 @@ SDValue VAXTargetLowering::LowerJumpTable(SDValue Op,
                                             SelectionDAG &DAG) const {
   SDLoc DL(Op);
   JumpTableSDNode *JT = cast<JumpTableSDNode>(Op);
-  return DAG.getTargetJumpTable(JT->getIndex(),
-                                getPointerTy(DAG.getDataLayout()));
+  EVT PointerVT = getPointerTy(DAG.getDataLayout());
+  SDValue Table =
+      DAG.getTargetJumpTable(JT->getIndex(), PointerVT, JT->getTargetFlags());
+  return DAG.getNode(VAXISD::WRAPPER, DL, PointerVT, Table);
 }
 
 SDValue VAXTargetLowering::LowerSHL_PARTS(SDValue Op,
