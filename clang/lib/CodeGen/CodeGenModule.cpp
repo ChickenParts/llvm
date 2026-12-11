@@ -717,6 +717,11 @@ void CodeGenModule::createObjCRuntime() {
   case ObjCRuntime::WatchOS:
     ObjCRuntime.reset(CreateMacObjCRuntime(*this));
     return;
+
+  case ObjCRuntime::Yolk:
+    // A separate compiler-owned ABI, not GNU or NeXT/Apple metadata.
+    ObjCRuntime.reset(CreateYolkObjCRuntime(*this));
+    return;
   }
   llvm_unreachable("bad runtime kind");
 }
