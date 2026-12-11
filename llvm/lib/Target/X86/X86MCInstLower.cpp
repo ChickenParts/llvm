@@ -1526,33 +1526,29 @@ class IA16DispatchedFarEntryEmitter {
   }
 
   void emitBody(bool Wide, const MCSymbol *Handler) {
-    static constexpr unsigned LegacyPush[] = {
-        X86::AX, X86::CX, X86::DX, X86::BX, X86::BP, X86::SI, X86::DI};
-    static constexpr int LegacyGPR[] = {16, 10, 14, 12, 6, 4, 8};
-    static constexpr int WideGPR[] = {36, 24, 32, 28, 12, 8, 16};
-    const int *GPROffsets = Wide ? WideGPR : LegacyGPR;
-    const int Width = Wide ? 4 : 2;
+    static constexpr unsigned LegacyRegs[] = {
+        X86::AX, X86::BX, X86::CX, X86::DX, X86::SI, X86::DI, X86::BP};
+    static constexpr unsigned WideRegs[] = {
+        X86::EAX, X86::EBX, X86::ECX, X86::EDX, X86::ESI, X86::EDI, X86::EBP};
+    ArrayRef<unsigned> GPRs = Wide ? ArrayRef(WideRegs) : ArrayRef(LegacyRegs);
     const int Flags = Wide ? 40 : 18;
     const int PublicFlags = Wide ? 36 : 18;
-    const unsigned LoadGPR = Wide ? X86::MOV32rm : X86::MOV16rm;
-    const unsigned StoreGPR = Wide ? X86::MOV32mr : X86::MOV16mr;
-    const MCRegister Scratch = Wide ? X86::EAX : X86::AX;
 
-    if (Wide)
-      op(X86::PUSHA32);
-    else
-      for (unsigned Reg : LegacyPush)
-        reg(X86::PUSH16r, Reg);
-    op(X86::PUSHDS16);
-    op(X86::PUSHES16);
+    // Stack the entire register image in public ABI order. The saved ESP
+    // dword is private and sits between GS and FLAGS in the foreign frame.
     if (Wide) {
-      op(X86::PUSHFS16);
+      reg(X86::PUSH32r, X86::ESP);
       op(X86::PUSHGS16);
+      op(X86::PUSHFS16);
     }
+    op(X86::PUSHES16);
+    op(X86::PUSHDS16);
+    for (unsigned Reg : llvm::reverse(GPRs))
+      reg(Wide ? X86::PUSH32r : X86::PUSH16r, Reg);
     regs(X86::MOV16rr, X86::BP, X86::SP);
 
-    // The slot's record is above its downward-growing C stack. Keep the
-    // incoming far-return words on the original stack throughout the call.
+    // Allocate the slot with IRQs masked. Its record is above the
+    // downward-growing C stack in the provider segment.
     Emit(memory(MCInstBuilder(X86::MOV8rm).addReg(X86::AL), 0,
                 MCOperand::createExpr(Depth), X86::CS));
     Emit(MCInstBuilder(X86::MOV8ri).addReg(X86::AH).addImm(0));
@@ -1564,46 +1560,53 @@ class IA16DispatchedFarEntryEmitter {
     arithmetic(X86::SUB16ri8, X86::DI, RecordSize);
     testByte(X86::ADD8mi, Depth, 1);
 
-    for (unsigned I = 0; I < 7; ++I) {
-      load(LoadGPR, Scratch, X86::BP, GPROffsets[I], X86::SS);
-      store(StoreGPR, X86::DI, I * Width, Scratch, X86::CS);
-    }
-    for (int I = 0, Count = Wide ? 4 : 2; I < Count; ++I) {
-      load(X86::MOV16rm, X86::AX, X86::BP, 2 * (Count - I - 1), X86::SS);
-      store(X86::MOV16mr, X86::DI, 7 * Width + 2 * I, X86::AX, X86::CS);
-    }
-    load(X86::MOV16rm, X86::AX, X86::BP, Flags, X86::SS);
-    store(X86::MOV16mr, X86::DI, PublicFlags, X86::AX, X86::CS);
-    store(X86::MOV16mr, X86::DI, SavedSP, X86::BP, X86::CS);
-    regs(X86::MOV16rs, X86::AX, X86::SS);
-    store(X86::MOV16mr, X86::DI, SavedSS, X86::AX, X86::CS);
-
+    // Copy from original SS to provider CS. Both ranges are required
+    // to fit in their segments. The word path includes FLAGS in the copy.
+    regs(X86::MOV16rr, X86::BX, X86::DI);
+    regs(X86::MOV16rr, X86::SI, X86::BP);
+    regs(X86::MOV16rs, X86::DX, X86::SS);
+    regs(X86::MOV16sr, X86::DS, X86::DX);
     regs(X86::MOV16rs, X86::AX, X86::CS);
-    regs(X86::MOV16sr, X86::DS, X86::AX);
     regs(X86::MOV16sr, X86::ES, X86::AX);
+    Emit(MCInstBuilder(X86::MOV16ri).addReg(X86::CX).addImm(Wide ? 18 : 10));
     op(X86::CLD);
+    op(X86::REP_MOVSW_16);
+    if (Wide) {
+      load(X86::MOV16rm, X86::CX, X86::BP, Flags, 0);
+      store(X86::MOV16mr, X86::BX, PublicFlags, X86::CX, X86::ES);
+    }
+    store(X86::MOV16mr, X86::BX, SavedSP, X86::BP, X86::ES);
+    store(X86::MOV16mr, X86::BX, SavedSS, X86::DX, X86::ES);
+
+    regs(X86::MOV16sr, X86::DS, X86::AX);
     if (Wide)
-      regs(X86::MOVZX32rr16, X86::EDI, X86::DI);
+      regs(X86::MOVZX32rr16, X86::EBX, X86::BX);
     regs(X86::MOV16sr, X86::SS, X86::AX);
     if (Wide)
-      regs(X86::MOV32rr, X86::ESP, X86::EDI);
+      regs(X86::MOV32rr, X86::ESP, X86::EBX);
     else
-      regs(X86::MOV16rr, X86::SP, X86::DI);
+      regs(X86::MOV16rr, X86::SP, X86::BX);
 
-    // BP is call-preserved. The near C argument is a 16-bit SS offset.
-    regs(X86::MOV16rr, X86::BP, X86::DI);
-    reg(X86::PUSH16r, X86::DI);
+    // BP is call-preserved and points to the record on the owned stack.
+    regs(X86::MOV16rr, X86::BP, X86::BX);
+    reg(X86::PUSH16r, X86::BX);
     branch(X86::CALLpcrel16, Handler);
 
     op(X86::CLI);
-    load(X86::MOV16rm, X86::DI, X86::BP, SavedSP, X86::CS);
-    load(X86::MOV16rm, X86::DX, X86::BP, SavedSS, X86::CS);
+    load(X86::MOV16rm, X86::DI, X86::BP, SavedSP, 0);
+    load(X86::MOV16rm, X86::DX, X86::BP, SavedSS, 0);
+    regs(X86::MOV16rr, X86::SI, X86::BP);
+    regs(X86::MOV16rs, X86::AX, X86::CS);
+    regs(X86::MOV16sr, X86::DS, X86::AX);
     regs(X86::MOV16sr, X86::ES, X86::DX);
-    for (unsigned I = 0; I < 7; ++I) {
-      load(LoadGPR, Scratch, X86::BP, I * Width, X86::CS);
-      store(StoreGPR, X86::DI, GPROffsets[I], Scratch, X86::ES);
-    }
-    load(X86::MOV16rm, X86::CX, X86::BP, PublicFlags, X86::CS);
+    Emit(MCInstBuilder(X86::MOV16ri).addReg(X86::CX).addImm(Wide ? 14 : 7));
+    op(X86::CLD);
+    op(X86::REP_MOVSW_16);
+    load(X86::MOV16rm, X86::DI, X86::BP, SavedSP, 0);
+
+    // Propagate each GPR and CF. The foreign segment words, other FLAGS
+    // bits and hardware far-return words stay in place.
+    load(X86::MOV16rm, X86::CX, X86::BP, PublicFlags, 0);
     arithmetic(X86::AND16ri8, X86::CX, 1);
     load(X86::MOV16rm, X86::AX, X86::DI, Flags, X86::ES);
     arithmetic(X86::AND16ri8, X86::AX, -2);
@@ -1613,9 +1616,7 @@ class IA16DispatchedFarEntryEmitter {
     testByte(X86::SUB8mi, Depth, 1);
 
     if (Wide) {
-      // POPAD skips its saved ESP. Restore the original high half explicitly
-      // while setting the low half to the bottom of the incoming record.
-      load(X86::MOV32rm, X86::EAX, X86::DI, 20, X86::ES);
+      load(X86::MOV32rm, X86::EAX, X86::DI, 36, X86::ES);
       regs(X86::MOV16rr, X86::AX, X86::DI);
     }
     regs(X86::MOV16sr, X86::SS, X86::DX);
@@ -1623,17 +1624,15 @@ class IA16DispatchedFarEntryEmitter {
       regs(X86::MOV32rr, X86::ESP, X86::EAX);
     else
       regs(X86::MOV16rr, X86::SP, X86::DI);
-    if (Wide) {
-      op(X86::POPGS16);
-      op(X86::POPFS16);
-    }
-    op(X86::POPES16);
+    for (unsigned Reg : GPRs)
+      reg(Wide ? X86::POP32r : X86::POP16r, Reg);
     op(X86::POPDS16);
-    if (Wide)
-      op(X86::POPA32);
-    else
-      for (unsigned Reg : llvm::reverse(LegacyPush))
-        reg(X86::POP16r, Reg);
+    op(X86::POPES16);
+    if (Wide) {
+      op(X86::POPFS16);
+      op(X86::POPGS16);
+      arithmetic(X86::ADD16ri8, X86::SP, 4);
+    }
     op(X86::POPF16);
     op(X86::LRET16);
   }

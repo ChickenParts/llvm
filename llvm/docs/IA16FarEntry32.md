@@ -116,6 +116,11 @@ spends 44 bytes on the register record and bridge bookkeeping, plus four bytes
 for the near C call and its argument. Budget the remaining bytes for the
 handler and its callees. The stack belongs to an active call until it returns.
 
+The bridge saves registers in public ABI order, then uses 16-bit word copies
+between the disjoint saved frame and the owned slot. The tested `-Oz` entry
+with an overflow byte is 359 bytes of text in both the relocatable fixture
+and its LTO-linked guest. This count excludes both C handlers and the slots.
+
 The entry captures incoming FLAGS with PUSHF before CLI. If a maskable IRQ
 arrives in that short window, its hardware IP/CS/FLAGS frame is pushed below
 the saved FLAGS word and the IRQ runs to completion before the outer entry

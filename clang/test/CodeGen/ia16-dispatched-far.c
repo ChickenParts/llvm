@@ -5,6 +5,8 @@
 // RUN: %clang --target=ia16-pc-msdos -march=8086 -mmemory-model=tiny \
 // RUN:   -std=gnu23 -ffreestanding -Oz -c %s -o %t.o
 // RUN: llvm-objdump -dr --mattr=+16bit-mode %t.o | FileCheck %s
+// RUN: llvm-nm --print-size %t.o | FileCheck %s --check-prefix=SIZE
+// SIZE: {{[0-9a-f]+}} 00000{{[01][0-9a-f][0-9a-f]}} T dispatch_overflow{{$}}
 
 #include <ia16intrin.h>
 
