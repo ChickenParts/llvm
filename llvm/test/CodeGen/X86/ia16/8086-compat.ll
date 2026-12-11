@@ -4,7 +4,7 @@
 ; Verify that -mcpu=8086 does NOT emit 80386+ instructions (SETcc, MOVZX, SHLD/SHRD)
 ; and that -mcpu=i386 still uses the efficient 386+ instructions.
 
-;--- i32 shift: SHLD/SHRD vs shift+or expansion ---
+;--- i32 shift: dword shift vs word-pair expansion ---
 
 define i32 @test_shift_i32(i32 %a) #0 {
 ; CHECK-8086-LABEL: test_shift_i32:
@@ -16,7 +16,8 @@ define i32 @test_shift_i32(i32 %a) #0 {
 ; CHECK-8086: retw
 ;
 ; CHECK-386-LABEL: test_shift_i32:
-; CHECK-386: shldw
+; CHECK-386: movl 4(%bp), %ecx
+; CHECK-386: shrl $11, %ecx
 ; CHECK-386: retw
   %shl = shl i32 %a, 5
   ret i32 %shl

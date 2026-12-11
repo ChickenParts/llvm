@@ -20,9 +20,8 @@ define i16 @aligned_ult(ptr addrspace(2) %p) {
 
 define i16 @aligned_uge(ptr addrspace(2) %p) {
 ; 386-LABEL: aligned_uge:
-; 386-NOT: cmpl $20
-; 386: cmpw %ss:(%bx), %cx
-; 386: sbbw %ss:2(%bx), %ax
+; 386: cmpl $20, %ss:
+; 386: setae
   %v = load i32, ptr addrspace(2) %p, align 4
   %c = icmp uge i32 %v, 20
   %r = zext i1 %c to i16
@@ -40,10 +39,10 @@ define i16 @aligned_ule(ptr addrspace(2) %p) {
   ret i16 %r
 }
 
-; The address-space-2 rule is specific to SS. Near data uses DS.
+; Near data uses DS and keeps a 16-bit effective address.
 define i16 @ds_aligned_ult(ptr %p) {
 ; 386-LABEL: ds_aligned_ult:
-; 386-NOT: cmpl $20
+; 386: cmpl $20, (%bx)
   %v = load i32, ptr %p, align 4
   %c = icmp ult i32 %v, 20
   %r = zext i1 %c to i16
@@ -53,7 +52,8 @@ define i16 @ds_aligned_ult(ptr %p) {
 ; Far data/code pointers are segment:offset pairs, not one SS offset.
 define i16 @far_data_aligned_ult(ptr addrspace(3) %p) {
 ; 386-LABEL: far_data_aligned_ult:
-; 386-NOT: cmpl $20
+; 386-COUNT-2: movw %es:
+; 386: cmpl $20, %e
   %v = load i32, ptr addrspace(3) %p, align 4
   %c = icmp ult i32 %v, 20
   %r = zext i1 %c to i16
@@ -62,7 +62,8 @@ define i16 @far_data_aligned_ult(ptr addrspace(3) %p) {
 
 define i16 @far_code_aligned_ult(ptr addrspace(6) %p) {
 ; 386-LABEL: far_code_aligned_ult:
-; 386-NOT: cmpl $20
+; 386-COUNT-2: movw %es:
+; 386: cmpl $20, %e
   %v = load i32, ptr addrspace(6) %p, align 4
   %c = icmp ult i32 %v, 20
   %r = zext i1 %c to i16
@@ -85,21 +86,21 @@ define i16 @mixed_8086_aligned_ult(ptr addrspace(2) %p) #0 {
 ; contiguous dword read in the SS segment.
 define i16 @unaligned_ult(ptr addrspace(2) %p) {
 ; 386-LABEL: unaligned_ult:
-; 386-NOT: cmpl $20
-; 386: cmpw $20
-; 386: sbbw $0
+; 386: movzwl %ss:(%bx),
+; 386: movzwl %ss:2(%bx),
+; 386: cmpl $20, %e
   %v = load i32, ptr addrspace(2) %p, align 2
   %c = icmp ult i32 %v, 20
   %r = zext i1 %c to i16
   ret i16 %r
 }
 
-; Volatile accesses and values with a second use must retain the split load.
+; Keep the existing word-sized volatile accesses through an explicit SS offset.
 define i16 @volatile_ult(ptr addrspace(2) %p) {
 ; 386-LABEL: volatile_ult:
-; 386-NOT: cmpl $20
-; 386: cmpw $20
-; 386: sbbw $0
+; 386: movzwl %ss:(%bx),
+; 386: movzwl %ss:2(%bx),
+; 386: cmpl $20, %e
   %v = load volatile i32, ptr addrspace(2) %p, align 4
   %c = icmp ult i32 %v, 20
   %r = zext i1 %c to i16
@@ -108,7 +109,8 @@ define i16 @volatile_ult(ptr addrspace(2) %p) {
 
 define i16 @multiuse_ult(ptr addrspace(2) %p) {
 ; 386-LABEL: multiuse_ult:
-; 386-NOT: cmpl $20
+; 386: movl %ss:(%bx), %eax
+; 386: cmpl $20, %eax
   %v = load i32, ptr addrspace(2) %p, align 4
   %c = icmp ult i32 %v, 20
   %lo = trunc i32 %v to i16
@@ -117,31 +119,30 @@ define i16 @multiuse_ult(ptr addrspace(2) %p) {
   ret i16 %sum
 }
 
-; Low-word equality flags are not sufficient to replace the full-width compare.
+; Compare all 32 bits for equality.
 define i16 @aligned_eq(ptr addrspace(2) %p) {
 ; 386-LABEL: aligned_eq:
-; 386-NOT: cmpl $20
+; 386: cmpl $20, %ss:
   %v = load i32, ptr addrspace(2) %p, align 4
   %c = icmp eq i32 %v, 20
   %r = zext i1 %c to i16
   ret i16 %r
 }
 
-; An imm32 that is not sign-extended imm8 remains a word-pair comparison.
+; A dword comparison also accepts immediates outside the signed byte range.
 define i16 @aligned_large_imm(ptr addrspace(2) %p) {
 ; 386-LABEL: aligned_large_imm:
-; 386-NOT: cmpl $300
+; 386: cmpl $300, %ss:
   %v = load i32, ptr addrspace(2) %p, align 4
   %c = icmp ult i32 %v, 300
   %r = zext i1 %c to i16
   ret i16 %r
 }
 
-; The replacement memory instruction inherits all machine-instruction metadata
-; attached to the split loads.
+; Keep a separately annotated load when the compare would drop its metadata.
 define i16 @aligned_metadata_ult(ptr addrspace(2) %p) {
 ; MIR-LABEL: name: aligned_metadata_ult
-; MIR: CMP32mi8 {{.*}}, pcsections !{{[0-9]+}}, mmra !{{[0-9]+}} :: (load (s32) from %ir.p, addrspace 2)
+; MIR: MOV32rm {{.*}}, pcsections !{{[0-9]+}}, mmra !{{[0-9]+}} :: (load (s32) from %ir.p, addrspace 2)
   %v = load i32, ptr addrspace(2) %p, align 4, !pcsections !0, !mmra !1
   %c = icmp ult i32 %v, 20
   %r = zext i1 %c to i16

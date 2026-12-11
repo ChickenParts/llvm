@@ -103,6 +103,7 @@ class X86Subtarget final : public X86GenSubtargetInfo {
   /// Required vector width from function attribute.
   unsigned RequiredVectorWidth;
 
+  bool HasIA16WordRegisterSaveABI;
   bool HasUserReservedRegisters;
 
   X86SelectionDAGInfo TSInfo;
@@ -119,7 +120,7 @@ public:
   X86Subtarget(const Triple &TT, StringRef CPU, StringRef TuneCPU, StringRef FS,
                const X86TargetMachine &TM, MaybeAlign StackAlignOverride,
                unsigned PreferVectorWidthOverride,
-               unsigned RequiredVectorWidth);
+               unsigned RequiredVectorWidth, bool HasIA16WordRegisterSaveABI);
   ~X86Subtarget() override;
 
   const X86TargetLowering *getTargetLowering() const override {
@@ -190,6 +191,9 @@ public:
 
   /// Is this a real IA-16 target (not .code16gcc)?
   bool isIA16() const;
+  bool useIA16DwordRegisters() const {
+    return isIA16() && hasISA386() && !HasIA16WordRegisterSaveABI;
+  }
 
   PICStyles::Style getPICStyle() const { return PICStyle; }
   void setPICStyle(PICStyles::Style Style)  { PICStyle = Style; }

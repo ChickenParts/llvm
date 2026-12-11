@@ -112,7 +112,9 @@ X86RegisterInfo::getSubClassWithSubReg(const TargetRegisterClass *RC,
   // any narrower incoming constraint and fail closed when the intersection is
   // empty; returning RC here would falsely advertise SI/DI/BP/SP byte access.
   if (IsIA16 && (Idx == X86::sub_8bit || Idx == X86::sub_8bit_hi))
-    return getCommonSubClass(RC, &X86::GR16_ABCDRegClass);
+    return getCommonSubClass(RC, X86::GR32RegClass.hasSubClassEq(RC)
+                                     ? &X86::GR32_ABCDRegClass
+                                     : &X86::GR16_ABCDRegClass);
 
   return X86GenRegisterInfo::getSubClassWithSubReg(RC, Idx);
 }
@@ -130,7 +132,9 @@ X86RegisterInfo::getMatchingSuperRegClass(const TargetRegisterClass *A,
       return nullptr;
   }
   if (IsIA16 && (SubIdx == X86::sub_8bit || SubIdx == X86::sub_8bit_hi)) {
-    A = getCommonSubClass(A, &X86::GR16_ABCDRegClass);
+    A = getCommonSubClass(A, X86::GR32RegClass.hasSubClassEq(A)
+                                   ? &X86::GR32_ABCDRegClass
+                                   : &X86::GR16_ABCDRegClass);
     if (!A)
       return nullptr;
   }
@@ -156,7 +160,8 @@ X86RegisterInfo::getLargestLegalSuperClass(const TargetRegisterClass *RC,
   // apparent byte registers and make scheduler pressure sets inconsistent.
   if (IsIA16 &&
       (X86::GR8_ABCD_LRegClass.hasSubClassEq(RC) ||
-       X86::GR16_ABCDRegClass.hasSubClassEq(RC)))
+       X86::GR16_ABCDRegClass.hasSubClassEq(RC) ||
+       X86::GR32_ABCDRegClass.hasSubClassEq(RC)))
     return RC;
 
   // Inline-assembly memory operands carry their encodability constraint only

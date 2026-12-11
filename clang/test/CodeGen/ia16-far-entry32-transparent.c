@@ -20,7 +20,8 @@ extern volatile unsigned short transparent_flags;
 // IR-DAG: attributes #[[ATTR]] = {{.*}}"ia16-far-entry32-stack-top"="__transparent_entry_stack_top"{{.*}}"ia16-far-entry32-transparent"
 // ASM-LABEL: transparent_entry:
 // ASM: movw 4(%bp), %bx
-// ASM: movw %ss:(%bx), %ax
+// ASM: movzwl %ss:(%bx), %eax
+// ASM-NEXT: movzwl %ss:2(%bx), %ecx
 // ASM: movw %ss:34(%bx), %ax
 // ASM: movw %ss:50(%bx), %ax
 // ASM-NOT: orw $1, %ax

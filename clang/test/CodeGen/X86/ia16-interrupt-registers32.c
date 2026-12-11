@@ -77,10 +77,10 @@ static void e820_service(ia16_saved_registers_ptr_t saved,
 // operands may omit the redundant SS override because SS is their default.
 // CHECK-LABEL: e820_service:
 // CHECK-NOT: movl
-// The two removed four-byte snapshots reduce the service frame by 8 at both
-// optimization levels.
+// The service frame includes the fixed bridge and C spills. Optimized
+// dword arithmetic needs one fewer spill than the split-word lowering.
 // STACKO0: subw $84, %sp
-// STACKO2: subw $80, %sp
+// STACKO2: subw $76, %sp
 // CHECK: movl %eax, {{(%ss:)?}}{{.*}}(%bp)
 // CHECK-NEXT: movl %ebx, {{(%ss:)?}}{{.*}}(%bp)
 // CHECK-NEXT: movl %esi, {{(%ss:)?}}{{.*}}(%bp)

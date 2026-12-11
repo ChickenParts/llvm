@@ -14,6 +14,7 @@
 #include "MCTargetDesc/X86MCTargetDesc.h"
 #include "TargetInfo/X86TargetInfo.h"
 #include "X86.h"
+#include "X86IA16CallUtils.h"
 #include "X86MachineFunctionInfo.h"
 #include "X86MacroFusion.h"
 #include "X86Subtarget.h"
@@ -261,6 +262,15 @@ X86TargetMachine::getSubtargetImpl(const Function &F) const {
   }
 
   SmallString<512> Key;
+  // Legacy interrupt/callback images save the low word of each GPR. Their
+  // bodies must not use upper halves as allocator-owned scratch registers.
+  const bool HasIA16WordRegisterSaveABI =
+      TargetTriple.getArch() == Triple::ia16 &&
+      (isIA16SavedRegisterFunction(F) ||
+       F.hasFnAttribute("no_caller_saved_registers") ||
+       F.hasFnAttribute("watcom_modify_exact"));
+  if (HasIA16WordRegisterSaveABI)
+    Key += "ia16-word-saves:";
   // The additions here are ordered so that the definitely short strings are
   // added first so we won't exceed the small size. We append the
   // much longer FS string at the end so that we only heap allocate at most
@@ -323,7 +333,8 @@ X86TargetMachine::getSubtargetImpl(const Function &F) const {
     I = std::make_unique<X86Subtarget>(
         TargetTriple, CPU, TuneCPU, FS, *this,
         MaybeAlign(F.getParent()->getOverrideStackAlignment()),
-        PreferVectorWidthOverride, RequiredVectorWidth);
+        PreferVectorWidthOverride, RequiredVectorWidth,
+        HasIA16WordRegisterSaveABI);
   }
   return I.get();
 }

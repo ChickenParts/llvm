@@ -10,13 +10,9 @@
 // RUN:   | FileCheck %s --check-prefix=ERR-YM
 
 // ASM-LABEL: copy_y:
-// ASM-NOT: %e{{(ax|bx|cx|dx|si|di|bp|sp)}}
-// ASM: movq
-// ASM-NOT: %e{{(ax|bx|cx|dx|si|di|bp|sp)}}
+// ASM: movq {{.*}}, %mm{{[0-7]}}
 // ASM-LABEL: copy_ym:
-// ASM-NOT: %e{{(ax|bx|cx|dx|si|di|bp|sp)}}
-// ASM: movq
-// ASM-NOT: %e{{(ax|bx|cx|dx|si|di|bp|sp)}}
+// ASM: movq {{.*}}, %mm{{[0-7]}}
 
 // ERR-Y: error: invalid output size for constraint '=y'
 // ERR-YM: error: invalid output size for constraint '=Ym'

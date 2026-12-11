@@ -701,6 +701,14 @@ X86DAGToDAGISel::IsProfitableToFold(SDValue N, SDNode *U, SDNode *Root) const {
   if (N.getOpcode() != ISD::LOAD)
     return true;
 
+  // The memory operation must retain its metadata when a dword load is
+  // selected on IA16. An instruction folded from the user node would not
+  // inherit these annotations from the load.
+  if (Subtarget->isIA16() && N.getValueType() == MVT::i32 &&
+      (CurDAG->getPCSections(N.getNode()) ||
+       CurDAG->getMMRAMetadata(N.getNode())))
+    return false;
+
   // Don't fold non-temporal loads if we have an instruction for them.
   if (useNonTemporalLoad(cast<LoadSDNode>(N)))
     return false;

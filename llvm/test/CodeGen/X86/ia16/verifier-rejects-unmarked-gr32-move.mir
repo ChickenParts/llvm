@@ -1,9 +1,8 @@
 # RUN: not --crash llc -mtriple=ia16-pc-msdos -mcpu=8086 -run-pass=verify -verify-machineinstrs -o - %s 2>&1 | FileCheck %s
 
-# A physical dword move is reserved for the marked 386+ interrupt-service
-# boundary. Ordinary IA-16 machine code must continue to reject GR32 operands.
+# Pre-386 machine code must continue to reject explicit GR32 operands.
 
-# CHECK-COUNT-2: GR32 register class is not available in 16-bit mode
+# CHECK-COUNT-2: GR32 register class is not available before 386
 
 --- |
   define void @bad_physical_gr32_move() {

@@ -455,7 +455,10 @@ void int15(ia16_interrupt_frame_ptr_t frame) {
 The helper uses the ordinary IA16 near-call stack layout and three
 SS-qualified pointers. Its attribute gives it a distinct calling convention:
 it cannot be inlined or called indirectly, and Sema permits direct calls only
-from an 8086-targeted IA16 interrupt handler. Entry lowering captures full
+from an 8086-targeted IA16 interrupt handler. The 386 helper can use dword
+integer registers. Legacy interrupt and saved-register callback bodies keep
+word-pair integer lowering to preserve the high halves of their incoming GPRs.
+Entry lowering captures full
 EAX, EBX, ECX, and EDX before any body spill or address calculation, then
 initializes the state with those high halves, the original low words from the
 interrupt save image, ES/DS/SI/DI/BP, and FLAGS from the hardware frame. The
@@ -476,9 +479,9 @@ The [HIMEM runtime fixture](../utils/ia16/interrupt-registers32-runtime/README.m
 qualifies the same service with `ia16_loadds`, a far SERVICE callback, and
 `-Oz -flto -ffunction-sections` in separate small- and tiny-model images.
 Both test firmware carry results on an interrupted stack and verify that
-the callback sees provider data through DS. Its linked service32 function
-uses 1,320 bytes, including the fixture's own C logic and the entry, exit,
-and chaining code.
+the callback sees provider data through DS. The runner records the linked
+service32 size, including the fixture's own C logic and the entry, exit, and
+chaining code.
 
 The foreground runtime fixture checks two synthetic vectors with distinct
 upper-half sentinels, EBX continuation, carry in both directions, and DF

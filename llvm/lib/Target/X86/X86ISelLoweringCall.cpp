@@ -256,6 +256,13 @@ handleMaskRegisterForCallingConv(unsigned NumElts, CallingConv::ID CC,
 MVT X86TargetLowering::getRegisterTypeForCallingConv(LLVMContext &Context,
                                                      CallingConv::ID CC,
                                                      EVT VT) const {
+  // These IA16 conventions assign whole groups of 16-bit registers to
+  // multiword arguments, independent of the legalization of integer types.
+  if (Subtarget.isIA16() && (CC == CallingConv::X86_WatCall ||
+                            CC == CallingConv::Fast) &&
+      VT.isScalarInteger() && VT.bitsGE(MVT::i32))
+    return MVT::i16;
+
   if (VT.isVector()) {
     if (VT.getVectorElementType() == MVT::i1 && Subtarget.hasAVX512()) {
       unsigned NumElts = VT.getVectorNumElements();
@@ -292,6 +299,11 @@ MVT X86TargetLowering::getRegisterTypeForCallingConv(LLVMContext &Context,
 unsigned X86TargetLowering::getNumRegistersForCallingConv(LLVMContext &Context,
                                                           CallingConv::ID CC,
                                                           EVT VT) const {
+  if (Subtarget.isIA16() && (CC == CallingConv::X86_WatCall ||
+                            CC == CallingConv::Fast) &&
+      VT.isScalarInteger() && VT.bitsGE(MVT::i32))
+    return divideCeil(VT.getFixedSizeInBits(), 16);
+
   if (VT.isVector()) {
     if (VT.getVectorElementType() == MVT::i1 && Subtarget.hasAVX512()) {
       unsigned NumElts = VT.getVectorNumElements();
@@ -538,9 +550,23 @@ bool X86TargetLowering::isMemoryAccessFast(EVT VT, Align Alignment) const {
   }
 }
 
+static bool requiresSplitIA16StackAccess(const X86Subtarget &ST, EVT VT,
+                                         unsigned AS, Align Alignment,
+                                         MachineMemOperand::Flags Flags) {
+  // Explicit SS offsets may wrap inside the 16-bit segment. A word access
+  // at fffe and a second at zero are not one contiguous dword access.
+  return ST.useIA16DwordRegisters() && AS == 2 && VT == MVT::i32 &&
+         (Alignment < Align(4) || (Flags & MachineMemOperand::MOVolatile));
+}
+
 bool X86TargetLowering::allowsMisalignedMemoryAccesses(
-    EVT VT, unsigned, Align Alignment, MachineMemOperand::Flags Flags,
+    EVT VT, unsigned AS, Align Alignment, MachineMemOperand::Flags Flags,
     unsigned *Fast) const {
+  if (requiresSplitIA16StackAccess(Subtarget, VT, AS, Alignment, Flags)) {
+    if (Fast)
+      *Fast = 0;
+    return false;
+  }
   if (Fast)
     *Fast = isMemoryAccessFast(VT, Alignment);
   // NonTemporal vector memory ops must be aligned.
@@ -562,6 +588,11 @@ bool X86TargetLowering::allowsMemoryAccess(LLVMContext &Context,
                                            unsigned AddrSpace, Align Alignment,
                                            MachineMemOperand::Flags Flags,
                                            unsigned *Fast) const {
+  if (requiresSplitIA16StackAccess(Subtarget, VT, AddrSpace, Alignment, Flags)) {
+    if (Fast)
+      *Fast = 0;
+    return false;
+  }
   if (Fast)
     *Fast = isMemoryAccessFast(VT, Alignment);
   if (!!(Flags & MachineMemOperand::MONonTemporal) && VT.isVector()) {

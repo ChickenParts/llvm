@@ -195,11 +195,15 @@ X86TargetLowering::X86TargetLowering(const X86TargetMachine &TM,
                                 ? &X86::GR8_ABCD_LRegClass
                                 : &X86::GR8RegClass);
   addRegisterClass(MVT::i16, &X86::GR16RegClass);
-  // Native IA-16 splits i32 into i16 pairs.  The legacy .code16 mode keeps
-  // the ordinary 32-bit data layout and ABI, so i32 must remain registered
-  // there (for example, a stack FrameIndex can still have i32 type).
-  if (!Subtarget.isIA16())
+  // A 386 can use dword registers with 16-bit code and addressing. The
+  // legacy .code16 target also retains its 32-bit pointer representation.
+  if (!Subtarget.isIA16() || Subtarget.useIA16DwordRegisters())
     addRegisterClass(MVT::i32, &X86::GR32RegClass);
+  if (Subtarget.useIA16DwordRegisters()) {
+    setOperationAction(ISD::BUILD_PAIR, MVT::i32, Expand);
+    setOperationAction(ISD::LOAD, MVT::i32, Custom);
+    setOperationAction(ISD::STORE, MVT::i32, Custom);
+  }
   if (Subtarget.is64Bit())
     addRegisterClass(MVT::i64, &X86::GR64RegClass);
 
@@ -560,13 +564,9 @@ X86TargetLowering::X86TargetLowering(const X86TargetMachine &TM,
   for (auto VT : { MVT::i8, MVT::i16, MVT::i32, MVT::i64 }) {
     if (VT == MVT::i64 && !Subtarget.is64Bit())
       continue;
-    // In native IA-16, i32 is not a legal type — the type legalizer splits it
-    // into i16 pairs.  Don't mark SELECT/SETCC as Custom for i32 because the
-    // custom lowering creates X86ISD nodes (SUB, CMP, CMOV) that produce i32
-    // results, which the type legalizer cannot handle.  Instead, let the
-    // generic type legalizer expand i32 SETCC/SELECT via
-    // ExpandIntOp_SETCC / SplitRes_Select before operation legalization.
-    if (VT == MVT::i32 && Subtarget.isIA16())
+    // The word-only IA16 path expands dwords before operation lowering.
+    if (VT == MVT::i32 && Subtarget.isIA16() &&
+        !Subtarget.useIA16DwordRegisters())
       continue;
     setOperationAction(ISD::SELECT, VT, Custom);
     setOperationAction(ISD::SETCC,  VT, Custom);
@@ -2873,9 +2873,10 @@ X86TargetLowering::X86TargetLowering(const X86TargetMachine &TM,
   for (auto VT : { MVT::i8, MVT::i16, MVT::i32, MVT::i64 }) {
     if (VT == MVT::i64 && !Subtarget.is64Bit())
       continue;
-    // IA-16 also splits i32 into legal i16 parts. The custom overflow
+    // Word-only IA16 splits i32 into legal i16 parts. The custom overflow
     // lowering below has no ReplaceNodeResults path for an illegal width.
-    if (VT == MVT::i32 && Subtarget.isIA16())
+    if (VT == MVT::i32 && Subtarget.isIA16() &&
+        !Subtarget.useIA16DwordRegisters())
       continue;
     // Add/Sub/Mul with overflow operations are custom lowered.
     setOperationAction(ISD::SADDO, VT, Custom);
@@ -4181,6 +4182,8 @@ bool X86TargetLowering::shouldFoldMaskToVariableShiftPair(SDValue Y) const {
 TargetLowering::ShiftLegalizationStrategy
 X86TargetLowering::preferredShiftLegalizationStrategy(
     SelectionDAG &DAG, SDNode *N, unsigned ExpansionFactor) const {
+  if (Subtarget.useIA16DwordRegisters() && N->getValueType(0) == MVT::i64)
+    return ShiftLegalizationStrategy::ExpandToParts;
   if (DAG.getMachineFunction().getFunction().hasMinSize() &&
       !Subtarget.isOSWindows())
     return ShiftLegalizationStrategy::LowerToLibcall;
@@ -19953,8 +19956,23 @@ SDValue X86TargetLowering::LowerExternalSymbol(SDValue Op,
   return LowerGlobalOrExternal(Op, DAG, /*ForCall=*/false, nullptr);
 }
 
+static SDValue lowerIA16FarBlockAddress(const BlockAddressSDNode &Node,
+                                        SelectionDAG &DAG) {
+  SDLoc DL(&Node);
+  const BlockAddress *BA = Node.getBlockAddress();
+  SDValue Offset = DAG.getTargetBlockAddress(
+      BA, MVT::i16, Node.getOffset(), X86II::MO_IA16_OFFSET);
+  SDValue Segment = DAG.getTargetBlockAddress(
+      BA, MVT::i16, 0, X86II::MO_IA16_SEGMENT);
+  return DAG.getNode(ISD::BUILD_PAIR, DL, MVT::i32,
+                     DAG.getNode(X86ISD::Wrapper, DL, MVT::i16, Offset),
+                     DAG.getNode(X86ISD::Wrapper, DL, MVT::i16, Segment));
+}
+
 SDValue
 X86TargetLowering::LowerBlockAddress(SDValue Op, SelectionDAG &DAG) const {
+  if (Subtarget.isIA16() && Op.getValueType() == MVT::i32)
+    return lowerIA16FarBlockAddress(*cast<BlockAddressSDNode>(Op), DAG);
   // Create the TargetBlockAddressAddress node.
   unsigned char OpFlags =
     Subtarget.classifyBlockAddressReference();
@@ -20062,8 +20080,24 @@ SDValue X86TargetLowering::LowerGlobalOrExternal(SDValue Op, SelectionDAG &DAG,
   return Result;
 }
 
+static SDValue lowerIA16FarGlobalAddress(const GlobalAddressSDNode &GA,
+                                         SelectionDAG &DAG) {
+  SDLoc DL(&GA);
+  // A far symbol need not reside in DS. Apply its addend only to the
+  // offset relocation, because far arithmetic does not carry into segment.
+  SDValue Offset = DAG.getTargetGlobalAddress(
+      GA.getGlobal(), DL, MVT::i16, GA.getOffset(), X86II::MO_IA16_OFFSET);
+  SDValue Segment = DAG.getTargetGlobalAddress(
+      GA.getGlobal(), DL, MVT::i16, 0, X86II::MO_IA16_SEGMENT);
+  return DAG.getNode(ISD::BUILD_PAIR, DL, MVT::i32,
+                     DAG.getNode(X86ISD::Wrapper, DL, MVT::i16, Offset),
+                     DAG.getNode(X86ISD::Wrapper, DL, MVT::i16, Segment));
+}
+
 SDValue
 X86TargetLowering::LowerGlobalAddress(SDValue Op, SelectionDAG &DAG) const {
+  if (Subtarget.isIA16() && Op.getValueType() == MVT::i32)
+    return lowerIA16FarGlobalAddress(*cast<GlobalAddressSDNode>(Op), DAG);
   return LowerGlobalOrExternal(Op, DAG, /*ForCall=*/false, nullptr);
 }
 
@@ -26672,6 +26706,30 @@ static SDValue LowerStore(SDValue Op, const X86Subtarget &Subtarget,
   SDLoc dl(St);
   SDValue StoredVal = St->getValue();
 
+  if (Subtarget.isIA16() && St->getMemoryVT() == MVT::i32) {
+    const auto &TLI = DAG.getTargetLoweringInfo();
+    if (TLI.allowsMemoryAccess(*DAG.getContext(), DAG.getDataLayout(),
+                               MVT::i32, *St->getMemOperand()))
+      return SDValue();
+
+    // The second word must use a wrapping SS offset, even when the first
+    // starts at fffe. Keep the two accesses ordered for a volatile store.
+    SDValue Low, High;
+    std::tie(Low, High) = DAG.SplitScalar(StoredVal, dl, MVT::i16, MVT::i16);
+    auto Flags = St->getMemOperand()->getFlags();
+    auto PtrInfo = St->getPointerInfo();
+    SDValue Ptr = St->getBasePtr();
+    SDValue First = DAG.getStore(St->getChain(), dl, Low, Ptr, PtrInfo,
+                                 St->getBaseAlign(), Flags, St->getAAInfo());
+    SDValue NextPtr = DAG.getMemBasePlusOffset(Ptr, TypeSize::getFixed(2), dl);
+    SDValue Second = DAG.getStore(First, dl, High, NextPtr,
+                                  PtrInfo.getWithOffset(2), St->getBaseAlign(),
+                                  Flags, St->getAAInfo());
+    DAG.copyExtraInfo(St, First.getNode());
+    DAG.copyExtraInfo(St, Second.getNode());
+    return Second;
+  }
+
   // Without AVX512DQ, we need to use a scalar type for v2i1/v4i1/v8i1 stores.
   if (StoredVal.getValueType().isVector() &&
       StoredVal.getValueType().getVectorElementType() == MVT::i1) {
@@ -26754,12 +26812,33 @@ static SDValue LowerStore(SDValue Op, const X86Subtarget &Subtarget,
 static SDValue LowerLoad(SDValue Op, const X86Subtarget &Subtarget,
                                  SelectionDAG &DAG) {
   MVT RegVT = Op.getSimpleValueType();
+  LoadSDNode *Ld = cast<LoadSDNode>(Op.getNode());
+  if (Subtarget.isIA16() && RegVT == MVT::i32) {
+    const auto &TLI = DAG.getTargetLoweringInfo();
+    if (TLI.allowsMemoryAccess(*DAG.getContext(), DAG.getDataLayout(),
+                               Ld->getMemoryVT(), *Ld->getMemOperand()))
+      return SDValue();
+
+    SDLoc DL(Ld);
+    auto Flags = Ld->getMemOperand()->getFlags();
+    auto PtrInfo = Ld->getPointerInfo();
+    SDValue Ptr = Ld->getBasePtr();
+    SDValue Low = DAG.getLoad(MVT::i16, DL, Ld->getChain(), Ptr, PtrInfo,
+                              Ld->getBaseAlign(), Flags, Ld->getAAInfo());
+    SDValue NextPtr = DAG.getMemBasePlusOffset(Ptr, TypeSize::getFixed(2), DL);
+    SDValue High = DAG.getLoad(MVT::i16, DL, Low.getValue(1), NextPtr,
+                               PtrInfo.getWithOffset(2), Ld->getBaseAlign(),
+                               Flags, Ld->getAAInfo());
+    DAG.copyExtraInfo(Ld, Low.getNode());
+    DAG.copyExtraInfo(Ld, High.getNode());
+    SDValue Value = DAG.getNode(ISD::BUILD_PAIR, DL, MVT::i32, Low, High);
+    return DAG.getMergeValues({Value, High.getValue(1)}, DL);
+  }
 
   assert(RegVT.isVector() && "We only custom lower vector loads.");
   assert(RegVT.isInteger() &&
          "We only custom lower integer vector loads.");
 
-  LoadSDNode *Ld = cast<LoadSDNode>(Op.getNode());
   SDLoc dl(Ld);
 
   // Without AVX512DQ, we need to use a scalar type for v2i1/v4i1/v8i1 loads.
@@ -35082,19 +35161,6 @@ static SDValue LowerMGATHER(SDValue Op, const X86Subtarget &Subtarget,
   return DAG.getMergeValues({Extract, NewGather.getValue(1)}, dl);
 }
 
-static SDValue lowerIA16FarBlockAddress(const BlockAddressSDNode &Node,
-                                        SelectionDAG &DAG) {
-  SDLoc DL(&Node);
-  const BlockAddress *BA = Node.getBlockAddress();
-  SDValue Offset = DAG.getTargetBlockAddress(
-      BA, MVT::i16, Node.getOffset(), X86II::MO_IA16_OFFSET);
-  SDValue Segment = DAG.getTargetBlockAddress(
-      BA, MVT::i16, 0, X86II::MO_IA16_SEGMENT);
-  return DAG.getNode(ISD::BUILD_PAIR, DL, MVT::i32,
-                     DAG.getNode(X86ISD::Wrapper, DL, MVT::i16, Offset),
-                     DAG.getNode(X86ISD::Wrapper, DL, MVT::i16, Segment));
-}
-
 static SDValue LowerADDRSPACECAST(SDValue Op, SelectionDAG &DAG) {
   SDLoc dl(Op);
   SDValue Src = Op.getOperand(0);
@@ -35726,18 +35792,8 @@ void X86TargetLowering::ReplaceNodeResults(SDNode *N,
   case ISD::GlobalAddress: {
     assert(Subtarget.isIA16() && N->getValueType(0) == MVT::i32 &&
            "Only IA-16 far addresses require integer type legalization");
-    auto *GA = cast<GlobalAddressSDNode>(N);
-    // A far symbol need not reside in DS. Materialize its segment and its
-    // offset within that segment independently, retaining the addend only in
-    // the offset word (ordinary far arithmetic does not carry into segment).
-    SDValue Offset = DAG.getTargetGlobalAddress(
-        GA->getGlobal(), dl, MVT::i16, GA->getOffset(), X86II::MO_IA16_OFFSET);
-    SDValue Segment = DAG.getTargetGlobalAddress(
-        GA->getGlobal(), dl, MVT::i16, 0, X86II::MO_IA16_SEGMENT);
-    Offset = DAG.getNode(X86ISD::Wrapper, dl, MVT::i16, Offset);
-    Segment = DAG.getNode(X86ISD::Wrapper, dl, MVT::i16, Segment);
     Results.push_back(
-        DAG.getNode(ISD::BUILD_PAIR, dl, MVT::i32, Offset, Segment));
+        lowerIA16FarGlobalAddress(*cast<GlobalAddressSDNode>(N), DAG));
     return;
   }
   case ISD::BlockAddress:

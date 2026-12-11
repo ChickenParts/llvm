@@ -355,13 +355,15 @@ X86Subtarget::X86Subtarget(const Triple &TT, StringRef CPU, StringRef TuneCPU,
                            StringRef FS, const X86TargetMachine &TM,
                            MaybeAlign StackAlignOverride,
                            unsigned PreferVectorWidthOverride,
-                           unsigned RequiredVectorWidth)
+                           unsigned RequiredVectorWidth,
+                           bool HasIA16WordRegisterSaveABI)
     : X86GenSubtargetInfo(TT, getCPUForTriple(TT, CPU),
                           getTuneCPUForTriple(TT, CPU, TuneCPU), FS),
       PICStyle(PICStyles::Style::None), TM(TM), TargetTriple(TT),
       StackAlignOverride(StackAlignOverride),
       PreferVectorWidthOverride(PreferVectorWidthOverride),
       RequiredVectorWidth(RequiredVectorWidth),
+      HasIA16WordRegisterSaveABI(HasIA16WordRegisterSaveABI),
       InstrInfo(initializeSubtargetDependencies(
           getCPUForTriple(TT, CPU), getTuneCPUForTriple(TT, CPU, TuneCPU), FS)),
       TLInfo(TM, *this), FrameLowering(*this, getStackAlignment()) {
