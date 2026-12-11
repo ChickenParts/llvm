@@ -5,11 +5,8 @@
 // SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 //
 //===----------------------------------------------------------------------===//
-// GNU ELF VAX frame: CALLS builds the frame (saved regs per entry mask,
-// AP/FP/SP/PC); the body only needs `subl2 $framesize, %sp` and RET.
-// Callee-saved R2-R11 spills are handled via CSR entry-mask bits and
-// fixed stack objects; explicit spill code is emitted by the prolog/epilog
-// only for the stack allocation itself.
+// CALLS builds the hardware frame and restores it on RET. Locals use FP
+// unless their alignment requires a separate, aligned frame base.
 //===----------------------------------------------------------------------===//
 
 #include "VAXFrameLowering.h"
@@ -42,12 +39,39 @@ void VAXFrameLowering::emitPrologue(MachineFunction &MF,
   DebugLoc DL;
   determineFrameLayout(MF);
   unsigned StackSize = MFI.getStackSize();
+  const VAXRegisterInfo &TRI = *STI.getRegisterInfo();
+  if (TRI.hasBasePointer(MF)) {
+    const Align Alignment = MFI.getMaxAlign();
+    // CALLS guarantees longword alignment. Anchor the locals at SP rounded
+    // down, and reserve the maximum rounding gap below the hardware frame.
+    // Calls and VLAs can move SP without changing this base or AP/FP.
+    BuildMI(MBB, MBBI, DL, TII.get(VAX::BICL3), TRI.getBaseRegister())
+        .addImm(Alignment.value() - 1)
+        .addReg(VAX::SP)
+        .setMIFlag(MachineInstr::FrameSetup);
+    StackSize += Alignment.value() - getStackAlign().value();
+    MFI.setStackSize(StackSize);
+  }
   if (StackSize != 0) {
     // subl2 $StackSize, %sp
     BuildMI(MBB, MBBI, DL, TII.get(VAX::ALLOCSTACK))
         .addImm(StackSize)
         .setMIFlag(MachineInstr::FrameSetup);
   }
+}
+
+StackOffset VAXFrameLowering::getFrameIndexReference(const MachineFunction &MF,
+                                                    int FI,
+                                                    Register &FrameReg) const {
+  const MachineFrameInfo &MFI = MF.getFrameInfo();
+  if (MFI.isFixedObjectIndex(FI)) {
+    // AP points at the argument count; the arguments start one word later.
+    FrameReg = VAX::AP;
+    return StackOffset::getFixed(MFI.getObjectOffset(FI) + 4);
+  }
+  const VAXRegisterInfo &TRI = *STI.getRegisterInfo();
+  FrameReg = TRI.hasBasePointer(MF) ? TRI.getBaseRegister() : VAX::FP;
+  return StackOffset::getFixed(MFI.getObjectOffset(FI));
 }
 
 MachineBasicBlock::iterator VAXFrameLowering::eliminateCallFramePseudoInstr(

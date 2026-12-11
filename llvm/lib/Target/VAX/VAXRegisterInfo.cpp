@@ -54,27 +54,22 @@ bool VAXRegisterInfo::requiresRegisterScavenging(
 bool VAXRegisterInfo::eliminateFrameIndex(MachineBasicBlock::iterator II,
                                           int SPAdj, unsigned FIOperandNum,
                                           RegScavenger *RS) const {
-  // AP/FP-relative objects are independent of outgoing SP adjustments.
   MachineInstr &MI = *II;
   MachineFunction &MF = *MI.getParent()->getParent();
-  const MachineFrameInfo &MFI = MF.getFrameInfo();
   int FI = MI.getOperand(FIOperandNum).getIndex();
-  // CALLS places the argument count at AP, then arguments at AP+4. Local
-  // objects are below FP. Fold offsets without allocating post-RA registers.
-  bool IsArgument = MFI.isFixedObjectIndex(FI);
-  int64_t Offset = MFI.getObjectOffset(FI) + (IsArgument ? 4 : 0);
+  Register Base;
+  int64_t Offset = MF.getSubtarget().getFrameLowering()
+                       ->getFrameIndexReference(MF, FI, Base)
+                       .getFixed();
   MachineOperand &Disp = MI.getOperand(FIOperandNum + 1);
   Disp.setImm(Disp.getImm() + Offset);
-  MI.getOperand(FIOperandNum)
-      .ChangeToRegister(IsArgument ? VAX::AP : VAX::FP, false);
+  MI.getOperand(FIOperandNum).ChangeToRegister(Base, false);
   return false;
 }
 
 bool VAXRegisterInfo::hasBasePointer(const MachineFunction &MF) const {
   const MachineFrameInfo &MFI = MF.getFrameInfo();
-  if (hasStackRealignment(MF) && MFI.hasVarSizedObjects())
-    return true;
-  return false;
+  return MFI.getMaxAlign() > MF.getSubtarget().getFrameLowering()->getStackAlign();
 }
 
 unsigned VAXRegisterInfo::getRARegister() const { return VAX::PC; }
