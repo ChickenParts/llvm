@@ -80,6 +80,10 @@ Clang looks up the lexical parent class or metaclass and passes it to the
 resolver. Ordinary sends to `nil` skip the resolver and produce a zero value
 of the actual IR result type or zero-initialize the aggregate result.
 
+C and C++ unwinding use the target's ordinary C and C++ personality
+functions. Objective-C exception constructs such as `@throw` produce a
+diagnostic in this ABI version.
+
 The kernel disables SIMD/x87 in early boot until CPU FPU state ownership is
 qualified. Host-only floating-point IR does not grant guest-FPU safety.
 
