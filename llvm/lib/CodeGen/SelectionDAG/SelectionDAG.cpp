@@ -10774,20 +10774,27 @@ SDValue SelectionDAG::getPseudoProbeNode(const SDLoc &Dl, SDValue Chain,
 static MachinePointerInfo InferPointerInfo(const MachinePointerInfo &Info,
                                            SelectionDAG &DAG, SDValue Ptr,
                                            int64_t Offset = 0) {
-  // If this is FI+Offset, we can model it.
-  if (const FrameIndexSDNode *FI = dyn_cast<FrameIndexSDNode>(Ptr))
-    return MachinePointerInfo::getFixedStack(DAG.getMachineFunction(),
-                                             FI->getIndex(), Offset);
+  // Infer alias provenance independently of the requested address space.
+  // A frame index may be used for accesses with an explicit nondefault
+  // address space, even if the target's fixed stack PSV uses the default.
+  auto FixedStack = [&](int FI, int64_t Displacement) {
+    MachinePointerInfo Stack =
+        MachinePointerInfo::getFixedStack(DAG.getMachineFunction(), FI,
+                                          Displacement);
+    if (Info.getAddrSpace() && Info.getAddrSpace() != Stack.getAddrSpace())
+      return Info;
+    return Stack;
+  };
 
-  // If this is (FI+Offset1)+Offset2, we can model it.
-  if (Ptr.getOpcode() != ISD::ADD ||
-      !isa<ConstantSDNode>(Ptr.getOperand(1)) ||
+  if (const auto *FI = dyn_cast<FrameIndexSDNode>(Ptr))
+    return FixedStack(FI->getIndex(), Offset);
+
+  if (Ptr.getOpcode() != ISD::ADD || !isa<ConstantSDNode>(Ptr.getOperand(1)) ||
       !isa<FrameIndexSDNode>(Ptr.getOperand(0)))
     return Info;
 
-  int FI = cast<FrameIndexSDNode>(Ptr.getOperand(0))->getIndex();
-  return MachinePointerInfo::getFixedStack(
-      DAG.getMachineFunction(), FI,
+  return FixedStack(
+      cast<FrameIndexSDNode>(Ptr.getOperand(0))->getIndex(),
       Offset + cast<ConstantSDNode>(Ptr.getOperand(1))->getSExtValue());
 }
 

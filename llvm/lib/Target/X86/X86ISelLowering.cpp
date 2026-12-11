@@ -26705,10 +26705,7 @@ static bool isNonWrappingIA16DwordStackAccess(const MemSDNode &Mem,
   if (Mem.getAddressSpace() != 2)
     return false;
 
-  // The entire scalar access fits if its starting offset is at most fffc.
-  // Even opaque SS pointers satisfy this when they are dword-aligned.
-  if (Mem.getAlign() >= Align(4))
-    return true;
+  // The entire access fits if its starting offset is at most fffc.
   if (Ptr.getValueType() == MVT::i16 &&
       DAG.computeKnownBits(Ptr).getMaxValue().ule(0xfffc))
     return true;

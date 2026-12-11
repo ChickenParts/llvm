@@ -19,12 +19,16 @@ define void @dispatch_overflow() naked nounwind "ia16-dispatched-far-entry" "ia1
 ; CHECK: R_386_16 control
 ; CHECK: {{.*}}stc
 ; CHECK-NEXT: {{.*}}lretw
+; CHECK-NOT: pushl
+; CHECK: {{.*}}rep{{.*}}movsw
 ; CHECK: R_386_PC16 legacy
 ; CHECK: {{.*}}popfw
 ; CHECK-NEXT: {{.*}}lretw
-; CHECK: {{.*}}pushal
+; CHECK: {{.*}}pushl %esp
+; CHECK: {{.*}}rep{{.*}}movsw
 ; CHECK: R_386_PC16 wide
-; CHECK: {{.*}}popal
+; CHECK: {{.*}}popl %eax
+; CHECK: {{.*}}addw $0x4, %sp
 ; CHECK-NEXT: {{.*}}popfw
 ; CHECK-NEXT: {{.*}}lretw
 
