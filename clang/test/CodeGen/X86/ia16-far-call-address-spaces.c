@@ -1,8 +1,8 @@
 // REQUIRES: x86-registered-target
-// RUN: %clang_cc1 -triple ia16-none-elf -target-cpu 8086 -mrelocation-model static -mmemory-model=small -O1 -S -o - %s | FileCheck %s --check-prefixes=COMMON,DEFAULT-NEAR
-// RUN: %clang_cc1 -triple ia16-none-elf -target-cpu 8086 -mrelocation-model static -mmemory-model=medium -O1 -S -o - %s | FileCheck %s --check-prefixes=COMMON,DEFAULT-FAR
-// RUN: %clang_cc1 -triple ia16-none-elf -target-cpu 8086 -mrelocation-model static -mmemory-model=compact -O1 -S -o - %s | FileCheck %s --check-prefixes=COMMON,DEFAULT-NEAR
-// RUN: %clang_cc1 -triple ia16-none-elf -target-cpu 8086 -mrelocation-model static -mmemory-model=large -O1 -S -o - %s | FileCheck %s --check-prefixes=COMMON,DEFAULT-FAR
+// RUN: %clang_cc1 -triple ia16-none-elf -target-cpu 8086 -mrelocation-model static -mmemory-model=small -O1 -fno-optimize-sibling-calls -S -o - %s | FileCheck %s --check-prefixes=COMMON,DEFAULT-NEAR
+// RUN: %clang_cc1 -triple ia16-none-elf -target-cpu 8086 -mrelocation-model static -mmemory-model=medium -O1 -fno-optimize-sibling-calls -S -o - %s | FileCheck %s --check-prefixes=COMMON,DEFAULT-FAR
+// RUN: %clang_cc1 -triple ia16-none-elf -target-cpu 8086 -mrelocation-model static -mmemory-model=compact -O1 -fno-optimize-sibling-calls -S -o - %s | FileCheck %s --check-prefixes=COMMON,DEFAULT-NEAR
+// RUN: %clang_cc1 -triple ia16-none-elf -target-cpu 8086 -mrelocation-model static -mmemory-model=large -O1 -fno-optimize-sibling-calls -S -o - %s | FileCheck %s --check-prefixes=COMMON,DEFAULT-FAR
 
 // RUN: %clang_cc1 -triple ia16-none-elf -target-cpu 8086 -mrelocation-model static -mmemory-model=compact -O1 -emit-obj -o %t.compact.o %s
 // RUN: %clang_cc1 -triple ia16-none-elf -target-cpu 8086 -mrelocation-model static -mmemory-model=large -O1 -emit-obj -o %t.large.o %s

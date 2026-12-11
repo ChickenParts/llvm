@@ -1,9 +1,9 @@
 // REQUIRES: x86-registered-target
-// RUN: %clang -target ia16-none-elf -march=8086 -Oz -S %s -o - | FileCheck %s --check-prefix=I86
-// RUN: %clang -target ia16-none-elf -march=8086 -Oz -c %s -o %t.o
-// RUN: %clang -target ia16-none-omf -march=8086 -Oz -c %s -o %t.omf
-// RUN: %clang -target ia16-none-elf -march=80186 -Oz -S %s -o - | FileCheck %s --check-prefix=I186
-// RUN: %clang -target ia16-none-elf -march=80186 -Oz -c %s -o %t.186.o
+// RUN: %clang -target ia16-none-elf -march=8086 -Oz -fno-optimize-sibling-calls -S %s -o - | FileCheck %s --check-prefix=I86
+// RUN: %clang -target ia16-none-elf -march=8086 -Oz -fno-optimize-sibling-calls -c %s -o %t.o
+// RUN: %clang -target ia16-none-omf -march=8086 -Oz -fno-optimize-sibling-calls -c %s -o %t.omf
+// RUN: %clang -target ia16-none-elf -march=80186 -Oz -fno-optimize-sibling-calls -S %s -o - | FileCheck %s --check-prefix=I186
+// RUN: %clang -target ia16-none-elf -march=80186 -Oz -fno-optimize-sibling-calls -c %s -o %t.186.o
 // RUN: %clang -target i386-none-elf -Oz -c %s -o %t.i386.o
 
 extern void sink(unsigned short, unsigned short, unsigned short);

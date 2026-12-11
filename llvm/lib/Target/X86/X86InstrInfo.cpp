@@ -3761,6 +3761,9 @@ bool X86InstrInfo::isUnconditionalTailCall(const MachineInstr &MI) const {
 bool X86InstrInfo::canMakeTailCallConditional(
     SmallVectorImpl<MachineOperand> &BranchCond,
     const MachineInstr &TailCall) const {
+  // Pre-386 processors have no near conditional branch encoding.
+  if (Subtarget.isIA16())
+    return false;
 
   const MachineFunction *MF = TailCall.getMF();
 

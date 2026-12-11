@@ -2695,7 +2695,11 @@ void X86MCInstLower::Lower(const MachineInstr *MI, MCInst &OutMI) const {
   case X86::TAILJMPr64_REX:
   case X86::TAILJMPd:
     assert(OutMI.getNumOperands() == 1 && "Unexpected number of operands!");
-    OutMI.setOpcode(convertTailJumpOpcode(OutMI.getOpcode()));
+    if (AsmPrinter.getSubtarget().isIA16() &&
+        OutMI.getOpcode() == X86::TAILJMPr)
+      OutMI.setOpcode(X86::JMP16r);
+    else
+      OutMI.setOpcode(convertTailJumpOpcode(OutMI.getOpcode()));
     break;
   case X86::TAILJMPd64: {
     assert(OutMI.getNumOperands() == 1 && "Unexpected number of operands!");

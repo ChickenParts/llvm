@@ -1799,11 +1799,71 @@ static bool shouldGuaranteeTCO(CallingConv::ID CC, bool GuaranteedTailCallOpt) {
          CC == CallingConv::Tail || CC == CallingConv::SwiftTail;
 }
 
+static bool isIA16SiblingCallCC(CallingConv::ID CC) {
+  return CC == CallingConv::C || CC == CallingConv::Fast ||
+         CC == CallingConv::X86_WatCall || CC == CallingConv::X86_StdCall16 ||
+         CC == CallingConv::X86_Pascal16;
+}
+
+static bool ia16HasDynamicArgClobbers(CallingConv::ID CC) {
+  return CC == CallingConv::Fast || CC == CallingConv::X86_WatCall;
+}
+
+static bool usesIA16ArgumentRegister(const X86RegisterInfo &TRI,
+                                     ArrayRef<CCValAssign> ArgLocs,
+                                     MCPhysReg Reg) {
+  return llvm::any_of(ArgLocs, [&](const CCValAssign &VA) {
+    return VA.isRegLoc() && TRI.regsOverlap(VA.getLocReg(), Reg);
+  });
+}
+
+static MCPhysReg getIA16SiblingTargetReg(const MachineFunction &MF,
+                                         const X86RegisterInfo &TRI,
+                                         ArrayRef<CCValAssign> ArgLocs) {
+  bool DynamicClobbers =
+      ia16HasDynamicArgClobbers(MF.getFunction().getCallingConv());
+  // Use a caller-clobbered register that survives the epilogue and is not
+  // also needed for an outgoing argument.
+  for (MCPhysReg Reg : {X86::AX, X86::DX, X86::CX})
+    if ((!DynamicClobbers || MF.getRegInfo().isLiveIn(Reg)) &&
+        !usesIA16ArgumentRegister(TRI, ArgLocs, Reg))
+      return Reg;
+  return X86::NoRegister;
+}
+
+static bool hasIA16SpecialCallABI(AttributeSet Attrs) {
+  if (Attrs.hasAttribute(Attribute::Naked) ||
+      Attrs.hasAttribute(Attribute::ReturnsTwice))
+    return true;
+  return llvm::any_of(Attrs, [](Attribute A) {
+    if (!A.isStringAttribute())
+      return false;
+    StringRef Name = A.getKindAsString();
+    return Name.starts_with("ia16-") || Name.starts_with("watcom_") ||
+           Name == "x86-ia16-internal-call" ||
+           Name == "no_caller_saved_registers" ||
+           Name == "no_callee_saved_registers";
+  });
+}
+
 bool X86TargetLowering::mayBeEmittedAsTailCall(const CallInst *CI) const {
   if (!CI->isTailCall())
     return false;
 
   CallingConv::ID CalleeCC = CI->getCallingConv();
+  if (Subtarget.isIA16()) {
+    const Function *Caller = CI->getFunction();
+    const Function *Callee = CI->getCalledFunction();
+    return isIA16SiblingCallCC(Caller->getCallingConv()) &&
+           isIA16SiblingCallCC(CalleeCC) && !isIA16FarFunction(*Caller) &&
+           !isIA16FarCall(*CI) && !Caller->isVarArg() &&
+           !CI->getFunctionType()->isVarArg() &&
+           !hasIA16SpecialCallABI(Caller->getAttributes().getFnAttrs()) &&
+           !hasIA16SpecialCallABI(CI->getAttributes().getFnAttrs()) &&
+           (!Callee ||
+            (!isIA16FarFunction(*Callee) &&
+             !hasIA16SpecialCallABI(Callee->getAttributes().getFnAttrs())));
+  }
   if (!mayTailCallThisCC(CalleeCC))
     return false;
 
@@ -2698,6 +2758,11 @@ X86TargetLowering::ByValCopyKind X86TargetLowering::ByValNeedsCopyForTailCall(
     return CopyViaTemp;
 }
 
+static bool MatchingStackOffset(SDValue Arg, unsigned Offset,
+                                ISD::ArgFlagsTy Flags, MachineFrameInfo &MFI,
+                                const MachineRegisterInfo *MRI,
+                                const X86InstrInfo *TII, const CCValAssign &VA);
+
 SDValue
 X86TargetLowering::LowerCall(TargetLowering::CallLoweringInfo &CLI,
                              SmallVectorImpl<SDValue> &InVals) const {
@@ -2783,13 +2848,6 @@ X86TargetLowering::LowerCall(TargetLowering::CallLoweringInfo &CLI,
   if (IsNoTrackIndirectCall)
     isTailCall = false;
 
-  // IA-16: no tail call optimization — no TC_RETURN ISel patterns for i16.
-  // If tail calls are enabled here, sibling-call checks must compare the
-  // private call-site/callee clobber contract as well as calling-convention
-  // IDs: an ordinary Fast/WatCall caller cannot tail-jump to a marked helper.
-  if (Subtarget.isIA16())
-    isTailCall = false;
-
   MachineFunction::CallSiteInfo CSInfo;
   if (CallConv == CallingConv::X86_INTR ||
       CallConv == CallingConv::X86_IA16_FarCallback)
@@ -2862,7 +2920,8 @@ X86TargetLowering::LowerCall(TargetLowering::CallLoweringInfo &CLI,
   bool IsSibcall = false;
   if (isTailCall) {
     IsSibcall = isEligibleForSiblingCallOpt(CLI, CCInfo, ArgLocs);
-    isTailCall = IsSibcall || IsMustTail || ShouldGuaranteeTCO;
+    isTailCall = IsSibcall ||
+                 (!Subtarget.isIA16() && (IsMustTail || ShouldGuaranteeTCO));
   }
 
   if (isTailCall)
@@ -3017,6 +3076,12 @@ X86TargetLowering::LowerCall(TargetLowering::CallLoweringInfo &CLI,
   SmallVector<std::pair<Register, SDValue>, 8> RegsToPass;
   SmallVector<SDValue, 8> MemOpChains;
 
+  // IA16 sibling calls can overwrite incoming scalar argument slots. Keep
+  // the incoming loads ahead of all outgoing stores, including for swaps.
+  const bool ReuseIA16ArgArea = Subtarget.isIA16() && IsSibcall;
+  if (ReuseIA16ArgArea && CCInfo.getStackSize() != 0)
+    Chain = DAG.getStackArgumentTokenFactor(Chain);
+
   // The next loop assumes that the locations are in the same order of the
   // input arguments.
   assert(isSortedByValueNo(ArgLocs) &&
@@ -3115,6 +3180,17 @@ X86TargetLowering::LowerCall(TargetLowering::CallLoweringInfo &CLI,
         if (ShadowReg)
           RegsToPass.push_back(std::make_pair(ShadowReg, Arg));
       }
+    } else if (ReuseIA16ArgArea) {
+      MachineFrameInfo &MFI = MF.getFrameInfo();
+      unsigned Offset = VA.getLocMemOffset();
+      if (MatchingStackOffset(OutVals[OutIndex], Offset, Flags, MFI,
+                              &MF.getRegInfo(), Subtarget.getInstrInfo(), VA))
+        continue;
+      int FI = MFI.CreateFixedObject(RegVT.getStoreSize(), Offset,
+                                     /*IsImmutable=*/false);
+      SDValue Slot = DAG.getFrameIndex(FI, getFrameIndexTy(DAG.getDataLayout()));
+      MemOpChains.push_back(DAG.getStore(
+          Chain, dl, Arg, Slot, MachinePointerInfo::getFixedStack(MF, FI)));
     } else if (!IsSibcall && (!isTailCall || (isByVal && !IsMustTail))) {
       assert(VA.isMemLoc());
       if (!StackPtr.getNode())
@@ -3288,6 +3364,14 @@ X86TargetLowering::LowerCall(TargetLowering::CallLoweringInfo &CLI,
     for (const auto &[Reg, N] : RegsToPass)
       if (Reg == X86::DS)
         CopyArgument(Reg, N);
+
+  if (ReuseIA16ArgArea && !isa<GlobalAddressSDNode>(Callee) &&
+      !isa<ExternalSymbolSDNode>(Callee)) {
+    MCPhysReg Reg = getIA16SiblingTargetReg(MF, *RegInfo, ArgLocs);
+    assert(Reg && "IA16 sibling call must have a free target register");
+    CopyArgument(Reg, Callee);
+    Callee = DAG.getRegister(Reg, MVT::i16);
+  }
 
   bool IsImpCall = false;
   bool IsCFGuardCall = false;
@@ -3797,13 +3881,85 @@ bool X86TargetLowering::isEligibleForSiblingCallOpt(
   CallingConv::ID CalleeCC = CLI.CallConv;
   bool isVarArg = CLI.IsVarArg;
 
-  if (!mayTailCallThisCC(CalleeCC))
-    return false;
-
   // If -tailcallopt is specified, make fastcc functions tail-callable.
   MachineFunction &MF = DAG.getMachineFunction();
   X86MachineFunctionInfo *FuncInfo = MF.getInfo<X86MachineFunctionInfo>();
   const Function &CallerF = MF.getFunction();
+
+  if (Subtarget.isIA16()) {
+    const auto *Call = dyn_cast_or_null<CallInst>(CLI.CB);
+    if (!Call || !mayBeEmittedAsTailCall(Call) ||
+        isIA16FarCallTarget(CLI, Callee) || Subtarget.isPICStyleGOT() ||
+        Subtarget.getRegisterInfo()->hasStackRealignment(MF) ||
+        CallerF.getReturnType() != CLI.RetTy || FuncInfo->getSRetReturnReg() ||
+        CLI.IsPreallocated)
+      return false;
+    if (const auto *GA = dyn_cast<GlobalAddressSDNode>(Callee)) {
+      const auto *Target = dyn_cast<Function>(GA->getGlobal());
+      if (!Target || isIA16FarFunction(*Target) ||
+          hasIA16SpecialCallABI(Target->getAttributes().getFnAttrs()))
+        return false;
+    }
+
+    // IA16's wide WatCall results use a different register order.
+    CallingConv::ID CallerCC = CallerF.getCallingConv();
+    if ((CallerCC == CallingConv::X86_WatCall) !=
+            (CalleeCC == CallingConv::X86_WatCall) &&
+        CLI.RetTy->isIntegerTy(64))
+      return false;
+
+    // Only reuse ABI-owned scalar argument slots. By-value aggregates may
+    // have live addresses into the incoming area and need different copying.
+    if (llvm::any_of(CallerF.args(), [](const Argument &A) {
+          return A.hasByValAttr() || A.hasInAllocaAttr();
+        }) ||
+        llvm::any_of(Outs, [](const ISD::OutputArg &Out) {
+          return Out.Flags.isByVal() || Out.Flags.isInAlloca() ||
+                 Out.Flags.isSRet() || Out.Flags.isByRef();
+        }) ||
+        llvm::any_of(ArgLocs, [](const CCValAssign &VA) {
+          return VA.needsCustom() || VA.getLocInfo() == CCValAssign::Indirect;
+        }))
+      return false;
+
+    unsigned StackSize = CCInfo.getStackSize();
+    bool CalleePops = X86::isCalleePop(
+        CalleeCC, /*Is64Bit=*/false, /*IsIA16=*/true, /*IsVarArg=*/false,
+        MF.getTarget().Options.GuaranteedTailCallOpt);
+    unsigned CalleePop = CalleePops ? StackSize : 0;
+    if (StackSize > FuncInfo->getArgumentStackSize() ||
+        CalleePop != FuncInfo->getBytesToPopOnReturn())
+      return false;
+
+    const X86RegisterInfo *TRI = Subtarget.getRegisterInfo();
+    if (!isa<GlobalAddressSDNode>(Callee) &&
+        !isa<ExternalSymbolSDNode>(Callee) &&
+        (!Call->isIndirectCall() || Callee.getValueType() != MVT::i16 ||
+         CLI.CFIType || Subtarget.useIndirectThunkCalls() ||
+         !getIA16SiblingTargetReg(MF, *TRI, ArgLocs)))
+      return false;
+
+    bool CallerUsesRegArgs = ia16HasDynamicArgClobbers(CallerCC);
+    bool CalleeUsesRegArgs = ia16HasDynamicArgClobbers(CalleeCC);
+    const uint32_t *CallerMask = TRI->getCallPreservedMask(
+        MF, CallerUsesRegArgs ? CallingConv::X86_INTR : CallerCC);
+    const uint32_t *CalleeMask = TRI->getCallPreservedMask(
+        MF, CalleeUsesRegArgs ? CallingConv::X86_INTR : CalleeCC);
+    // Fast/WatCall preserve each argument register they don't use. Do not
+    // let the tail callee clobber registers that our caller expects back.
+    for (MCPhysReg Reg : {X86::AX, X86::DX, X86::BX, X86::CX}) {
+      if (MachineOperand::clobbersPhysReg(CallerMask, Reg) ||
+          (CallerUsesRegArgs && MF.getRegInfo().isLiveIn(Reg)))
+        continue;
+      if (MachineOperand::clobbersPhysReg(CalleeMask, Reg) ||
+          usesIA16ArgumentRegister(*TRI, ArgLocs, Reg))
+        return false;
+    }
+    return true;
+  }
+
+  if (!mayTailCallThisCC(CalleeCC))
+    return false;
 
   // If the function return type is x86_fp80 and the callee return type is not,
   // then the FP_EXTEND of the call result is not a nop. It's not safe to

@@ -5979,6 +5979,22 @@ void X86DAGToDAGISel::Select(SDNode *Node) {
     }
     break;
   }
+  case X86ISD::TC_RETURN:
+    if (Subtarget->isIA16()) {
+      SDValue Target = Node->getOperand(1);
+      SmallVector<SDValue, 8> Ops(Node->op_begin() + 1, Node->op_end());
+      // Machine operands precede the chain and optional incoming glue.
+      auto ChainPos = Ops.end();
+      if (Ops.back().getValueType() == MVT::Glue)
+        --ChainPos;
+      Ops.insert(ChainPos, Node->getOperand(0));
+      CurDAG->SelectNodeTo(Node, Target.getOpcode() == ISD::Register
+                                    ? X86::TCRETURNri
+                                    : X86::TCRETURNdi,
+                           MVT::Other, Ops);
+      return;
+    }
+    break;
   case X86ISD::GlobalBaseReg:
     ReplaceNode(Node, getGlobalBaseReg());
     return;

@@ -285,11 +285,14 @@ let isCall = 1 in
 
 
 // Tail call stuff.
+def near_tail_reg : RegClassByHwMode<[X86_16, X86_32, X86_64, X86_64_X32],
+                                    [GR16_ABCD, GR32_TC, GR64_TC, GR64_TC]>;
+
 let isCall = 1, isTerminator = 1, isReturn = 1, isBarrier = 1,
     isCodeGenOnly = 1, Uses = [ESP, SSP] in {
   def TCRETURNdi : PseudoI<(outs), (ins i32imm_brtarget:$dst, i32imm:$offset),
                            []>, Sched<[WriteJump]>;
-  def TCRETURNri : PseudoI<(outs), (ins GR32_TC:$dst, i32imm:$offset),
+  def TCRETURNri : PseudoI<(outs), (ins near_tail_reg:$dst, i32imm:$offset),
                            []>, Sched<[WriteJump]>;
 
   def TCRETURN_HIPE32ri : PseudoI<(outs), (ins GR32:$dst, i32imm:$offset),
@@ -302,7 +305,7 @@ let isCall = 1, isTerminator = 1, isReturn = 1, isBarrier = 1,
   def TAILJMPd : PseudoI<(outs), (ins i32imm_brtarget:$dst),
                          []>, Sched<[WriteJump]>;
 
-  def TAILJMPr : PseudoI<(outs), (ins ptr_rc_tailcall:$dst),
+  def TAILJMPr : PseudoI<(outs), (ins near_tail_reg:$dst),
                          []>, Sched<[WriteJump]>;
   let mayLoad = 1 in
   def TAILJMPm : PseudoI<(outs), (ins i32mem_TC:$dst),
