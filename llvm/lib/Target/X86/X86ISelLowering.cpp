@@ -26700,6 +26700,35 @@ static SDValue scalarizeVectorStore(StoreSDNode *Store, MVT StoreVT,
   return DAG.getNode(ISD::TokenFactor, DL, MVT::Other, Stores);
 }
 
+static bool isNonWrappingIA16DwordStackAccess(const MemSDNode &Mem,
+                                              SDValue Ptr, SelectionDAG &DAG) {
+  if (Mem.getAddressSpace() != 2)
+    return false;
+
+  // The entire scalar access fits if its starting offset is at most fffc.
+  // Even opaque SS pointers satisfy this when they are dword-aligned.
+  if (Mem.getAlign() >= Align(4))
+    return true;
+  if (Ptr.getValueType() == MVT::i16 &&
+      DAG.computeKnownBits(Ptr).getMaxValue().ule(0xfffc))
+    return true;
+
+  // Frame layout keeps each compiler-managed object in the stack segment.
+  // Restrict this to accesses contained in the object, since explicit
+  // pointer arithmetic can also use a frame index as an integer base.
+  int64_t Offset = 0;
+  if (DAG.isBaseWithConstantOffset(Ptr)) {
+    Offset = cast<ConstantSDNode>(Ptr.getOperand(1))->getSExtValue();
+    Ptr = Ptr.getOperand(0);
+  }
+  if (const auto *FI = dyn_cast<FrameIndexSDNode>(Ptr)) {
+    const auto &Frame = DAG.getMachineFunction().getFrameInfo();
+    const int64_t Size = Frame.getObjectSize(FI->getIndex());
+    return Size >= 4 && Offset >= 0 && Offset <= Size - 4;
+  }
+  return false;
+}
+
 static SDValue LowerStore(SDValue Op, const X86Subtarget &Subtarget,
                           SelectionDAG &DAG) {
   StoreSDNode *St = cast<StoreSDNode>(Op.getNode());
@@ -26709,7 +26738,8 @@ static SDValue LowerStore(SDValue Op, const X86Subtarget &Subtarget,
   if (Subtarget.isIA16() && St->getMemoryVT() == MVT::i32) {
     const auto &TLI = DAG.getTargetLoweringInfo();
     if (TLI.allowsMemoryAccess(*DAG.getContext(), DAG.getDataLayout(),
-                               MVT::i32, *St->getMemOperand()))
+                               MVT::i32, *St->getMemOperand()) ||
+        isNonWrappingIA16DwordStackAccess(*St, St->getBasePtr(), DAG))
       return SDValue();
 
     // The second word must use a wrapping SS offset, even when the first
@@ -26816,7 +26846,9 @@ static SDValue LowerLoad(SDValue Op, const X86Subtarget &Subtarget,
   if (Subtarget.isIA16() && RegVT == MVT::i32) {
     const auto &TLI = DAG.getTargetLoweringInfo();
     if (TLI.allowsMemoryAccess(*DAG.getContext(), DAG.getDataLayout(),
-                               Ld->getMemoryVT(), *Ld->getMemOperand()))
+                               Ld->getMemoryVT(), *Ld->getMemOperand()) ||
+        (Ld->getMemoryVT() == MVT::i32 &&
+         isNonWrappingIA16DwordStackAccess(*Ld, Ld->getBasePtr(), DAG)))
       return SDValue();
 
     SDLoc DL(Ld);
