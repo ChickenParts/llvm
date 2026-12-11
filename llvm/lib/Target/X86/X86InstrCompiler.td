@@ -1611,7 +1611,9 @@ let isPseudo = 1, isCodeGenOnly = 1, hasSideEffects = 1, mayLoad = 1,
     mayStore = 1, hasNoSchedulingInfo = 1,
     Defs = [EAX, EBX, ECX, EDX, ESI, EDI, DF, DS, ES],
     Uses = [SS, ESP, DS, ES] in
-def IA16_PM_MEMMOVE32 : PseudoI<(outs), (ins GR16_ADDR:$ptr),
+// One address operand selects the staged record. With extra operands the
+// original argument registers have already been materialized by ISel.
+def IA16_PM_MEMMOVE32 : PseudoI<(outs), (ins GR16_ADDR:$ptr, variable_ops),
     [(int_x86_ia16_pm_memmove32 GR16_ADDR:$ptr)]>,
     Requires<[IsIA16Target, Has386]>;
 let Uses = [CS] in

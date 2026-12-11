@@ -77,7 +77,9 @@ within the 32-bit offset space. The original DS and ES must remain
 reloadable with equivalent descriptor contents until the operation finishes. The caller
 owns interrupt, NMI and fault policy.
 
-The compiler stages the arguments before borrowing DS and ES. It restores
+The compiler prepares the arguments before borrowing DS and ES. It can
+pass them directly in registers when it can prove that the temporary
+argument record is private to the call. It restores
 both selectors before returning, leaves FS and GS untouched, and clears DF
 while preserving the caller's other flags. It performs no stack accesses
 while the copy selectors are installed and acts as a compiler memory

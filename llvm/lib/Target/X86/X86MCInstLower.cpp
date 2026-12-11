@@ -4755,7 +4755,8 @@ void X86AsmPrinter::emitInstruction(const MachineInstr *MI) {
     return;
   }
   case X86::IA16_PM_MEMMOVE32: {
-    if (MI->getNumExplicitOperands() != 1)
+    const unsigned Operands = MI->getNumExplicitOperands();
+    if (Operands != 1 && Operands != 7)
       report_fatal_error("malformed IA16 protected-mode memmove32 pseudo");
     NoAutoPaddingScope NoPadding(*OutStreamer);
     const Register Ptr = MI->getOperand(0).getReg();
@@ -4843,16 +4844,18 @@ void X86AsmPrinter::emitInstruction(const MachineInstr *MI) {
       Emit(MCInstBuilder(X86::REP_MOVSB_32));
     };
 
-    // The record is SS-relative. Copy its address to BX because the pointer
-    // may otherwise be overwritten while loading the full-width offsets.
-    if (Ptr != X86::BX)
-      Reg(X86::MOV16rr, X86::BX, Ptr);
-    Load(X86::MOV16rm, X86::AX, 0);   // destination selector
-    Load(X86::MOV32rm, X86::EDI, 2);  // destination offset
-    Load(X86::MOV16rm, X86::DX, 6);   // source selector
-    Load(X86::MOV32rm, X86::ESI, 8);  // source offset
-    Load(X86::MOV32rm, X86::ECX, 12); // byte count
-    Load(X86::MOV8rm, X86::BL, 16);   // backward direction
+    if (Operands == 1) {
+      // The record is SS-relative. Copy its address to BX because the pointer
+      // may otherwise be overwritten while loading the full-width offsets.
+      if (Ptr != X86::BX)
+        Reg(X86::MOV16rr, X86::BX, Ptr);
+      Load(X86::MOV16rm, X86::AX, 0);   // destination selector
+      Load(X86::MOV32rm, X86::EDI, 2);  // destination offset
+      Load(X86::MOV16rm, X86::DX, 6);   // source selector
+      Load(X86::MOV32rm, X86::ESI, 8);  // source offset
+      Load(X86::MOV32rm, X86::ECX, 12); // byte count
+      Load(X86::MOV8rm, X86::BL, 16);   // backward direction
+    }
     Emit(MCInstBuilder(X86::PUSHF32));
     Emit(MCInstBuilder(X86::TEST8rr)
              .addReg(X86::BL).addReg(X86::BL));

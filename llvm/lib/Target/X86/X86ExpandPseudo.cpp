@@ -1338,7 +1338,7 @@ bool X86ExpandPseudoImpl::expandMI(MachineBasicBlock &MBB,
   }
   case X86::IA16_READ_CR0: {
     Register Ptr = MBBI->getOperand(0).getReg();
-    BuildMI(MBB, MBBI, DL, TII->get(X86::MOV32rc), X86::EAX).addReg(X86::CR0);
+    BuildMI(MBB, MBBI, DL, TII->get(X86::X86_READ_CR0), X86::EAX);
     BuildMI(MBB, MBBI, DL, TII->get(X86::MOV32mr))
         .addReg(Ptr).addImm(1).addReg(0).addImm(0).addReg(X86::SS)
         .addReg(X86::EAX);

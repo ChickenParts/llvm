@@ -15,6 +15,7 @@
 #include "X86MachineFunctionInfo.h"
 #include "X86Subtarget.h"
 #include "X86TargetMachine.h"
+#include "llvm/ADT/DenseSet.h"
 #include "llvm/ADT/Statistic.h"
 #include "llvm/Analysis/ValueTracking.h"
 #include "llvm/CodeGen/MachineFrameInfo.h"
@@ -25,6 +26,7 @@
 #include "llvm/IR/ConstantRange.h"
 #include "llvm/IR/Function.h"
 #include "llvm/IR/Instructions.h"
+#include "llvm/IR/IntrinsicInst.h"
 #include "llvm/IR/Intrinsics.h"
 #include "llvm/IR/IntrinsicsX86.h"
 #include "llvm/IR/Module.h"
@@ -207,6 +209,7 @@ namespace {
 
   private:
     void Select(SDNode *N) override;
+    bool trySelectIA16PMMemmove32(SDNode *Node);
 
     bool foldOffsetIntoAddress(uint64_t Offset, X86ISelAddressMode &AM);
     bool matchLoadInAddress(LoadSDNode *N, X86ISelAddressMode &AM,
@@ -5603,6 +5606,109 @@ bool X86DAGToDAGISel::tryMatchBitSelect(SDNode *N) {
                         Ternlog.getNode(), A, B, C, 0xCA);
 }
 
+// The staged form remains available for caller-supplied records and for
+// functions that must preserve the upper halves of their word registers.
+bool X86DAGToDAGISel::trySelectIA16PMMemmove32(SDNode *Node) {
+  if (!Subtarget->useIA16DwordRegisters())
+    return false;
+  SDValue Ptr = Node->getOperand(2);
+  const auto *FI = dyn_cast<FrameIndexSDNode>(Ptr);
+  if (!FI)
+    return false;
+  auto &Frame = CurDAG->getMachineFunction().getFrameInfo();
+  const AllocaInst *Allocation = Frame.getObjectAllocation(FI->getIndex());
+  if (!Allocation)
+    return false;
+
+  // Prove the record's address cannot escape and there is exactly one
+  // reader. The intrinsic may also be used with externally supplied IR.
+  SmallVector<const Value *, 8> Pointers{Allocation};
+  const IntrinsicInst *Reader = nullptr;
+  while (!Pointers.empty()) {
+    const Value *Pointer = Pointers.pop_back_val();
+    for (const Use &U : Pointer->uses()) {
+      const User *User = U.getUser();
+      if (const auto *GEP = dyn_cast<GetElementPtrInst>(User)) {
+        Pointers.push_back(GEP);
+      } else if (const auto *Store = dyn_cast<StoreInst>(User)) {
+        if (U.getOperandNo() != StoreInst::getPointerOperandIndex() ||
+            !Store->isSimple())
+          return false;
+      } else if (const auto *II = dyn_cast<IntrinsicInst>(User)) {
+        if (isa<LifetimeIntrinsic>(II))
+          continue;
+        if (Pointer != Allocation || Reader ||
+            II->getIntrinsicID() != Intrinsic::x86_ia16_pm_memmove32)
+          return false;
+        Reader = II;
+      } else {
+        return false;
+      }
+    }
+  }
+  if (!Reader)
+    return false;
+
+  static constexpr int Offsets[] = {0, 2, 6, 8, 12, 16};
+  static constexpr MVT::SimpleValueType Types[] = {
+      MVT::i16, MVT::i32, MVT::i16, MVT::i32, MVT::i32, MVT::i8};
+  static constexpr MCPhysReg Registers[] = {
+      X86::AX, X86::EDI, X86::DX, X86::ESI, X86::ECX, X86::BL};
+  SDValue Arguments[std::size(Offsets)];
+  SmallVector<SDValue, 8> Pending{Node->getOperand(0)};
+  SmallVector<SDValue, 8> Chains;
+  SmallDenseSet<SDValue, 16> Visited;
+  while (!Pending.empty()) {
+    SDValue Chain = Pending.pop_back_val();
+    if (!Visited.insert(Chain).second)
+      continue;
+    if (Chain.getOpcode() == ISD::TokenFactor) {
+      append_range(Pending, Chain->ops());
+      continue;
+    }
+    if (const auto *Store = dyn_cast<StoreSDNode>(Chain)) {
+      SDValue Address = Store->getBasePtr();
+      int64_t Offset = 0;
+      if (CurDAG->isBaseWithConstantOffset(Address)) {
+        Offset = cast<ConstantSDNode>(Address.getOperand(1))->getSExtValue();
+        Address = Address.getOperand(0);
+      }
+      if (Address == Ptr) {
+        auto *It = llvm::find(Offsets, Offset);
+        if (It == std::end(Offsets))
+          return false;
+        unsigned I = It - std::begin(Offsets);
+        if (Arguments[I] || !Store->isSimple() || Store->isTruncatingStore() ||
+            Store->getValue().getValueType() != MVT(Types[I]))
+          return false;
+        Arguments[I] = Store->getValue();
+        Pending.push_back(Store->getChain());
+        continue;
+      }
+    }
+    Chains.push_back(Chain);
+  }
+  if (llvm::any_of(Arguments, [](SDValue Value) { return !Value; }))
+    return false;
+
+  SDLoc DL(Node);
+  SDValue Chain = CurDAG->getTokenFactor(DL, Chains);
+  SDValue Glue;
+  // The staged pseudo's address operand is unused in this form. Use SI,
+  // which aliases the ESI already present among the variadic register uses.
+  SmallVector<SDValue, 9> Operands{CurDAG->getRegister(X86::SI, MVT::i16)};
+  for (unsigned I = 0; I < std::size(Registers); ++I) {
+    Chain = CurDAG->getCopyToReg(Chain, DL, Registers[I], Arguments[I], Glue);
+    Glue = Chain.getValue(1);
+    Operands.push_back(CurDAG->getRegister(Registers[I], Types[I]));
+  }
+  Operands.push_back(Chain);
+  Operands.push_back(Glue);
+  ReplaceNode(Node, CurDAG->getMachineNode(X86::IA16_PM_MEMMOVE32, DL,
+                                           MVT::Other, Operands));
+  return true;
+}
+
 void X86DAGToDAGISel::Select(SDNode *Node) {
   MVT NVT = Node->getSimpleValueType(0);
   unsigned Opcode = Node->getOpcode();
@@ -5726,6 +5832,10 @@ void X86DAGToDAGISel::Select(SDNode *Node) {
     unsigned IntNo = Node->getConstantOperandVal(1);
     switch (IntNo) {
     default: break;
+    case Intrinsic::x86_ia16_pm_memmove32:
+      if (trySelectIA16PMMemmove32(Node))
+        return;
+      break;
     case Intrinsic::x86_sse3_monitor:
     case Intrinsic::x86_monitorx:
     case Intrinsic::x86_clzero: {
