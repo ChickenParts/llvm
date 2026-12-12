@@ -650,6 +650,15 @@ typedef struct __attribute__((__packed__)) {
 } ia16_descriptor_table_t;
 typedef struct { unsigned short cs, ds, es, ss; } ia16_mode_segments_t;
 
+// Live segment register selection for the 386+ segment memory builtins.
+enum {
+  __IA16_SEG_DS,
+  __IA16_SEG_ES,
+  __IA16_SEG_FS,
+  __IA16_SEG_GS,
+  __IA16_SEG_SS,
+};
+
 #if defined(__TINY__) || defined(__SMALL__)
 static __inline__ void __IA16_EFLAGS_FN_ATTRS
 __ia16_sgdt(ia16_descriptor_table_t *__p) { __builtin_ia16_sgdt(__p); }

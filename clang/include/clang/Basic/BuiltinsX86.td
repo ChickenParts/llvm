@@ -5172,6 +5172,22 @@ let Attributes = [NoThrow] in {
 // unsigned long in the IA-16 data model; unsigned int is only 16 bits here.
 let Attributes = [NoThrow] in {
   def __builtin_ia16_read_msw : X86NoPrefixBuiltin<"unsigned short()">;
+  def __builtin_ia16_read_fs : X86NoPrefixBuiltin<"unsigned short()">;
+  def __builtin_ia16_read_gs : X86NoPrefixBuiltin<"unsigned short()">;
+  def __builtin_ia16_write_fs : X86NoPrefixBuiltin<"void(unsigned short)">;
+  def __builtin_ia16_write_gs : X86NoPrefixBuiltin<"void(unsigned short)">;
+  def __builtin_ia16_seg_load8 :
+      X86NoPrefixBuiltin<"unsigned char(_Constant unsigned int, unsigned long int)">;
+  def __builtin_ia16_seg_load16 :
+      X86NoPrefixBuiltin<"unsigned short(_Constant unsigned int, unsigned long int)">;
+  def __builtin_ia16_seg_load32 :
+      X86NoPrefixBuiltin<"unsigned long int(_Constant unsigned int, unsigned long int)">;
+  def __builtin_ia16_seg_store8 :
+      X86NoPrefixBuiltin<"void(_Constant unsigned int, unsigned long int, unsigned char)">;
+  def __builtin_ia16_seg_store16 :
+      X86NoPrefixBuiltin<"void(_Constant unsigned int, unsigned long int, unsigned short)">;
+  def __builtin_ia16_seg_store32 :
+      X86NoPrefixBuiltin<"void(_Constant unsigned int, unsigned long int, unsigned long int)">;
   def __builtin_ia16_read_flags : X86NoPrefixBuiltin<"unsigned short()">;
   def __builtin_ia16_write_flags : X86NoPrefixBuiltin<"void(unsigned short)">;
   def __builtin_ia16_read_eflags : X86NoPrefixBuiltin<"unsigned long int()">;

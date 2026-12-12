@@ -1168,6 +1168,9 @@ bool X86InstrInfo::classifyLEAReg(MachineInstr &MI, const MachineOperand &Src,
                                   unsigned &NewSrcSubReg, bool &isKill,
                                   MachineOperand &ImplicitOp, LiveVariables *LV,
                                   LiveIntervals *LIS) const {
+  // The IA16 LEA32r operand still requires 16-bit address registers.
+  if (Opc == X86::LEA32r && Subtarget.isIA16())
+    return false;
   MachineFunction &MF = *MI.getParent()->getParent();
   const TargetRegisterClass *RC;
   if (AllowSP) {

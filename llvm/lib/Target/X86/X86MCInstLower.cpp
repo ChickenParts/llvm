@@ -4758,6 +4758,56 @@ void X86AsmPrinter::emitInstruction(const MachineInstr *MI) {
     }
     return;
   }
+  case X86::IA16_SEGMENT_MEM32: {
+    static constexpr MCPhysReg Segments[] = {X86::DS, X86::ES, X86::FS,
+                                            X86::GS, X86::SS};
+    static constexpr unsigned Loads[] = {0, X86::MOV8rm, X86::MOV16rm, 0,
+                                         X86::MOV32rm};
+    static constexpr unsigned Stores[] = {0, X86::MOV8mr, X86::MOV16mr, 0,
+                                          X86::MOV32mr};
+    static constexpr MCPhysReg DataRegs[] = {0, X86::DL, X86::DX, 0, X86::EDX};
+    unsigned Segment = MI->getOperand(1).getImm();
+    unsigned Size = MI->getOperand(2).getImm();
+    unsigned Store = MI->getOperand(3).getImm();
+    if (Segment >= std::size(Segments) || Size >= std::size(Loads) ||
+        !Loads[Size] || Store > 1)
+      report_fatal_error("invalid IA16 segment memory operands");
+    const Register Frame = MI->getOperand(0).getReg();
+    const MCRegister Data = DataRegs[Size];
+    const MCRegister Seg = Segments[Segment];
+    NoAutoPaddingScope NoPadding(*OutStreamer);
+    auto Reg = [&](unsigned Opcode, MCRegister Reg) {
+      EmitAndCountInstruction(MCInstBuilder(Opcode).addReg(Reg));
+    };
+    auto Load = [&](unsigned Opcode, MCRegister Dest, MCRegister Base,
+                    unsigned Offset, MCRegister Seg) {
+      EmitAndCountInstruction(MCInstBuilder(Opcode)
+                                  .addReg(Dest).addReg(Base).addImm(1).addReg(0)
+                                  .addImm(Offset).addReg(Seg));
+    };
+    auto Save = [&](unsigned Opcode, MCRegister Src, MCRegister Base,
+                    unsigned Offset, MCRegister Seg) {
+      EmitAndCountInstruction(MCInstBuilder(Opcode)
+                                  .addReg(Base).addImm(1).addReg(0)
+                                  .addImm(Offset).addReg(Seg).addReg(Src));
+    };
+
+    // Save the full GPRs even when the surrounding IA16 function only models
+    // word registers. Only the access based on EAX uses a 32-bit address.
+    Reg(X86::PUSH32r, X86::EAX);
+    Reg(X86::PUSH32r, X86::EDX);
+    Load(X86::MOV32rm, X86::EAX, Frame, 0, X86::SS);
+    if (Store) {
+      Load(Loads[Size], Data, Frame, 4, X86::SS);
+      Save(Stores[Size], Data, X86::EAX, 0, Seg);
+    } else {
+      Load(Loads[Size], Data, X86::EAX, 0, Seg);
+      Save(Stores[Size], Data, Frame, 4, X86::SS);
+    }
+    Reg(X86::POP32r, X86::EDX);
+    Reg(X86::POP32r, X86::EAX);
+    return;
+  }
   case X86::IA16_PM_MEMMOVE32: {
     const unsigned Operands = MI->getNumExplicitOperands();
     if (Operands != 1 && Operands != 7)

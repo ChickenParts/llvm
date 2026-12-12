@@ -2347,6 +2347,16 @@ bool Sema::CheckTSBuiltinFunctionCall(const TargetInfo &TI, unsigned BuiltinID,
         BuiltinID == clang::X86::BI__builtin_ia16_lidt ||
         BuiltinID == clang::X86::BI__builtin_ia16_read_cr0 ||
         BuiltinID == clang::X86::BI__builtin_ia16_read_msw ||
+        BuiltinID == clang::X86::BI__builtin_ia16_read_fs ||
+        BuiltinID == clang::X86::BI__builtin_ia16_read_gs ||
+        BuiltinID == clang::X86::BI__builtin_ia16_write_fs ||
+        BuiltinID == clang::X86::BI__builtin_ia16_write_gs ||
+        BuiltinID == clang::X86::BI__builtin_ia16_seg_load8 ||
+        BuiltinID == clang::X86::BI__builtin_ia16_seg_load16 ||
+        BuiltinID == clang::X86::BI__builtin_ia16_seg_load32 ||
+        BuiltinID == clang::X86::BI__builtin_ia16_seg_store8 ||
+        BuiltinID == clang::X86::BI__builtin_ia16_seg_store16 ||
+        BuiltinID == clang::X86::BI__builtin_ia16_seg_store32 ||
         BuiltinID == clang::X86::BI__builtin_ia16_pm_memmove32 ||
         BuiltinID == clang::X86::BI__builtin_ia16_read_cs ||
         BuiltinID == clang::X86::BI__builtin_ia16_read_ds ||

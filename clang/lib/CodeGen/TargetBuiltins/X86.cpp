@@ -4339,6 +4339,43 @@ Value *CodeGenFunction::EmitX86BuiltinExpr(unsigned BuiltinID,
                        {Slot.getPointer()});
     return Builder.CreateAlignedLoad(Int32Ty, Slot.getPointer(), llvm::Align(2));
   }
+  case X86::BI__builtin_ia16_read_fs:
+    return Builder.CreateCall(CGM.getIntrinsic(Intrinsic::x86_ia16_read_fs));
+  case X86::BI__builtin_ia16_read_gs:
+    return Builder.CreateCall(CGM.getIntrinsic(Intrinsic::x86_ia16_read_gs));
+  case X86::BI__builtin_ia16_write_fs:
+    return Builder.CreateCall(CGM.getIntrinsic(Intrinsic::x86_ia16_write_fs),
+                              {Ops[0]});
+  case X86::BI__builtin_ia16_write_gs:
+    return Builder.CreateCall(CGM.getIntrinsic(Intrinsic::x86_ia16_write_gs),
+                              {Ops[0]});
+  case X86::BI__builtin_ia16_seg_load8:
+  case X86::BI__builtin_ia16_seg_load16:
+  case X86::BI__builtin_ia16_seg_load32:
+  case X86::BI__builtin_ia16_seg_store8:
+  case X86::BI__builtin_ia16_seg_store16:
+  case X86::BI__builtin_ia16_seg_store32: {
+    // Stage the offset as a full dword even in IA16 entry functions whose
+    // calling convention only lets SelectionDAG use word values.
+    const bool Store = Ops.size() == 3;
+    llvm::Type *ValueTy = Store ? Ops[2]->getType() : ConvertType(E->getType());
+    RawAddress Frame = CreateTempAlloca(llvm::ArrayType::get(Int32Ty, 2),
+                                        getLangASFromTargetAS(2),
+                                        CharUnits::fromQuantity(2),
+                                        "ia16.seg.mem");
+    Value *Ptr = Frame.getPointer();
+    Value *Data = Builder.CreateConstGEP1_32(Int32Ty, Ptr, 1);
+    Builder.CreateAlignedStore(Ops[1], Ptr, Align(2));
+    if (Store)
+      Builder.CreateAlignedStore(Ops[2], Data, Align(2));
+    auto *Call = Builder.CreateCall(
+        CGM.getIntrinsic(Intrinsic::x86_ia16_segment_mem32),
+        {Ptr, Ops[0], Builder.getInt16(ValueTy->getIntegerBitWidth() / 8),
+         Builder.getInt16(Store)});
+    if (Store)
+      return Call;
+    return Builder.CreateAlignedLoad(ValueTy, Data, Align(2));
+  }
   case X86::BI__builtin_ia16_pm_memmove32: {
     // Match the packed SS record in the X86 pseudo expansion. In particular,
     // offsets and counts must not undergo 16-bit integer legalization here.

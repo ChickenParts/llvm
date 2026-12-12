@@ -84,3 +84,28 @@ both selectors before returning, leaves FS and GS untouched, and clears DF
 while preserving the caller's other flags. It performs no stack accesses
 while the copy selectors are installed and acts as a compiler memory
 barrier.
+
+Live segment access
+-------------------
+
+On a 386 or later, ``__builtin_ia16_read_fs()`` and
+``__builtin_ia16_read_gs()`` read the visible selectors.
+``__builtin_ia16_write_fs(selector)`` and
+``__builtin_ia16_write_gs(selector)`` reload the selected register, including
+its descriptor cache, subject to the processor's normal rules.
+
+``__builtin_ia16_seg_load8(segment, offset)`` and its ``16`` and ``32``
+variants perform a single byte, word or dword access through the named
+live segment. The matching ``__builtin_ia16_seg_store8(segment, offset, value)``
+family writes that width. Use the constants ``__IA16_SEG_DS``,
+``__IA16_SEG_ES``, ``__IA16_SEG_FS``, ``__IA16_SEG_GS`` or
+``__IA16_SEG_SS`` from ``<ia16intrin.h>`` for the first argument.
+The offset is an ``unsigned long``. Addresses use the 386 address-size
+override even for offsets below 64 KB, so the CPU applies the live
+descriptor's base, limit and permissions to the whole access.
+
+These builtins are ordered with respect to memory and other segment
+operations. A memory access preserves the live segment registers, flags and
+general-purpose registers used internally, and needs eight bytes of
+additional writable stack space for two saved dword registers. A target
+access that faults follows the caller's fault policy.

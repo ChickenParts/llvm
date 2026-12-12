@@ -85,6 +85,17 @@ let TargetPrefix = "x86" in {
   def int_x86_ia16_read_es : Intrinsic<[llvm_i16_ty], [], [IntrHasSideEffects]>;
   def int_x86_ia16_read_ss : Intrinsic<[llvm_i16_ty], [], [IntrHasSideEffects]>;
   def int_x86_ia16_read_sp : Intrinsic<[llvm_i16_ty], [], [IntrHasSideEffects]>;
+  def int_x86_ia16_read_fs : Intrinsic<[llvm_i16_ty], [], [IntrHasSideEffects]>;
+  def int_x86_ia16_read_gs : Intrinsic<[llvm_i16_ty], [], [IntrHasSideEffects]>;
+  def int_x86_ia16_write_fs : Intrinsic<[], [llvm_i16_ty], [IntrHasSideEffects]>;
+  def int_x86_ia16_write_gs : Intrinsic<[], [llvm_i16_ty], [IntrHasSideEffects]>;
+  // SS record: 32-bit offset at byte 0, value or result at byte 4.
+  // The selected segment is live, with no selector load or limit emulation.
+  def int_x86_ia16_segment_mem32 :
+      Intrinsic<[], [LLVMQualPointerType<2>, llvm_i16_ty, llvm_i16_ty,
+                     llvm_i16_ty],
+                [IntrHasSideEffects, ImmArg<ArgIndex<1>>, ImmArg<ArgIndex<2>>,
+                 ImmArg<ArgIndex<3>>]>;
   def int_x86_ia16_mode_switch : Intrinsic<[],
       [LLVMQualPointerType<2>, llvm_i16_ty],
       [IntrHasSideEffects, ImmArg<ArgIndex<1>>]>;

@@ -1628,6 +1628,24 @@ def IA16_READ_ES : PseudoI<(outs GR16:$dst), (ins),
 let Uses = [SS] in
 def IA16_READ_SS : PseudoI<(outs GR16:$dst), (ins),
     [(set GR16:$dst, (int_x86_ia16_read_ss))]>, Requires<[IsIA16Target, Has386]>;
+let Uses = [FS] in
+def IA16_READ_FS : PseudoI<(outs GR16:$dst), (ins),
+    [(set GR16:$dst, (int_x86_ia16_read_fs))]>, Requires<[IsIA16Target, Has386]>;
+let Uses = [GS] in
+def IA16_READ_GS : PseudoI<(outs GR16:$dst), (ins),
+    [(set GR16:$dst, (int_x86_ia16_read_gs))]>, Requires<[IsIA16Target, Has386]>;
+let Defs = [FS] in
+def IA16_WRITE_FS : PseudoI<(outs), (ins GR16:$src),
+    [(int_x86_ia16_write_fs GR16:$src)]>, Requires<[IsIA16Target, Has386]>;
+let Defs = [GS] in
+def IA16_WRITE_GS : PseudoI<(outs), (ins GR16:$src),
+    [(int_x86_ia16_write_gs GR16:$src)]>, Requires<[IsIA16Target, Has386]>;
+let Uses = [ESP, SS, DS, ES, FS, GS] in
+def IA16_SEGMENT_MEM32 : PseudoI<(outs),
+    (ins GR16_ADDR:$ptr, i16imm:$seg, i16imm:$size, i16imm:$store),
+    [(int_x86_ia16_segment_mem32 GR16_ADDR:$ptr, (i16 timm:$seg),
+                               (i16 timm:$size), (i16 timm:$store))]>,
+    Requires<[IsIA16Target, Has386]>;
 let Uses = [ESP] in
 def IA16_READ_SP : PseudoI<(outs GR16:$dst), (ins),
     [(set GR16:$dst, (int_x86_ia16_read_sp))]>, Requires<[IsIA16Target, Has386]>;

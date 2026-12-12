@@ -3430,6 +3430,10 @@ bool X86DAGToDAGISel::selectLEAAddr(SDValue N,
                                     SDValue &Base, SDValue &Scale,
                                     SDValue &Index, SDValue &Disp,
                                     SDValue &Segment) {
+  // Do not feed a dword offset calculation to the 16-bit address operands
+  // of IA16's generic LEA32r.
+  if (Subtarget->isIA16() && N.getSimpleValueType() == MVT::i32)
+    return false;
   X86ISelAddressMode AM;
   AM.IsForLEA = true;
 

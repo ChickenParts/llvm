@@ -1060,7 +1060,25 @@ bool SemaX86::CheckBuiltinFunctionCall(const TargetInfo &TI, unsigned BuiltinID,
   const bool IA16DebugRegister =
       DebugRegisterBuiltin && TI.getTriple().getArch() == llvm::Triple::ia16;
   const bool Scalar286 = BuiltinID == X86::BI__builtin_ia16_read_msw;
+  const bool IA16SegmentMemory =
+      BuiltinID == X86::BI__builtin_ia16_seg_load8 ||
+      BuiltinID == X86::BI__builtin_ia16_seg_load16 ||
+      BuiltinID == X86::BI__builtin_ia16_seg_load32 ||
+      BuiltinID == X86::BI__builtin_ia16_seg_store8 ||
+      BuiltinID == X86::BI__builtin_ia16_seg_store16 ||
+      BuiltinID == X86::BI__builtin_ia16_seg_store32;
+  const bool IA16ExtraSegment =
+      BuiltinID == X86::BI__builtin_ia16_read_fs ||
+      BuiltinID == X86::BI__builtin_ia16_read_gs ||
+      BuiltinID == X86::BI__builtin_ia16_write_fs ||
+      BuiltinID == X86::BI__builtin_ia16_write_gs;
+  if ((IA16SegmentMemory || IA16ExtraSegment) &&
+      TI.getTriple().getArch() != llvm::Triple::ia16)
+    return Diag(TheCall->getBeginLoc(), diag::err_builtin_target_unsupported);
+  if (IA16SegmentMemory && SemaRef.BuiltinConstantArgRange(TheCall, 0, 0, 4))
+    return true;
   const bool Scalar386 = IA16DebugRegister ||
+                         IA16SegmentMemory || IA16ExtraSegment ||
                          BuiltinID == X86::BI__builtin_ia16_read_eflags ||
                          BuiltinID == X86::BI__builtin_ia16_write_eflags ||
                          IA16LDTBuiltin;
