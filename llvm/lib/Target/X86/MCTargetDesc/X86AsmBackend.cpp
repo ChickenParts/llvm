@@ -793,7 +793,16 @@ void X86AsmBackend::applyFixup(const MCFragment &F, const MCFixup &Fixup,
   if (Size && Size < 8) {
     bool Signed = IsResolved && Fixup.isPCRel();
     uint64_t Mask = ~uint64_t(0) << (Size * 8 - (Signed ? 1 : 0));
-    if ((Value & Mask) && (Signed ? (Value & Mask) != Mask : (-Value & Mask)))
+    bool Overflow =
+        (Value & Mask) && (Signed ? (Value & Mask) != Mask : (-Value & Mask));
+
+    // A near rel16 branch on IA16 updates IP modulo 65536. The most
+    // negative displacement can start after the last byte of the segment.
+    if (Signed && Kind == FK_Data_2 &&
+        getContext().getTargetTriple().getArch() == Triple::ia16)
+      Overflow = !isInt<17>(Value);
+
+    if (Overflow)
       getContext().reportError(Fixup.getLoc(),
                                "value of " + Twine(int64_t(Value)) +
                                    " is too large for field of " + Twine(Size) +
