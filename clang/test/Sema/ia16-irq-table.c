@@ -1,5 +1,5 @@
 // REQUIRES: x86-registered-target
-// RUN: %clang_cc1 -triple ia16-pc-msdos -ffreestanding -std=c23 -fsyntax-only -verify %s
+// RUN: %clang_cc1 -triple ia16-pc-msdos -target-cpu 8086 -mmemory-model=tiny -ffreestanding -std=c23 -fsyntax-only -verify %s
 
 struct regs { unsigned short words[9]; };
 struct words3 { unsigned short a, b, c; };

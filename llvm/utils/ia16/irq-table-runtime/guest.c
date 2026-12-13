@@ -69,7 +69,7 @@ __attribute__((section(".start"), noreturn)) void _start(void) {
   __builtin_ia16_outb(0x21, 0xfe);
   __builtin_ia16_sti();
   while (!(selected & 2))
-    __builtin_ia16_hlt();
+    ;
   __builtin_ia16_cli();
   __builtin_ia16_outb(0x21, mask);
   *vector(8) = old8;
