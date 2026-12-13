@@ -432,6 +432,81 @@ public:
     op(X86::CLD);
   }
 
+  void emitChainIRQOnStack() {
+    MCSymbol *Resume = Context.createTempSymbol();
+
+    // The original stack holds all C state. SI points to {segment, top,
+    // interrupted-register offset, flags, target IP, target CS}.
+    op(X86::PUSHF16);
+    op(X86::CLI);
+    const MCRegister Saved[] = {X86::AX, X86::BX, X86::CX, X86::DX, X86::SI,
+                                X86::DI, X86::BP, X86::DS, X86::ES};
+    for (MCRegister R : ArrayRef(Saved).take_front(7))
+      reg(X86::PUSH16r, R);
+    op(X86::PUSHDS16);
+    op(X86::PUSHES16);
+
+    load(X86::MOV16rm, X86::DX, X86::SI, 0);
+    regs(X86::MOV16sr, X86::ES, X86::DX);
+    load(X86::MOV16rm, X86::DI, X86::SI, 2);
+    load(X86::MOV16rm, X86::BP, X86::SI, 4);
+    regs(X86::MOV16rs, X86::AX, X86::SS);
+    store(X86::MOV16mr, X86::DI, -2, X86::AX, X86::ES);
+    store(X86::MOV16mr, X86::DI, -4, X86::SP, X86::ES);
+
+    // The ISR's three-word IRET frame sits above two RETF target words
+    // and the temporary saved BP and DS. No code runs out of either stack.
+    load(X86::MOV16rm, X86::CX, X86::SI, 6);
+    wordImm(X86::AND16ri, X86::CX, 0x0cd5);
+    wordImm(X86::OR16ri8, X86::CX, 2);
+    store(X86::MOV16mr, X86::DI, -6, X86::CX, X86::ES);
+    regs(X86::MOV16rs, X86::AX, X86::CS);
+    store(X86::MOV16mr, X86::DI, -8, X86::AX, X86::ES);
+    Emit(MCInstBuilder(X86::MOV16ri)
+             .addReg(X86::AX)
+             .addExpr(MCSymbolRefExpr::create(Resume, Context)));
+    store(X86::MOV16mr, X86::DI, -10, X86::AX, X86::ES);
+    for (auto [From, To] : {std::pair{10, -12}, {8, -14}}) {
+      load(X86::MOV16rm, X86::AX, X86::SI, From);
+      store(X86::MOV16mr, X86::DI, To, X86::AX, X86::ES);
+    }
+    load(X86::MOV16rm, X86::AX, X86::BP, 2);
+    store(X86::MOV16mr, X86::DI, -16, X86::AX, X86::ES);
+    load(X86::MOV16rm, X86::AX, X86::BP, 16);
+    store(X86::MOV16mr, X86::DI, -18, X86::AX, X86::ES);
+
+    // Read the interrupted register image through DS after moving SS. Set
+    // live FLAGS after the last arithmetic operation and before loading GPRs.
+    regs(X86::MOV16rs, X86::AX, X86::SS);
+    regs(X86::MOV16sr, X86::DS, X86::AX);
+    wordImm(X86::SUB16ri8, X86::DI, 18);
+    reg(X86::PUSH16r, X86::CX);
+    op(X86::POPF16);
+    regs(X86::MOV16sr, X86::SS, X86::DX);
+    regs(X86::MOV16rr, X86::SP, X86::DI);
+    load(X86::MOV16rm, X86::AX, X86::BP, 0, X86::DS);
+    regs(X86::MOV16sr, X86::ES, X86::AX);
+    constexpr MCRegister Input[] = {X86::AX, X86::CX, X86::DX, X86::BX,
+                                     X86::SI, X86::DI};
+    for (unsigned I = 0; I != std::size(Input); ++I)
+      load(X86::MOV16rm, Input[I], X86::BP, 4 + 2 * I, X86::DS);
+    reg(X86::POP16r, X86::BP);
+    op(X86::POPDS16);
+    op(X86::LRET16);
+
+    Streamer.emitLabel(Resume);
+    regs(X86::MOV16rr, X86::BX, X86::SP);
+    load(X86::MOV16rm, X86::AX, X86::BX, 2);
+    load(X86::MOV16rm, X86::DX, X86::BX, 0);
+    regs(X86::MOV16sr, X86::SS, X86::AX);
+    regs(X86::MOV16rr, X86::SP, X86::DX);
+    op(X86::POPES16);
+    op(X86::POPDS16);
+    for (MCRegister R : reverse(ArrayRef(Saved).take_front(7)))
+      reg(X86::POP16r, R);
+    op(X86::POPF16);
+  }
+
   void emitIntrChain32Stack() { emitFirmware32Stack(/*IsFarCall=*/false); }
 
   void emitFarCall32Stack() { emitFirmware32Stack(/*IsFarCall=*/true); }

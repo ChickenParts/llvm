@@ -28764,6 +28764,7 @@ static SDValue LowerINTRINSIC_W_CHAIN(SDValue Op, const X86Subtarget &Subtarget,
 
     case Intrinsic::x86_ia16_firmware_frame32:
     case Intrinsic::x86_ia16_firmware_foreign_stack:
+    case Intrinsic::x86_ia16_chain_irq_on_stack:
     case Intrinsic::x86_ia16_firmware_intrchain32_stack:
     case Intrinsic::x86_ia16_firmware_farcall32_stack:
     case Intrinsic::x86_ia16_firmware_farcall32_pm_stack:
@@ -28803,6 +28804,9 @@ static SDValue LowerINTRINSIC_W_CHAIN(SDValue Op, const X86Subtarget &Subtarget,
       case Intrinsic::x86_ia16_firmware_foreign_stack:
         Opcode = X86::IA16_FIRMWARE_FOREIGN_STACK;
         Operands = {Immediate(3)};
+        break;
+      case Intrinsic::x86_ia16_chain_irq_on_stack:
+        Opcode = X86::IA16_CHAIN_IRQ_ON_STACK;
         break;
       case Intrinsic::x86_ia16_firmware_intrchain32_stack:
         if (!Subtarget.hasISA386())

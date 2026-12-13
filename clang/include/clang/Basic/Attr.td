@@ -4213,6 +4213,15 @@ def IA16FarEntry32Transparent : InheritableAttr,
   let Documentation = [Undocumented];
 }
 
+def IA16IRQTable : InheritableAttr, TargetSpecificAttr<TargetIA16> {
+  let Spellings = [Clang<"ia16_irq_table">];
+  let Args = [UnsignedArgument<"Count">, ExprArgument<"Handler">,
+              ExprArgument<"DataSegment", /*opt=*/1>];
+  let Subjects = SubjectList<[HasFunctionProto], ErrorDiag>;
+  let HasCustomParsing = 1;
+  let Documentation = [Undocumented];
+}
+
 def IA16DispatchedFarEntry : InheritableAttr, TargetSpecificAttr<TargetIA16> {
   let Spellings = [Clang<"ia16_dispatched_far_entry">];
   let Args = [ExprArgument<"Control">, ExprArgument<"StackTop">,

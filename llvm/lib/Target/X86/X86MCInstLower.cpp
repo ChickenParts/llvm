@@ -39,6 +39,7 @@
 #include "llvm/IR/DataLayout.h"
 #include "llvm/IR/GlobalValue.h"
 #include "llvm/IR/Mangler.h"
+#include "llvm/IR/Metadata.h"
 #include "llvm/MC/MCAsmInfo.h"
 #include "llvm/MC/MCCodeEmitter.h"
 #include "llvm/MC/MCContext.h"
@@ -1685,6 +1686,90 @@ public:
   }
 };
 } // namespace
+
+void X86AsmPrinter::emitIA16IRQTable() {
+  const Function &F = MF->getFunction();
+  unsigned Count = 0;
+  const MDNode *HandlerMD = F.getMetadata("ia16.irq.handler");
+  const Function *Handler =
+      HandlerMD && HandlerMD->getNumOperands() == 1
+          ? mdconst::dyn_extract_or_null<Function>(HandlerMD->getOperand(0))
+          : nullptr;
+  if (!Subtarget->isIA16() || !Subtarget->is16Bit() ||
+      !TM.getTargetTriple().isOSBinFormatELF() || TM.isPositionIndependent() ||
+      !F.hasFnAttribute(Attribute::Naked) || !F.arg_empty() ||
+      !F.getReturnType()->isVoidTy() ||
+      F.getFnAttribute("ia16-irq-table-count").getValueAsString()
+          .getAsInteger(10, Count) ||
+      !Count || Count > 256 || !Handler) {
+    OutContext.reportError({}, Twine("invalid IA16 IRQ table '") +
+                                   F.getName() + "'");
+    return;
+  }
+
+  NoAutoPaddingScope NoPadding(*OutStreamer);
+  auto Emit = [&](const MCInst &Inst) {
+    EmitToStreamer(*OutStreamer, Inst);
+  };
+  auto SymbolExpr = [&](StringRef Name) {
+    const GlobalValue *GV = F.getParent()->getNamedValue(Name);
+    return MCSymbolRefExpr::create(
+        GV ? getSymbol(GV) : OutContext.getOrCreateSymbol(Name), OutContext);
+  };
+
+  // The return location of each three-byte near CALL is the vector index
+  // tag. The CALL preserves registers and FLAGS and is 8086-compatible.
+  MCSymbol *Common = OutContext.createTempSymbol();
+  const auto *Shared = MCSymbolRefExpr::create(Common, OutContext);
+  for (unsigned I = 0; I != Count; ++I)
+    Emit(MCInstBuilder(X86::CALLpcrel16).addExpr(Shared));
+
+  OutStreamer->emitLabel(Common);
+  const MCRegister Saved[] = {X86::BP, X86::DI, X86::SI, X86::BX,
+                              X86::DX, X86::CX, X86::AX};
+  for (MCRegister R : Saved)
+    Emit(MCInstBuilder(X86::PUSH16r).addReg(R));
+  Emit(MCInstBuilder(X86::PUSHDS16));
+  Emit(MCInstBuilder(X86::PUSHES16));
+  Emit(MCInstBuilder(X86::CLD));
+  Emit(MCInstBuilder(X86::MOV16rr).addReg(X86::BP).addReg(X86::SP));
+  Emit(MCInstBuilder(X86::LEA16r)
+           .addReg(X86::AX).addReg(X86::BP).addImm(1).addReg(0)
+           .addImm(20).addReg(0));
+  Emit(MCInstBuilder(X86::PUSH16r).addReg(X86::AX));
+  Emit(MCInstBuilder(X86::PUSH16r).addReg(X86::BP));
+
+  if (Attribute DS = F.getFnAttribute("ia16-irq-table-data"); DS.isValid())
+    Emit(MCInstBuilder(X86::MOV16ri)
+             .addReg(X86::AX).addExpr(SymbolExpr(DS.getValueAsString())));
+  else
+    Emit(MCInstBuilder(X86::MOV16rs).addReg(X86::AX).addReg(X86::CS));
+  Emit(MCInstBuilder(X86::MOV16sr).addReg(X86::DS).addReg(X86::AX));
+  Emit(MCInstBuilder(X86::MOV16rm)
+           .addReg(X86::AX).addReg(X86::BP).addImm(1).addReg(0)
+           .addImm(18).addReg(0));
+  const auto *FirstReturn = MCBinaryExpr::createAdd(
+      MCSymbolRefExpr::create(CurrentFnSym, OutContext),
+      MCConstantExpr::create(3, OutContext), OutContext);
+  Emit(MCInstBuilder(X86::SUB16ri)
+           .addReg(X86::AX).addReg(X86::AX).addExpr(FirstReturn));
+  Emit(MCInstBuilder(X86::XOR16rr)
+           .addReg(X86::DX).addReg(X86::DX).addReg(X86::DX));
+  Emit(MCInstBuilder(X86::MOV16ri).addReg(X86::CX).addImm(3));
+  Emit(MCInstBuilder(X86::DIV16r).addReg(X86::CX));
+  Emit(MCInstBuilder(X86::PUSH16r).addReg(X86::AX));
+  Emit(MCInstBuilder(X86::CALLpcrel16).addExpr(MCSymbolRefExpr::create(getSymbol(Handler), OutContext)));
+
+  Emit(MCInstBuilder(X86::ADD16ri8)
+           .addReg(X86::SP).addReg(X86::SP).addImm(6));
+  Emit(MCInstBuilder(X86::POPES16));
+  Emit(MCInstBuilder(X86::POPDS16));
+  for (MCRegister R : reverse(Saved))
+    Emit(MCInstBuilder(X86::POP16r).addReg(R));
+  Emit(MCInstBuilder(X86::ADD16ri8)
+           .addReg(X86::SP).addReg(X86::SP).addImm(2));
+  Emit(MCInstBuilder(X86::IRET16));
+}
 
 void X86AsmPrinter::emitIA16DispatchedFarEntry() {
   const Function &F = MF->getFunction();
@@ -4617,6 +4702,7 @@ void X86AsmPrinter::emitInstruction(const MachineInstr *MI) {
   case X86::IA16_FIRMWARE_AXBX32:
   case X86::IA16_FIRMWARE_FRAME32:
   case X86::IA16_FIRMWARE_FOREIGN_STACK:
+  case X86::IA16_CHAIN_IRQ_ON_STACK:
   case X86::IA16_FIRMWARE_INTRCHAIN32_STACK:
   case X86::IA16_FIRMWARE_FARCALL32_STACK:
   case X86::IA16_FIRMWARE_FARCALL32_PM_STACK:
@@ -4655,6 +4741,9 @@ void X86AsmPrinter::emitInstruction(const MachineInstr *MI) {
       break;
     case X86::IA16_FIRMWARE_FOREIGN_STACK:
       Emitter.emitForeignStack(Subtarget->hasISA386(), Imm(0));
+      break;
+    case X86::IA16_CHAIN_IRQ_ON_STACK:
+      Emitter.emitChainIRQOnStack();
       break;
     case X86::IA16_FIRMWARE_INTRCHAIN32_STACK:
       Emitter.emitIntrChain32Stack();

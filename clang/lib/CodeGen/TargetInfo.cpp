@@ -23,6 +23,7 @@
 #include "llvm/ADT/StringExtras.h"
 #include "llvm/ADT/Twine.h"
 #include "llvm/IR/Function.h"
+#include "llvm/IR/Metadata.h"
 #include "llvm/IR/Type.h"
 #include "llvm/Support/raw_ostream.h"
 
@@ -336,6 +337,25 @@ public:
         Fn->addFnAttr("ia16-raw-entry-snapshot-scratch",
                       getIA16RawEntryOperandName(CGM, Scratch));
       Fn->addFnAttr("disable-tail-calls", "true");
+      return;
+    }
+
+    if (const auto *IRQ = FD->getAttr<IA16IRQTableAttr>()) {
+      if (CGM.getCodeGenOpts().NumRegisterParameters)
+        CGM.Error(FD->getLocation(), "IA16 IRQ tables do not support -mregparm");
+      const auto *Handler = cast<FunctionDecl>(
+          cast<DeclRefExpr>(IRQ->getHandler()->IgnoreParenImpCasts())->getDecl());
+      auto *Body = cast<llvm::Function>(
+          CGM.GetAddrOfFunction(GlobalDecl(Handler))->stripPointerCasts());
+      CGM.addUsedGlobal(Body, /*ReferencedFromTargetCode=*/true);
+      Body->addFnAttr(llvm::Attribute::NoIPA);
+      Fn->addFnAttr("ia16-irq-table-count", llvm::utostr(IRQ->getCount()));
+      Fn->setMetadata("ia16.irq.handler",
+                      llvm::MDNode::get(CGM.getLLVMContext(),
+                                        llvm::ValueAsMetadata::get(Body)));
+      if (const Expr *DS = IRQ->getDataSegment())
+        Fn->addFnAttr("ia16-irq-table-data", getIA16RawEntryOperandName(CGM, DS));
+      Fn->addFnAttr(llvm::Attribute::NoIPA);
       return;
     }
 

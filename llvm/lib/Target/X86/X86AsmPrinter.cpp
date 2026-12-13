@@ -301,6 +301,11 @@ void X86AsmPrinter::emitFunctionBodyStart() {
     return;
   }
 
+  if (F.hasFnAttribute("ia16-irq-table-count")) {
+    emitIA16IRQTable();
+    return;
+  }
+
   if (F.hasFnAttribute("ia16-dispatched-far-entry")) {
     emitIA16DispatchedFarEntry();
     return;

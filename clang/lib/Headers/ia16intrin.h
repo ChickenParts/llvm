@@ -398,6 +398,34 @@ _Static_assert(__builtin_offsetof(ia16_context_t, flags) == 26,
 #define ia16_intrchain(address, regs)                                          \
   __builtin_ia16_intrchain((address), (regs))
 
+/* Define an empty [[clang::ia16_irq_table(count, handler)]] function, then
+ * install the indexed entries at IVT vectors of your choice. The table and
+ * near C handler must share a code segment. The handler receives the slot
+ * index, then the editable SS-relative GPR and hardware frames. It starts
+ * with IF/TF and DF clear, with DS set to entry CS or to the optional
+ * linker-supplied segment in the third attribute argument. Do not assume
+ * SS equals DS. The wrapper restores the image and returns with IRET.
+ */
+#define IA16_IRQ_TABLE_STRIDE 3u
+#define ia16_irq_table_entry(segment, table, slot)                             \
+  __builtin_ia16_mkfp((segment),                                               \
+                      (unsigned short)(table) + IA16_IRQ_TABLE_STRIDE * (slot))
+
+/* Invoke a real-mode IRQ handler at a packed far target on [segment:top].
+ * interrupted points to the input register image on the current SS. flags
+ * supplies arithmetic FLAGS and DF. Both the target's live FLAGS and its IRET
+ * frame have IF/TF clear. Outputs are discarded. The handler must IRET
+ * without changing SS:SP or setting IF/TF in that frame. Reserve 18 writable
+ * bytes below top plus the handler's stack usage, disjoint from the current
+ * stack and without wrap. Each nested call needs a separate stack extent.
+ * Call with DF and TF clear. The switch masks IRQs until IRET has returned
+ * to the C stack. NMI stack ownership is the caller's responsibility.
+ */
+#define ia16_chain_irq_on_stack(target, segment, top, interrupted, flags)      \
+  __builtin_ia16_chain_irq_on_stack(                                           \
+      (target), (segment), (top),                                             \
+      (unsigned short)(ia16_saved_registers_ptr_t)(interrupted), (flags))
+
 /* A service helper runs only on a 386+ branch. Its dedicated calling
  * convention snapshots full EAX/EBX/ECX/EDX at the function boundary, fills
  * the state with the compiler's saved low words and hardware FLAGS, and

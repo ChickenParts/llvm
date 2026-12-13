@@ -17832,6 +17832,12 @@ Decl *Sema::ActOnFinishFunctionBody(Decl *dcl, Stmt *Body, bool IsInstantiation,
           Diag(Body->getBeginLoc(), diag::err_x86_cpl3_interrupt_thunk_body);
           FD->setInvalidDecl();
         }
+      } else if (FD && FD->hasAttr<IA16IRQTableAttr>()) {
+        const auto *Compound = dyn_cast<CompoundStmt>(Body);
+        if (!Compound || !Compound->body_empty()) {
+          Diag(Body->getBeginLoc(), diag::err_ia16_irq_table_body);
+          FD->setInvalidDecl();
+        }
       } else if (FD && FD->hasAttr<IA16DispatchedFarEntryAttr>()) {
         const auto *Compound = dyn_cast<CompoundStmt>(Body);
         if (!Compound || !Compound->body_empty()) {

@@ -556,6 +556,12 @@ def err_ia16_far_entry32_return : Error<
   "IA16 foreign far entry requires a void function">;
 def err_ia16_far_entry32_function : Error<
   "IA16 foreign far entry cannot be variadic, an instance method, noreturn, naked, always_inline, returns_twice, or another IA16 entry function">;
+def err_ia16_irq_table_decl : Error<
+  "IA16 IRQ table requires an externally visible void(void) function in freestanding tiny or small C">;
+def err_ia16_irq_table_count : Error<"IA16 IRQ table count must be in [1, 256]">;
+def err_ia16_irq_table_handler : Error<
+  "IA16 IRQ table requires a near C handler taking an unsigned int and two SS-relative record pointers">;
+def err_ia16_irq_table_body : Error<"IA16 IRQ table must have an empty body">;
 def err_ia16_dispatched_far_decl : Error<
   "dispatched far entry requires an external, freestanding IA16 C function with signature void (void)">;
 def err_ia16_dispatched_far_control : Error<

@@ -112,6 +112,7 @@ private:
   void LowerPATCHABLE_OP(const MachineInstr &MI, X86MCInstLower &MCIL);
 
   void LowerTlsAddr(X86MCInstLower &MCInstLowering, const MachineInstr &MI);
+  void emitIA16IRQTable();
   void emitIA16DispatchedFarEntry();
   void emitOwnedFarEntry32();
   void emitOwnedFarJump32Entry();

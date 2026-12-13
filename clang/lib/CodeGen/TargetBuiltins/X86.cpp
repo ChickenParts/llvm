@@ -4215,6 +4215,23 @@ Value *CodeGenFunction::EmitX86BuiltinExpr(unsigned BuiltinID,
     return EmitIA16IntCallAXFlags(*this, Ops);
   case X86::BI__builtin_ia16_intcall32:
     return EmitIA16IntCall32(*this, Ops);
+  case X86::BI__builtin_ia16_chain_irq_on_stack: {
+    auto Frame = CreateTempAlloca(
+        llvm::ArrayType::get(Int16Ty, 6), getLangASFromTargetAS(2),
+        CharUnits::fromQuantity(2), "ia16.chain.irq");
+    Value *Target = Ops[0];
+    Value *Fields[] = {Ops[1], Ops[2], Ops[3], Ops[4],
+                       Builder.CreateTrunc(Target, Int16Ty),
+                       Builder.CreateTrunc(Builder.CreateLShr(Target, 16),
+                                           Int16Ty)};
+    for (unsigned I = 0; I != std::size(Fields); ++I)
+      Builder.CreateAlignedStore(
+          Fields[I], Builder.CreateConstGEP1_32(Int16Ty, Frame.getPointer(), I),
+          llvm::Align(2));
+    return EmitIA16FirmwareCall(
+        *this, Intrinsic::x86_ia16_chain_irq_on_stack,
+        {Builder.CreatePtrToInt(Frame.getPointer(), Int16Ty)}, 62);
+  }
   case X86::BI__builtin_ia16_intrchain32_on_stack:
     return EmitIA16Firmware32OnStack(*this, Ops, /*IsFarCall=*/false);
   case X86::BI__builtin_ia16_farcall32_on_stack:

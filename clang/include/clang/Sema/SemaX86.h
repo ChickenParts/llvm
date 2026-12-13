@@ -73,6 +73,7 @@ public:
   bool checkX86OwnedException32Attributes(
       FunctionDecl *FD, const FunctionDecl *Previous = nullptr);
   void handleIA16RawEntryAttr(Decl *D, const ParsedAttr &AL);
+  void handleIA16IRQTableAttr(Decl *D, const ParsedAttr &AL);
   void handleIA16DispatchedFarEntryAttr(Decl *D, const ParsedAttr &AL);
   void checkIA16DispatchedFarEntryAttributes(FunctionDecl *FD,
                                              const FunctionDecl *Previous);
