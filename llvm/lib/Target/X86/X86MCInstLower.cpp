@@ -1711,11 +1711,6 @@ void X86AsmPrinter::emitIA16IRQTable() {
   auto Emit = [&](const MCInst &Inst) {
     EmitToStreamer(*OutStreamer, Inst);
   };
-  auto SymbolExpr = [&](StringRef Name) {
-    const GlobalValue *GV = F.getParent()->getNamedValue(Name);
-    return MCSymbolRefExpr::create(
-        GV ? getSymbol(GV) : OutContext.getOrCreateSymbol(Name), OutContext);
-  };
 
   // The return location of each three-byte near CALL is the vector index
   // tag. The CALL preserves registers and FLAGS and is 8086-compatible.
@@ -1739,11 +1734,17 @@ void X86AsmPrinter::emitIA16IRQTable() {
   Emit(MCInstBuilder(X86::PUSH16r).addReg(X86::AX));
   Emit(MCInstBuilder(X86::PUSH16r).addReg(X86::BP));
 
-  if (Attribute DS = F.getFnAttribute("ia16-irq-table-data"); DS.isValid())
+  if (Attribute DS = F.getFnAttribute("ia16-irq-table-data"); DS.isValid()) {
+    std::string Name = DS.getValueAsString().str();
+    X86MCInstLower Lower(*MF, *this);
+    const MachineOperand Segment =
+        MachineOperand::CreateES(Name.c_str(), X86II::MO_IA16_SEGMENT);
     Emit(MCInstBuilder(X86::MOV16ri)
-             .addReg(X86::AX).addExpr(SymbolExpr(DS.getValueAsString())));
-  else
+             .addReg(X86::AX)
+             .addOperand(Lower.LowerMachineOperand(nullptr, Segment)));
+  } else {
     Emit(MCInstBuilder(X86::MOV16rs).addReg(X86::AX).addReg(X86::CS));
+  }
   Emit(MCInstBuilder(X86::MOV16sr).addReg(X86::DS).addReg(X86::AX));
   Emit(MCInstBuilder(X86::MOV16rm)
            .addReg(X86::AX).addReg(X86::BP).addImm(1).addReg(0)
@@ -1751,8 +1752,18 @@ void X86AsmPrinter::emitIA16IRQTable() {
   const auto *FirstReturn = MCBinaryExpr::createAdd(
       MCSymbolRefExpr::create(CurrentFnSym, OutContext),
       MCConstantExpr::create(3, OutContext), OutContext);
-  Emit(MCInstBuilder(X86::SUB16ri)
-           .addReg(X86::AX).addReg(X86::AX).addExpr(FirstReturn));
+  MCSymbol *Anchor = OutContext.createTempSymbol();
+  const auto *AnchorExpr = MCSymbolRefExpr::create(Anchor, OutContext);
+  Emit(MCInstBuilder(X86::CALLpcrel16).addExpr(AnchorExpr));
+  OutStreamer->emitLabel(Anchor);
+  Emit(MCInstBuilder(X86::POP16r).addReg(X86::DX));
+  Emit(MCInstBuilder(X86::SUB16rr)
+           .addReg(X86::AX).addReg(X86::AX).addReg(X86::DX));
+  Emit(MCInstBuilder(X86::ADD16ri)
+           .addReg(X86::AX)
+           .addReg(X86::AX)
+           .addExpr(MCBinaryExpr::createSub(AnchorExpr, FirstReturn,
+                                           OutContext)));
   Emit(MCInstBuilder(X86::XOR16rr)
            .addReg(X86::DX).addReg(X86::DX).addReg(X86::DX));
   Emit(MCInstBuilder(X86::MOV16ri).addReg(X86::CX).addImm(3));

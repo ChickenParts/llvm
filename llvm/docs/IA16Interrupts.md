@@ -713,3 +713,48 @@ IRET. The qualified contract covers synchronous, non-nested reflection and
 does not expose a suspended-stack floor for callbacks. This is the interrupt
 reflection primitive for DPMI function 0300h. Procedure reflection and the
 callback lifecycle are outside this contract.
+
+## Compact IRQ tables and chaining on a selected stack
+
+In freestanding IA16 ELF C, an empty table definition emits contiguous
+three-byte real-mode interrupt entries and one shared dispatcher. Use the
+tiny or small memory model. Compile the dispatcher and its helpers for the
+8086 ABI, without register parameters. The table and dispatcher must be in
+the same code segment. Use `-mia16-ss-not-ds` when the interrupted stack can
+be in a different segment from driver data.
+
+```c
+#include <ia16intrin.h>
+
+static void dispatch(unsigned slot, ia16_saved_registers_ptr_t regs,
+                     ia16_interrupt_frame_ptr_t frame) {
+  // Resolve the previous vector and select a free stack for this slot.
+  ia16_chain_irq_on_stack(previous[slot], pool_segment, stack_top[slot],
+                          regs, frame->flags);
+}
+
+[[clang::ia16_irq_table(16, dispatch)]] void irq_entries(void) {}
+```
+
+`ia16_irq_table_entry(cs, irq_entries, slot)` makes the packed IVT value.
+Choose any slot from zero through count minus one. The caller owns IVT vector
+mapping and registration. The shared entry sets DS to CS by default and
+clears DF. The optional third attribute operand is an external segment
+origin with the same relocation contract as `ia16_loadds(segment)`. The C
+handler runs on the interrupted stack with both record pointers relative to
+SS. Edits to those records are used on the final IRET.
+
+The chain takes the interrupted register image and an explicit FLAGS word.
+The prior handler sees those word registers and segments, including the
+interrupted DF and arithmetic flags. Its synthetic IRET frame has IF and TF
+clear. It must consume that frame with IRET, leave SS and SP intact, and
+leave IF and TF clear in the synthetic frame. Any other register or FLAGS
+outputs from the prior handler are discarded. When it returns, the compiler
+restores the dispatcher's C stack, segments, registers, and FLAGS.
+
+Allow at least 18 writable bytes below the supplied one-past stack top,
+plus the previous ISR's own stack requirement. It sees SP at top minus ten
+upon entry. The extent cannot wrap, alias the current stack, or overlap
+another active pool stack. Each synchronous nested call needs independent
+storage. The caller owns pool selection, exhaustion handling, and any NMI
+stack requirements.

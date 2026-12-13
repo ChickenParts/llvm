@@ -1,0 +1,12 @@
+# SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+# Include from a build description defining source, clang, lld, and opt.
+rule compile
+  command = "$clang" --target=ia16-pc-msdos -march=8086 -std=c23 "$opt" -ffreestanding -I"$source/../../../../clang/lib/Headers" -mia16-ss-not-ds -ffunction-sections -fdata-sections -mllvm -verify-machineinstrs -c $in -o $out
+rule assemble
+  command = nasm -f elf $in -o $out
+rule link
+  command = "$lld" -m elf_ia16 --oformat=binary --gc-sections -T "$source/runtime.ld" -Map=$out.map -o $out $in
+build guest.o: compile $source/guest.c | $clang
+build oracle.o: assemble $source/oracle.asm
+build ISSUE431.COM: link guest.o oracle.o | $source/runtime.ld $lld
+default ISSUE431.COM

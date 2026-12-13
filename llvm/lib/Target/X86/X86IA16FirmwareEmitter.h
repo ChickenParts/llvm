@@ -439,9 +439,9 @@ public:
     // interrupted-register offset, flags, target IP, target CS}.
     op(X86::PUSHF16);
     op(X86::CLI);
-    const MCRegister Saved[] = {X86::AX, X86::BX, X86::CX, X86::DX, X86::SI,
-                                X86::DI, X86::BP, X86::DS, X86::ES};
-    for (MCRegister R : ArrayRef(Saved).take_front(7))
+    const MCRegister Saved[] = {X86::AX, X86::BX, X86::CX, X86::DX,
+                                X86::SI, X86::DI, X86::BP};
+    for (MCRegister R : Saved)
       reg(X86::PUSH16r, R);
     op(X86::PUSHDS16);
     op(X86::PUSHES16);
@@ -462,9 +462,16 @@ public:
     store(X86::MOV16mr, X86::DI, -6, X86::CX, X86::ES);
     regs(X86::MOV16rs, X86::AX, X86::CS);
     store(X86::MOV16mr, X86::DI, -8, X86::AX, X86::ES);
-    Emit(MCInstBuilder(X86::MOV16ri)
+    MCSymbol *Anchor = Context.createTempSymbol();
+    branch(X86::CALLpcrel16, Anchor);
+    Streamer.emitLabel(Anchor);
+    reg(X86::POP16r, X86::AX);
+    Emit(MCInstBuilder(X86::ADD16ri)
              .addReg(X86::AX)
-             .addExpr(MCSymbolRefExpr::create(Resume, Context)));
+             .addReg(X86::AX)
+             .addExpr(MCBinaryExpr::createSub(
+                 MCSymbolRefExpr::create(Resume, Context),
+                 MCSymbolRefExpr::create(Anchor, Context), Context)));
     store(X86::MOV16mr, X86::DI, -10, X86::AX, X86::ES);
     for (auto [From, To] : {std::pair{10, -12}, {8, -14}}) {
       load(X86::MOV16rm, X86::AX, X86::SI, From);
@@ -502,7 +509,7 @@ public:
     regs(X86::MOV16rr, X86::SP, X86::DX);
     op(X86::POPES16);
     op(X86::POPDS16);
-    for (MCRegister R : reverse(ArrayRef(Saved).take_front(7)))
+    for (MCRegister R : reverse(Saved))
       reg(X86::POP16r, R);
     op(X86::POPF16);
   }
