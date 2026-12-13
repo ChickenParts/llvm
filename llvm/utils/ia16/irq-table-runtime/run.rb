@@ -3,6 +3,7 @@
 require 'fileutils'
 require 'digest'
 require 'json'
+require 'tmpdir'
 def run_guest(args, **options)
   pid = Process.spawn(*args, in: File::NULL, **options)
   record = {pid: pid, command: args}
@@ -27,8 +28,7 @@ mode, image = ARGV
 abort 'Usage: ruby run.rb qemu|bochs file.com' unless %w[qemu bochs].include?(mode) && image
 image = File.realpath(image)
 base = File.realpath(ENV.fetch('IA16_GUEST_BASE'))
-test_dir = File.expand_path("#{mode}-#{File.basename(image, '.COM')}-#{Process.pid}", File.dirname(image))
-FileUtils.mkdir(test_dir)
+test_dir = Dir.mktmpdir("#{mode}-#{File.basename(image, '.COM')}-", File.dirname(image))
 Dir.chdir(test_dir) do
   disk = 'guest.img'
   FileUtils.cp(base, disk)
