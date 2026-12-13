@@ -424,7 +424,7 @@ _Static_assert(__builtin_offsetof(ia16_context_t, flags) == 26,
 #define ia16_chain_irq_on_stack(target, segment, top, interrupted, flags)      \
   __builtin_ia16_chain_irq_on_stack(                                           \
       (target), (segment), (top),                                             \
-      (unsigned short)(ia16_saved_registers_ptr_t)(interrupted), (flags))
+      (interrupted), (flags))
 
 /* A service helper runs only on a 386+ branch. Its dedicated calling
  * convention snapshots full EAX/EBX/ECX/EDX at the function boundary, fills

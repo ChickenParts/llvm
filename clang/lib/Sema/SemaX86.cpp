@@ -888,7 +888,6 @@ bool SemaX86::CheckBuiltinFunctionCall(const TargetInfo &TI, unsigned BuiltinID,
       BuiltinID == X86::BI__builtin_ia16_lidt ||
       BuiltinID == X86::BI__builtin_ia16_read_cr0 ||
       BuiltinID == X86::BI__builtin_ia16_pm_memmove32 ||
-      BuiltinID == X86::BI__builtin_ia16_read_cs ||
       BuiltinID == X86::BI__builtin_ia16_read_ds ||
       BuiltinID == X86::BI__builtin_ia16_read_es ||
       BuiltinID == X86::BI__builtin_ia16_read_ss ||
@@ -919,6 +918,9 @@ bool SemaX86::CheckBuiltinFunctionCall(const TargetInfo &TI, unsigned BuiltinID,
       TI.getTriple().getArch() != llvm::Triple::ia16)
     return Diag(TheCall->getBeginLoc(), diag::err_builtin_target_unsupported);
   if (FarCall32OnPMStack && TI.getTriple().getArch() != llvm::Triple::ia16)
+    return Diag(TheCall->getBeginLoc(), diag::err_builtin_target_unsupported);
+  if (BuiltinID == X86::BI__builtin_ia16_read_cs &&
+      TI.getTriple().getArch() != llvm::Triple::ia16)
     return Diag(TheCall->getBeginLoc(), diag::err_builtin_target_unsupported);
   if (BuiltinID == X86::BI__builtin_ia16_mode_switch &&
       SemaRef.BuiltinConstantArgRange(TheCall, 4, 0, 1))

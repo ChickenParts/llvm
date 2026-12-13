@@ -5081,7 +5081,7 @@ let Attributes = [NoThrow, Const] in {
 let Attributes = [NoThrow] in {
   def __builtin_ia16_interrupt_registers : X86NoPrefixBuiltin<"void *()">;
   def __builtin_ia16_chain_irq_on_stack : X86NoPrefixBuiltin<
-      "void(unsigned long int, unsigned short, unsigned short, unsigned short, unsigned short)">;
+      "void(unsigned long int, unsigned short, unsigned short, void const address_space<2> *, unsigned short)">;
   def __builtin_ia16_intrchain32 : X86NoPrefixBuiltin<"void(unsigned long int, void *)">;
   def __builtin_ia16_intrchain : X86NoPrefixBuiltin<"void(unsigned long int, void *)">;
   def __builtin_ia16_intcall : X86NoPrefixBuiltin<"void(_Constant int, void *)">;

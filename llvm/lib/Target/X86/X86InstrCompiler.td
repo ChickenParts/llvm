@@ -1619,7 +1619,7 @@ def IA16_PM_MEMMOVE32 : PseudoI<(outs), (ins GR16_ADDR:$ptr, variable_ops),
     Requires<[IsIA16Target, Has386]>;
 let Uses = [CS] in
 def IA16_READ_CS : PseudoI<(outs GR16:$dst), (ins),
-    [(set GR16:$dst, (int_x86_ia16_read_cs))]>, Requires<[IsIA16Target, Has386]>;
+    [(set GR16:$dst, (int_x86_ia16_read_cs))]>, Requires<[IsIA16Target]>;
 let Uses = [DS] in
 def IA16_READ_DS : PseudoI<(outs GR16:$dst), (ins),
     [(set GR16:$dst, (int_x86_ia16_read_ds))]>, Requires<[IsIA16Target, Has386]>;

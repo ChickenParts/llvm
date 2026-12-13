@@ -4220,7 +4220,8 @@ Value *CodeGenFunction::EmitX86BuiltinExpr(unsigned BuiltinID,
         llvm::ArrayType::get(Int16Ty, 6), getLangASFromTargetAS(2),
         CharUnits::fromQuantity(2), "ia16.chain.irq");
     Value *Target = Ops[0];
-    Value *Fields[] = {Ops[1], Ops[2], Ops[3], Ops[4],
+    Value *Offset = Builder.CreatePtrToInt(Ops[3], Int16Ty);
+    Value *Fields[] = {Ops[1], Ops[2], Offset, Ops[4],
                        Builder.CreateTrunc(Target, Int16Ty),
                        Builder.CreateTrunc(Builder.CreateLShr(Target, 16),
                                            Int16Ty)};
