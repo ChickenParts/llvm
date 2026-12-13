@@ -1,12 +1,14 @@
 // RUN: split-file %s %t
 // RUN: llvm-mc -triple=ia16-pc-msdos -mcpu=i386 -filetype=obj %t/wrap.s -o %t.386.o
-// RUN: llvm-objdump -d --start-address=0 --stop-address=3 %t.386.o | FileCheck %s --check-prefix=FORWARD
-// RUN: llvm-objdump -d --start-address=0x8003 %t.386.o | FileCheck %s --check-prefixes=BACKWARD,I386
+// RUN: llvm-objdump --triple=ia16-pc-msdos -d --start-address=0 --stop-address=3 %t.386.o | FileCheck %s --check-prefix=FORWARD
+// RUN: llvm-objdump --triple=ia16-pc-msdos -d --start-address=0x8003 %t.386.o | FileCheck %s --check-prefixes=BACKWARD,I386
 // RUN: llvm-mc -triple=ia16-pc-msdos -mcpu=8086 -filetype=obj %t/wrap.s -o %t.86.o
-// RUN: llvm-objdump -d --start-address=0x8003 %t.86.o | FileCheck %s --check-prefixes=BACKWARD,I8086
+// RUN: llvm-objdump --triple=ia16-pc-msdos -d --start-address=0x8003 %t.86.o | FileCheck %s --check-prefixes=BACKWARD,I8086
 // RUN: llvm-mc -triple=ia16-pc-msdos -mcpu=8086 -filetype=obj %t/boundary.s -o %t.boundary.o
-// RUN: llvm-objdump -d --start-address=0xfffd %t.boundary.o | FileCheck %s --check-prefix=BOUNDARY
+// RUN: llvm-objdump --triple=ia16-pc-msdos -d --start-address=0xfffd %t.boundary.o | FileCheck %s --check-prefix=BOUNDARY
+// RUN: llvm-mc -triple=ia16-none-omf -mcpu=8086 -filetype=obj %t/wrap.s -o %t.obj
 // RUN: not llvm-mc -triple=ia16-pc-msdos -mcpu=i386 -filetype=obj %t/overflow.s -o /dev/null 2>&1 | FileCheck %s --check-prefix=OVERFLOW
+// RUN: not llvm-mc -triple=ia16-pc-msdos -mcpu=8086 -filetype=obj %t/short.s -o /dev/null 2>&1 | FileCheck %s --check-prefix=SHORT
 
 // BOUNDARY: fffd: e8 00 00
 // FORWARD: 0: e8 00 80
@@ -38,3 +40,10 @@ start:
   callw beyond_segment
   .space 0x10000
 beyond_segment:
+
+// SHORT: error: value of 128 is too large for field of 1 byte
+//--- short.s
+.text
+  loop beyond_short
+  .space 128
+beyond_short:
