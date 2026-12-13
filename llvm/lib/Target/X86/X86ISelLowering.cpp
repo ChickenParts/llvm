@@ -52380,6 +52380,11 @@ static SDValue combineMul(SDNode *N, SelectionDAG &DAG,
   if (isPowerOf2_64(C.getZExtValue()))
     return SDValue();
 
+  // IA16's dword LEA selector cannot use the scaled 32-bit addressing mode
+  // required by MUL_IMM. Keep native dword multiplies available for IMUL.
+  if (Subtarget.isIA16() && VT == MVT::i32)
+    return SDValue();
+
   // Optimize a single multiply with constant into two operations in order to
   // implement it with two cheaper instructions, e.g. LEA + SHL, LEA + LEA.
   if (!MulConstantOptimization)
