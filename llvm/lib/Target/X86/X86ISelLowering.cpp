@@ -40063,42 +40063,6 @@ X86TargetLowering::EmitInstrWithCustomInserter(MachineInstr &MI,
     return SinkMBB;
   }
 
-  case X86::MOVZX16rr8_PSEUDO: {
-    // Expand zero-extend i8→i16 for pre-386.
-    // IMPORTANT: Do NOT use INSERT_SUBREG sub_8bit — on 8086, SI/DI/BP/SP
-    // lack sub_8bit sub-registers. Instead, use COPY to AL + CBW-style
-    // approach, or constrain to ABCD registers.
-    //
-    // Approach: zero AH, then copy src to AL, then copy AX to dst.
-    //
-    // ORDER MATTERS. The two partial writes of AH and AL together form AX
-    // for the subsequent COPY. LiveVariables attaches `implicit-def $ax` to
-    // whichever partial write comes second to mark AX as live. If the
-    // second write is `$ah = MOV8ri 0`, MachineCopyPropagation treats the
-    // implicit-def $ax as a clobber of the whole AX, kills its tracker
-    // entry for the prior `$al = COPY $src`, and then — because nothing in
-    // the tracker matches the successor's AX livein — deletes that COPY as
-    // dead. The byte value is lost; AX ends up as `zext(<whatever AL held
-    // before>)` and downstream consumers (e.g. SHL %ax, $2) silently read
-    // the wrong value.
-    //
-    // Writing AL last keeps the `$al = COPY $src` itself in the tracker
-    // (the implicit-def $ax lands on this COPY, then trackCopy re-inserts
-    // it under the AL register unit), so the successor-livein lookup sees
-    // it and preserves the COPY.
-    Register DstReg = MI.getOperand(0).getReg();
-    Register SrcReg = MI.getOperand(1).getReg();
-
-    BuildMI(*BB, MI, MIMD, TII->get(X86::MOV8ri), X86::AH).addImm(0);
-    BuildMI(*BB, MI, MIMD, TII->get(TargetOpcode::COPY), X86::AL)
-        .addReg(SrcReg);
-    BuildMI(*BB, MI, MIMD, TII->get(TargetOpcode::COPY), DstReg)
-        .addReg(X86::AX);
-
-    MI.eraseFromParent();
-    return BB;
-  }
-
   case X86::MOVSX16rr8_PSEUDO: {
     // Expand sign-extend i8→i16 for pre-386: copy to AL, then CBW.
     // CBW sign-extends AL into AX.
@@ -40128,7 +40092,7 @@ X86TargetLowering::EmitInstrWithCustomInserter(MachineInstr &MI,
     // Result: AX = caller-leftover-AH:loaded-byte, which broke
     // ChickenDOS's `g_state.initialized != 1` check at runtime.
     //
-    // Same recipe as MOVZX16rr8_PSEUDO above: route through physical
+    // Route the load through physical
     // AL/AH/AX, with an explicit `mov ah, 0` that the coalescer can't
     // eliminate (writes to a fixed physical reg, not a vreg).
     Register DstReg = MI.getOperand(0).getReg();
@@ -40139,7 +40103,7 @@ X86TargetLowering::EmitInstrWithCustomInserter(MachineInstr &MI,
     // This replaces a load pseudo, so keep its memory properties, including
     // volatility and aliasing information.
     MIB.cloneMemRefs(MI);
-    // Explicitly zero AH (this is what the rr_PSEUDO does).
+    // Clear AH after the byte load.
     BuildMI(*BB, MI, MIMD, TII->get(X86::MOV8ri), X86::AH).addImm(0);
     // Copy AX out to the virtual destination.
     BuildMI(*BB, MI, MIMD, TII->get(TargetOpcode::COPY), DstReg)

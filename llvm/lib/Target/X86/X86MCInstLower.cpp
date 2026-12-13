@@ -4758,6 +4758,17 @@ void X86AsmPrinter::emitInstruction(const MachineInstr *MI) {
     }
     return;
   }
+  case X86::MOVZX16rr8_PSEUDO: {
+    const MCRegister Dst = MI->getOperand(0).getReg();
+    const MCRegister Src = MI->getOperand(1).getReg();
+    const MCRegister Low = getX86SubSuperRegister(Dst, 8);
+    const MCRegister High = getX86SubSuperRegister(Dst, 8, true);
+    // Read the source first; it can be the destination's high byte.
+    if (Src != Low)
+      EmitAndCountInstruction(MCInstBuilder(X86::MOV8rr).addReg(Low).addReg(Src));
+    EmitAndCountInstruction(MCInstBuilder(X86::MOV8ri).addReg(High).addImm(0));
+    return;
+  }
   case X86::IA16_SEGMENT_MEM32: {
     static constexpr MCPhysReg Segments[] = {X86::DS, X86::ES, X86::FS,
                                             X86::GS, X86::SS};

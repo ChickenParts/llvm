@@ -1784,12 +1784,15 @@ def : Pat<(i16 (sext GR8:$src)),
 def : Pat<(i16 (sextloadi16i8 addr:$src)),
           (MOVSX16rm8 addr:$src)>, Requires<[In16BitMode, Has386]>;
 
-// Pre-386 16-bit mode: expand MOVZX/MOVSX via pseudos that get lowered
-// in EmitInstrWithCustomInserter.
-let usesCustomInserter = 1, hasNoSchedulingInfo = 1 in {
-def MOVZX16rr8_PSEUDO : PseudoI<(outs GR16:$dst), (ins GR8:$src),
-    [(set GR16:$dst, (zext GR8:$src))]>,
+// Keep register zero-extension through register allocation. Spilling a low
+// byte can reload its whole word, so the upper byte must be cleared afterward.
+let hasNoSchedulingInfo = 1 in
+def MOVZX16rr8_PSEUDO : PseudoI<(outs GR16_ABCD:$dst), (ins GR8:$src),
+    [(set GR16_ABCD:$dst, (zext GR8:$src))]>,
     Requires<[In16BitMode, No386]>;
+
+// Expand the remaining pre-386 extensions in EmitInstrWithCustomInserter.
+let usesCustomInserter = 1, hasNoSchedulingInfo = 1 in {
 def MOVSX16rr8_PSEUDO : PseudoI<(outs GR16:$dst), (ins GR8:$src),
     [(set GR16:$dst, (sext GR8:$src))]>,
     Requires<[In16BitMode, No386]>;
