@@ -28,7 +28,9 @@ typedef unsigned long __ia16_u32;
 
 /* Register frames for real-mode firmware and DOS calls. Every field except
  * flags is an input and an output. flags captures the returned FLAGS; its
- * input value is ignored. The compiler preserves the caller's registers,
+ * input value is ignored. On 386+, intcall and intcall_push zero-extend the
+ * SI, DI and BP inputs into ESI, EDI and EBP. The compiler preserves the
+ * caller's registers,
  * DS, ES and stack, and clears DF after capturing the returned FLAGS.
  * The callee must preserve SS:SP and return normally (IRET for intcall,
  * RETF for farcall). Neither interface changes the caller's interrupt-enable
@@ -613,7 +615,8 @@ typedef struct ia16_suspended_stack {
 /* 386+ form of the register-frame interrupt call. This is an ordinary C
  * operation, but its containing function must be targeted to 80386 or later.
  * All four 32-bit GPRs and the 16-bit SI/DI/BP/DS/ES fields are inputs and
- * outputs; flags captures the FLAGS value returned by the BIOS and its input
+ * outputs. SI, DI and BP are zero-extended into ESI, EDI and EBP on entry.
+ * flags captures the FLAGS value returned by the BIOS and its input
  * value is ignored. Compiler-visible GPRs, DS, ES, and SS:SP are preserved;
  * DF is cleared before returning to C. As for __ia16_intcall, the caller's IF
  * state follows the BIOS's IRET flags. The BIOS must preserve SS:SP and return

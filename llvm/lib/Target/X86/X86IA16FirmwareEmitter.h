@@ -69,6 +69,15 @@ class X86IA16FirmwareEmitter {
     Emit(mem(MCInstBuilder(Opcode).addReg(Dst), Base, Offset, Segment));
   }
 
+  void loadIndexWord(MCRegister Dst, MCRegister Base, int Offset,
+                     bool ZeroExtend, MCRegister Segment = X86::SS) {
+    if (ZeroExtend)
+      load(X86::MOVZX32rm16, getX86SubSuperRegister(Dst, 32), Base, Offset,
+           Segment);
+    else
+      load(X86::MOV16rm, Dst, Base, Offset, Segment);
+  }
+
   void store(unsigned Opcode, MCRegister Base, int Offset, MCRegister Src,
              MCRegister Segment = X86::SS) {
     Emit(mem(MCInstBuilder(Opcode), Base, Offset, Segment).addReg(Src));
@@ -298,12 +307,12 @@ public:
     load(X86::MOV32rm, X86::EBX, Base, Offsets[1]);
     load(X86::MOV32rm, X86::ECX, Base, Offsets[2]);
     load(X86::MOV32rm, X86::EDX, Base, Offsets[3]);
-    load(X86::MOV16rm, X86::DI, Base, Offsets[5]);
+    loadIndexWord(X86::DI, Base, Offsets[5], !IsChain);
     if (!IsChain)
-      load(X86::MOV16rm, X86::BP, Base, Offsets[6]);
+      loadIndexWord(X86::BP, Base, Offsets[6], /*ZeroExtend=*/true);
     load(X86::MOV16sm, X86::DS, Base, Offsets[7]);
     load(X86::MOV16sm, X86::ES, Base, Offsets[8]);
-    load(X86::MOV16rm, X86::SI, Base, Offsets[4]);
+    loadIndexWord(X86::SI, Base, Offsets[4], !IsChain);
     if (IsChain) {
       load(X86::MOV16rm, X86::BP, Base, Offsets[6]);
       op(X86::LRET16);
@@ -900,20 +909,31 @@ public:
     op(X86::IRET16);
   }
 
-  void emitRegisterFrame(unsigned Vector, unsigned Variant, unsigned ImageAS) {
+  void emitRegisterFrame(unsigned Vector, unsigned Variant, unsigned ImageAS,
+                         bool Has386) {
     bool FarCall = Variant & 1, ChainCall = Variant & 2;
     bool PushWord = Variant & 4, DirectState = Variant & 8;
     bool LocalTarget = Variant & 16;
     bool DSImage = ImageAS == 0, FarImage = ImageAS == 3;
     MCRegister ImageSegment = FarImage ? X86::ES : DSImage ? 0 : X86::SS;
+    // Ordinary INT calls use zero-extended index inputs on 386+, and
+    // need to restore the caller's high halves even if the handler changes
+    // them. Saved-vector chains and far calls retain their existing ABI.
+    const bool Wide = Has386 && !FarCall;
+    const unsigned RegisterBytes = Wide ? 4 : 2;
+    const unsigned PushReg = Wide ? X86::PUSH32r : X86::PUSH16r;
+    const unsigned PopReg = Wide ? X86::POP32r : X86::POP16r;
+    auto CallerReg = [&](MCRegister Word) {
+      return Wide ? getX86SubSuperRegister(Word, 32) : Word;
+    };
     if (ChainCall)
       op(X86::PUSHF16);
     for (MCRegister Reg :
          {X86::AX, X86::BX, X86::CX, X86::DX, X86::DI, X86::BP})
-      reg(X86::PUSH16r, Reg);
+      reg(PushReg, CallerReg(Reg));
     op(X86::PUSHDS16);
     op(X86::PUSHES16);
-    reg(X86::PUSH16r, X86::SI);
+    reg(PushReg, CallerReg(X86::SI));
     if (PushWord) {
       if (DirectState)
         reg(X86::PUSH16r, X86::AX);
@@ -946,8 +966,8 @@ public:
     load(X86::MOV16rm, X86::BX, X86::SI, 2, ImageSegment);
     load(X86::MOV16rm, X86::CX, X86::SI, 4, ImageSegment);
     load(X86::MOV16rm, X86::DX, X86::SI, 6, ImageSegment);
-    load(X86::MOV16rm, X86::DI, X86::SI, 10, ImageSegment);
-    load(X86::MOV16rm, X86::BP, X86::SI, 12, ImageSegment);
+    loadIndexWord(X86::DI, X86::SI, 10, Wide, ImageSegment);
+    loadIndexWord(X86::BP, X86::SI, 12, Wide, ImageSegment);
     if (DSImage || FarImage) {
       // Leave the segment addressing the image usable through the last load.
       load(X86::MOV16sm, DSImage ? X86::ES : X86::DS, X86::SI,
@@ -956,10 +976,12 @@ public:
       load(X86::MOV16sm, DSImage ? X86::DS : X86::ES, X86::SI,
            DSImage ? 14 : 16, ImageSegment);
       reg(X86::POP16r, X86::SI);
+      if (Wide)
+        regs(X86::MOVZX32rr16, X86::ESI, X86::SI);
     } else {
       load(X86::MOV16sm, X86::DS, X86::SI, 14);
       load(X86::MOV16sm, X86::ES, X86::SI, 16);
-      load(X86::MOV16rm, X86::SI, X86::SI, 8);
+      loadIndexWord(X86::SI, X86::SI, 8, Wide);
     }
     if (FarCall) {
       op(X86::LRET16);
@@ -982,9 +1004,11 @@ public:
     regs(X86::MOV16rr, X86::SI, X86::BP);
     op(X86::PUSHSS16);
     op(X86::POPDS16);
-    if (DSImage || FarImage)
-      pushMem(X86::BP, SavedSIOffset + (DSImage ? 4 : 14));
-    else
+    if (DSImage || FarImage) {
+      const unsigned SavedSegmentOffset =
+          DSImage ? RegisterBytes + 2 : 5 * RegisterBytes + 4;
+      pushMem(X86::BP, SavedSIOffset + SavedSegmentOffset);
+    } else
       op(X86::PUSHSS16);
     op(X86::POPES16);
     setWord(X86::CX, 10);
@@ -993,12 +1017,12 @@ public:
       load(X86::LEA16r, X86::SP, X86::BP, SavedSIOffset, 0);
     else
       wordImm(X86::ADD16ri8, X86::SP, SavedSIOffset);
-    reg(X86::POP16r, X86::SI);
+    reg(PopReg, CallerReg(X86::SI));
     op(X86::POPES16);
     op(X86::POPDS16);
     for (MCRegister Reg :
          {X86::BP, X86::DI, X86::DX, X86::CX, X86::BX, X86::AX})
-      reg(X86::POP16r, Reg);
+      reg(PopReg, CallerReg(Reg));
     if (ChainCall) {
       op(X86::POPF16);
       op(X86::CLD);

@@ -4772,7 +4772,7 @@ void X86AsmPrinter::emitInstruction(const MachineInstr *MI) {
       Emitter.emitScalarInterrupt(Imm(0), Imm(1));
       break;
     default:
-      Emitter.emitRegisterFrame(Imm(0), Imm(1), Imm(2));
+      Emitter.emitRegisterFrame(Imm(0), Imm(1), Imm(2), Subtarget->hasISA386());
       break;
     }
     return;
