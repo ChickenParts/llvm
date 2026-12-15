@@ -52,6 +52,73 @@ static __inline__ __attribute__((__always_inline__, __nodebug__)) unsigned long
 x86_read_cr4(void) {
   return __builtin_x86_read_cr4();
 }
+/* The 32-bit GDTR/IDTR memory operand is a six-byte hardware image. Table
+ * loads change the table registers only. Reload cached segment descriptors
+ * separately when needed. All operations below are compiler memory barriers.
+ * Table loads, LMSW, control-register accesses and INVLPG require CPL 0.
+ */
+typedef struct __attribute__((__packed__)) x86_descriptor_table {
+  unsigned short limit;
+  unsigned long base;
+} x86_descriptor_table_t;
+
+/* Identity-map the executing code and stack before setting CR0.PG.
+ * INVLPG requires a 486 or later. On a 386, reload CR3 instead. Both INVLPG
+ * and CR4 access below rely on the caller to check CPU support.
+ */
+static __inline__ __attribute__((__always_inline__, __nodebug__)) unsigned long
+x86_read_cr2(void) {
+  return __builtin_x86_read_cr2();
+}
+static __inline__ __attribute__((__always_inline__, __nodebug__)) unsigned long
+x86_read_cr3(void) {
+  return __builtin_x86_read_cr3();
+}
+static __inline__ __attribute__((__always_inline__, __nodebug__)) void
+x86_write_cr0(unsigned long __value) {
+  __builtin_x86_write_cr0(__value);
+}
+static __inline__ __attribute__((__always_inline__, __nodebug__)) void
+x86_write_cr3(unsigned long __value) {
+  __builtin_x86_write_cr3(__value);
+}
+static __inline__ __attribute__((__always_inline__, __nodebug__)) void
+x86_write_cr4(unsigned long __value) {
+  __builtin_x86_write_cr4(__value);
+}
+static __inline__ __attribute__((__always_inline__, __nodebug__)) void
+x86_invlpg(const void *__address) {
+  __builtin_x86_invlpg(__address);
+}
+static __inline__ __attribute__((__always_inline__, __nodebug__)) void
+x86_lgdt(const x86_descriptor_table_t *__table) {
+  __builtin_x86_lgdt(__table);
+}
+static __inline__ __attribute__((__always_inline__, __nodebug__)) void
+x86_lidt(const x86_descriptor_table_t *__table) {
+  __builtin_x86_lidt(__table);
+}
+static __inline__ __attribute__((__always_inline__, __nodebug__)) void
+x86_sgdt(x86_descriptor_table_t *__table) {
+  __builtin_x86_sgdt(__table);
+}
+static __inline__ __attribute__((__always_inline__, __nodebug__)) void
+x86_sidt(x86_descriptor_table_t *__table) {
+  __builtin_x86_sidt(__table);
+}
+static __inline__ __attribute__((__always_inline__, __nodebug__)) void
+x86_lmsw(unsigned short __value) {
+  __builtin_x86_lmsw(__value);
+}
+static __inline__ __attribute__((__always_inline__, __nodebug__)) unsigned short
+x86_smsw(void) {
+  return __builtin_x86_smsw();
+}
+/* Debug-register access requires CPL 0 and an immediate index. DR4/DR5
+ * are reserved. These aliases reuse the i386 debug-register intrinsics. */
+#define x86_read_dr(__index) __readdr((__index))
+#define x86_write_dr(__index, __value) __writedr((__index), (__value))
+
 static __inline__ __attribute__((__always_inline__, __nodebug__)) void
 x86_ltr(unsigned short __selector) {
   __builtin_x86_ltr(__selector);
@@ -73,6 +140,18 @@ x86_str(void) {
         __x86_context32_value__.cs, __x86_context32_value__.eflags,            \
         __x86_context32_value__.esp, __x86_context32_value__.ss);              \
   } while (0)
+
+/* Enter virtual-8086 mode using a nine-dword IRETD image on the current
+ * ring-0 stack. Only the low words of EIP/ESP are used. All six segments
+ * are real-mode paragraph values. The caller supplies IF and IOPL; VM is
+ * forced, and NT and virtual-interrupt extension flags are cleared. The
+ * current 32-bit ring-0 stack must have room for the 36-byte return frame
+ * without overlapping the context record. The active TSS and page mappings
+ * must be valid for the destination, and the live NT bit must be clear.
+ * The transfer never returns.
+ */
+typedef x86_context32_t x86_v86_context_t;
+#define x86_enter_v86(__context) __builtin_x86_enter_v86((__context))
 
 /* Enter a ring-3 protected context using the current ring-0 stack. IOPL, NT,
  * VM, VIF and VIP are cleared by the compiler; ordinary status, TF, IF and DF

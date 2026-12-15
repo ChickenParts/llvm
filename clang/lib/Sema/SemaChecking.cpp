@@ -2388,6 +2388,19 @@ bool Sema::CheckTSBuiltinFunctionCall(const TargetInfo &TI, unsigned BuiltinID,
         BuiltinID == clang::X86::BI__builtin_x86_read_ss ||
         BuiltinID == clang::X86::BI__builtin_x86_store_es8 ||
         BuiltinID == clang::X86::BI__builtin_x86_store_es16 ||
+        BuiltinID == clang::X86::BI__builtin_x86_read_cr2 ||
+        BuiltinID == clang::X86::BI__builtin_x86_read_cr3 ||
+        BuiltinID == clang::X86::BI__builtin_x86_write_cr0 ||
+        BuiltinID == clang::X86::BI__builtin_x86_write_cr3 ||
+        BuiltinID == clang::X86::BI__builtin_x86_write_cr4 ||
+        BuiltinID == clang::X86::BI__builtin_x86_invlpg ||
+        BuiltinID == clang::X86::BI__builtin_x86_lgdt ||
+        BuiltinID == clang::X86::BI__builtin_x86_lidt ||
+        BuiltinID == clang::X86::BI__builtin_x86_sgdt ||
+        BuiltinID == clang::X86::BI__builtin_x86_sidt ||
+        BuiltinID == clang::X86::BI__builtin_x86_lmsw ||
+        BuiltinID == clang::X86::BI__builtin_x86_smsw ||
+        BuiltinID == clang::X86::BI__builtin_x86_enter_v86 ||
         BuiltinID == clang::X86::BI__builtin_x86_store_es32 ||
         BuiltinID == clang::X86::BI__builtin_x86_ltr ||
         BuiltinID == clang::X86::BI__builtin_x86_str ||

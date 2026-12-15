@@ -4147,6 +4147,15 @@ Value *CodeGenFunction::EmitX86BuiltinExpr(unsigned BuiltinID,
     return Call;
   }
 
+  case X86::BI__builtin_x86_enter_v86: {
+    auto *Call = Builder.CreateCall(CGM.getIntrinsic(Intrinsic::x86_enter_v86),
+                                    Ops);
+    Call->setDoesNotReturn();
+    Call->setDoesNotThrow();
+    Builder.CreateUnreachable();
+    EmitBlock(createBasicBlock("x86.enter.v86.cont"));
+    return Call;
+  }
   case X86::BI__builtin_x86_enter_cpl3_16:
   case X86::BI__builtin_x86_enter_cpl3_32:
   case X86::BI__builtin_x86_resume_cpl3_16:
@@ -4301,6 +4310,30 @@ Value *CodeGenFunction::EmitX86BuiltinExpr(unsigned BuiltinID,
     return Builder.CreateCall(CGM.getIntrinsic(Intrinsic::x86_sldt));
   case X86::BI__builtin_ia16_read_msw:
     return Builder.CreateCall(CGM.getIntrinsic(Intrinsic::x86_ia16_read_msw));
+  case X86::BI__builtin_x86_read_cr2:
+    return Builder.CreateCall(CGM.getIntrinsic(Intrinsic::x86_read_cr2), Ops);
+  case X86::BI__builtin_x86_read_cr3:
+    return Builder.CreateCall(CGM.getIntrinsic(Intrinsic::x86_read_cr3), Ops);
+  case X86::BI__builtin_x86_write_cr0:
+    return Builder.CreateCall(CGM.getIntrinsic(Intrinsic::x86_write_cr0), Ops);
+  case X86::BI__builtin_x86_write_cr3:
+    return Builder.CreateCall(CGM.getIntrinsic(Intrinsic::x86_write_cr3), Ops);
+  case X86::BI__builtin_x86_write_cr4:
+    return Builder.CreateCall(CGM.getIntrinsic(Intrinsic::x86_write_cr4), Ops);
+  case X86::BI__builtin_x86_invlpg:
+    return Builder.CreateCall(CGM.getIntrinsic(Intrinsic::x86_invlpg), Ops);
+  case X86::BI__builtin_x86_lgdt:
+    return Builder.CreateCall(CGM.getIntrinsic(Intrinsic::x86_lgdt), Ops);
+  case X86::BI__builtin_x86_lidt:
+    return Builder.CreateCall(CGM.getIntrinsic(Intrinsic::x86_lidt), Ops);
+  case X86::BI__builtin_x86_sgdt:
+    return Builder.CreateCall(CGM.getIntrinsic(Intrinsic::x86_sgdt), Ops);
+  case X86::BI__builtin_x86_sidt:
+    return Builder.CreateCall(CGM.getIntrinsic(Intrinsic::x86_sidt), Ops);
+  case X86::BI__builtin_x86_lmsw:
+    return Builder.CreateCall(CGM.getIntrinsic(Intrinsic::x86_lmsw), Ops);
+  case X86::BI__builtin_x86_smsw:
+    return Builder.CreateCall(CGM.getIntrinsic(Intrinsic::x86_smsw), Ops);
   case X86::BI__builtin_x86_read_cr0:
     return Builder.CreateCall(CGM.getIntrinsic(Intrinsic::x86_read_cr0));
   case X86::BI__builtin_x86_read_cr4:

@@ -7794,6 +7794,7 @@ ProcessDeclAttribute(Sema &S, Decl *D, const ParsedAttr &AL,
   case ParsedAttr::AT_X86CPL3InterruptThunk:
     S.X86().handleX86CPL3InterruptThunkAttr(D, AL);
     break;
+  case ParsedAttr::AT_X86OwnedV86Interrupt32:
   case ParsedAttr::AT_X86OwnedCPL3Interrupt32:
   case ParsedAttr::AT_X86OwnedCPL3MixedFrame32:
     S.X86().handleX86OwnedCPL3Interrupt32Attr(D, AL);

@@ -1530,6 +1530,8 @@ let isPseudo = 1, isCodeGenOnly = 1, isTerminator = 1, isBarrier = 1,
     Uses = [ESP, SS, DS] in {
 def ENTER_CPL3_16 : PseudoI<(outs), (ins GR32:$ctx, i32imm:$alias),
     [(int_x86_enter_cpl3_16 GR32:$ctx, timm:$alias)]>, Requires<[In32BitMode]>;
+def ENTER_V86 : PseudoI<(outs), (ins GR32:$ctx),
+    [(int_x86_enter_v86 GR32:$ctx)]>, Requires<[In32BitMode]>;
 def ENTER_CPL3_32 : PseudoI<(outs), (ins GR32:$ctx),
     [(int_x86_enter_cpl3_32 GR32:$ctx)]>, Requires<[In32BitMode]>;
 def RESUME_CPL3 : PseudoI<(outs), (ins GR32:$ctx, i32imm:$alias),
@@ -3156,6 +3158,30 @@ def : Pat<(cttz_zero_poison (loadi64 addr:$src)), (BSF64rm (i64 (IMPLICIT_DEF)),
 // The printer expands these directly to the existing MOV32rc instruction.
 let isPseudo = 1, isCodeGenOnly = 1, hasSideEffects = 1, mayLoad = 1,
     mayStore = 1, hasNoSchedulingInfo = 1 in {
+def X86_READ_CR2 : PseudoI<(outs GR32:$dst), (ins),
+    [(set GR32:$dst, (int_x86_read_cr2))]>, Requires<[Not64BitMode]>;
+def X86_READ_CR3 : PseudoI<(outs GR32:$dst), (ins),
+    [(set GR32:$dst, (int_x86_read_cr3))]>, Requires<[Not64BitMode]>;
+def X86_WRITE_CR0 : PseudoI<(outs), (ins GR32:$src),
+    [(int_x86_write_cr0 GR32:$src)]>, Requires<[Not64BitMode]>;
+def X86_WRITE_CR3 : PseudoI<(outs), (ins GR32:$src),
+    [(int_x86_write_cr3 GR32:$src)]>, Requires<[Not64BitMode]>;
+def X86_WRITE_CR4 : PseudoI<(outs), (ins GR32:$src),
+    [(int_x86_write_cr4 GR32:$src)]>, Requires<[Not64BitMode]>;
+def X86_INVLPG : PseudoI<(outs), (ins GR32:$src),
+    [(int_x86_invlpg GR32:$src)]>, Requires<[Not64BitMode]>;
+def X86_LGDT : PseudoI<(outs), (ins GR32:$src),
+    [(int_x86_lgdt GR32:$src)]>, Requires<[Not64BitMode]>;
+def X86_LIDT : PseudoI<(outs), (ins GR32:$src),
+    [(int_x86_lidt GR32:$src)]>, Requires<[Not64BitMode]>;
+def X86_SGDT : PseudoI<(outs), (ins GR32:$src),
+    [(int_x86_sgdt GR32:$src)]>, Requires<[Not64BitMode]>;
+def X86_SIDT : PseudoI<(outs), (ins GR32:$src),
+    [(int_x86_sidt GR32:$src)]>, Requires<[Not64BitMode]>;
+def X86_LMSW : PseudoI<(outs), (ins GR16:$src),
+    [(int_x86_lmsw GR16:$src)]>, Requires<[Not64BitMode]>;
+def X86_SMSW : PseudoI<(outs GR16:$dst), (ins),
+    [(set GR16:$dst, (int_x86_smsw))]>, Requires<[Not64BitMode]>;
 def X86_READ_CR0 : PseudoI<(outs GR32:$dst), (ins),
     [(set GR32:$dst, (int_x86_read_cr0))]>, Requires<[Not64BitMode]>;
 def X86_READ_CR4 : PseudoI<(outs GR32:$dst), (ins),

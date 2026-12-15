@@ -801,6 +801,7 @@ class X86OwnedCPL3Interrupt32Emitter {
   bool HasErrorCode;
   bool VectorTable;
   std::optional<unsigned> DebugPolicy;
+  bool V86Frame;
   const MCExpr *MixedFrameStackTop;
 
   void op(unsigned Opcode) { Emit(MCInstBuilder(Opcode)); }
@@ -894,13 +895,13 @@ public:
                                  unsigned DataSelector,
                                  unsigned ExtraSelector,
                                  unsigned ReturnStack, bool HasErrorCode,
-                                 bool VectorTable,
+                                 bool VectorTable, bool V86Frame,
                                  std::optional<unsigned> DebugPolicy,
                                  const MCExpr *MixedFrameStackTop)
       : Emit(Emit), OS(OS), Ctx(OS.getContext()), Body(Body),
         DataSelector(DataSelector), ExtraSelector(ExtraSelector),
         ReturnStack(ReturnStack), HasErrorCode(HasErrorCode),
-        VectorTable(VectorTable),
+        VectorTable(VectorTable), V86Frame(V86Frame),
         DebugPolicy(DebugPolicy), MixedFrameStackTop(MixedFrameStackTop) {}
 
   void emit() {
@@ -932,10 +933,16 @@ public:
     op(X86::PUSHA32);
     if (!MixedFrameStackTop)
       op(X86::CLI);
-    saveSelector(X86::DS);
-    saveSelector(X86::ES);
-    saveSelector(X86::FS);
-    saveSelector(X86::GS);
+    if (V86Frame) {
+      // V86 selectors are in the hardware frame. Keep the same offsets for
+      // the rest of the provider snapshot without saving CPU-cleared values.
+      imm(X86::SUB32ri8, X86::ESP, X86::ESP, 16);
+    } else {
+      saveSelector(X86::DS);
+      saveSelector(X86::ES);
+      saveSelector(X86::FS);
+      saveSelector(X86::GS);
+    }
     regs(X86::MOV32rr, X86::ESI, X86::ESP);
     regs(X86::MOV32rr, X86::EBP, X86::ESI);
     imm(X86::ADD32ri8, X86::EBP, X86::EBP,
@@ -987,9 +994,14 @@ public:
          {std::pair{0, 4}, std::pair{4, 8}, std::pair{8, 12},
           std::pair{12, 16}, std::pair{16, 20}, std::pair{20, 24},
           std::pair{24, 28}}) {
-      if (SourceOffset <= 12)
-        loadWordZeroExtend(X86::EAX, X86::ESI, SourceOffset, X86::SS);
-      else
+      if (SourceOffset <= 12) {
+        // State is GS, FS, ES, DS; the hardware tail is ES, DS, FS, GS.
+        static constexpr int V86Offsets[] = {32, 28, 20, 24};
+        loadWordZeroExtend(X86::EAX, V86Frame ? X86::EBP : X86::ESI,
+                           V86Frame ? V86Offsets[SourceOffset / 4]
+                                    : SourceOffset,
+                           X86::SS);
+      } else
         load32(X86::EAX, X86::ESI, SourceOffset, X86::SS);
       store32(X86::EDI, DestinationOffset, X86::EAX, X86::DS);
     }
@@ -1050,7 +1062,10 @@ public:
                  .addReg(X86::EAX));
         branchIfEqual(KeepEIP);
       }
-      load32(X86::EAX, X86::EDI, 52, X86::DS);
+      if (V86Frame)
+        loadWordZeroExtend(X86::EAX, X86::EDI, 52, X86::DS);
+      else
+        load32(X86::EAX, X86::EDI, 52, X86::DS);
       store32(X86::EBP, 0, X86::EAX, X86::SS);
       if (KeepEIP)
         OS.emitLabel(KeepEIP);
@@ -1078,10 +1093,13 @@ public:
              .addReg(X86::EAX));
     store32(X86::EBP, 8, X86::EDX, X86::SS);
 
-    loadClientSelector(12, X86::DS);
-    loadClientSelector(8, X86::ES);
-    loadClientSelector(4, X86::FS);
-    loadClientSelector(0, X86::GS);
+    // IRETD restores all four V86 data segments directly from the frame.
+    if (!V86Frame) {
+      loadClientSelector(12, X86::DS);
+      loadClientSelector(8, X86::ES);
+      loadClientSelector(4, X86::FS);
+      loadClientSelector(0, X86::GS);
+    }
     if (ReturnStack) {
       // Seed ESP[31:16] for IRETD to an SS.B=0 destination. The provider
       // alias maps the same low 16-bit offsets as this stack's window.
@@ -2064,6 +2082,7 @@ void X86AsmPrinter::emitOwnedCPL3Interrupt32Entry() {
   Attribute MixedStackTopAttr =
       F.getFnAttribute("x86-owned-cpl3-mixed-frame32-stack-top");
   bool MixedFrame = MixedStackTopAttr.isValid();
+  bool V86Frame = F.hasFnAttribute("x86-owned-v86-frame32");
   StringRef EntryName = MixedFrame ? "x86-owned-cpl3-mixed-frame32"
                         : HasErrorCode ? "x86-owned-cpl3-exception32"
                                        : "x86-owned-cpl3-interrupt32";
@@ -2082,6 +2101,11 @@ void X86AsmPrinter::emitOwnedCPL3Interrupt32Entry() {
   if (!DataSelectorAttr.isStringAttribute() ||
       !ExtraSelectorAttr.isStringAttribute()) {
     fail("requires provider data and extra selectors");
+    return;
+  }
+  if (V86Frame && (MixedFrame || VectorTable || ReturnStackAttr.isValid() ||
+                   F.hasFnAttribute("x86-owned-mixed-debug32"))) {
+    fail("the dedicated V86 gate requires its hardware V86 frame");
     return;
   }
   if (HasErrorCode && VectorTable) {
@@ -2192,7 +2216,7 @@ void X86AsmPrinter::emitOwnedCPL3Interrupt32Entry() {
   };
   X86OwnedCPL3Interrupt32Emitter Emitter(
       Emit, *OutStreamer, Body, DataSelector, ExtraSelector, ReturnStack,
-      HasErrorCode, VectorTable, DebugPolicy,
+      HasErrorCode, VectorTable, V86Frame, DebugPolicy,
       MixedFrame ? MCSymbolRefExpr::create(
                        OutContext.getOrCreateSymbol(
                            MixedStackTopAttr.getValueAsString()),
@@ -4615,11 +4639,86 @@ void X86AsmPrinter::emitInstruction(const MachineInstr *MI) {
   bool IsTailJump = false;
 
   switch (MI->getOpcode()) {
+  case X86::ENTER_V86: {
+    auto Emit = [&](MCInst Inst) { EmitAndCountInstruction(Inst); };
+    auto Load = [&](unsigned Offset, MCRegister Dst, bool Word) {
+      Emit(MCInstBuilder(Word ? X86::MOVZX32rm16 : X86::MOV32rm)
+               .addReg(Dst).addReg(X86::EBP).addImm(1).addReg(0)
+               .addImm(Offset).addReg(X86::DS));
+    };
+    auto Push = [&] { Emit(MCInstBuilder(X86::PUSH32r).addReg(X86::EAX)); };
+    Emit(MCInstBuilder(X86::CLI));
+    Emit(MCInstBuilder(X86::MOV32rr).addReg(X86::EBP)
+             .addReg(MI->getOperand(0).getReg()));
+    // Push GS, FS, DS, ES, SS, and SP before the three primary IRET words.
+    for (unsigned Offset : {34u, 32u, 28u, 30u, 52u, 48u}) {
+      Load(Offset, X86::EAX, true);
+      Push();
+    }
+    Load(44, X86::EAX, false);
+    // Arithmetic flags, TF, IF, DF, and caller-selected IOPL.
+    Emit(MCInstBuilder(X86::AND32ri).addReg(X86::EAX).addReg(X86::EAX)
+             .addImm(0x3fd5));
+    Emit(MCInstBuilder(X86::OR32ri).addReg(X86::EAX).addReg(X86::EAX)
+             .addImm(0x20002));
+    Push();
+    Load(40, X86::EAX, true);
+    Push();
+    Load(36, X86::EAX, true);
+    Push();
+    for (auto [Offset, Reg] :
+         {std::pair{0u, X86::EAX}, {4u, X86::EBX}, {8u, X86::ECX},
+          {12u, X86::EDX}, {16u, X86::ESI}, {20u, X86::EDI},
+          {24u, X86::EBP}})
+      Load(Offset, Reg, false);
+    Emit(MCInstBuilder(X86::IRET32));
+    return;
+  }
+  case X86::X86_WRITE_CR0:
+  case X86::X86_WRITE_CR3:
+  case X86::X86_WRITE_CR4: {
+    unsigned Opcode = MI->getOpcode();
+    MCRegister CR = Opcode == X86::X86_WRITE_CR0 ? X86::CR0
+                    : Opcode == X86::X86_WRITE_CR3 ? X86::CR3 : X86::CR4;
+    EmitAndCountInstruction(
+        MCInstBuilder(X86::MOV32cr).addReg(CR).addReg(MI->getOperand(0).getReg()));
+    return;
+  }
+  case X86::X86_INVLPG:
+  case X86::X86_LGDT:
+  case X86::X86_LIDT:
+  case X86::X86_SGDT:
+  case X86::X86_SIDT: {
+    unsigned Opc;
+    switch (MI->getOpcode()) {
+    case X86::X86_INVLPG: Opc = X86::INVLPG; break;
+    case X86::X86_LGDT: Opc = X86::LGDT32m; break;
+    case X86::X86_LIDT: Opc = X86::LIDT32m; break;
+    case X86::X86_SGDT: Opc = X86::SGDT32m; break;
+    case X86::X86_SIDT: Opc = X86::SIDT32m; break;
+    default: llvm_unreachable("unexpected system address operation");
+    }
+    EmitAndCountInstruction(MCInstBuilder(Opc)
+                                .addReg(MI->getOperand(0).getReg())
+                                .addImm(1).addReg(0).addImm(0).addReg(0));
+    return;
+  }
+  case X86::X86_LMSW:
+  case X86::X86_SMSW:
+    EmitAndCountInstruction(
+        MCInstBuilder(MI->getOpcode() == X86::X86_LMSW ? X86::LMSW16r
+                                                       : X86::SMSW16r)
+            .addReg(MI->getOperand(0).getReg()));
+    return;
+  case X86::X86_READ_CR2:
+  case X86::X86_READ_CR3:
   case X86::X86_READ_CR0:
   case X86::X86_READ_CR4: {
     Register Dst = MI->getOperand(0).getReg();
-    Register ControlReg = MI->getOpcode() == X86::X86_READ_CR0 ? X86::CR0
-                                                              : X86::CR4;
+    unsigned Opcode = MI->getOpcode();
+    MCRegister ControlReg = Opcode == X86::X86_READ_CR0 ? X86::CR0
+                            : Opcode == X86::X86_READ_CR2 ? X86::CR2
+                            : Opcode == X86::X86_READ_CR3 ? X86::CR3 : X86::CR4;
     EmitAndCountInstruction(
         MCInstBuilder(X86::MOV32rc).addReg(Dst).addReg(ControlReg));
     return;

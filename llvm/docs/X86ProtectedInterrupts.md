@@ -573,3 +573,29 @@ protected mode. These operations do not enter or leave protected mode.
 
 See the [Intel instruction set reference](https://www.intel.com/content/www/us/en/developer/articles/technical/intel-sdm.html)
 for LLDT and SLDT exceptions and selector semantics.
+
+## Dedicated virtual-8086 gates
+
+In freestanding 32-bit x86 ELF, use
+`[[clang::x86_owned_v86_interrupt32(ds, es)]]` for a no-error-code event or
+`[[clang::x86_owned_v86_exception32(ds, es)]]` for an exception with a
+hardware error code. As with the owned CPL3 entries, the selectors identify
+provider data, and the gate uses the active TSS's 32-bit ring-0 stack. Install
+these gates only where an event is guaranteed to originate in V86. The
+provider must keep maskable interrupts disabled while these gates could
+otherwise receive a protected-mode event.
+
+The handler accepts `x86_owned_v86_interrupt32_state_t *` or
+`x86_owned_v86_exception32_state_t *`, with an additional `unsigned int`
+error argument for the exception form. The state has the owned interrupt
+layout, with the real-mode CS, SS, ES, DS, FS and GS copied from the hardware
+frame. No client stack memory is used. The handler may edit GPRs and
+arithmetic flags, and the exception handler may edit the low 16 bits of IP.
+IRETD uses the original stack, segments and privilege flags. The exception
+entry discards exactly one hardware error dword.
+
+`x86_enter_v86(&context)` from `x86contextintrin.h` launches a
+`x86_v86_context_t` without returning. It builds the nine-dword CPU frame
+on the current ring-0 stack, forces VM and uses the requested IF and IOPL.
+Use an active TSS with valid ESP0 and SS0, a 32-bit provider stack, clear
+live NT, and user-accessible guest mappings if paging is enabled.

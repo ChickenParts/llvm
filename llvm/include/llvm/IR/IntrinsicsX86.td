@@ -66,6 +66,30 @@ let TargetPrefix = "x86" in {
   // against arbitrary memory and other side effects, even if the result dies.
   def int_x86_read_cr0 : Intrinsic<[llvm_i32_ty], [], [IntrHasSideEffects]>;
   def int_x86_read_cr4 : Intrinsic<[llvm_i32_ty], [], [IntrHasSideEffects]>;
+  def int_x86_read_cr2
+      : Intrinsic<[llvm_i32_ty], [], [IntrHasSideEffects]>;
+  def int_x86_read_cr3
+      : Intrinsic<[llvm_i32_ty], [], [IntrHasSideEffects]>;
+  def int_x86_write_cr0
+      : Intrinsic<[], [llvm_i32_ty], [IntrHasSideEffects]>;
+  def int_x86_write_cr3
+      : Intrinsic<[], [llvm_i32_ty], [IntrHasSideEffects]>;
+  def int_x86_write_cr4
+      : Intrinsic<[], [llvm_i32_ty], [IntrHasSideEffects]>;
+  def int_x86_invlpg
+      : Intrinsic<[], [llvm_ptr_ty], [IntrHasSideEffects]>;
+  def int_x86_lgdt
+      : Intrinsic<[], [llvm_ptr_ty], [IntrHasSideEffects]>;
+  def int_x86_lidt
+      : Intrinsic<[], [llvm_ptr_ty], [IntrHasSideEffects]>;
+  def int_x86_sgdt
+      : Intrinsic<[], [llvm_ptr_ty], [IntrHasSideEffects]>;
+  def int_x86_sidt
+      : Intrinsic<[], [llvm_ptr_ty], [IntrHasSideEffects]>;
+  def int_x86_lmsw
+      : Intrinsic<[], [llvm_i16_ty], [IntrHasSideEffects]>;
+  def int_x86_smsw
+      : Intrinsic<[llvm_i16_ty], [], [IntrHasSideEffects]>;
   def int_x86_ltr : Intrinsic<[], [llvm_i16_ty], [IntrHasSideEffects]>;
   def int_x86_str : Intrinsic<[llvm_i16_ty], [], [IntrHasSideEffects]>;
 
@@ -140,6 +164,8 @@ let TargetPrefix = "x86" in {
   def int_x86_enter_cpl3_16 :
       Intrinsic<[], [llvm_ptr_ty, llvm_i32_ty],
                 [IntrNoReturn, IntrHasSideEffects, ImmArg<ArgIndex<1>>]>;
+  def int_x86_enter_v86 :
+      Intrinsic<[], [llvm_ptr_ty], [IntrNoReturn, IntrHasSideEffects]>;
   def int_x86_enter_cpl3_32 :
       Intrinsic<[], [llvm_ptr_ty], [IntrNoReturn, IntrHasSideEffects]>;
   // Resume a CPL3 context with alignment check restored. A nonzero selector

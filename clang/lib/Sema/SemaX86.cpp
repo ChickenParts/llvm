@@ -829,6 +829,22 @@ bool SemaX86::CheckBuiltinFunctionCall(const TargetInfo &TI, unsigned BuiltinID,
   if (X86LDTBuiltin && TI.getTriple().getArch() != llvm::Triple::x86)
     return Diag(TheCall->getBeginLoc(), diag::err_builtin_target_unsupported);
 
+  const bool X86SystemState =
+      BuiltinID == X86::BI__builtin_x86_read_cr2 ||
+      BuiltinID == X86::BI__builtin_x86_read_cr3 ||
+      BuiltinID == X86::BI__builtin_x86_write_cr0 ||
+      BuiltinID == X86::BI__builtin_x86_write_cr3 ||
+      BuiltinID == X86::BI__builtin_x86_write_cr4 ||
+      BuiltinID == X86::BI__builtin_x86_invlpg ||
+      BuiltinID == X86::BI__builtin_x86_lgdt ||
+      BuiltinID == X86::BI__builtin_x86_lidt ||
+      BuiltinID == X86::BI__builtin_x86_sgdt ||
+      BuiltinID == X86::BI__builtin_x86_sidt ||
+      BuiltinID == X86::BI__builtin_x86_lmsw ||
+      BuiltinID == X86::BI__builtin_x86_smsw;
+  if (X86SystemState && TI.getTriple().getArch() != llvm::Triple::x86)
+    return Diag(TheCall->getBeginLoc(), diag::err_builtin_target_unsupported);
+
   const bool X86ControlRegisterReadBuiltin =
       BuiltinID == X86::BI__builtin_x86_read_cr0 ||
       BuiltinID == X86::BI__builtin_x86_read_cr4;
@@ -842,9 +858,14 @@ bool SemaX86::CheckBuiltinFunctionCall(const TargetInfo &TI, unsigned BuiltinID,
   if (X86TaskRegisterBuiltin && TI.getTriple().getArch() != llvm::Triple::x86)
     return Diag(TheCall->getBeginLoc(), diag::err_builtin_target_unsupported);
 
+  if (BuiltinID == X86::BI__builtin_x86_enter_v86 &&
+      TI.getTriple().getEnvironment() == llvm::Triple::CODE16)
+    return Diag(TheCall->getBeginLoc(), diag::err_builtin_target_unsupported);
+
   const bool CPL3Stack16 = BuiltinID == X86::BI__builtin_x86_enter_cpl3_16 ||
                            BuiltinID == X86::BI__builtin_x86_resume_cpl3_16;
-  if ((CPL3Stack16 || BuiltinID == X86::BI__builtin_x86_enter_cpl3_32 ||
+  if ((CPL3Stack16 || BuiltinID == X86::BI__builtin_x86_enter_v86 ||
+       BuiltinID == X86::BI__builtin_x86_enter_cpl3_32 ||
        BuiltinID == X86::BI__builtin_x86_resume_cpl3_32) &&
       (TI.getTriple().getArch() != llvm::Triple::x86 ||
        !TI.getTriple().isOSBinFormatELF() ||
@@ -2854,6 +2875,11 @@ void SemaX86::handleX86OwnedCPL3Interrupt32Attr(Decl *D,
     return;
   }
   std::string Spelling = AL.getNormalizedFullName();
+  bool V86 = StringRef(Spelling).contains("_v86_");
+  if (V86 && Triple.getEnvironment() == llvm::Triple::CODE16) {
+    Diag(AL.getLoc(), diag::err_x86_owned_interrupt32_target);
+    return;
+  }
   bool Stack16 = StringRef(Spelling).ends_with("_stack16");
   bool HasError = StringRef(Spelling).contains("_exception32");
   bool MixedDebug = StringRef(Spelling).ends_with("_mixed_debug32");
@@ -2951,6 +2977,9 @@ void SemaX86::handleX86OwnedCPL3Interrupt32Attr(Decl *D,
     D->addAttr(::new (Context) X86OwnedCPL3MixedFrame32Attr(
         Context, AL, AL.getArgAsExpr(0), AL.getArgAsExpr(1), ReturnStack,
         StackTopOperand));
+  } else if (V86) {
+    D->addAttr(::new (Context) X86OwnedV86Interrupt32Attr(
+        Context, AL, AL.getArgAsExpr(0), AL.getArgAsExpr(1)));
   } else {
     D->addAttr(::new (Context) X86OwnedCPL3Interrupt32Attr(
         Context, AL, AL.getArgAsExpr(0), AL.getArgAsExpr(1), ReturnStack,
@@ -3399,7 +3428,16 @@ bool SemaX86::checkX86OwnedCPL3Interrupt32Attributes(
                                          CC_X86OwnedInterrupt32)),
                              0));
   }
-  if (!Owned && !Mixed)
+  const auto *PreviousV86 =
+      Previous ? Previous->getAttr<X86OwnedV86Interrupt32Attr>() : nullptr;
+  const auto *V86 = FD->getAttr<X86OwnedV86Interrupt32Attr>();
+  if (!V86 && PreviousV86) {
+    auto *Inherited = PreviousV86->clone(Context);
+    Inherited->setInherited(true);
+    FD->addAttr(Inherited);
+    V86 = Inherited;
+  }
+  if (!Owned && !Mixed && !V86)
     return false;
 
   auto Diagnose = [&]() {
@@ -3408,7 +3446,8 @@ bool SemaX86::checkX86OwnedCPL3Interrupt32Attributes(
     return true;
   };
 
-  if ((Owned && Mixed) || (Previous && (Mixed ? !PreviousMixed : !PreviousAttr)))
+  if ((Owned && Mixed) || (V86 && (Owned || Mixed)) ||
+      (Previous && (V86 ? !PreviousV86 : Mixed ? !PreviousMixed : !PreviousAttr)))
     return Diagnose();
   auto SameSelector = [&](const Expr *Old, const Expr *New) {
     uint64_t OldValue = 0, NewValue = 0;
@@ -3416,6 +3455,11 @@ bool SemaX86::checkX86OwnedCPL3Interrupt32Attributes(
            evaluateX86OwnedInterrupt32Selector(Context, New, NewValue) &&
            OldValue == NewValue;
   };
+  if (PreviousV86 &&
+      (!V86 || StringRef(PreviousV86->getSpelling()) != V86->getSpelling() ||
+       !SameSelector(PreviousV86->getDataSelector(), V86->getDataSelector()) ||
+       !SameSelector(PreviousV86->getExtraSelector(), V86->getExtraSelector())))
+    return Diagnose();
   if (PreviousMixed) {
     const VarDecl *Top = getX86OwnedCPL3StackTop(Mixed->getStackTop());
     const VarDecl *OldTop = getX86OwnedCPL3StackTop(PreviousMixed->getStackTop());
@@ -3462,7 +3506,9 @@ bool SemaX86::checkX86OwnedCPL3Interrupt32Attributes(
       return Diagnose();
   }
 
-  bool HasError = Owned && StringRef(Owned->getSpelling()).contains("_exception32");
+  StringRef Spelling = V86 ? V86->getSpelling()
+                          : Owned ? Owned->getSpelling() : "";
+  bool HasError = Spelling.contains("_exception32");
   const FunctionType *FT = FD->getType()->getAs<FunctionType>();
   if (!FT || FT->getCallConv() != CC_X86OwnedInterrupt32 ||
       FT->getExtInfo().getHasRegParm() || FD->isVariadic() ||
@@ -3494,13 +3540,13 @@ bool SemaX86::checkX86OwnedCPL3Interrupt32Attributes(
       !Context.getLangOpts().Freestanding)
     return Diagnose();
 
+  const Expr *DS = V86 ? V86->getDataSelector()
+                      : Mixed ? Mixed->getDataSelector() : Owned->getDataSelector();
+  const Expr *ES = V86 ? V86->getExtraSelector()
+                      : Mixed ? Mixed->getExtraSelector() : Owned->getExtraSelector();
   uint64_t DataSelector = 0, ExtraSelector = 0;
-  if (!evaluateX86OwnedInterrupt32Selector(Context, Mixed ? Mixed->getDataSelector()
-                                                          : Owned->getDataSelector(),
-                                          DataSelector) ||
-      !evaluateX86OwnedInterrupt32Selector(Context, Mixed ? Mixed->getExtraSelector()
-                                                          : Owned->getExtraSelector(),
-                                          ExtraSelector))
+  if (!evaluateX86OwnedInterrupt32Selector(Context, DS, DataSelector) ||
+      !evaluateX86OwnedInterrupt32Selector(Context, ES, ExtraSelector))
     return Diagnose();
 
   if (!FD->hasAttr<UsedAttr>())

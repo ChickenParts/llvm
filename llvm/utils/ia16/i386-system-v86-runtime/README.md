@@ -1,0 +1,21 @@
+# i386 paging, descriptor tables and V86 guest probe
+
+The boot fixture enters flat 32-bit protected mode. The freestanding C
+monitor installs replacement GDT and IDT images with the new builtins and
+reloads the segment registers through the existing context transfer. It
+enables identity-mapped paging, remaps a live page, and retries an actual page
+fault after checking CR2. An independent 16-bit oracle then runs under V86.
+It faults on CLI and OUT, observes an edited EAX across IRETD, then observes an
+edited EBX after receiving physical IRQ0. The monitor checks all real-mode
+segment values, the saved IP and the VM and IF bits on each entry.
+
+Define absolute paths for `source` (this directory), `clang`, `lld` and
+`objcopy` in a build directory's `build.ninja`. Set `cpu = i386` and
+`options = -O2 -DUSE_INVLPG=0 -DV86_WITH_PAGING=0` for strict Bochs. Set
+`cpu = i486` and `options = -O2 -DUSE_INVLPG=1 -DV86_WITH_PAGING=1` for QEMU.
+Add `include $source/build.ninja` and run Ninja. Invoke
+`ruby run.rb bochs BUILD_DIRECTORY` or `ruby run.rb qemu BUILD_DIRECTORY`
+from this source directory. Each run owns its disk copy and runs headless.
+
+A QEMU Pentium run may set `QEMU_CPU=pentium` and add `-DUSE_CR4=1` to
+exercise writing the live CR4 value. The normal 386 and 486 lanes omit CR4.

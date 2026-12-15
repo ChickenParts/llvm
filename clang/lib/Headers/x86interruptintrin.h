@@ -57,6 +57,16 @@ typedef struct x86_owned_interrupt32_state {
 typedef x86_owned_interrupt32_state_t x86_owned_cpl3_interrupt32_state_t;
 typedef x86_owned_cpl3_interrupt32_state_t x86_owned_cpl3_exception32_state_t;
 
+/* Dedicated x86_owned_v86_interrupt32(ds, es) and
+ * x86_owned_v86_exception32(ds, es) gates use this layout. The six segment
+ * fields are real-mode paragraphs from the hardware frame. A gate requires
+ * V86 origin on the TSS's 32-bit provider stack. Its C body may edit GPRs
+ * and arithmetic flags, and an exception body may edit the low return IP.
+ * Segment values, ESP and other flags remain unchanged on IRETD.
+ */
+typedef x86_owned_interrupt32_state_t x86_owned_v86_interrupt32_state_t;
+typedef x86_owned_v86_interrupt32_state_t x86_owned_v86_exception32_state_t;
+
 /* SS:ESP identify the interrupted stack for either saved CS privilege. */
 typedef x86_owned_interrupt32_state_t x86_owned_mixed_debug32_state_t;
 #define X86_OWNED_DEBUG32_SET_RF 1u

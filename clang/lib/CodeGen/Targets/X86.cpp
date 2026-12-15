@@ -1213,7 +1213,9 @@ void X86_32TargetCodeGenInfo::setTargetAttributes(
       Fn->addFnAttr(llvm::Attribute::NoIPA);
     }
 
-    if (const auto *Owned = FD->getAttr<X86OwnedCPL3Interrupt32Attr>()) {
+    const auto *CPL3 = FD->getAttr<X86OwnedCPL3Interrupt32Attr>();
+    const auto *V86 = FD->getAttr<X86OwnedV86Interrupt32Attr>();
+    if (CPL3 || V86) {
       if (CGM.getCodeGenOpts().NumRegisterParameters != 0)
         CGM.Error(FD->getLocation(),
                   "x86 owned CPL3 interrupt entry does not support -mregparm");
@@ -1224,17 +1226,20 @@ void X86_32TargetCodeGenInfo::setTargetAttributes(
       llvm::Function *Fn = cast<llvm::Function>(GV);
       Fn->addFnAttr("x86-owned-cpl3-interrupt32-data-selector",
                     getX86OwnedInterrupt32OperandName(
-                        CGM, Owned->getDataSelector()));
+                        CGM, V86 ? V86->getDataSelector() : CPL3->getDataSelector()));
       Fn->addFnAttr("x86-owned-cpl3-interrupt32-extra-selector",
                     getX86OwnedInterrupt32OperandName(
-                        CGM, Owned->getExtraSelector()));
-      if (StringRef(Owned->getSpelling()).contains("_exception32"))
+                        CGM, V86 ? V86->getExtraSelector() : CPL3->getExtraSelector()));
+      if (V86)
+        Fn->addFnAttr("x86-owned-v86-frame32");
+      if (StringRef(V86 ? V86->getSpelling() : CPL3->getSpelling())
+              .contains("_exception32"))
         Fn->addFnAttr("x86-owned-cpl3-exception32");
-      if (const Expr *Policy = Owned->getDebugPolicy())
+      if (const Expr *Policy = CPL3 ? CPL3->getDebugPolicy() : nullptr)
         Fn->addFnAttr("x86-owned-mixed-debug32",
                       llvm::utostr(Policy->EvaluateKnownConstInt(CGM.getContext())
                                        .getLimitedValue()));
-      if (const Expr *ReturnStack = Owned->getReturnStackSelector())
+      if (const Expr *ReturnStack = CPL3 ? CPL3->getReturnStackSelector() : nullptr)
         Fn->addFnAttr("x86-owned-cpl3-interrupt32-return-stack",
                       getX86OwnedInterrupt32OperandName(CGM, ReturnStack));
       Fn->addFnAttr("disable-tail-calls", "true");

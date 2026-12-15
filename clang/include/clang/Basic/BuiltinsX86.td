@@ -5231,6 +5231,7 @@ let Attributes = [NoThrow] in {
 let Attributes = [NoThrow, NoReturn] in {
   def __builtin_x86_enter_cpl3_16 :
       X86NoPrefixBuiltin<"void(void const *, _Constant int)">;
+  def __builtin_x86_enter_v86 : X86NoPrefixBuiltin<"void(void const *)">;
   def __builtin_x86_enter_cpl3_32 : X86NoPrefixBuiltin<"void(void const *)">;
 }
 
@@ -5246,6 +5247,18 @@ let Attributes = [NoThrow] in {
 // Freestanding i386 control-register reads. Their ordering and side effects
 // are modeled by the corresponding LLVM intrinsics.
 let Attributes = [NoThrow] in {
+  def __builtin_x86_read_cr2 : X86NoPrefixBuiltin<"unsigned long int()">;
+  def __builtin_x86_read_cr3 : X86NoPrefixBuiltin<"unsigned long int()">;
+  def __builtin_x86_write_cr0 : X86NoPrefixBuiltin<"void(unsigned long int)">;
+  def __builtin_x86_write_cr3 : X86NoPrefixBuiltin<"void(unsigned long int)">;
+  def __builtin_x86_write_cr4 : X86NoPrefixBuiltin<"void(unsigned long int)">;
+  def __builtin_x86_invlpg : X86NoPrefixBuiltin<"void(void const *)">;
+  def __builtin_x86_lgdt : X86NoPrefixBuiltin<"void(void const *)">;
+  def __builtin_x86_lidt : X86NoPrefixBuiltin<"void(void const *)">;
+  def __builtin_x86_sgdt : X86NoPrefixBuiltin<"void(void *)">;
+  def __builtin_x86_sidt : X86NoPrefixBuiltin<"void(void *)">;
+  def __builtin_x86_lmsw : X86NoPrefixBuiltin<"void(unsigned short)">;
+  def __builtin_x86_smsw : X86NoPrefixBuiltin<"unsigned short()">;
   def __builtin_x86_read_cr0 : X86NoPrefixBuiltin<"unsigned long int()">;
   def __builtin_x86_read_cr4 : X86NoPrefixBuiltin<"unsigned long int()">;
 }
