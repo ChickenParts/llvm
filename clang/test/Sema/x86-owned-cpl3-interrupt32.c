@@ -58,3 +58,12 @@ void bad_debug_mask(x86_owned_mixed_debug32_state_t *state);
 void mixed_debug(x86_owned_mixed_debug32_state_t *state);
 [[clang::x86_owned_mixed_debug32(32, 40, X86_OWNED_DEBUG32_SET_RF)]]
 void mixed_debug(x86_owned_mixed_debug32_state_t *state); // expected-error {{redeclaration does not match}}
+
+extern unsigned char v86_top[], different_top[];
+[[clang::x86_owned_v86_shared32(32, 40, &v86_top)]]
+void v86_shared(x86_owned_v86_shared32_state_t *, unsigned, unsigned);
+[[clang::x86_owned_v86_shared32(32, 40, &different_top)]]
+void v86_shared(x86_owned_v86_shared32_state_t *, unsigned, unsigned); // expected-error {{redeclaration does not match}}
+
+[[clang::x86_owned_v86_shared32(32, 40, &v86_top)]] // expected-error {{requires a void function}}
+void v86_wrong_signature(x86_owned_v86_shared32_state_t *, unsigned);
