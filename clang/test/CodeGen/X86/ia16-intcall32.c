@@ -26,9 +26,17 @@ void e820_call(ia16_regs32_t *regs) {
 // 8086 baseline in every memory-model codegen lane below.
 void legacy_16bit_call(ia16_regs_t *regs) { __ia16_intcall(0x15, regs); }
 
+__attribute__((target("arch=i386,no-x87")))
+void full_call(ia16_realmode_regs32_t *regs) {
+  __ia16_intcall32_full(0x67, regs);
+}
+
 // IR-LABEL: define{{.*}} void @e820_call(
 // IR: alloca [14 x i16], align 2, addrspace(2)
 // IR: call{{.*}} void @llvm.x86.ia16.firmware.frame32(i16 {{.*}}, i8 21, i8 0)
+// IR-LABEL: define{{.*}} void @full_call(
+// IR: alloca [19 x i16], align 2, addrspace(2)
+// IR: call{{.*}} void @llvm.x86.ia16.firmware.frame32(i16 {{.*}}, i8 103, i8 2)
 
 // ASM-LABEL: e820_call:
 // ASM: pushl %eax
@@ -64,3 +72,17 @@ void legacy_16bit_call(ia16_regs_t *regs) { __ia16_intcall(0x15, regs); }
 // ASM-NEXT: popl %ebx
 // ASM-NEXT: popl %eax
 // ASM-NEXT: cld
+// ASM-LABEL: full_call:
+// ASM: pushw %fs
+// ASM-NEXT: pushw %gs
+// ASM: movl %ss:20(%si), %edi
+// ASM: movl %ss:24(%si), %ebp
+// ASM: movl %ss:16(%si), %esi
+// ASM-NEXT: int $103
+// ASM-NEXT: pushfw
+// ASM: pushl %ebp
+// ASM-NEXT: pushl %edi
+// ASM-NEXT: pushl %esi
+// ASM: leaw 38(%bp), %sp
+// ASM-NEXT: popw %gs
+// ASM-NEXT: popw %fs

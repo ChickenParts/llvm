@@ -19,3 +19,9 @@ from this source directory. Each run owns its disk copy and runs headless.
 
 A QEMU Pentium run may set `QEMU_CPU=pentium` and add `-DUSE_CR4=1` to
 exercise writing the live CR4 value. The normal 386 and 486 lanes omit CR4.
+
+For the shared V86 gate test, use the QEMU paging lane with
+`-DSHARED_V86=1` in `options` and `asm_options = -DSHARED_V86`.
+Set `SHARED_V86=1` when running the guest. It leaves the PIC at 08h,
+delivers a physical UART IRQ5 to the general-protection vector, and
+retries a real V86 page fault on the next shared vector.

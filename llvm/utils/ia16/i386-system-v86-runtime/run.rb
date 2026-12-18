@@ -16,6 +16,10 @@ if mode == 'qemu'
           '-display', 'none', '-no-reboot', '-serial', 'none', '-monitor', 'none',
           '-nic', 'none', '-debugcon', 'file:debugcon.log',
           '-device', 'isa-debug-exit,iobase=0xf4,iosize=0x04']
+  if ENV['SHARED_V86'] == '1'
+    argv += ['-chardev', 'null,id=irq5', '-device',
+             'isa-serial,iobase=0x3e8,irq=5,chardev=irq5']
+  end
   output_options = {out: 'qemu.log', err: [:child, :out]}
 else
   File.write('bochsrc', <<~CONFIG)

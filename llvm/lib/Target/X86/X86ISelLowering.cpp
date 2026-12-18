@@ -28791,9 +28791,9 @@ static SDValue LowerINTRINSIC_W_CHAIN(SDValue Op, const X86Subtarget &Subtarget,
         if (!Subtarget.hasISA386())
           report_fatal_error("IA16 32-bit firmware frame requires 80386");
         unsigned ChainMode = Op.getConstantOperandVal(4);
-        if (ChainMode > 1)
+        if (ChainMode > 2)
           report_fatal_error("invalid IA16 firmware frame chain mode");
-        if (ChainMode && DAG.getMachineFunction().getFunction().getCallingConv() !=
+        if (ChainMode == 1 && DAG.getMachineFunction().getFunction().getCallingConv() !=
                              CallingConv::X86_IA16_InterruptService32)
           report_fatal_error("IA16 saved-vector firmware chain requires an "
                              "interrupt service32 function");

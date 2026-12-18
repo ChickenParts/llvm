@@ -624,6 +624,10 @@ typedef struct ia16_suspended_stack {
  */
 #define __ia16_intcall32(__vector, __regs) \
   __builtin_ia16_intcall32((__vector), (__regs))
+/* Full ia16_realmode_regs32_t image, including ESI, EDI, EBP, FS and GS.
+ * The foreground FLAGS policy is the same as __ia16_intcall32. */
+#define __ia16_intcall32_full(__vector, __regs) \
+  __builtin_ia16_intcall32_full((__vector), (__regs))
 /* Compact foreground INT call for services whose only defined inputs are AX
  * and BX and whose returned register state is not needed. __vector must be an
  * integer constant in [0, 255]. Registers other than AX and BX have

@@ -1232,6 +1232,12 @@ void X86_32TargetCodeGenInfo::setTargetAttributes(
                         CGM, V86 ? V86->getExtraSelector() : CPL3->getExtraSelector()));
       if (V86)
         Fn->addFnAttr("x86-owned-v86-frame32");
+      if (const Expr *StackTop = V86 ? V86->getStackTop() : nullptr) {
+        const auto *Address = cast<UnaryOperator>(StackTop->IgnoreParens());
+        Fn->addFnAttr("x86-owned-cpl3-mixed-frame32-stack-top",
+                      getX86OwnedInterrupt32OperandName(CGM,
+                                                       Address->getSubExpr()));
+      }
       if (StringRef(V86 ? V86->getSpelling() : CPL3->getSpelling())
               .contains("_exception32"))
         Fn->addFnAttr("x86-owned-cpl3-exception32");

@@ -46,6 +46,11 @@ v86_cli:
     jne v86_wrong
 v86_out:
     out 0xe9, al
+%ifdef SHARED_V86
+    mov eax, [fs:0x1000]
+    cmp eax, 0xaabbccdd
+    jne v86_wrong
+%endif
 .spin:
     cmp byte [cs:v86_irq_seen - $$ + 0x1000], 1
     jne .spin

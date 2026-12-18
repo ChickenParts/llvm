@@ -376,6 +376,12 @@ EAX, EBX, ECX, and EDX as `unsigned long`, followed by word SI, DI, BP, DS, ES,
 and FLAGS. Every field except FLAGS is an input and output. The input FLAGS
 field is ignored; returned FLAGS are captured from the BIOS IRET frame.
 
+For services with full-width ESI, EDI, or EBP, use
+`__ia16_intcall32_full(vector, regs)` with `ia16_realmode_regs32_t`.
+Its 38-byte record carries all seven 32-bit GPRs, DS/ES/FS/GS, and
+returned FLAGS. The caller's segment registers and GPRs are restored,
+and the FLAGS input and processor IF/DF policy match `__ia16_intcall32`.
+
 The function containing this call must be targeted to 80386 or later. A
 dispatcher compiled for the 8086 can keep a runtime-checked path in a separate
 targeted ordinary C function:

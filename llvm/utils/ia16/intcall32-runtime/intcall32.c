@@ -4,6 +4,7 @@
 static ia16_regs32_t state;
 static unsigned char e820_buffer[24] __attribute__((aligned(4)));
 static volatile unsigned short caller_state_failure;
+static ia16_realmode_regs32_t full_state;
 
 #define CHECK_CALLER_STATE(__sp_before)                                       \
   do {                                                                        \
@@ -44,6 +45,20 @@ static void call_e820(ia16_regs32_t *regs) {
   __asm__ volatile("movw %%sp, %0" : "=r"(sp_before));
   __ia16_intcall32(0x15, regs);
   CHECK_CALLER_STATE(sp_before);
+}
+
+__attribute__((target("arch=i386,no-x87"), noinline, used))
+static void call_full(ia16_realmode_regs32_t *regs) {
+  unsigned short sp_before, fs_before, gs_before, fs_after, gs_after;
+  __asm__ volatile("movw %%sp, %0" : "=r"(sp_before));
+  __asm__ volatile("movw %%fs, %0" : "=r"(fs_before));
+  __asm__ volatile("movw %%gs, %0" : "=r"(gs_before));
+  __ia16_intcall32_full(0x62, regs);
+  CHECK_CALLER_STATE(sp_before);
+  __asm__ volatile("movw %%fs, %0" : "=r"(fs_after));
+  __asm__ volatile("movw %%gs, %0" : "=r"(gs_after));
+  if (fs_after != fs_before || gs_after != gs_before)
+    caller_state_failure |= 16;
 }
 
 int intcall32_main(void) {
@@ -123,5 +138,21 @@ int intcall32_main(void) {
     return 9;
   if (caller_state_failure)
     return 10;
+
+  full_state = (ia16_realmode_regs32_t){
+      .eax = 0x11223344UL, .ebx = 0x22334455UL, .ecx = 0x33445566UL,
+      .edx = 0x44556677UL, .esi = 0x55667788UL, .edi = 0x66778899UL,
+      .ebp = 0x778899aaUL, .ds = 0x3000, .es = 0x4000,
+      .fs = 0x5000, .gs = 0x6000, .flags = 0};
+  call_full(&full_state);
+  if (full_state.eax != 0x87654321UL || full_state.ebx != 0x76543210UL ||
+      full_state.ecx != 0x65432109UL || full_state.edx != 0x54321098UL ||
+      full_state.esi != 0x43210987UL || full_state.edi != 0x32109876UL ||
+      full_state.ebp != 0x21098765UL)
+    return 11;
+  if (full_state.ds != 0x1100 || full_state.es != 0x2200 ||
+      full_state.fs != 0x3300 || full_state.gs != 0x4400 ||
+      (full_state.flags & 0x0601) != 0x0601 || caller_state_failure)
+    return 12;
   return 0;
 }

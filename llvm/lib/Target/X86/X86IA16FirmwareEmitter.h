@@ -351,6 +351,50 @@ public:
     op(X86::CLD);
   }
 
+  void emitFullFrame32(unsigned Vector) {
+    static constexpr MCPhysReg Saved[] = {
+        X86::EAX, X86::EBX, X86::ECX, X86::EDX, X86::EDI, X86::EBP, X86::ESI};
+    for (MCRegister Reg : Saved)
+      reg(X86::PUSH32r, Reg);
+    for (unsigned Opcode : {X86::PUSHDS16, X86::PUSHES16, X86::PUSHFS16,
+                            X86::PUSHGS16})
+      op(Opcode);
+
+    // SI addresses the private SS-relative register image. Load ESI last.
+    for (auto [Reg, Offset] : {std::pair{X86::EAX, 0}, {X86::EBX, 4},
+                               {X86::ECX, 8}, {X86::EDX, 12},
+                               {X86::EDI, 20}, {X86::EBP, 24}})
+      load(X86::MOV32rm, Reg, X86::SI, Offset);
+    for (auto [Reg, Offset] : {std::pair{X86::DS, 28}, {X86::ES, 30},
+                               {X86::FS, 32}, {X86::GS, 34}})
+      load(X86::MOV16sm, Reg, X86::SI, Offset);
+    load(X86::MOV32rm, X86::ESI, X86::SI, 16);
+    Emit(MCInstBuilder(X86::INT).addImm(Vector));
+
+    // Capture returned FLAGS before changing them and all seven GPRs before
+    // reusing BP and SI. The saved caller SI is above the four saved selectors.
+    op(X86::PUSHF16);
+    for (unsigned Opcode : {X86::PUSHGS16, X86::PUSHFS16, X86::PUSHES16,
+                            X86::PUSHDS16})
+      op(Opcode);
+    for (MCRegister Reg : {X86::EBP, X86::EDI, X86::ESI, X86::EDX,
+                           X86::ECX, X86::EBX, X86::EAX})
+      reg(X86::PUSH32r, Reg);
+    regs(X86::MOV16rr, X86::BP, X86::SP);
+    load(X86::MOV16rm, X86::SI, X86::BP, 38 + 8);
+    for (unsigned Offset = 0; Offset < 28; Offset += 4)
+      copyFrameField(X86::BP, Offset, X86::SI, Offset, true);
+    for (unsigned Offset = 28; Offset < 38; Offset += 2)
+      copyFrameField(X86::BP, Offset, X86::SI, Offset, false);
+    load(X86::LEA16r, X86::SP, X86::BP, 38, 0);
+    for (unsigned Opcode : {X86::POPGS16, X86::POPFS16, X86::POPES16,
+                            X86::POPDS16})
+      op(Opcode);
+    for (MCRegister Reg : llvm::reverse(Saved))
+      reg(X86::POP32r, Reg);
+    op(X86::CLD);
+  }
+
   void emitForeignStack(bool Has386, bool AXOnly) {
     static constexpr MCPhysReg Saved16[] = {X86::AX, X86::BX, X86::CX, X86::DX,
                                             X86::SI, X86::DI, X86::BP};

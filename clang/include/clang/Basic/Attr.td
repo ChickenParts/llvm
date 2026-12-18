@@ -4281,8 +4281,10 @@ def X86OwnedCPL3Interrupt32 : InheritableAttr,
 def X86OwnedV86Interrupt32 : InheritableAttr,
     TargetSpecificAttr<TargetX86> {
   let Spellings = [Clang<"x86_owned_v86_interrupt32">,
-                   Clang<"x86_owned_v86_exception32">];
-  let Args = [ExprArgument<"DataSelector">, ExprArgument<"ExtraSelector">];
+                   Clang<"x86_owned_v86_exception32">,
+                   Clang<"x86_owned_v86_shared32">];
+  let Args = [ExprArgument<"DataSelector">, ExprArgument<"ExtraSelector">,
+              ExprArgument<"StackTop", 1>];
   let Subjects = SubjectList<[HasFunctionProto], ErrorDiag>;
   let HasCustomParsing = 1;
   let Documentation = [Undocumented];

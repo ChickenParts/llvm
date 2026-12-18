@@ -1128,19 +1128,19 @@ static Value *EmitIA16IntCallAXBX(CodeGenFunction &CGF,
 // The private image is SS-relative so the call remains valid when DS differs
 // from SS, including models where the caller's frame pointer is far.
 static Value *EmitIA16IntCall32(CodeGenFunction &CGF,
-                                ArrayRef<Value *> Ops) {
+                                ArrayRef<Value *> Ops, bool Full = false) {
   auto &Builder = CGF.Builder;
   auto *Int16Ty = CGF.Int16Ty;
 
+  const unsigned Words = Full ? 19 : 14;
   RawAddress Frame = CGF.CreateTempAllocaWithoutCast(
-      llvm::ArrayType::get(Int16Ty, 14), CharUnits::fromQuantity(2),
+      llvm::ArrayType::get(Int16Ty, Words), CharUnits::fromQuantity(2),
       "ia16.intcall32.regs");
   Value *Stack = Frame.getPointer();
 
-  // The public record consists of four dwords followed by SI, DI, BP, DS, ES,
-  // and FLAGS. Copying words keeps the transfer independent of the caller's
-  // pointer width and permits the public frame to reside in any data model.
-  for (unsigned I = 0; I != 14; ++I) {
+  // The legacy record has four dwords and six words. The full record has
+  // seven dwords and five words. Word copies are independent of pointer width.
+  for (unsigned I = 0; I != Words; ++I) {
     Value *Src = Builder.CreateConstGEP1_32(Int16Ty, Ops[1], I);
     Value *Dst = Builder.CreateConstGEP1_32(Int16Ty, Stack, I);
     Builder.CreateAlignedStore(
@@ -1151,9 +1151,10 @@ static Value *EmitIA16IntCall32(CodeGenFunction &CGF,
   Value *Call = EmitIA16FirmwareCall(
       CGF, Intrinsic::x86_ia16_firmware_frame32,
       {Builder.CreatePtrToInt(Stack, Int16Ty),
-       Builder.CreateTrunc(Ops[0], Builder.getInt8Ty()), Builder.getInt8(0)}, 59);
+       Builder.CreateTrunc(Ops[0], Builder.getInt8Ty()),
+       Builder.getInt8(Full ? 2 : 0)}, Full ? 80 : 59);
 
-  for (unsigned I = 0; I != 14; ++I) {
+  for (unsigned I = 0; I != Words; ++I) {
     Value *Src = Builder.CreateConstGEP1_32(Int16Ty, Stack, I);
     Value *Dst = Builder.CreateConstGEP1_32(Int16Ty, Ops[1], I);
     Builder.CreateAlignedStore(
@@ -4224,6 +4225,8 @@ Value *CodeGenFunction::EmitX86BuiltinExpr(unsigned BuiltinID,
     return EmitIA16IntCallAXFlags(*this, Ops);
   case X86::BI__builtin_ia16_intcall32:
     return EmitIA16IntCall32(*this, Ops);
+  case X86::BI__builtin_ia16_intcall32_full:
+    return EmitIA16IntCall32(*this, Ops, true);
   case X86::BI__builtin_ia16_chain_irq_on_stack: {
     auto Frame = CreateTempAlloca(
         llvm::ArrayType::get(Int16Ty, 6), getLangASFromTargetAS(2),

@@ -955,6 +955,7 @@ bool SemaX86::CheckBuiltinFunctionCall(const TargetInfo &TI, unsigned BuiltinID,
        BuiltinID == X86::BI__builtin_ia16_intcall_ax ||
        BuiltinID == X86::BI__builtin_ia16_intcall_ax_flags ||
        BuiltinID == X86::BI__builtin_ia16_intcall32 ||
+       BuiltinID == X86::BI__builtin_ia16_intcall32_full ||
        IntrChain32OnStack ||
        BuiltinID == X86::BI__builtin_ia16_chain_irq_on_stack ||
        FarCall32OnStack ||
@@ -1030,7 +1031,8 @@ bool SemaX86::CheckBuiltinFunctionCall(const TargetInfo &TI, unsigned BuiltinID,
              << TheCall->getArg(3)->getSourceRange();
   }
 
-  if (BuiltinID == X86::BI__builtin_ia16_intcall32 || IA16ModeBuiltin ||
+  if (BuiltinID == X86::BI__builtin_ia16_intcall32 ||
+      BuiltinID == X86::BI__builtin_ia16_intcall32_full || IA16ModeBuiltin ||
       (ContextTransfer32 && TI.getTriple().getArch() == llvm::Triple::ia16) ||
       IntrChain32OnStack || FarCall32OnStack || FarCall32OnPMStack) {
     // The inline sequence contains 32-bit pushes and moves even when the
@@ -1269,6 +1271,7 @@ bool SemaX86::CheckBuiltinFunctionCall(const TargetInfo &TI, unsigned BuiltinID,
   case X86::BI__builtin_ia16_intcall_ax:
   case X86::BI__builtin_ia16_intcall_ax_flags:
   case X86::BI__builtin_ia16_intcall32:
+  case X86::BI__builtin_ia16_intcall32_full:
   case X86::BI__builtin_x86_intcall32:
     i = 0;
     l = 0;
@@ -2883,9 +2886,11 @@ void SemaX86::handleX86OwnedCPL3Interrupt32Attr(Decl *D,
   bool Stack16 = StringRef(Spelling).ends_with("_stack16");
   bool HasError = StringRef(Spelling).contains("_exception32");
   bool MixedDebug = StringRef(Spelling).ends_with("_mixed_debug32");
-  bool MixedFrame = StringRef(Spelling).ends_with("_mixed_frame32");
+  bool MixedV86 = StringRef(Spelling).ends_with("_v86_shared32");
+  bool MixedFrame = MixedV86 || StringRef(Spelling).ends_with("_mixed_frame32");
   if (!AL.checkExactlyNumArgs(SemaRef,
-                              MixedFrame ? 4 : Stack16 || MixedDebug ? 3 : 2))
+                              MixedV86 ? 3 : MixedFrame ? 4 :
+                              Stack16 || MixedDebug ? 3 : 2))
     return;
 
   uint64_t DataSelector = 0;
@@ -2941,7 +2946,7 @@ void SemaX86::handleX86OwnedCPL3Interrupt32Attr(Decl *D,
     return;
   }
 
-  Expr *ReturnStack = Stack16 || MixedFrame ? AL.getArgAsExpr(2) : nullptr;
+  Expr *ReturnStack = Stack16 || (MixedFrame && !V86) ? AL.getArgAsExpr(2) : nullptr;
   uint64_t ReturnStackSelector = 0;
   if (ReturnStack &&
       !evaluateX86OwnedInterrupt32Selector(Context, ReturnStack,
@@ -2961,8 +2966,9 @@ void SemaX86::handleX86OwnedCPL3Interrupt32Attr(Decl *D,
     }
   }
 
+  Expr *StackTopOperand = nullptr;
   if (MixedFrame) {
-    Expr *StackTopOperand = AL.getArgAsExpr(3);
+    StackTopOperand = AL.getArgAsExpr(V86 ? 2 : 3);
     const VarDecl *StackTop = getX86OwnedCPL3StackTop(StackTopOperand);
     if (!StackTop) {
       Diag(StackTopOperand->getExprLoc(),
@@ -2974,12 +2980,14 @@ void SemaX86::handleX86OwnedCPL3Interrupt32Attr(Decl *D,
            diag::err_x86_owned_interrupt32_linker_width);
       return;
     }
+  }
+  if (MixedFrame && !V86) {
     D->addAttr(::new (Context) X86OwnedCPL3MixedFrame32Attr(
         Context, AL, AL.getArgAsExpr(0), AL.getArgAsExpr(1), ReturnStack,
         StackTopOperand));
   } else if (V86) {
     D->addAttr(::new (Context) X86OwnedV86Interrupt32Attr(
-        Context, AL, AL.getArgAsExpr(0), AL.getArgAsExpr(1)));
+        Context, AL, AL.getArgAsExpr(0), AL.getArgAsExpr(1), StackTopOperand));
   } else {
     D->addAttr(::new (Context) X86OwnedCPL3Interrupt32Attr(
         Context, AL, AL.getArgAsExpr(0), AL.getArgAsExpr(1), ReturnStack,
@@ -3460,6 +3468,14 @@ bool SemaX86::checkX86OwnedCPL3Interrupt32Attributes(
        !SameSelector(PreviousV86->getDataSelector(), V86->getDataSelector()) ||
        !SameSelector(PreviousV86->getExtraSelector(), V86->getExtraSelector())))
     return Diagnose();
+  if (PreviousV86 && V86->getStackTop()) {
+    const VarDecl *Top = getX86OwnedCPL3StackTop(V86->getStackTop());
+    const VarDecl *OldTop = PreviousV86->getStackTop()
+                              ? getX86OwnedCPL3StackTop(PreviousV86->getStackTop())
+                              : nullptr;
+    if (!Top || !OldTop || Top->getCanonicalDecl() != OldTop->getCanonicalDecl())
+      return Diagnose();
+  }
   if (PreviousMixed) {
     const VarDecl *Top = getX86OwnedCPL3StackTop(Mixed->getStackTop());
     const VarDecl *OldTop = getX86OwnedCPL3StackTop(PreviousMixed->getStackTop());
@@ -3509,17 +3525,18 @@ bool SemaX86::checkX86OwnedCPL3Interrupt32Attributes(
   StringRef Spelling = V86 ? V86->getSpelling()
                           : Owned ? Owned->getSpelling() : "";
   bool HasError = Spelling.contains("_exception32");
+  bool MixedFrame = Mixed || (V86 && V86->getStackTop());
   const FunctionType *FT = FD->getType()->getAs<FunctionType>();
   if (!FT || FT->getCallConv() != CC_X86OwnedInterrupt32 ||
       FT->getExtInfo().getHasRegParm() || FD->isVariadic() ||
       !FD->getReturnType()->isVoidType() ||
-      FD->getNumParams() != (Mixed ? 3u : HasError ? 2u : 1u) ||
+      FD->getNumParams() != (MixedFrame ? 3u : HasError ? 2u : 1u) ||
       !isX86OwnedInterrupt32StateType(Context,
                                       FD->getParamDecl(0)->getType()) ||
-      ((HasError || Mixed) &&
+      ((HasError || MixedFrame) &&
        !Context.hasSameType(FD->getParamDecl(1)->getType(),
                             Context.UnsignedIntTy)) ||
-      (Mixed && !Context.hasSameType(FD->getParamDecl(2)->getType(),
+      (MixedFrame && !Context.hasSameType(FD->getParamDecl(2)->getType(),
                                          Context.UnsignedIntTy)) ||
       FD->isCXXInstanceMember() || FD->isNoReturn() ||
       FD->hasAttr<NakedAttr>() || FD->hasAttr<AlwaysInlineAttr>() ||

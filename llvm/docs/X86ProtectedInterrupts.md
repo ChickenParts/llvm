@@ -599,3 +599,14 @@ entry discards exactly one hardware error dword.
 on the current ring-0 stack, forces VM and uses the requested IF and IOPL.
 Use an active TSS with valid ESP0 and SS0, a 32-bit provider stack, clear
 live NT, and user-accessible guest mappings if paging is enabled.
+
+`[[clang::x86_owned_v86_shared32(ds, es, &stack_top)]]` handles a
+no-error IRQ and a hardware exception using one V86-origin gate. Set
+the active TSS ESP0 to the fixed, SS-relative linker symbol `stack_top`.
+The handler takes `x86_owned_v86_shared32_state_t *`, `unsigned has_error`,
+and `unsigned error_code`. The latter is zero for an IRQ. The entry
+checks the 36- and 40-byte hardware frame depths and saved VM flag.
+Unexpected depth or a missing VM flag stops at a masked HLT loop. Install
+separate provider-origin gates while running on the provider stack. The
+usual GPR and arithmetic-flag edits apply to both frame shapes. Only an
+error-code entry may change the low return IP. Both return through IRETD.

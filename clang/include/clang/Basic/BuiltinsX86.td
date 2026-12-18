@@ -5313,3 +5313,8 @@ let Attributes = [NoThrow] in {
   def __builtin_x86_cli : X86NoPrefixBuiltin<"void()">;
   def __builtin_x86_sti : X86NoPrefixBuiltin<"void()">;
 }
+
+let Attributes = [NoThrow] in {
+  def __builtin_ia16_intcall32_full :
+      X86NoPrefixBuiltin<"void(_Constant int, void *)">;
+}

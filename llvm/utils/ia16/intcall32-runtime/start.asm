@@ -31,6 +31,8 @@ _start:
   mov word [es:0x182], ax
   mov word [es:0x184], intcall32_vector_clear
   mov word [es:0x186], ax
+  mov word [es:0x188], intcall32_vector_full
+  mov word [es:0x18a], ax
   push cs
   pop ds
   mov ax, 0x4000
@@ -148,4 +150,55 @@ intcall32_vector_clear:
   mov si, 0x9aab
   mov di, 0xbbcd
   mov bp, 0xddf0
+  iret
+
+intcall32_vector_full:
+  cmp eax, 0x11223344
+  jne .bad_input
+  cmp ebx, 0x22334455
+  jne .bad_input
+  cmp ecx, 0x33445566
+  jne .bad_input
+  cmp edx, 0x44556677
+  jne .bad_input
+  cmp esi, 0x55667788
+  jne .bad_input
+  cmp edi, 0x66778899
+  jne .bad_input
+  cmp ebp, 0x778899aa
+  jne .bad_input
+  mov ax, ds
+  cmp ax, 0x3000
+  jne .bad_input
+  mov ax, es
+  cmp ax, 0x4000
+  jne .bad_input
+  mov ax, fs
+  cmp ax, 0x5000
+  jne .bad_input
+  mov ax, gs
+  cmp ax, 0x6000
+  jne .bad_input
+  push bp
+  mov bp, sp
+  or word [ss:bp+6], 0x0401
+  pop bp
+  mov ax, 0x1100
+  mov ds, ax
+  mov ax, 0x2200
+  mov es, ax
+  mov ax, 0x3300
+  mov fs, ax
+  mov ax, 0x4400
+  mov gs, ax
+  mov eax, 0x87654321
+  mov ebx, 0x76543210
+  mov ecx, 0x65432109
+  mov edx, 0x54321098
+  mov esi, 0x43210987
+  mov edi, 0x32109876
+  mov ebp, 0x21098765
+  iret
+.bad_input:
+  mov eax, 0xbad00003
   iret

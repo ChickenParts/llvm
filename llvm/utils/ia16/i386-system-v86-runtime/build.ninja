@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 # Include this file after defining source, clang, lld, objcopy, cpu and options.
 rule bootstrap
-  command = nasm -f elf32 $in -o $out
+  command = nasm $asm_options -f elf32 $in -o $out
 rule loader
   command = nasm -f bin $in -o $out
 rule compile

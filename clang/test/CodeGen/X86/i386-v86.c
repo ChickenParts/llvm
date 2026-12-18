@@ -29,6 +29,24 @@ void irq(x86_owned_v86_interrupt32_state_t *state) {
 // CHECK: popal
 // CHECK-NEXT: iretl
 
+extern unsigned char v86_top[];
+[[clang::x86_owned_v86_shared32(16, 16, &v86_top)]]
+void shared(x86_owned_v86_shared32_state_t *state, unsigned has_error,
+            unsigned error) {
+  captured = error;
+  if (has_error)
+    ++state->eip;
+}
+// CHECK-LABEL: shared:
+// CHECK: cmpl $v86_top-36, %esp
+// CHECK: cmpl $v86_top-40, %esp
+// CHECK: hlt
+// CHECK: testl $131072, %ss:8(%esp)
+// CHECK: testl $131072, %ss:12(%esp)
+// CHECK: popal
+// CHECK-NEXT: addl $8, %esp
+// CHECK-NEXT: iretl
+
 [[clang::x86_owned_v86_exception32(16, 16)]]
 void fault(x86_owned_v86_exception32_state_t *state, unsigned int error) {
   captured = error;

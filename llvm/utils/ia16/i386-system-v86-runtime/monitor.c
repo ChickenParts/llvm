@@ -3,6 +3,10 @@
 #include <x86interruptintrin.h>
 #include <x86systemintrin.h>
 
+#ifndef SHARED_V86
+#define SHARED_V86 0
+#endif
+
 typedef unsigned char u8;
 typedef unsigned short u16;
 typedef unsigned int u32;
@@ -26,13 +30,15 @@ enum {
 typedef struct { u32 low, high; } descriptor;
 static descriptor gdt[4], idt[0x21];
 static u32 tss[26];
-static u32 ring0_stack[1024] __attribute__((aligned(16)));
+u32 ring0_stack[1024] __attribute__((aligned(16)));
+extern unsigned char v86_stack_top[];
 static u32 table_stack[512] __attribute__((aligned(16)));
 static u32 directory[1024] __attribute__((aligned(4096)));
 static u32 translations[1024] __attribute__((aligned(4096)));
 static volatile u32 page_a[1024] __attribute__((aligned(4096)));
 static volatile u32 page_b[1024] __attribute__((aligned(4096)));
 static volatile u32 page_faults, cli_faults, out_faults, timer_irqs;
+static volatile u32 v86_page_faults;
 extern const u8 v86_entry[], v86_cli[], v86_out[], v86_done[];
 extern volatile u8 v86_irq_seen;
 
@@ -83,18 +89,19 @@ static void check_v86(const x86_owned_interrupt32_state_t *s) {
     finish(10);
 }
 
-[[clang::x86_owned_v86_interrupt32(Data, Data)]]
-void timer(x86_owned_v86_interrupt32_state_t *s) {
+static void handle_irq(x86_owned_v86_interrupt32_state_t *s) {
   check_v86(s);
   ++timer_irqs;
   s->ebx = 0xf00dbeef;
   v86_irq_seen = 1;
+#if SHARED_V86
+  x86_outb(0x3e9, 0);
+#endif
   x86_outb(0x21, 0xff);
   x86_outb(0x20, 0x20);
 }
 
-[[clang::x86_owned_v86_exception32(Data, Data)]]
-void v86_gp(x86_owned_v86_exception32_state_t *s, unsigned error) {
+static void handle_gp(x86_owned_v86_exception32_state_t *s, unsigned error) {
   check_v86(s);
   if (error != 0)
     finish(11);
@@ -111,13 +118,45 @@ void v86_gp(x86_owned_v86_exception32_state_t *s, unsigned error) {
     ++out_faults;
     s->eip += 2;
   } else if (s->eip == ip(v86_done) && opcode == 0xcd) {
-    if (cli_faults != 1 || out_faults != 1 || timer_irqs != 1)
+    if (cli_faults != 1 || out_faults != 1 || timer_irqs != 1 ||
+        v86_page_faults != SHARED_V86)
       finish(13);
     finish(0);
   } else {
     finish(14);
   }
 }
+
+#if SHARED_V86
+[[clang::x86_owned_v86_shared32(Data, Data, &v86_stack_top)]]
+void shared_gp(x86_owned_v86_shared32_state_t *s, unsigned has_error,
+               unsigned error) {
+  if (has_error)
+    handle_gp(s, error);
+  else if (error == 0)
+    handle_irq(s);
+  else
+    finish(15);
+}
+
+[[clang::x86_owned_v86_shared32(Data, Data, &v86_stack_top)]]
+void shared_pf(x86_owned_v86_shared32_state_t *s, unsigned has_error,
+               unsigned error) {
+  check_v86(s);
+  if (has_error != 1 || error != 4 || x86_read_cr2() != 0x34000 ||
+      v86_page_faults++)
+    finish(16);
+  translations[0x34000 >> 12] = (u32)page_b | 7;
+  refresh((void *)0x34000);
+}
+#else
+[[clang::x86_owned_v86_interrupt32(Data, Data)]]
+void timer(x86_owned_v86_interrupt32_state_t *s) { handle_irq(s); }
+[[clang::x86_owned_v86_exception32(Data, Data)]]
+void v86_gp(x86_owned_v86_exception32_state_t *s, unsigned error) {
+  handle_gp(s, error);
+}
+#endif
 
 static void set_gate(unsigned vector, u32 address) {
   idt[vector].low = (Code << 16) | (address & 0xffff);
@@ -181,14 +220,26 @@ static void set_gate(unsigned vector, u32 address) {
 #if !V86_WITH_PAGING
   x86_write_cr0(cr0);
 #endif
+#if SHARED_V86
+  translations[0x34000 >> 12] = 0;
+  refresh((void *)0x34000);
+  set_gate(GeneralProtection, (u32)shared_gp);
+  set_gate(PageFault, (u32)shared_pf);
+#endif
   // Initialize the PIC and unmask only IRQ0.
   x86_outb(0x20, 0x11); x86_outb(0xa0, 0x11);
-  x86_outb(0x21, Timer); x86_outb(0xa1, 0x28);
+  x86_outb(0x21, SHARED_V86 ? 8 : Timer); x86_outb(0xa1, 0x28);
   x86_outb(0x21, 4); x86_outb(0xa1, 2);
   x86_outb(0x21, 1); x86_outb(0xa1, 1);
-  x86_outb(0xa1, 0xff); x86_outb(0x21, 0xfe);
+  x86_outb(0xa1, 0xff); x86_outb(0x21, SHARED_V86 ? 0xdf : 0xfe);
+#if SHARED_V86
+  x86_outb(0x3eb, 3);
+  x86_outb(0x3ec, 8);
+  x86_outb(0x3e9, 2);
+#else
   x86_outb(0x43, 0x34);
   x86_outb(0x40, 0); x86_outb(0x40, 0x10);
+#endif
 
   const x86_v86_context_t client = {
       .eax = 0xaabbccdd, .esi = 0x98761234,
@@ -212,15 +263,17 @@ static void set_gate(unsigned vector, u32 address) {
                         (base & 0xff000000) | ((base >> 16) & 0xff) | 0x8900};
   for (unsigned i = 0; i < 26; ++i)
     tss[i] = 0;
-  tss[1] = (u32)(ring0_stack + 1024);
+  tss[1] = (u32)v86_stack_top;
   tss[2] = Data;
   tss[25] = 104 << 16;
-  page_faults = cli_faults = out_faults = timer_irqs = 0;
+  page_faults = cli_faults = out_faults = timer_irqs = v86_page_faults = 0;
   for (unsigned i = 0; i < 0x21; ++i)
     idt[i] = (descriptor){0, 0};
   set_gate(PageFault, (u32)page_fault);
+#if !SHARED_V86
   set_gate(GeneralProtection, (u32)v86_gp);
   set_gate(Timer, (u32)timer);
+#endif
   x86_lgdt(&(x86_descriptor_table_t){sizeof(gdt) - 1, (u32)gdt});
   x86_lidt(&(x86_descriptor_table_t){sizeof(idt) - 1, (u32)idt});
   x86_ltr(Task);

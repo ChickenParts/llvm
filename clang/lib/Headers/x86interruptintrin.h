@@ -66,6 +66,10 @@ typedef x86_owned_cpl3_interrupt32_state_t x86_owned_cpl3_exception32_state_t;
  */
 typedef x86_owned_interrupt32_state_t x86_owned_v86_interrupt32_state_t;
 typedef x86_owned_v86_interrupt32_state_t x86_owned_v86_exception32_state_t;
+/* Shared IRQ/exception gate. The handler receives state, a 0/1 hardware
+ * error-code presence tag, and the error code (zero for an IRQ). Its third
+ * attribute operand is the fixed TSS ESP0 linker symbol address. */
+typedef x86_owned_v86_interrupt32_state_t x86_owned_v86_shared32_state_t;
 
 /* SS:ESP identify the interrupted stack for either saved CS privilege. */
 typedef x86_owned_interrupt32_state_t x86_owned_mixed_debug32_state_t;

@@ -870,9 +870,9 @@ class X86OwnedCPL3Interrupt32Emitter {
                    MixedFrameStackTop, MCConstantExpr::create(FrameSize, Ctx),
                    Ctx)));
     };
-    CompareESP(20);
+    CompareESP(V86Frame ? 36 : 20);
     branchIfEqual(NoError);
-    CompareESP(24);
+    CompareESP(V86Frame ? 40 : 24);
     branchIfEqual(Error);
     OS.emitLabel(Halt);
     op(X86::HLT);
@@ -881,10 +881,20 @@ class X86OwnedCPL3Interrupt32Emitter {
     // Put an error-presence tag and error word immediately below EIP for
     // either entry. The no-error case provides a zero placeholder.
     OS.emitLabel(NoError);
+    if (V86Frame) {
+      Emit(mem(MCInstBuilder(X86::TEST32mi), X86::ESP, 8, X86::SS)
+               .addImm(0x20000));
+      branchIfEqual(Halt);
+    }
     Emit(MCInstBuilder(X86::PUSH32i8).addImm(0));
     Emit(MCInstBuilder(X86::PUSH32i8).addImm(0));
     jump(Ready);
     OS.emitLabel(Error);
+    if (V86Frame) {
+      Emit(mem(MCInstBuilder(X86::TEST32mi), X86::ESP, 12, X86::SS)
+               .addImm(0x20000));
+      branchIfEqual(Halt);
+    }
     Emit(MCInstBuilder(X86::PUSH32i8).addImm(1));
     OS.emitLabel(Ready);
   }
@@ -1130,7 +1140,7 @@ public:
       if (ReturnStack)
         imm(X86::ADD16ri8, X86::SP, X86::SP, MixedFrameStackTop ? 8 : 4);
       else
-        imm(X86::ADD32ri8, X86::ESP, X86::ESP, 4);
+        imm(X86::ADD32ri8, X86::ESP, X86::ESP, MixedFrameStackTop ? 8 : 4);
     }
     op(X86::IRET32);
   }
@@ -2103,7 +2113,7 @@ void X86AsmPrinter::emitOwnedCPL3Interrupt32Entry() {
     fail("requires provider data and extra selectors");
     return;
   }
-  if (V86Frame && (MixedFrame || VectorTable || ReturnStackAttr.isValid() ||
+  if (V86Frame && (VectorTable || ReturnStackAttr.isValid() ||
                    F.hasFnAttribute("x86-owned-mixed-debug32"))) {
     fail("the dedicated V86 gate requires its hardware V86 frame");
     return;
@@ -2114,7 +2124,8 @@ void X86AsmPrinter::emitOwnedCPL3Interrupt32Entry() {
   }
   if (MixedFrame &&
       (HasErrorCode || VectorTable || F.hasFnAttribute("x86-owned-mixed-debug32") ||
-       !ReturnStackAttr.isValid() || !MixedStackTopAttr.isStringAttribute() ||
+       (!V86Frame && !ReturnStackAttr.isValid()) ||
+       !MixedStackTopAttr.isStringAttribute() ||
        MixedStackTopAttr.getValueAsString().empty())) {
     fail("requires a fixed stack-top symbol and a return-stack alias");
     return;
@@ -4847,7 +4858,10 @@ void X86AsmPrinter::emitInstruction(const MachineInstr *MI) {
       break;
     }
     case X86::IA16_FIRMWARE_FRAME32:
-      Emitter.emitFrame32(Imm(0), Imm(1));
+      if (Imm(1) == 2)
+        Emitter.emitFullFrame32(Imm(0));
+      else
+        Emitter.emitFrame32(Imm(0), Imm(1));
       break;
     case X86::IA16_FIRMWARE_FOREIGN_STACK:
       Emitter.emitForeignStack(Subtarget->hasISA386(), Imm(0));
