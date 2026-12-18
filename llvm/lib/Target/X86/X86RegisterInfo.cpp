@@ -237,6 +237,23 @@ X86RegisterInfo::getLargestLegalSuperClass(const TargetRegisterClass *RC,
   return RC;
 }
 
+bool X86RegisterInfo::shouldCoalesce(MachineInstr *MI,
+                                     const TargetRegisterClass *SrcRC,
+                                     unsigned SrcIdx,
+                                     const TargetRegisterClass *DstRC,
+                                     unsigned DstIdx,
+                                     const TargetRegisterClass *NewRC,
+                                     LiveIntervals &LIS) const {
+  // BX is the only 8086 register with both an encodable byte subregister
+  // and an encodable 16-bit memory address. Keep the copies separating
+  // these constraints so an induction variable can spill or live in SI/DI.
+  if (IsIA16 && X86::GR16_ADDRRegClass.hasSubClassEq(NewRC) &&
+      X86::GR16_ABCDRegClass.hasSubClassEq(NewRC) &&
+      (SrcRC != NewRC || DstRC != NewRC))
+    return false;
+  return true;
+}
+
 const TargetRegisterClass *
 X86RegisterInfo::getCrossCopyRegClass(const TargetRegisterClass *RC) const {
   if (RC == &X86::CCRRegClass) {

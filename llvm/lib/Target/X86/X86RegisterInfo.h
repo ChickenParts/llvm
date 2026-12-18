@@ -81,6 +81,11 @@ public:
   getLargestLegalSuperClass(const TargetRegisterClass *RC,
                             const MachineFunction &MF) const override;
 
+  bool shouldCoalesce(MachineInstr *MI, const TargetRegisterClass *SrcRC,
+                      unsigned SrcIdx, const TargetRegisterClass *DstRC,
+                      unsigned DstIdx, const TargetRegisterClass *NewRC,
+                      LiveIntervals &LIS) const override;
+
   /// getCrossCopyRegClass - Returns a legal register class to copy a register
   /// in the specified class to or from. Returns NULL if it is possible to copy
   /// between a two registers of the specified class.
