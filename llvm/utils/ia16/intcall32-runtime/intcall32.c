@@ -139,11 +139,18 @@ int intcall32_main(void) {
   if (caller_state_failure)
     return 10;
 
-  full_state = (ia16_realmode_regs32_t){
-      .eax = 0x11223344UL, .ebx = 0x22334455UL, .ecx = 0x33445566UL,
-      .edx = 0x44556677UL, .esi = 0x55667788UL, .edi = 0x66778899UL,
-      .ebp = 0x778899aaUL, .ds = 0x3000, .es = 0x4000,
-      .fs = 0x5000, .gs = 0x6000, .flags = 0};
+  full_state.eax = 0x11223344UL;
+  full_state.ebx = 0x22334455UL;
+  full_state.ecx = 0x33445566UL;
+  full_state.edx = 0x44556677UL;
+  full_state.esi = 0x55667788UL;
+  full_state.edi = 0x66778899UL;
+  full_state.ebp = 0x778899aaUL;
+  full_state.ds = 0x3000;
+  full_state.es = 0x4000;
+  full_state.fs = 0x5000;
+  full_state.gs = 0x6000;
+  full_state.flags = 0;
   call_full(&full_state);
   if (full_state.eax != 0x87654321UL || full_state.ebx != 0x76543210UL ||
       full_state.ecx != 0x65432109UL || full_state.edx != 0x54321098UL ||
