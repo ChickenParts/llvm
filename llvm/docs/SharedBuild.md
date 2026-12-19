@@ -47,6 +47,27 @@ The shared build enables VAX builtins through a separate runtime
 option. Coordinate additions to the backend and runtime lists before
 reconfiguring the shared build.
 
+## Linux host sanitizers
+
+The canonical x86_64 Linux compiler supports host tests with
+`-fsanitize=address,undefined` and standalone UBSan. Build and maintain the
+host compiler-rt libraries alongside the existing target builtins by applying
+`clang/cmake/caches/HostSanitizers.cmake` once to the shared cache. On a new
+build, apply this after `RoosterBuiltins.cmake`.
+
+```sh
+/usr/bin/cmake -C clang/cmake/caches/HostSanitizers.cmake \
+  -S llvm -B /mnt/build/llvm/powerpc
+ninja -C /mnt/build/llvm/powerpc runtimes-x86_64-unknown-linux-gnu
+```
+
+The per-target compiler-rt output is under
+`lib/clang/<version>/lib/x86_64-unknown-linux-gnu`. The ordinary `runtimes`
+target and full Ninja build maintain those libraries, and
+`install-runtimes-x86_64-unknown-linux-gnu` installs them into a staged toolchain.
+Clang computes its resource directory relative to its executable; through
+the shared symlink this normally reports the resolved `powerpc` build path.
+
 ## Native DOS32 SDK
 
 The `i386-pc-msdos` runtime archive and public headers are installed as a
