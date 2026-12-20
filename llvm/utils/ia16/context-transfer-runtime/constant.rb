@@ -31,17 +31,38 @@ guest_c = <<~'C'
   #ifndef TEST_SP
   #define TEST_SP 0x0010
   #endif
+  #ifndef TEST_SS
+  #define TEST_SS 0x3000
+  #endif
   #define CONTEXT                                                               \
     ((ia16_context_t){.ax = 0x1111, .bx = 0x2222, .cx = 0x3333, .dx = 0x4444,  \
                       .si = 0x5555, .di = 0x6666, .bp = 0x7777, .ds = 0x4567,  \
-                      .es = 0x5678, .ss = 0x3000, .sp = TEST_SP, .cs = 0x2000, \
+                      .es = 0x5678, .ss = TEST_SS, .sp = TEST_SP, .cs = 0x2000, \
                       .ip = 0x0100, .flags = TEST_FLAGS})
   #if TEST_DYNAMIC
   volatile ia16_context_t GuestContext = CONTEXT;
   #endif
+  #if TEST_DYNAMIC == 2
+  static volatile unsigned evaluations;
+  static ia16_context_t load_context(void) {
+    ia16_context_t local = GuestContext;
+    local.ax = 0x1110 + ++evaluations;
+    return local;
+  }
+  #endif
   [[noreturn]] void entry(void) {
-  #if TEST_DYNAMIC
+  #if TEST_DYNAMIC == 1
     ia16_context_transfer(GuestContext);
+  #elif TEST_DYNAMIC == 2
+    ia16_context_transfer(load_context());
+  #elif TEST_DYNAMIC == 3
+    ia16_context_t local = GuestContext;
+    ia16_context_ss_ptr_t p = (ia16_context_ss_ptr_t)&local;
+    ia16_context_transfer(*p);
+  #elif TEST_DYNAMIC == 4
+    __builtin_ia16_context_transfer(0x1111, 0x2222, 0x3333, 0x4444,
+         0x5555, 0x6666, 0x7777, 0x4567, 0x5678, TEST_SS, TEST_SP,
+         GuestContext.cs, GuestContext.ip, GuestContext.flags);
   #else
     ia16_context_transfer(CONTEXT);
   #endif
@@ -60,8 +81,9 @@ start_template = <<~'ASM'
     movw $0x1800, %ax
     movw %ax, %ss
     movw $0xf000, %sp
-    movw $0x3000, %ax
+    movw $TEST_SS, %ax
     movw %ax, %es
+    movw $0x6cc6, %es:TEST_SP
     movw $TEST_CANARY_SEED, %es:(TEST_SP+6)
     movw %cs, %ax
     movw %ax, %ds
@@ -128,12 +150,14 @@ start_template = <<~'ASM'
     jne failed
     cmpw $0x5678, %cs:0x0214
     jne failed
-    cmpw $0x3000, %cs:0x0216
+    cmpw $TEST_SS, %cs:0x0216
     jne failed
     cmpw $0x2000, %cs:0x0218
     jne failed
-    movw $0x3000, %ax
+    movw $TEST_SS, %ax
     movw %ax, %es
+    cmpw $0x6cc6, %es:TEST_SP
+    jne failed
     cmpw $0xa55a, %es:(TEST_SP+6)
     jne failed
     movb $0x10, %al
@@ -163,6 +187,13 @@ lanes = [
   { name: 'constant-wrap-o0', opt: 'O0', model: 'tiny', dynamic: 0, flags: 0xfe85, sp: 0x0010 },
   { name: 'constant-normal-oz', opt: 'Oz', model: 'small', dynamic: 0, flags: 0x0c85, sp: 0xe000 },
   { name: 'dynamic-wrap-o0', opt: 'O0', model: 'small', dynamic: 1, flags: 0x0c85, sp: 0x0010 },
+  { name: 'dynamic-wrap-oz', opt: 'Oz', model: 'tiny', dynamic: 1, flags: 0xfe85, sp: 0x0010 },
+  { name: 'dynamic-odd-o2', opt: 'O2', model: 'small', dynamic: 1, flags: 0x0e85, sp: 0xe001 },
+  { name: 'dynamic-value-oz', opt: 'Oz', model: 'small', dynamic: 2, flags: 0x0c85, sp: 0xe000 },
+  { name: 'dynamic-ss-oz', opt: 'Oz', model: 'small', dynamic: 3, flags: 0x0e85, sp: 0xe000, ss: 0x1800 },
+  { name: 'dynamic-scalar-oz', opt: 'Oz', model: 'tiny', dynamic: 4, flags: 0xfe85, sp: 0xe000 },
+  { name: 'dynamic-full-lto', opt: 'Oz', model: 'small', dynamic: 2, flags: 0x0e85, sp: 0xe000, lto: '-flto=full' },
+  { name: 'dynamic-thin-lto', opt: 'Oz', model: 'small', dynamic: 3, flags: 0x0c85, sp: 0xe000, lto: '-flto=thin' },
   { name: 'negative-canary', opt: 'Oz', model: 'small', dynamic: 0, flags: 0x0c85, sp: 0xe000, seed: 0x5aa5, exit: 35 }
 ]
 results = []
@@ -192,10 +223,10 @@ lanes.each do |lane_config|
     packer = ../pack.rb
     common = -ffreestanding -fno-builtin -fno-stack-protector -fno-unwind-tables -fno-asynchronous-unwind-tables -isystem #{command_path(headers)}
     rule start
-      command = $compiler --target=ia16-none-elf -march=8086 -mmemory-model=#{lane_config.fetch(:model)} -#{lane_config.fetch(:opt)} $common -DTEST_CANARY_SEED=#{lane_config.fetch(:seed, 0xa55a)} -DTEST_SP=#{lane_config.fetch(:sp)} -DTEST_NORMALIZED_FLAGS=#{(lane_config.fetch(:flags) & 0x0fd5) | 2} -c $in -o $out
+      command = $compiler --target=ia16-none-elf -march=8086 -mmemory-model=#{lane_config.fetch(:model)} -#{lane_config.fetch(:opt)} $common -DTEST_CANARY_SEED=#{lane_config.fetch(:seed, 0xa55a)} -DTEST_SP=#{lane_config.fetch(:sp)} -DTEST_SS=#{lane_config.fetch(:ss, 0x3000)} -DTEST_NORMALIZED_FLAGS=#{(lane_config.fetch(:flags) & 0x0fd5) | 2} -c $in -o $out
       description = Assemble context guest
     rule context
-      command = $compiler --target=ia16-none-elf -march=8086 -mmemory-model=#{lane_config.fetch(:model)} -#{lane_config.fetch(:opt)} $common -std=gnu23 -DTEST_SP=#{lane_config.fetch(:sp)} -DTEST_FLAGS=#{lane_config.fetch(:flags)} -DTEST_DYNAMIC=#{lane_config.fetch(:dynamic)} -c $in -o $out
+      command = $compiler --target=ia16-none-elf -march=8086 -mmemory-model=#{lane_config.fetch(:model)} -#{lane_config.fetch(:opt)} $common -std=gnu23 #{lane_config.fetch(:lto, '')} -DTEST_SP=#{lane_config.fetch(:sp)} -DTEST_SS=#{lane_config.fetch(:ss, 0x3000)} -DTEST_FLAGS=#{lane_config.fetch(:flags)} -DTEST_DYNAMIC=#{lane_config.fetch(:dynamic)} -c $in -o $out
       description = Compile context guest
     rule elf
       command = $linker -m elf_ia16 -T runtime.ld start.o guest.o -o program.elf

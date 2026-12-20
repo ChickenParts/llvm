@@ -1589,8 +1589,8 @@ bool X86ExpandPseudoImpl::expandMI(MachineBasicBlock &MBB,
     ReserveRecord();
     Emit(X86::XOR16rr)
         .addReg(X86::AX, RegState::Define)
-        .addReg(X86::AX)
-        .addReg(X86::AX);
+        .addReg(X86::AX, RegState::Undef)
+        .addReg(X86::AX, RegState::Undef);
     SetRegister(X86::CX, 10);
     Emit(X86::CLD);
     Emit(X86::REP_STOSW_16);
@@ -1632,13 +1632,14 @@ bool X86ExpandPseudoImpl::expandMI(MachineBasicBlock &MBB,
     if (Context != X86::SI)
       BuildMI(MBB, MBBI, DL, TII->get(X86::MOV16rr), X86::SI).addReg(Context);
 
-    auto LoadContextWord = [&](unsigned Dst, unsigned Offset) {
+    auto LoadContextWord = [&](unsigned Dst, unsigned Offset,
+                               MCRegister Segment = X86::SS) {
       BuildMI(MBB, MBBI, DL, TII->get(X86::MOV16rm), Dst)
           .addReg(X86::SI)
           .addImm(1)
           .addReg(0)
           .addImm(Offset)
-          .addReg(X86::SS);
+          .addReg(Segment);
     };
     auto StoreDestinationWord = [&](unsigned Src, unsigned Offset) {
       BuildMI(MBB, MBBI, DL, TII->get(X86::MOV16mr))
@@ -1654,41 +1655,54 @@ bool X86ExpandPseudoImpl::expandMI(MachineBasicBlock &MBB,
     // destination record is placed below the requested final SP, so its
     // leading word is exactly the value consumed by the first POP.
     LoadContextWord(X86::DX, 18); // target SS
-    LoadContextWord(X86::BX, 20); // target SP
-    BuildMI(MBB, MBBI, DL, TII->get(X86::MOV16rr), X86::DI).addReg(X86::BX);
+    LoadContextWord(X86::DI, 20); // target SP
     const unsigned RecordSize = IsDirect ? 20 : 24;
     BuildMI(MBB, MBBI, DL, TII->get(X86::SUB16ri), X86::DI)
         .addReg(X86::DI)
         .addImm(RecordSize);
+    BuildMI(MBB, MBBI, DL, TII->get(X86::MOV16rr), X86::BX).addReg(X86::DI);
 
     // ES is a scratch segment for the destination writes. It is loaded before
     // SS changes, and no instruction is inserted between MOV SS and MOV SP
     // below, preserving the 8086 interrupt shadow around the stack switch.
+    BuildMI(MBB, MBBI, DL, TII->get(X86::CLI));
     BuildMI(MBB, MBBI, DL, TII->get(X86::MOV16sr), X86::ES).addReg(X86::DX);
 
-    // Destination order is AX..BP, DS, ES, followed by either IP/CS/FLAGS for
-    // IRET or FLAGS alone for the direct POPF/far-JMP form.
-    static constexpr unsigned ContextOffsets[] = {0,  2,  4,  6,  8,  10,
-                                                  12, 14, 16, 24, 22, 26};
-    const unsigned StoredWords = IsDirect ? 10 : 12;
-    for (unsigned I = 0; I != StoredWords; ++I) {
-      unsigned Offset = IsDirect && I == 9 ? 26 : ContextOffsets[I];
-      LoadContextWord(X86::AX, Offset);
-      if (IsDirect && I == 9)
-        // POPF must not enable interrupts or single-step before the final
-        // literal far jump. IF is restored by the immediately following STI.
-        BuildMI(MBB, MBBI, DL, TII->get(X86::AND16ri), X86::AX)
-            .addReg(X86::AX)
-            .addImm(0xfcff);
-      StoreDestinationWord(X86::AX, I * 2);
+    // The first nine words (AX..BP, DS, ES) are already in POP order.
+    // Copy them as a contiguous block. The destination scratch is required
+    // to be disjoint from the private source; the 16-bit indices wrap just
+    // as the individual word accesses do. Mask interrupts before changing
+    // DS, since it temporarily addresses the old stack rather than C data.
+    BuildMI(MBB, MBBI, DL, TII->get(X86::MOV16rs), X86::AX)
+        .addReg(X86::SS);
+    BuildMI(MBB, MBBI, DL, TII->get(X86::MOV16sr), X86::DS)
+        .addReg(X86::AX);
+    BuildMI(MBB, MBBI, DL, TII->get(X86::MOV16ri), X86::CX).addImm(9);
+    BuildMI(MBB, MBBI, DL, TII->get(X86::CLD));
+    BuildMI(MBB, MBBI, DL, TII->get(X86::REP_MOVSW_16));
+
+    // SI and DI now point past the nine copied words. The remaining source
+    // fields are SS, SP, CS, IP, FLAGS; the IRET frame requires IP, CS, FLAGS.
+    if (!IsDirect) {
+      LoadContextWord(X86::AX, 6, 0); // IP, DS now names the source stack
+      StoreDestinationWord(X86::AX, 0);
+      LoadContextWord(X86::AX, 4, 0); // CS
+      StoreDestinationWord(X86::AX, 2);
     }
+    LoadContextWord(X86::AX, 8, 0); // FLAGS
+    // Both source forms supply the original FLAGS, so normalize the word
+    // before writing the destination. POPF in the direct form must also clear
+    // IF/TF until the final far jump.
+    BuildMI(MBB, MBBI, DL, TII->get(X86::AND16ri), X86::AX)
+        .addReg(X86::AX)
+        .addImm(IsDirect ? 0x0cd5 : 0x0fd5);
+    BuildMI(MBB, MBBI, DL, TII->get(X86::OR16ri8), X86::AX)
+        .addReg(X86::AX)
+        .addImm(2);
+    StoreDestinationWord(X86::AX, IsDirect ? 0 : 4);
 
     // Complete the stack switch as one adjacent MOV SS/MOV SP pair. BX is
     // then the destination record base used by the POP sequence.
-    BuildMI(MBB, MBBI, DL, TII->get(X86::SUB16ri), X86::BX)
-        .addReg(X86::BX)
-        .addImm(RecordSize);
-    BuildMI(MBB, MBBI, DL, TII->get(X86::CLI));
     BuildMI(MBB, MBBI, DL, TII->get(X86::MOV16sr), X86::SS).addReg(X86::DX);
     BuildMI(MBB, MBBI, DL, TII->get(X86::MOV16rr), X86::SP).addReg(X86::BX);
 

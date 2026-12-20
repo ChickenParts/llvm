@@ -9,9 +9,11 @@ ruby llvm/utils/ia16/context-transfer-runtime/constant.rb \
 ```
 
 It uses the resource headers from this source tree and checks destination
-registers, segments, FLAGS normalization, normal and wrapped stack frames, and
-a canary above the final SP. Three positive lanes cover tiny/small at O0/Oz;
-a fourth deliberately changes the canary so the same oracle must reject it.
+registers, segments, FLAGS normalization, normal, odd and wrapped stack
+frames, and canaries at and above the final SP. Positive lanes cover tiny and
+small models at O0/O2/Oz, volatile sources, once-evaluated aggregate results,
+SS pointers, the scalar builtin, full LTO and ThinLTO. A negative lane
+deliberately changes a canary so the same oracle must reject it.
 The emitted code targets 8086; guest execution uses QEMU's 486 CPU. Guests run
 headless without a deadline, and their ownership and reaping are recorded.
 

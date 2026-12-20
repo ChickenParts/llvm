@@ -869,17 +869,11 @@ static Value *EmitIA16ContextTransfer(CodeGenFunction &CGF, const CallExpr *E,
   // fixed to one and bits 3 and 5 are reserved. Bits 12..15 read as one on an
   // 8086, but later processors assign control meaning to some of those
   // positions (IOPL and NT), so keep them clear in the frame. Keeping this
-  // normalization in the frontend makes both IRET and POPF receive the same
-  // safe value.
+  // normalization is also used to select the literal POPF transfer. The
+  // generic IRET path normalizes the word in the machine transfer itself.
   Value *Flags =
       Builder.CreateOr(Builder.CreateAnd(Ops[13], Builder.getInt16(0x0fd5)),
                        Builder.getInt16(0x0002));
-
-  for (unsigned I = 0; I != 14; ++I) {
-    Value *ValueToStore = I == 13 ? Flags : Ops[I];
-    Value *Dst = Builder.CreateConstGEP1_32(Int16Ty, Stack, I);
-    Builder.CreateAlignedStore(ValueToStore, Dst, llvm::Align(2));
-  }
 
   // At -O0 a constant compound literal is often represented by an alloca
   // load. Recover constants from the source expressions so the backend can
@@ -896,6 +890,11 @@ static Value *EmitIA16ContextTransfer(CodeGenFunction &CGF, const CallExpr *E,
   ConstantInt *ConstantFlags = dyn_cast<ConstantInt>(Flags);
   bool UseDirect =
       IP && CS && ConstantFlags && !(ConstantFlags->getZExtValue() & 0x0100);
+
+  for (unsigned I = 0; I != 14; ++I) {
+    Value *Dst = Builder.CreateConstGEP1_32(Int16Ty, Stack, I);
+    Builder.CreateAlignedStore(Ops[I], Dst, llvm::Align(2));
+  }
 
   SmallVector<Value *, 4> IntrinsicOps;
   Intrinsic::ID ID;
@@ -4181,6 +4180,18 @@ Value *CodeGenFunction::EmitX86BuiltinExpr(unsigned BuiltinID,
 
   case X86::BI__builtin_ia16_context_transfer:
     return EmitIA16ContextTransfer(*this, E, Ops);
+  case X86::BI__builtin_ia16_context_transfer_record: {
+    // The public value macro has already evaluated and copied its input to a
+    // private SS record. Consume that snapshot directly; the machine transfer
+    // normalizes FLAGS before writing the destination IRET frame.
+    CallInst *Call = Builder.CreateCall(
+        CGM.getIntrinsic(Intrinsic::x86_ia16_context_transfer), Ops);
+    Call->setDoesNotReturn();
+    Call->setDoesNotThrow();
+    Builder.CreateUnreachable();
+    EmitBlock(createBasicBlock("ia16.context.cont"));
+    return Call;
+  }
 
   // IA-16 system programming builtins
   case X86::BI__builtin_ia16_interrupted_stack: {

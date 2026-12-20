@@ -6,6 +6,7 @@
 // RUN: %clang -target ia16-none-elf -march=8086 -mmemory-model=tiny -std=gnu23 -Oz -S %s -o - | FileCheck %s --check-prefix=FLAGS
 // RUN: %clang -target ia16-none-elf -march=8086 -mmemory-model=tiny -std=gnu23 -O0 -S %s -o - | FileCheck %s --check-prefix=FAST
 // RUN: %clang -target ia16-none-elf -march=8086 -mmemory-model=tiny -std=gnu23 -Oz -S %s -o - | FileCheck %s --check-prefix=FAST
+// RUN: %clang -target ia16-none-elf -march=8086 -mmemory-model=small -std=gnu23 -Oz -mllvm -verify-machineinstrs -S %s -o - | FileCheck %s --check-prefix=SIZE
 
 #include <ia16intrin.h>
 
@@ -93,19 +94,26 @@ static unsigned short next_word(void) {
   ia16_context_transfer(out);
 }
 
+extern ia16_context_t global_context;
+[[noreturn]] void global_transfer(void) {
+  ia16_context_transfer(global_context);
+}
+
+// The scalar builtin remains usable independently of the value macro.
+[[noreturn]] void scalar_transfer(unsigned short sp, unsigned short flags) {
+  __builtin_ia16_context_transfer(0, 0, 0, 0, 0, 0, 0, 0, 0, 0, sp, 0, 0,
+                                  flags);
+}
+
 // IR-LABEL: define{{.*}} void @direct
 // IR-NOT: asm
 // IR: call addrspace(1) void @llvm.x86.ia16.context.transfer.immediate(
 // IR-NEXT: unreachable
 // IR-LABEL: define{{.*}} void @dynamic_flags_context
-// IR: alloca [14 x i16], align 2, addrspace(2)
-// IR: and i16 {{%.*}}, 4053
-// IR: or i16 {{%.*}}, 2
+// IR: %__ia16_context_value__ = alloca %struct.ia16_context, align 2, addrspace(2)
 // IR: call addrspace(1) void @llvm.x86.ia16.context.transfer(ptr addrspace(2)
 // IR-LABEL: define{{.*}} void @dynamic
-// IR: alloca [14 x i16], align 2, addrspace(2)
-// IR: and i16 {{%.*}}, 4053
-// IR-NEXT: or i16 {{%.*}}, 2
+// IR: %__ia16_context_value__ = alloca %struct.ia16_context, align 2, addrspace(2)
 // IR: call addrspace(1) void @llvm.x86.ia16.context.transfer(ptr addrspace(2)
 // IR-NOT: @llvm.x86.ia16.context.transfer.direct
 // IR: unreachable
@@ -114,8 +122,6 @@ static unsigned short next_word(void) {
 // IR-NOT: call addrspace(1) i16 @next_word()
 // IR: call addrspace(1) void @llvm.x86.ia16.context.transfer(ptr addrspace(2)
 // IR-LABEL: define{{.*}} void @if_only
-// IR: and i16 {{%.*}}, 4053
-// IR: or i16 {{%.*}}, 2
 // IR: call addrspace(1) void @llvm.x86.ia16.context.transfer(ptr addrspace(2)
 
 // FAST-LABEL: direct:
@@ -203,11 +209,10 @@ static unsigned short next_word(void) {
 // ASM: popfw
 // ASM: ljmpw
 // ASM-LABEL: dynamic:
-// ASM: leaw{{.*}}%bx
-// ASM-NOT: popw %bx
-// ASM: movw %bx, %si
 // ASM: cli
-// ASM-NEXT: movw %dx, %ss
+// ASM: rep{{.*}}movsw
+// ASM: andw $4053, %ax
+// ASM: movw %dx, %ss
 // ASM-NEXT: movw %bx, %sp
 // ASM: iretw
 // FLAGS-LABEL: direct:
@@ -215,6 +220,25 @@ static unsigned short next_word(void) {
 // FLAGS-NOT: 0xF002
 // FLAGS: popfw
 // FLAGS-LABEL: if_only:
-// FLAGS: movw $514, {{.*}}# imm = 0x202
-// FLAGS-NOT: 0xF202
+// FLAGS: andw $4053, %ax
+// FLAGS: orw $2, %ax
 // FLAGS: iretw
+
+// The global snapshot is copied exactly once, then the first nine
+// words are copied to the destination in one counted move.
+// SIZE-LABEL: global_transfer:
+// SIZE: movw $14, %cx
+// SIZE: rep{{.*}}movsw
+// SIZE: cli
+// SIZE: movw $9, %cx
+// SIZE: rep{{.*}}movsw
+// SIZE: andw $4053, %ax
+// SIZE: orw $2, %ax
+// SIZE: movw %dx, %ss
+// SIZE-NEXT: movw %bx, %sp
+// SIZE: iretw
+// SIZE-LABEL: scalar_transfer:
+// SIZE: cli
+// SIZE: movw $9, %cx
+// SIZE: rep{{.*}}movsw
+// SIZE: iretw

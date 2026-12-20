@@ -966,6 +966,7 @@ bool SemaX86::CheckBuiltinFunctionCall(const TargetInfo &TI, unsigned BuiltinID,
        BuiltinID == X86::BI__builtin_ia16_interrupted_stack ||
        BuiltinID == X86::BI__builtin_ia16_interrupt_registers ||
        BuiltinID == X86::BI__builtin_ia16_context_transfer ||
+       BuiltinID == X86::BI__builtin_ia16_context_transfer_record ||
        BuiltinID == X86::BI__builtin_ia16_read_msw ||
        BuiltinID == X86::BI__builtin_ia16_read_flags ||
        BuiltinID == X86::BI__builtin_ia16_write_flags ||
@@ -1186,7 +1187,8 @@ bool SemaX86::CheckBuiltinFunctionCall(const TargetInfo &TI, unsigned BuiltinID,
                   diag::err_ia16_private_tailchain_context)
              << "interrupted stack snapshot";
   }
-  if (BuiltinID == X86::BI__builtin_ia16_context_transfer) {
+  if (BuiltinID == X86::BI__builtin_ia16_context_transfer ||
+      BuiltinID == X86::BI__builtin_ia16_context_transfer_record) {
     // The first context-transfer implementation deliberately has one
     // architectural profile. Do not silently apply 8086 FLAGS normalization
     // or near-data assumptions to a later CPU or a far-data memory model.

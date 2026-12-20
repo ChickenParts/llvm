@@ -20,6 +20,9 @@ void good(ia16_context_t context) {
       context.di, context.bp, context.ds, context.es, context.ss,
       context.sp, context.cs, context.ip, context.flags); // cpu-error@-3 {{requires an 8086 target}} model-error@-3 {{requires the tiny or small memory model}} other-error@-3 {{builtin is not supported on this target}}
 }
+void record(const void __attribute__((address_space(2))) *context) {
+  __builtin_ia16_context_transfer_record(context); // cpu-error {{requires an 8086 target}} model-error {{requires the tiny or small memory model}} other-error {{builtin is not supported on this target}}
+}
 #endif
 
 #if defined(TEST_TARGET_ATTR_LATER)

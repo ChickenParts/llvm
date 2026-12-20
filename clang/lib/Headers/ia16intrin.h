@@ -336,7 +336,7 @@ _Static_assert(__builtin_offsetof(ia16_context_t, flags) == 26,
 
 /* The all-fields constant test permits harmless repeated use of a constant
  * compound literal at -O0. Otherwise, snapshot the source exactly once in a
- * private const value before passing its fields to the generic builtin. The
+ * private const value before passing its SS address to the generic builtin. The
  * variadic form is required for compound literals whose initializer contains
  * commas. */
 #define ia16_context_transfer(...)                                             \
@@ -363,14 +363,9 @@ _Static_assert(__builtin_offsetof(ia16_context_t, flags) == 26,
           (__VA_ARGS__).ip, (__VA_ARGS__).flags);                              \
     } else {                                                                   \
       const ia16_context_t __ia16_context_value__ = (__VA_ARGS__);             \
-      __builtin_ia16_context_transfer(                                         \
-          __ia16_context_value__.ax, __ia16_context_value__.bx,                \
-          __ia16_context_value__.cx, __ia16_context_value__.dx,                \
-          __ia16_context_value__.si, __ia16_context_value__.di,                \
-          __ia16_context_value__.bp, __ia16_context_value__.ds,                \
-          __ia16_context_value__.es, __ia16_context_value__.ss,                \
-          __ia16_context_value__.sp, __ia16_context_value__.cs,                \
-          __ia16_context_value__.ip, __ia16_context_value__.flags);            \
+      __builtin_ia16_context_transfer_record(                                  \
+          (const void __attribute__((address_space(2))) *)                     \
+              &__ia16_context_value__);                                        \
     }                                                                          \
   } while (0)
 

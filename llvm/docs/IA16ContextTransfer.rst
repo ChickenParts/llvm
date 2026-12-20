@@ -8,8 +8,10 @@ and never returns. The fields are AX, BX, CX, DX, SI, DI, BP, DS, ES, SS, SP,
 CS, IP, and FLAGS, in that order. ``ia16_context_ss_ptr_t`` names a context
 through the SS address space; the operation itself accepts a value.
 
-For dynamic values, the compiler first copies the input into a private SS
-record. When all fourteen fields are constants and normalized FLAGS has TF
+For dynamic values, the compiler first copies the input into one private SS
+record. The transfer copies the nine consecutive saved-register words with a
+counted 16-bit string move, then writes the reordered IRET frame. When all
+fourteen fields are constants and normalized FLAGS has TF
 clear, it builds the restoration record directly below the destination SP.
 Both paths stage the restoration words before changing segments or stack.
 It disables interrupts, emits adjacent MOV SS/MOV SP instructions, restores

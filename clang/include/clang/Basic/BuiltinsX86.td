@@ -5112,6 +5112,8 @@ let Attributes = [NoThrow, NoReturn] in {
       X86NoPrefixBuiltin<"void(unsigned long int, unsigned long int, unsigned long int, unsigned long int, unsigned long int, unsigned long int, unsigned long int, unsigned short, unsigned short, unsigned short, unsigned short, unsigned short, unsigned short, unsigned short, unsigned short, unsigned short)">;
   def __builtin_ia16_context_transfer :
       X86NoPrefixBuiltin<"void(unsigned short, unsigned short, unsigned short, unsigned short, unsigned short, unsigned short, unsigned short, unsigned short, unsigned short, unsigned short, unsigned short, unsigned short, unsigned short, unsigned short)">;
+  def __builtin_ia16_context_transfer_record :
+      X86NoPrefixBuiltin<"void(void const address_space<2> *)">;
 }
 
 // The builtin ID is added as a new X86 builtin and all Clang consumers of the

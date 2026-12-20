@@ -2340,6 +2340,7 @@ bool Sema::CheckTSBuiltinFunctionCall(const TargetInfo &TI, unsigned BuiltinID,
         BuiltinID == clang::X86::BI__builtin_ia16_sti ||
         BuiltinID == clang::X86::BI__builtin_ia16_interrupt_registers ||
         BuiltinID == clang::X86::BI__builtin_ia16_context_transfer ||
+        BuiltinID == clang::X86::BI__builtin_ia16_context_transfer_record ||
         BuiltinID == clang::X86::BI__builtin_x86_context_transfer32 ||
         BuiltinID == clang::X86::BI__builtin_ia16_realmode_context_transfer32 ||
         BuiltinID == clang::X86::BI__builtin_x86_intcall32 ||
