@@ -5193,6 +5193,20 @@ void X86AsmPrinter::emitInstruction(const MachineInstr *MI) {
     break;
   }
 
+  case X86::CALLpcrel16:
+    if (Subtarget->isIA16() &&
+        MI->getOperand(0).getTargetFlags() == X86II::MO_IA16_CHECKED_CALL) {
+      MCSymbol *Target = getSymbol(MI->getOperand(0).getGlobal());
+      OutStreamer->emitIntValue(0xe8, 1);
+      MCSymbol *Field = OutContext.createTempSymbol();
+      OutStreamer->emitLabel(Field);
+      OutStreamer->emitRelocDirective(*MCSymbolRefExpr::create(Field, OutContext),
+                                      "R_386_IA16_PCREL16_CHECKED",
+                                      MCSymbolRefExpr::create(Target, OutContext));
+      OutStreamer->emitIntValue(0xfffe, 2);
+      return;
+    }
+    break;
   case X86::TAILJMPd:
     if (Subtarget->isIA16() &&
         MI->getOperand(0).getTargetFlags() == X86II::MO_IA16_CHECKED_TAIL) {
@@ -5540,6 +5554,11 @@ void X86AsmPrinter::emitInstruction(const MachineInstr *MI) {
 
   MCInst TmpInst;
   MCInstLowering.Lower(MI, TmpInst);
+
+  if (Subtarget->isIA16() && !Subtarget->hasISA386() &&
+      MF->getFunction().hasMinSize() &&
+      (TmpInst.getOpcode() == X86::JCC_1 || TmpInst.getOpcode() == X86::JMP_1))
+    TmpInst.setFlags(TmpInst.getFlags() | X86::IP_IA16_JUMP_ISLAND);
 
   if (MI->isCall()) {
     emitCallInstruction(TmpInst);

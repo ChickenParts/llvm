@@ -57,6 +57,7 @@ set(sources
   X86IA16OptimizeZeroStores.cpp
   X86IA16ReturnIslands.cpp
   X86IA16InternalCallingConv.cpp
+  X86IA16FirmwareOutliner.cpp
   X86DynAllocaExpander.cpp
   X86FixupSetCC.cpp
   X86FlagsCopyLowering.cpp

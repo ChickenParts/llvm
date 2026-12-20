@@ -157,6 +157,15 @@ public:
     llvm_unreachable("Needed if fixupNeedsRelaxationAdvanced may return true");
   }
 
+  /// A target may resolve a relaxable instruction using its surrounding
+  /// fragments, for example by redirecting a branch to a nearby jump island.
+  /// Return true when Inst has been rewritten and ordinary widening is not
+  /// needed for the current layout.
+  virtual bool relaxInstructionInLayout(MCInst &Inst,
+                                        const MCFragment &F) const {
+    return false;
+  }
+
   // Defined by linker relaxation targets.
 
   // Return false to use default handling. Otherwise, set `Size` to the number

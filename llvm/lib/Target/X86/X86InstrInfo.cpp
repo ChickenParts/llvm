@@ -91,6 +91,9 @@ static cl::opt<unsigned> MaxNFConversions(
 static cl::opt<bool> IA16OutlineEpilogues(
     "x86-ia16-outline-epilogues", cl::init(false), cl::Hidden,
     cl::desc("Outline eligible IA16 epilogues with checked near relocations"));
+static cl::opt<bool> IA16OutlinePrologues(
+    "x86-ia16-outline-prologues", cl::init(true), cl::Hidden,
+    cl::desc("Outline eligible IA16 BP-frame prologues"));
 
 // Pin the vtable to this file.
 void X86InstrInfo::anchor() {}
@@ -11124,7 +11127,8 @@ X86InstrInfo::getSerializableDirectMachineOperandTargetFlags() const {
       {MO_COFFSTUB, "x86-coffstub"},
       {MO_IA16_OFFSET, "x86-ia16-offset"},
       {MO_IA16_SEGMENT, "x86-ia16-segment"},
-      {MO_IA16_CHECKED_TAIL, "x86-ia16-checked-tail"}};
+      {MO_IA16_CHECKED_TAIL, "x86-ia16-checked-tail"},
+      {MO_IA16_CHECKED_CALL, "x86-ia16-checked-call"}};
   return ArrayRef(TargetFlags);
 }
 
@@ -11159,11 +11163,32 @@ X86InstrInfo::getSerializableDirectMachineOperandTargetFlags() const {
 enum MachineOutlinerClass {
   MachineOutlinerDefault,
   MachineOutlinerTailCall,
-  MachineOutlinerIA16Tail
+  MachineOutlinerIA16Tail,
+  MachineOutlinerIA16Prologue
 };
+
+static bool isIA16ProloguePush(const MachineInstr &MI) {
+  return MI.getFlag(MachineInstr::FrameSetup) &&
+         MI.getOpcode() == X86::PUSH16r && MI.getNumExplicitOperands() == 1 &&
+         MI.getOperand(0).isReg() && MI.getOperand(0).getReg().isPhysical() &&
+         MI.getOperand(0).getReg() != X86::SP;
+}
+
+static bool isIA16FrameSetupMove(const MachineInstr &MI) {
+  return MI.getFlag(MachineInstr::FrameSetup) &&
+         MI.getOpcode() == X86::MOV16rr && MI.getNumExplicitOperands() == 2 &&
+         MI.getOperand(0).getReg() == X86::BP &&
+         MI.getOperand(1).getReg() == X86::SP;
+}
 
 // Only these exact 8086 encodings have a proven size.
 static std::optional<unsigned> getIA16OutlineSize(const MachineInstr &MI) {
+  if (IA16OutlinePrologues && isIA16ProloguePush(MI))
+    return 1;
+  if (IA16OutlinePrologues && isIA16FrameSetupMove(MI))
+    return 2;
+  if (!IA16OutlineEpilogues)
+    return std::nullopt;
   if (MI.getOpcode() == X86::RET16)
     return 1;
   if (MI.getOpcode() == X86::POP16r && MI.getNumExplicitOperands() == 1 &&
@@ -11214,8 +11239,44 @@ X86InstrInfo::getOutliningCandidateInfo(
                  First.getFnAttribute("target-features") ||
              !SeenFunctions.insert(&MF).second;
     });
-    if (RepeatedSequenceLocs.size() < MinRepeats ||
-        RepeatedSequenceLocs.front().back().getOpcode() != X86::RET16)
+    if (RepeatedSequenceLocs.size() < MinRepeats)
+      return std::nullopt;
+
+    // Accept only an initial BP frame establishment followed by register
+    // saves. The helper uses the first saved GPR as temporary storage and
+    // restores it before returning; it does not clobber flags or arguments.
+    auto IsPrologue = [](outliner::Candidate &C) {
+      if (&C.getMF()->front() != C.getMBB() ||
+          C.begin() != C.getMBB()->begin() ||
+          !isIA16ProloguePush(C.front()) ||
+          C.front().getOperand(0).getReg() != X86::BP)
+        return false;
+      auto I = std::next(C.begin());
+      if (I == C.end() || !isIA16FrameSetupMove(*I))
+        return false;
+      ++I;
+      if (I == C.end())
+        return false;
+      for (; I != C.end(); ++I)
+        if (!isIA16ProloguePush(*I) || I->getOperand(0).getReg() == X86::BP)
+          return false;
+      return true;
+    };
+    if (IA16OutlinePrologues && IsPrologue(RepeatedSequenceLocs.front())) {
+      llvm::erase_if(RepeatedSequenceLocs,
+                     [&](outliner::Candidate &C) { return !IsPrologue(C); });
+      if (RepeatedSequenceLocs.size() < MinRepeats)
+        return std::nullopt;
+      unsigned Size = 0;
+      for (MachineInstr &MI : RepeatedSequenceLocs.front())
+        Size += *getIA16OutlineSize(MI);
+      for (outliner::Candidate &C : RepeatedSequenceLocs)
+        C.setCallInfo(MachineOutlinerIA16Prologue, 3);
+      // The full helper adds 19 bytes to the original push/mov sequence.
+      return std::make_unique<outliner::OutlinedFunction>(
+          RepeatedSequenceLocs, Size, 19, MachineOutlinerIA16Prologue);
+    }
+    if (RepeatedSequenceLocs.front().back().getOpcode() != X86::RET16)
       return std::nullopt;
 
     unsigned Size = 0;
@@ -11224,7 +11285,7 @@ X86InstrInfo::getOutliningCandidateInfo(
       if (MI.isDebugInstr())
         continue;
       std::optional<unsigned> InstSize = getIA16OutlineSize(MI);
-      if (!InstSize || SawReturn)
+      if (!InstSize || SawReturn || MI.getFlag(MachineInstr::FrameSetup))
         return std::nullopt;
       SawReturn = MI.getOpcode() == X86::RET16;
       Size += *InstSize;
@@ -11311,7 +11372,8 @@ bool X86InstrInfo::isFunctionSafeToOutlineFrom(
   // IA16 may only use its opt-in checked near-tail path. The ordinary x86
   // outliner uses a 64-bit call/frame model and cannot handle segmented code.
   if (Subtarget.is16Bit()) {
-    if (!IA16OutlineEpilogues || !Subtarget.isIA16() || Subtarget.hasISA386() ||
+    if ((!IA16OutlineEpilogues && !IA16OutlinePrologues) ||
+        !Subtarget.isIA16() || Subtarget.hasISA386() ||
         !Subtarget.isTargetELF() || MF.getTarget().isPositionIndependent() ||
         !F.hasMinSize() || !F.doesNotThrow() || F.hasUWTable() ||
         F.hasPersonalityFn() || F.hasComdat() || F.isWeakForLinker() ||
@@ -11400,6 +11462,41 @@ void X86InstrInfo::buildOutlinedFrame(
       OF.FrameConstructionID == MachineOutlinerIA16Tail)
     return;
 
+  if (OF.FrameConstructionID == MachineOutlinerIA16Prologue) {
+    SmallVector<Register, 6> Saves;
+    for (auto I = std::next(MBB.begin(), 2); I != MBB.end(); ++I)
+      Saves.push_back(I->getOperand(0).getReg());
+    Register Scratch = Saves.front();
+    MBB.clear();
+    auto Emit = [&](unsigned Opcode) {
+      return BuildMI(MBB, MBB.end(), DebugLoc(), get(Opcode));
+    };
+    auto Mem = [&](MachineInstrBuilder MIB, int Offset) {
+      return MIB.addReg(X86::BP).addImm(1).addReg(0).addImm(Offset).addReg(0);
+    };
+    auto Exchange = [&](int Offset) {
+      Mem(Emit(X86::XCHG16rm).addReg(Scratch, RegState::Define).addReg(Scratch),
+          Offset);
+    };
+    Emit(X86::PUSH16r).addReg(X86::BP);
+    Emit(X86::MOV16rr).addReg(X86::BP, RegState::Define).addReg(X86::SP);
+    // Move old BP above the helper's return address, then establish the
+    // exact BP that the unoutlined prologue would have produced.
+    Exchange(2);
+    Exchange(0);
+    Exchange(2);
+    Mem(Emit(X86::LEA16r).addReg(X86::BP, RegState::Define), 2);
+    // Replace the return address with the first saved register. Push the
+    // remaining saves, then place the return address on top for RET.
+    Exchange(-2);
+    for (Register R : ArrayRef(Saves).drop_front())
+      Emit(X86::PUSH16r).addReg(R);
+    Emit(X86::PUSH16r).addReg(Scratch);
+    Mem(Emit(X86::MOV16rm).addReg(Scratch, RegState::Define), -2);
+    Emit(X86::RET16);
+    return;
+  }
+
   // We're a normal call, so our sequence doesn't have a return instruction.
   // Add it in.
   MachineInstr *retq = BuildMI(MF, DebugLoc(), get(X86::RET64));
@@ -11414,6 +11511,13 @@ MachineBasicBlock::iterator X86InstrInfo::insertOutlinedCall(
     It = MBB.insert(It, BuildMI(MF, DebugLoc(), get(X86::TAILJMPd))
                             .addGlobalAddress(M.getNamedValue(MF.getName()), 0,
                                               X86II::MO_IA16_CHECKED_TAIL));
+    return It;
+  }
+  if (C.CallConstructionID == MachineOutlinerIA16Prologue) {
+    It = MBB.insert(It, BuildMI(MF, DebugLoc(), get(X86::CALLpcrel16))
+                            .addGlobalAddress(M.getNamedValue(MF.getName()), 0,
+                                              X86II::MO_IA16_CHECKED_CALL)
+                            .setMIFlag(MachineInstr::FrameSetup));
     return It;
   }
   if (C.CallConstructionID == MachineOutlinerTailCall) {

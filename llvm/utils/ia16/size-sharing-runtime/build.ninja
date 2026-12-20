@@ -1,0 +1,21 @@
+# SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+# Define absolute source, clang, lld and objcopy paths in an outer build.ninja.
+rule asm
+  command = nasm $asm_options -f elf32 $in -o $out
+rule boot
+  command = nasm -f bin $in -o $out
+rule c
+  command = "$clang" --target=ia16-none-elf -march=8086 -mmemory-model=small -std=gnu23 -Oz -ffreestanding -fno-builtin -fno-pic -fno-stack-protector -fno-unwind-tables -fno-asynchronous-unwind-tables -mllvm -enable-machine-outliner=always -mllvm -x86-ia16-outline-epilogues -mllvm -verify-machineinstrs $options -c $in -o $out
+rule link
+  command = "$lld" -m elf_ia16 $link_options -T "$source/../intcall32-runtime/runtime.ld" -Map=payload.map -o $out $in
+rule flatten
+  command = "$objcopy" -O binary $in $out
+build start.o: asm $source/start.asm
+build boot.bin: boot $source/../interrupt-runtime/boot.asm
+build probe.o: c $source/probe.c | $clang
+build islands.o: c $source/islands.c | $clang
+build prologues.o: c $source/prologues.c | $clang
+build farcall.o: c $source/farcall.c | $clang
+build payload.elf: link start.o probe.o islands.o prologues.o farcall.o | $lld $source/../intcall32-runtime/runtime.ld
+build payload.bin: flatten payload.elf
+default boot.bin payload.bin

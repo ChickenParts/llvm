@@ -814,7 +814,8 @@ void IA16::relocateAlloc(InputSection &sec, uint8_t *buf) const {
       }
     }
 
-    // This opt-in relocation marks an 8086 E9 near jump to a shared tail.
+    // This opt-in relocation marks an 8086 near jump or near call to a
+    // shared code sequence.
     // Unlike ordinary PC16, it must fail closed unless final layout proves
     // both ends belong to the same executable output section and code segment.
     if (rel.type == R_386_IA16_PCREL16_CHECKED) {
@@ -831,7 +832,8 @@ void IA16::relocateAlloc(InputSection &sec, uint8_t *buf) const {
       }
       if (rel.offset == 0 || sec.content().size() < 2 ||
           rel.offset > sec.content().size() - 2 ||
-          sec.content()[rel.offset - 1] != 0xe9 || rel.addend != -2) {
+          (sec.content()[rel.offset - 1] != 0xe9 &&
+           sec.content()[rel.offset - 1] != 0xe8) || rel.addend != -2) {
         Err(ctx) << getErrorLoc(ctx, loc)
                  << "invalid checked IA-16 near jump encoding";
         continue;

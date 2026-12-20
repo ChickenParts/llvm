@@ -65,6 +65,17 @@ unsigned short direct_ss_plain(ia16_regs_t *regs, unsigned long sft) {
 // IR: call{{.*}} void @llvm.x86.ia16.firmware.register.frame(i16{{.*}}, i8 47, i8 12, i8 0)
 
 // ASM-LABEL: pushed_ss:
+// ASM: callw __ia16_firmware_frame
+
+// A constant is passed in DX to the shared helper, which moves the pushed
+// word to AX because 8086 has no PUSH immediate.
+// ASM-LABEL: pushed_constant:
+// ASM-NOT: pushw $
+// ASM: movw $13398, %dx
+// ASM: callw __ia16_firmware_frame
+
+// ASM-LABEL: __ia16_firmware_frame:
+// ASM: movw %dx, %ax
 // ASM: pushw %es
 // ASM-NEXT: pushw %si
 // ASM-NEXT: pushw %ax
@@ -76,17 +87,11 @@ unsigned short direct_ss_plain(ia16_regs_t *regs, unsigned long sft) {
 // ASM: rep{{[; ]}}movsw
 // ASM-NEXT: leaw 22(%bp), %sp
 
-// A constant is also moved through AX because 8086 has no PUSH immediate.
-// ASM-LABEL: pushed_constant:
-// ASM-NOT: pushw $
-// ASM: movw $13398, %ax
-// ASM: pushw %es
-// ASM-NEXT: pushw %si
-// ASM-NEXT: pushw %ax
-
 // A 386-targeted function retains the existing full-width caller-preservation
 // path while making the same word visible to the interrupt handler.
 // I386-LABEL: pushed_ss:
+// I386: callw __ia16_firmware_frame
+// I386-LABEL: __ia16_firmware_frame:
 // I386: pushw %ss:20(%si)
 // I386: int $47
 // I386: pushfw
@@ -104,16 +109,10 @@ unsigned short direct_ss_plain(ia16_regs_t *regs, unsigned long sft) {
 // DIRECT-IR: call{{.*}} void @llvm.x86.ia16.firmware.register.frame(i16{{.*}}, i8 47, i8 8, i8 2)
 // DIRECT-IR: ret
 
-// The image offset stays in SI until the last register input is read. The
-// pushed form places AX on the stack before reading AX from the image; both
-// forms write all ten captured outputs back with one string copy.
+// The pushed form calls the shared helper checked above. The unpushed form
+// still reads the image directly and copies all ten captured outputs back.
 // DIRECT-ASM-LABEL: direct_ss_push:
-// DIRECT-ASM: pushw %ax
-// DIRECT-ASM: pushw %ax
-// DIRECT-ASM: movw %ss:(%si), %ax
-// DIRECT-ASM: int $47
-// DIRECT-ASM: pushfw
-// DIRECT-ASM: rep{{[; ]}}movsw
+// DIRECT-ASM: callw __ia16_firmware_frame
 
 // This direct image lowering is selected for -Oz. The ordinary -O2 path keeps
 // scalar staging so existing optimization behavior is unchanged there.

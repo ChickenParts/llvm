@@ -43,12 +43,18 @@
 # RUN: not ld.lld -m elf_ia16 --gc-sections -T %t/large.ld %t/input.o -o /dev/null 2>&1 | FileCheck %s --check-prefix=RANGE
 # RUN: not ld.lld -m elf_ia16 --oformat=mz --gc-sections -T %t/unaligned.ld %t/input.o -o /dev/null 2>&1 | FileCheck %s --check-prefix=UNALIGNED
 # RUN: sed s/E9FEFF/90FEFF/ %t/input.yaml > %t/bad-opcode.yaml
+# RUN: sed s/E9FEFF/E8FEFF/ %t/input.yaml > %t/call.yaml
+# RUN: yaml2obj %t/call.yaml -o %t/call.o
+# RUN: ld.lld -m elf_ia16 --gc-sections -T %t/same.ld %t/call.o -o %t/call
+# RUN: llvm-objdump -s -j .text %t/call | FileCheck %s --check-prefix=CALL
+# RUN: not ld.lld -m elf_ia16 --gc-sections --no-check-sections -T %t/split.ld %t/call.o -o /dev/null 2>&1 | FileCheck %s --check-prefix=CROSS
 # RUN: yaml2obj %t/bad-opcode.yaml -o %t/bad-opcode.o
 # RUN: not ld.lld -m elf_ia16 --gc-sections -T %t/same.ld %t/bad-opcode.o -o /dev/null 2>&1 | FileCheck %s --check-prefix=ENCODING
 # RUN: sed s/E9FEFF/E9FDFF/ %t/input.yaml > %t/bad-addend.yaml
 # RUN: yaml2obj %t/bad-addend.yaml -o %t/bad-addend.o
 # RUN: not ld.lld -m elf_ia16 --gc-sections -T %t/same.ld %t/bad-addend.o -o /dev/null 2>&1 | FileCheck %s --check-prefix=ENCODING
 # BYTES: e90000c3
+# CALL: e80000c3
 # MZ-BYTES: e9 00 00 c3
 # BOTH: e90300e9 0000c3
 # NAMED-GC-NOT: named_tail

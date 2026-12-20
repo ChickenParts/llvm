@@ -909,7 +909,8 @@ void MCAssembler::relaxInstruction(MCFragment &F) {
   // TODO Refactor relaxInstruction to accept MCFragment and remove
   // `setInst`.
   MCInst Relaxed = F.getInst();
-  getBackend().relaxInstruction(Relaxed, *F.getSubtargetInfo());
+  if (!getBackend().relaxInstructionInLayout(Relaxed, F))
+    getBackend().relaxInstruction(Relaxed, *F.getSubtargetInfo());
 
   // Encode the new instruction.
   F.setInst(Relaxed);

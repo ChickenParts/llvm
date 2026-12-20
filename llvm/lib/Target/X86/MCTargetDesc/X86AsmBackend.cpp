@@ -201,6 +201,8 @@ public:
 
   void relaxInstruction(MCInst &Inst,
                         const MCSubtargetInfo &STI) const override;
+  bool relaxInstructionInLayout(MCInst &Inst,
+                                const MCFragment &F) const override;
 
   bool padInstructionViaRelaxation(MCFragment &RF, MCCodeEmitter &Emitter,
                                    unsigned &RemainingSize) const;
@@ -865,6 +867,71 @@ void X86AsmBackend::relaxInstruction(MCInst &Inst,
   unsigned RelaxedOp = getRelaxedOpcode(Inst, Is16BitMode);
   assert(RelaxedOp != Inst.getOpcode());
   Inst.setOpcode(RelaxedOp);
+}
+
+bool X86AsmBackend::relaxInstructionInLayout(MCInst &Inst,
+                                             const MCFragment &F) const {
+  if (Inst.getOpcode() != X86::JCC_1 ||
+      !(Inst.getFlags() & X86::IP_IA16_JUMP_ISLAND) ||
+      !Inst.getOperand(0).isExpr() || Asm->isBundlingEnabled())
+    return false;
+
+  const auto *Target = dyn_cast<MCSymbolRefExpr>(Inst.getOperand(0).getExpr());
+  if (!Target || !Target->getSymbol().isInSection() ||
+      &Target->getSymbol().getSection() != F.getParent() ||
+      Target->getSpecifier())
+    return false;
+
+  // A relaxed 8086 JCC is a two-byte inverted JCC over a three-byte JMP.
+  // The JMP is a legal entry point even if the conditional branch's flags
+  // differ. The ordinary relaxation loop will widen our redirected branch
+  // if subsequent layout changes make the island unreachable.
+  const int64_t Source = Asm->getFragmentOffset(F) + F.getFixedSize();
+  MCFragment *Best = nullptr;
+  unsigned BestOffset = 0;
+  unsigned BestDistance = 128;
+  for (MCFragment &Candidate : *F.getParent()) {
+    if (&Candidate == &F || Candidate.getKind() != MCFragment::FT_Relaxable)
+      continue;
+    unsigned Opcode = Candidate.getOpcode();
+    unsigned Offset = 0;
+    if (Opcode == X86::JCC_8086 && Candidate.getVarSize() == 5)
+      Offset = 2;
+    else if (Opcode != X86::JMP_1 && Opcode != X86::JMP_2)
+      continue;
+    const MCInst Anchor = Candidate.getInst();
+    if (!(Anchor.getFlags() & X86::IP_IA16_JUMP_ISLAND) ||
+        !Anchor.getOperand(0).isExpr())
+      continue;
+    const auto *AnchorTarget =
+        dyn_cast<MCSymbolRefExpr>(Anchor.getOperand(0).getExpr());
+    if (!AnchorTarget || &AnchorTarget->getSymbol() != &Target->getSymbol() ||
+        AnchorTarget->getSpecifier())
+      continue;
+    int64_t Destination = Asm->getFragmentOffset(Candidate) +
+                          Candidate.getFixedSize() + Offset;
+    int64_t Displacement = Destination - Source - 2;
+    if (!isInt<8>(Displacement))
+      continue;
+    unsigned Distance = Displacement < 0 ? -Displacement : Displacement;
+    if (!Best || Distance < BestDistance) {
+      Best = &Candidate;
+      BestOffset = Offset;
+      BestDistance = Distance;
+    }
+  }
+  if (!Best)
+    return false;
+
+  MCSymbol *Island = getContext().createTempSymbol();
+  Island->setFragment(Best);
+  Island->setOffset(Best->getFixedSize() + BestOffset);
+  Asm->registerSymbol(*Island);
+  Inst.getOperand(0) = MCOperand::createExpr(
+      MCSymbolRefExpr::create(Island, getContext()));
+  // Do not repeatedly redirect a branch that later needs ordinary widening.
+  Inst.setFlags(Inst.getFlags() & ~X86::IP_IA16_JUMP_ISLAND);
+  return true;
 }
 
 bool X86AsmBackend::padInstructionViaPrefix(MCFragment &RF,

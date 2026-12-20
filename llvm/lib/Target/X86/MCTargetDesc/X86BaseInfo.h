@@ -65,6 +65,8 @@ enum IPREFIXES {
   IP_USE_EVEX = 1U << 11,
   IP_USE_DISP8 = 1U << 12,
   IP_USE_DISP32 = 1U << 13,
+  // Compiler-generated IA16 size-optimized branches may share jump islands.
+  IP_IA16_JUMP_ISLAND = 1U << 14,
 };
 
 enum OperandType : unsigned {
@@ -492,6 +494,8 @@ enum TOF {
   MO_IA16_SEGMENT,
   /// A checked cross-function IA-16 near tail jump.
   MO_IA16_CHECKED_TAIL,
+  /// A checked cross-function IA-16 near call to an outlined prologue.
+  MO_IA16_CHECKED_CALL,
 };
 
 enum : uint64_t {

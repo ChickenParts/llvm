@@ -329,6 +329,7 @@ FunctionPass *createX86IA16ReturnIslandsLegacyPass();
 /// Marks proven local IA-16 Fast/WatCall calls with a private clobber contract
 /// for AX/BX/CX/DX while leaving argument and return assignments unchanged.
 ModulePass *createX86IA16InternalCallingConvLegacyPass();
+ModulePass *createX86IA16FirmwareOutlinerLegacyPass();
 
 /// This pass converts X86 cmov instructions into branch when profitable.
 class X86CmovConversionPass
@@ -557,6 +558,7 @@ void initializeX86IA16OptimizeESLoadsLegacyPass(PassRegistry &);
 void initializeX86IA16OptimizeZeroStoresLegacyPass(PassRegistry &);
 void initializeX86IA16ReturnIslandsLegacyPass(PassRegistry &);
 void initializeX86IA16InternalCallingConvPass(PassRegistry &);
+void initializeX86IA16FirmwareOutlinerPass(PassRegistry &);
 void initializeX86FPStackifierLegacyPass(PassRegistry &);
 void initializeX86FastPreTileConfigLegacyPass(PassRegistry &);
 void initializeX86FastTileConfigLegacyPass(PassRegistry &);
