@@ -10,6 +10,11 @@
 ; RUN: sed 's/ section ".text.kernel.core"//' %s > %t.no-section.ll
 ; RUN: llc -O2 -mtriple=ia16-pc-msdos -mcpu=8086 -enable-machine-outliner=always -x86-ia16-outline-epilogues -verify-machineinstrs -filetype=obj %t.no-section.ll -o %t.no-section.o
 ; RUN: llvm-readobj --relocations %t.no-section.o | FileCheck %s --check-prefix=NOOUTLINE --implicit-check-not=R_386_IA16_PCREL16_CHECKED
+; RUN: llc -O2 -mtriple=ia16-pc-msdos -mcpu=8086 -enable-machine-outliner=always -x86-ia16-outline-epilogues -x86-ia16-outline-section-prefix=.text. -function-sections -verify-machineinstrs -filetype=obj %t.no-section.ll -o %t.implicit.o
+; RUN: llvm-readobj --relocations %t.implicit.o | FileCheck %s --check-prefix=RELOC
+; RUN: llvm-readobj --sections %t.implicit.o | FileCheck %s --check-prefix=IMPLICIT
+; RUN: llc -O2 -mtriple=ia16-pc-msdos -mcpu=8086 -enable-machine-outliner=always -x86-ia16-outline-epilogues -x86-ia16-outline-section-prefix=.text. -verify-machineinstrs -filetype=obj %t.no-section.ll -o %t.flat.o
+; RUN: llvm-readobj --relocations %t.flat.o | FileCheck %s --check-prefix=RELOC
 ; RUN: sed 's/minsize optsize nounwind/minsize optsize nounwind uwtable/' %s > %t.unwind.ll
 ; RUN: llc -O2 -mtriple=ia16-pc-msdos -mcpu=8086 -enable-machine-outliner=always -x86-ia16-outline-epilogues -verify-machineinstrs -filetype=obj %t.unwind.ll -o %t.unwind.o
 ; RUN: llvm-readobj --relocations %t.unwind.o | FileCheck %s --check-prefix=NOOUTLINE --implicit-check-not=R_386_IA16_PCREL16_CHECKED
@@ -23,14 +28,22 @@
 ; RUN: llc -O2 -mtriple=ia16-pc-msdos -mcpu=8086 -enable-machine-outliner=always -x86-ia16-outline-epilogues -verify-machineinstrs -filetype=obj %t.weak.ll -o %t.weak.o
 ; RUN: llvm-readobj --relocations %t.weak.o | FileCheck %s --check-prefix=NOOUTLINE --implicit-check-not=R_386_IA16_PCREL16_CHECKED
 ; RUN: sed '/^define /s/addrspace(1)/addrspace(6)/' %s > %t.far.ll
-; RUN: llc -O2 -mtriple=ia16-pc-msdos -mcpu=8086 -enable-machine-outliner=always -x86-ia16-outline-epilogues -verify-machineinstrs %t.far.ll -o - | FileCheck %s --check-prefix=FAR --implicit-check-not=OUTLINED_FUNCTION
+; RUN: llc -O2 -mtriple=ia16-pc-msdos -mcpu=8086 -enable-machine-outliner=always -x86-ia16-outline-epilogues -verify-machineinstrs %t.far.ll -o - | FileCheck %s --check-prefix=FAR
 ; RUN: sed '/^define.*@b(/s/.text.kernel.core/.text.kernel.other/' %s > %t.different.ll
 ; RUN: llc -O2 -mtriple=ia16-pc-msdos -mcpu=8086 -enable-machine-outliner=always -x86-ia16-outline-epilogues -verify-machineinstrs -filetype=obj %t.different.ll -o %t.different.o
 ; RUN: llvm-readobj --relocations %t.different.o | FileCheck %s --check-prefix=DIFFERENT --implicit-check-not=R_386_IA16_PCREL16_CHECKED
+; RUN: sed '/^define.*@c(/s/.text.kernel.core/.text.kernel.third/' %t.different.ll > %t.prefix.ll
+; RUN: llc -O2 -mtriple=ia16-pc-msdos -mcpu=8086 -enable-machine-outliner=always -x86-ia16-outline-epilogues -x86-ia16-outline-section-prefix=.text.kernel. -verify-machineinstrs -filetype=obj %t.prefix.ll -o %t.prefix.o
+; RUN: llvm-readobj --relocations %t.prefix.o | FileCheck %s --check-prefix=RELOC
+; RUN: llvm-readobj --sections %t.prefix.o | FileCheck %s --check-prefix=PREFIX
 ; RELOC-COUNT-3: R_386_IA16_PCREL16_CHECKED
 ; SECTIONS-COUNT-4: Name: .text.kernel.core (
 ; NOOUTLINE: R_386_PC16 f
-; FAR-COUNT-3: lretw
+; FAR-COUNT-3: R_386_IA16_PCREL16_CHECKED, OUTLINED_FUNCTION_0
+; FAR-LABEL: OUTLINED_FUNCTION_0:
+; FAR: lretw
+; IMPLICIT: Name: .text.outlined (
+; PREFIX: Name: .text.kernel.outlined (
 ; DIFFERENT: R_386_IA16_PCREL16_CHECKED
 ; DIFFERENT: R_386_IA16_PCREL16_CHECKED
 ; TINY-LABEL: tiny1:

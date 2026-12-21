@@ -253,7 +253,8 @@ checks separately cover the 8086 instruction floor.
 ## Checked near epilogue outlining (#337)
 
 For a statically linked 8086 program, the outliner can share identical near
-return tails among functions in the same explicit code section. LLD checks the
+and far return tails, including immediate callee cleanup, among functions in
+the same explicit code section. LLD checks the
 final segment placement of each jump. Enable the pass at the LTO link with
 these `ld.lld` options:
 
@@ -265,6 +266,16 @@ This is opt-in. Section garbage collection can leave one caller of an outlined
 tail, which adds a three-byte jump compared with the original inline tail. If
 all callers are collected, the linker can collect the tail too. A caller and
 tail placed in different output sections produce a link error.
+
+To permit sharing across several input sections that the linker script puts
+in one code output section, add a repeatable option such as
+`-mllvm -x86-ia16-outline-section-prefix=.text.kernel.service.` to compilation
+or the LTO link. The helper is emitted in `.text.kernel.service.outlined` and
+is subject to the same checked relocation. The longest matching prefix wins.
+Ordinary functions without explicit sections can opt in with the `.text.`
+prefix (with or without function sections); the linker must place
+`.text.outlined` with the callers. DOS far default sections can opt in
+separately using `.fartext.` when their layout keeps them in one code segment.
 
 ChickenDOS `ff46af78a8c6`, built with LLVM `458ddd23ac6c`, saved 236 bytes of
 CORE text (`0xb44a` to `0xb35e`). The outlined build used 75 checked

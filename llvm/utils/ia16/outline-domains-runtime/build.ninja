@@ -1,0 +1,20 @@
+# SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+# Define source, clang, lld, objcopy and optional options/link_options.
+outline = -mllvm -enable-machine-outliner=always -mllvm -x86-ia16-outline-epilogues -mllvm -x86-ia16-outline-section-prefix=.text.probe.domain. -mllvm -x86-ia16-outline-section-prefix=.text. -mllvm -x86-ia16-outline-section-prefix=.fartext. -mllvm -machine-outliner-reruns=1
+rule asm
+  command = nasm -f elf32 $in -o $out
+rule boot
+  command = nasm -f bin $in -o $out
+rule c
+  command = "$clang" --target=ia16-pc-msdos -march=8086 -mmemory-model=small -std=gnu23 -Oz -fomit-frame-pointer -ffreestanding -fno-builtin -fno-stack-protector -fno-unwind-tables -fno-asynchronous-unwind-tables -ffunction-sections -fseparate-named-sections $outline -mllvm -verify-machineinstrs $options -c $in -o $out
+rule link
+  command = "$lld" -m elf_ia16 $link_options -T "$source/runtime.ld" -Map=payload.map -o $out $in
+rule flatten
+  command = "$objcopy" -O binary $in $out
+build start.o: asm $source/start.asm
+build boot.bin: boot $source/../interrupt-runtime/boot.asm
+build epilogues.o: c $source/epilogues.c | $clang
+build sink.o: c $source/sink.c | $clang
+build payload.elf: link start.o epilogues.o sink.o | $lld $source/runtime.ld
+build payload.bin: flatten payload.elf
+default boot.bin payload.bin

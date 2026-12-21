@@ -94,6 +94,9 @@ static cl::opt<bool> IA16OutlineEpilogues(
 static cl::opt<bool> IA16OutlinePrologues(
     "x86-ia16-outline-prologues", cl::init(true), cl::Hidden,
     cl::desc("Outline eligible IA16 BP-frame prologues"));
+static cl::list<std::string> IA16OutlineSectionPrefixes(
+    "x86-ia16-outline-section-prefix", cl::ZeroOrMore, cl::Hidden,
+    cl::desc("IA16 section prefixes promised to share one code output section"));
 
 // Pin the vtable to this file.
 void X86InstrInfo::anchor() {}
@@ -11181,6 +11184,47 @@ static bool isIA16FrameSetupMove(const MachineInstr &MI) {
          MI.getOperand(1).getReg() == X86::SP;
 }
 
+// An exact section is the default outlining domain. A prefix is a caller's
+// opt-in assertion about the linker layout, still verified by the checked
+// near relocation at every use. Longest matching prefix wins so a narrower
+// declared domain cannot accidentally be absorbed into a broader one.
+static std::pair<StringRef, bool>
+getIA16OutlineDomain(const MachineFunction &MF) {
+  const Function &F = MF.getFunction();
+  StringRef Section = F.getSection();
+  if (!F.hasSection()) {
+    // No implicit sharing without an explicit prefix. DOS far functions
+    // have their own .fartext.* input sections; never group them with near
+    // default text. Treat .text and .text.<function> as the same opt-in family.
+    if (isIA16FarFunction(F) &&
+        MF.getTarget().getTargetTriple().getOS() == Triple::MSDOS) {
+      Section = ".fartext.";
+    } else {
+      Section = ".text.";
+    }
+  }
+  StringRef Best;
+  for (StringRef Prefix : IA16OutlineSectionPrefixes)
+    if (Prefix.size() > Best.size() && Section.starts_with(Prefix))
+      Best = Prefix;
+  if (!Best.empty())
+    return {Best, true};
+  return {F.getSection(), false};
+}
+
+static bool isIA16OutlineReturn(const MachineInstr &MI) {
+  switch (MI.getOpcode()) {
+  case X86::RET16:
+  case X86::LRET16:
+    return true;
+  case X86::RETI16:
+  case X86::LRETI16:
+    return MI.getNumExplicitOperands() && MI.getOperand(0).isImm();
+  default:
+    return false;
+  }
+}
+
 // Only these exact 8086 encodings have a proven size.
 static std::optional<unsigned> getIA16OutlineSize(const MachineInstr &MI) {
   if (IA16OutlinePrologues && isIA16ProloguePush(MI))
@@ -11189,8 +11233,10 @@ static std::optional<unsigned> getIA16OutlineSize(const MachineInstr &MI) {
     return 2;
   if (!IA16OutlineEpilogues)
     return std::nullopt;
-  if (MI.getOpcode() == X86::RET16)
-    return 1;
+  if (isIA16OutlineReturn(MI))
+    return MI.getOpcode() == X86::RETI16 || MI.getOpcode() == X86::LRETI16
+               ? 3
+               : 1;
   if (MI.getOpcode() == X86::POP16r && MI.getNumExplicitOperands() == 1 &&
       MI.getOperand(0).isReg() && MI.getOperand(0).getReg().isPhysical() &&
       MI.getOperand(0).getReg() != X86::SP)
@@ -11224,19 +11270,45 @@ X86InstrInfo::getOutliningCandidateInfo(
     // where the section and segment contract is not available here.
     if (MinRepeats < 2)
       return std::nullopt;
-    const Function &First = RepeatedSequenceLocs.front().getMF()->getFunction();
+    auto Compatible = [](const MachineFunction &A, const MachineFunction &B) {
+      const Function &F = A.getFunction();
+      const Function &G = B.getFunction();
+      return A.getSubtarget<X86Subtarget>().isIA16() &&
+             getIA16OutlineDomain(A) == getIA16OutlineDomain(B) &&
+             F.getCallingConv() == G.getCallingConv() &&
+             F.getAddressSpace() == G.getAddressSpace() &&
+             F.getFnAttribute("target-cpu") == G.getFnAttribute("target-cpu") &&
+             F.getFnAttribute("target-features") ==
+                 G.getFnAttribute("target-features");
+    };
+    const MachineFunction *First = RepeatedSequenceLocs.front().getMF();
     SmallPtrSet<const MachineFunction *, 8> SeenFunctions;
+    if (!IA16OutlineSectionPrefixes.empty()) {
+      // The same sequence may appear in several domains. Pick the largest
+      // compatible cohort so a small unrelated section cannot suppress a
+      // profitable declared domain. A later outliner run can take other groups.
+      SmallVector<std::pair<const MachineFunction *, unsigned>, 8> Groups;
+      for (outliner::Candidate &C : RepeatedSequenceLocs) {
+        const MachineFunction *MF = C.getMF();
+        if (!MF->getSubtarget<X86Subtarget>().isIA16() ||
+            !SeenFunctions.insert(MF).second)
+          continue;
+        auto Group = llvm::find_if(Groups, [&](const auto &G) {
+          return Compatible(*MF, *G.first);
+        });
+        if (Group == Groups.end())
+          Groups.emplace_back(MF, 1);
+        else
+          ++Group->second;
+      }
+      First = llvm::max_element(Groups, [](const auto &A, const auto &B) {
+        return A.second < B.second;
+      })->first;
+      SeenFunctions.clear();
+    }
     llvm::erase_if(RepeatedSequenceLocs, [&](outliner::Candidate &C) {
       const MachineFunction &MF = *C.getMF();
-      const Function &F = MF.getFunction();
-      return !MF.getSubtarget<X86Subtarget>().isIA16() ||
-             F.getSection() != First.getSection() ||
-             F.getCallingConv() != First.getCallingConv() ||
-             F.getAddressSpace() != First.getAddressSpace() ||
-             F.getFnAttribute("target-cpu") !=
-                 First.getFnAttribute("target-cpu") ||
-             F.getFnAttribute("target-features") !=
-                 First.getFnAttribute("target-features") ||
+      return !Compatible(MF, *First) ||
              !SeenFunctions.insert(&MF).second;
     });
     if (RepeatedSequenceLocs.size() < MinRepeats)
@@ -11276,7 +11348,7 @@ X86InstrInfo::getOutliningCandidateInfo(
       return std::make_unique<outliner::OutlinedFunction>(
           RepeatedSequenceLocs, Size, 19, MachineOutlinerIA16Prologue);
     }
-    if (RepeatedSequenceLocs.front().back().getOpcode() != X86::RET16)
+    if (!isIA16OutlineReturn(RepeatedSequenceLocs.front().back()))
       return std::nullopt;
 
     unsigned Size = 0;
@@ -11287,7 +11359,7 @@ X86InstrInfo::getOutliningCandidateInfo(
       std::optional<unsigned> InstSize = getIA16OutlineSize(MI);
       if (!InstSize || SawReturn || MI.getFlag(MachineInstr::FrameSetup))
         return std::nullopt;
-      SawReturn = MI.getOpcode() == X86::RET16;
+      SawReturn = isIA16OutlineReturn(MI);
       Size += *InstSize;
     }
     if (!SawReturn)
@@ -11361,8 +11433,14 @@ X86InstrInfo::getOutliningCandidateInfo(
 void X86InstrInfo::mergeOutliningCandidateAttributes(
     Function &F, std::vector<outliner::Candidate> &Candidates) const {
   TargetInstrInfo::mergeOutliningCandidateAttributes(F, Candidates);
-  if (Candidates.front().getMF()->getSubtarget<X86Subtarget>().isIA16())
-    F.setSection(Candidates.front().getMF()->getFunction().getSection());
+  if (Candidates.front().getMF()->getSubtarget<X86Subtarget>().isIA16()) {
+    auto [Domain, Prefix] = getIA16OutlineDomain(*Candidates.front().getMF());
+    if (Prefix)
+      F.setSection(
+          (Domain + (Domain.ends_with(".") ? "outlined" : ".outlined")).str());
+    else
+      F.setSection(Domain);
+  }
 }
 
 bool X86InstrInfo::isFunctionSafeToOutlineFrom(
@@ -11379,7 +11457,7 @@ bool X86InstrInfo::isFunctionSafeToOutlineFrom(
         F.hasPersonalityFn() || F.hasComdat() || F.isWeakForLinker() ||
         F.hasAvailableExternallyLinkage() ||
         F.hasFnAttribute(Attribute::Naked) || F.getSubprogram() ||
-        !F.hasSection() || MF.hasBBSections() ||
+        getIA16OutlineDomain(MF).first.empty() || MF.hasBBSections() ||
         !MF.getFrameInstructions().empty())
       return false;
     for (const MachineBasicBlock &MBB : MF)
