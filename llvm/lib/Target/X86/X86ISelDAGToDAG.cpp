@@ -2065,6 +2065,21 @@ bool X86DAGToDAGISel::matchWrapper(SDValue N, X86ISelAddressMode &AM) {
 /// it cannot be done. This just pattern matches for the addressing mode.
 static void insertDAGNode(SelectionDAG &DAG, SDValue Pos, SDValue N);
 
+/// Return the register used to reference an IA-16 frame index. Keep this in
+/// sync with X86FrameLowering::getFrameIndexReference: direct BP/BX plus
+/// SI/DI addressing is encodable on 8086, but SP is not.
+static Register getIA16FrameIndexBaseReg(const X86Subtarget &ST,
+                                         const MachineFunction &MF, int FI) {
+  const X86RegisterInfo *TRI = ST.getRegisterInfo();
+  const MachineFrameInfo &MFI = MF.getFrameInfo();
+  bool IsFixed = MFI.isFixedObjectIndex(FI);
+  if (TRI->hasBasePointer(MF))
+    return IsFixed ? TRI->getFramePtr() : TRI->getBaseRegister();
+  if (TRI->hasStackRealignment(MF))
+    return IsFixed ? TRI->getFramePtr() : TRI->getStackRegister();
+  return TRI->getFrameRegister(MF);
+}
+
 bool X86DAGToDAGISel::matchAddress(SDValue N, X86ISelAddressMode &AM) {
   if (matchAddressRecursively(N, AM, 0))
     return true;
@@ -2108,8 +2123,20 @@ bool X86DAGToDAGISel::matchAddress(SDValue N, X86ISelAddressMode &AM) {
   // Materialize all such cases into an explicit (possibly shifted) ADD
   // node and use a single-register base of [singlereg+disp]. Costs at
   // most one extra ADD/SHL per memory op, but is always encodable.
+  bool CanKeepFrameIndexAndIndex = false;
+  if (Subtarget->isIA16() && N.getSimpleValueType() == MVT::i16 &&
+      AM.BaseType == X86ISelAddressMode::FrameIndexBase &&
+      AM.IndexReg.getNode() != nullptr && AM.Scale == 1 &&
+      !AM.NegateIndex) {
+    Register FrameBase = getIA16FrameIndexBaseReg(
+        *Subtarget, CurDAG->getMachineFunction(), AM.Base_FrameIndex);
+    CanKeepFrameIndexAndIndex =
+        X86::GR16_ADDR_BASERegClass.contains(FrameBase);
+  }
+
   if (Subtarget->isIA16() &&
-      (AM.IndexReg.getNode() != nullptr || AM.Scale > 1)) {
+      (AM.IndexReg.getNode() != nullptr || AM.Scale > 1) &&
+      !CanKeepFrameIndexAndIndex) {
     // This late materialization can only create legal i16 registers. Far/huge
     // i32 pointers must already have been decomposed by custom lowering.
     if (N.getSimpleValueType() != MVT::i16)
@@ -3327,11 +3354,12 @@ bool X86DAGToDAGISel::selectAddr(SDNode *Parent, SDValue N, SDValue &Base,
     return false;
 
   // IA16 AS2 is SS-relative even when the pointer arrives in BX/SI/DI.
-  // A fixed, non-realigned frame index already uses BP and defaults to SS;
-  // omit the redundant override only when that base is guaranteed.
+  // Omit the override only when frame-index elimination is guaranteed to use
+  // BP, whose default segment is SS. A BX-based frame reference still needs
+  // the explicit override to retain the stack address space.
   if (IsIA16Stack && AM.BaseType == X86ISelAddressMode::FrameIndexBase &&
-      !Subtarget->getRegisterInfo()->hasStackRealignment(
-          CurDAG->getMachineFunction()))
+      getIA16FrameIndexBaseReg(*Subtarget, CurDAG->getMachineFunction(),
+                               AM.Base_FrameIndex) == X86::BP)
     AM.Segment = SDValue();
 
   getAddressOperands(AM, DL, VT, Base, Scale, Index, Disp, Segment);
