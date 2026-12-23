@@ -1071,6 +1071,15 @@ void ObjFile::parseRelocations(ArrayRef<SectionHeader> sectionHeaders,
       subsec->relocs.emplace_back(p);
     }
   }
+  // Modern Mach-O thunk placement processes branch relocations in ascending
+  // address order. Preserve paired relocations at the same offset, and keep
+  // the historical NeXT relocatable writer input ordering.
+  if (!target->isNeXTStatic())
+    for (Subsection &subsec : subsections)
+      llvm::stable_sort(subsec.isec->relocs,
+                        [](const Relocation &a, const Relocation &b) {
+                          return a.offset < b.offset;
+                        });
   for (const std::string &msg : errors)
     error(msg);
 }
