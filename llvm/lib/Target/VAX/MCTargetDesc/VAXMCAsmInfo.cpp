@@ -25,6 +25,7 @@ using namespace llvm;
 constexpr EnumStringDef<MCAsmInfo::AtSpecifierKind> AtSpecifierDefs[] = {
     {{"GOT32"}, VAXMCExpr::S_GOT32},
     {{"PLT32"}, VAXMCExpr::S_PLT32},
+    {{"TPREL32"}, VAXMCExpr::S_TPREL32},
 };
 constexpr auto AtSpecifiers = BUILD_ENUM_STRINGS(AtSpecifierDefs);
 
@@ -136,6 +137,10 @@ void VAXMCAsmInfo::printSpecifierExpr(raw_ostream &OS,
     case VAXMCExpr::Kind::PLT32:
       printExpr(OS, *Value);
       OS << "@PLT32";
+      return;
+    case VAXMCExpr::Kind::TPREL32:
+      printExpr(OS, *Value);
+      OS << "@TPREL32";
       return;
     }
   }

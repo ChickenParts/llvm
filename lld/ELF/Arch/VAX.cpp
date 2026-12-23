@@ -108,6 +108,7 @@ int64_t VAX::getImplicitAddend(const uint8_t *buf, RelType type) const {
   case R_VAX_GLOB_DAT:
   case R_VAX_JMP_SLOT:
   case R_VAX_RELATIVE:
+  case R_VAX_TPREL32:
     return static_cast<int32_t>(read32le(buf));
   default:
     return 0;
@@ -202,6 +203,13 @@ RelExpr VAX::getRelExpr(RelType type, const Symbol &s,
   case R_VAX_16:
   case R_VAX_8:
     return R_ABS;
+  case R_VAX_TPREL32:
+    if (ctx.arg.shared || s.isPreemptible || s.type != STT_TLS) {
+      Err(ctx) << getErrorLoc(ctx, loc)
+               << "R_VAX_TPREL32 requires a non-preemptible TLS symbol in an executable";
+      return R_NONE;
+    }
+    return R_TPREL;
   case R_VAX_PC32:
     if (s.isGnuIFunc()) {
       Err(ctx) << getErrorLoc(ctx, loc)
@@ -269,6 +277,7 @@ void VAX::relocate(uint8_t *loc, const Relocation &rel, uint64_t val) const {
     write16le(loc, val);
     return;
   case R_VAX_32:
+  case R_VAX_TPREL32:
     // VAX addresses are 32 bits; absolute relocations keep the low 32 bits,
     // including when the linker represents a high address as sign-extended.
     write32le(loc, val);

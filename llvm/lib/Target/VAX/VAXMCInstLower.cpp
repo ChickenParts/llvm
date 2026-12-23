@@ -74,6 +74,10 @@ MCOperand VAXMCInstLower::LowerSymbolOperand(const MachineOperand &MO,
     Expr = VAXMCExpr::createExpr(Expr, VAXMCExpr::Kind::GOT32, 0, Ctx);
   else if (MO.getTargetFlags() == VAXII::MO_PLT32)
     Expr = VAXMCExpr::createExpr(Expr, VAXMCExpr::Kind::PLT32, 0, Ctx);
+  else if (MO.getTargetFlags() == VAXII::MO_TPREL32)
+    Expr = VAXMCExpr::createExpr(
+        VAXMCExpr::createExpr(Expr, VAXMCExpr::Kind::TPREL32, 0, Ctx),
+        VAXMCExpr::Kind::Immediate, 0, Ctx);
   return MCOperand::createExpr(Expr);
 }
 

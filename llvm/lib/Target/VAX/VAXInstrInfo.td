@@ -414,6 +414,13 @@ def PUSHAB : VAXOp<(outs), (ins vaxop:$src), "pushab\t$src", [], 0x9F>;
 // Procedure entry mask pseudo: emitted as `.word mask` by AsmPrinter.
 def ENTRY_MASK : VAXPseudo<(outs), (ins i32imm:$mask), ".word\t$mask", []>;
 
+// A JSB/RSB runtime helper preserves every register except R0 and the
+// condition codes. Keep the invocation and use of R0 together until MC
+// emission so register allocation sees the exact clobbers.
+let isCodeGenOnly = 1, Defs = [R0, PSL], Uses = [SP], hasSideEffects = 1, mayLoad = 1,
+    SchedRW = [WriteCALL] in
+def TLS_ADDR : VAXPseudo<(outs GPR:$dst), (ins VAXImmediate:$offset), "", []>;
+
 // CALLS consumes the outgoing area on return; frame lowering allocates it
 // at CALLSEQ_START and erases CALLSEQ_END without a second adjustment.
 let Defs = [SP], Uses = [SP] in {

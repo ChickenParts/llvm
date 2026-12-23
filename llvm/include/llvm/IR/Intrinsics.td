@@ -2951,4 +2951,12 @@ include "llvm/IR/IntrinsicsVE.td"
 include "llvm/IR/IntrinsicsDirectX.td"
 include "llvm/IR/IntrinsicsLoongArch.td"
 
+// VAX's kernel-supplied thread pointer may change across a context switch.
+// A native TLS address operation therefore observes inaccessible runtime
+// state and must stay ordered with calls that can change that state.
+let TargetPrefix = "vax" in {
+  def int_vax_threadlocal_address : DefaultAttrsIntrinsic<[llvm_ptr_ty],
+      [llvm_ptr_ty], [IntrInaccessibleMemOnly, IntrHasSideEffects]>;
+}
+
 #endif // TEST_INTRINSICS_SUPPRESS_DEFS

@@ -32,6 +32,7 @@ enum class Kind : uint8_t {
   Index,
   GOT32,
   PLT32,
+  TPREL32,
 };
 
 // Keep these target-private expression specifiers separate from the older
@@ -45,6 +46,7 @@ enum : uint16_t {
   S_RegisterDisplacement = 0x130,
   S_GOT32 = 0x140,
   S_PLT32 = 0x141,
+  S_TPREL32 = 0x142,
   S_RegisterAutoIncrementDeferred = 0x150,
   S_RegisterDisplacementDeferred = 0x160,
   S_RegisterAutoDecrement = 0x170,
@@ -84,6 +86,8 @@ inline uint16_t getSpecifier(Kind K, unsigned RegNo = 0) {
     return S_GOT32;
   case Kind::PLT32:
     return S_PLT32;
+  case Kind::TPREL32:
+    return S_TPREL32;
   }
   llvm_unreachable("unknown VAX expression kind");
 }
@@ -105,6 +109,9 @@ inline bool decodeSpecifier(uint16_t Specifier, Kind &K, unsigned &RegNo) {
     return true;
   case S_PLT32:
     K = Kind::PLT32;
+    return true;
+  case S_TPREL32:
+    K = Kind::TPREL32;
     return true;
   default:
     break;

@@ -247,6 +247,21 @@ one-page file budget with `-Os`, or with `-O2` and `--hash-style=sysv`. See
 [the validation notes](plans/2026-12-09-vax-pic-atomics.md) for the measured
 cases.
 
+## VAX static ELF TLS
+
+Native static TLS uses Variant I with a hidden `__vax_read_tp` routine
+entered by JSB and returning by RSB. It returns the thread pointer in R0,
+preserves the other registers and may change condition codes. The platform
+provides this routine. LLVM emits `R_VAX_TPREL32` (25) for a 32-bit offset
+from that pointer, including `PT_TLS.p_vaddr % PT_TLS.p_align`. Native Clang
+TLS expressions use an ordered VAX address intrinsic so the thread pointer
+is read again across a call that can change the current thread.
+
+Static links resolve TLS models to local-exec. Dynamic TLS models are
+unsupported and diagnosed. `-femulated-tls` selects the ordinary emulated
+TLS runtime ABI. See [the SIMH fixture](../utils/vax/tls-runtime/README.md)
+for the executable ABI probe.
+
 ## VAX assembly addressing
 
 The longword ADD, SUB, and MUL instructions accept memory source and
@@ -269,6 +284,6 @@ by linked GOT and PLT references.
   needs its VAX architecture headers and floating-point environment support.
 - Full CFA/prologue/epilogue unwind rules, carry-dependent instruction forms,
   and platform atomic runtime behavior are unvalidated.
-- Full userspace dynamic-loader acceptance and ELF TLS remain open.
+- Full userspace dynamic-loader acceptance and dynamic ELF TLS remain open.
 - Interactive menu/input/timer acceptance and stronger VAX handoff metadata
   remain consumer/emulator work distinct from the immediate-boot milestone.

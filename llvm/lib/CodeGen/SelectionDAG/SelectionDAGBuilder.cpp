@@ -80,6 +80,7 @@
 #include "llvm/IR/IntrinsicsAArch64.h"
 #include "llvm/IR/IntrinsicsAMDGPU.h"
 #include "llvm/IR/IntrinsicsWebAssembly.h"
+#include "llvm/IR/IntrinsicsVAX.h"
 #include "llvm/IR/LLVMContext.h"
 #include "llvm/IR/MemoryModelRelaxationAnnotations.h"
 #include "llvm/IR/Metadata.h"
@@ -8503,6 +8504,22 @@ void SelectionDAGBuilder::visitIntrinsicCall(const CallInst &I,
   }
   case Intrinsic::threadlocal_address: {
     setValue(&I, getValue(I.getOperand(0)));
+    return;
+  }
+  case Intrinsic::vax_threadlocal_address: {
+    // Preserve the TLS symbol as an unapplied relocation, and keep the
+    // thread-pointer read ordered with ordinary memory operations and calls.
+    const auto *GV = dyn_cast<GlobalValue>(I.getArgOperand(0));
+    if (!GV || !GV->isThreadLocal())
+      report_fatal_error("llvm.vax.threadlocal.address requires a TLS global");
+    EVT VT = TLI.getValueType(DAG.getDataLayout(), I.getType());
+    SDValue Symbol = DAG.getTargetGlobalAddress(GV, sdl, VT);
+    SDValue Res = DAG.getNode(ISD::INTRINSIC_W_CHAIN, sdl,
+                              DAG.getVTList(VT, MVT::Other), getRoot(),
+                              DAG.getTargetConstant(Intrinsic, sdl, MVT::i32),
+                              Symbol);
+    setValue(&I, Res);
+    DAG.setRoot(Res.getValue(1));
     return;
   }
   case Intrinsic::get_active_lane_mask: {

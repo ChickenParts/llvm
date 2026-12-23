@@ -42,6 +42,8 @@ enum : uint8_t {
 #include "llvm/IR/DerivedTypes.h"
 #include "llvm/IR/Function.h"
 #include "llvm/IR/GlobalValue.h"
+#include "llvm/IR/IntrinsicsVAX.h"
+#include "llvm/IR/LLVMContext.h"
 #include "llvm/IR/Module.h"
 #include "llvm/Support/Casting.h"
 #include "llvm/Support/CodeGen.h"
@@ -158,6 +160,8 @@ VAXTargetLowering::VAXTargetLowering(const TargetMachine &TM,
   setOperationAction(ISD::SELECT_CC, MVT::i32, Custom);
 
   setOperationAction(ISD::GlobalAddress, MVT::i32, Custom);
+  setOperationAction(ISD::GlobalTLSAddress, MVT::i32, Custom);
+  setOperationAction(ISD::INTRINSIC_W_CHAIN, MVT::Other, Custom);
   setOperationAction(ISD::BlockAddress, MVT::i32, Custom);
   setOperationAction(ISD::JumpTable, MVT::i32, Custom);
   setOperationAction(ISD::ConstantPool, MVT::i32, Custom);
@@ -270,6 +274,12 @@ SDValue VAXTargetLowering::LowerOperation(SDValue Op, SelectionDAG &DAG) const {
     return LowerConstantPool(Op, DAG);
   case ISD::GlobalAddress:
     return LowerGlobalAddress(Op, DAG);
+  case ISD::GlobalTLSAddress:
+    return LowerGlobalTLSAddress(Op, DAG);
+  case ISD::INTRINSIC_W_CHAIN:
+    if (Op.getConstantOperandVal(1) == Intrinsic::vax_threadlocal_address)
+      return LowerGlobalTLSAddress(Op.getOperand(2), DAG, Op.getOperand(0));
+    return SDValue();
   case ISD::BlockAddress:
     return LowerBlockAddress(Op, DAG);
   case ISD::JumpTable:
@@ -1182,6 +1192,32 @@ SDValue VAXTargetLowering::LowerGlobalAddress(SDValue Op,
     Address = DAG.getNode(ISD::ADD, DL, PtrVT, Address,
                           DAG.getSignedConstant(Offset, DL, PtrVT));
   return Address;
+}
+
+SDValue VAXTargetLowering::LowerGlobalTLSAddress(SDValue Op,
+                                                SelectionDAG &DAG,
+                                                SDValue Chain) const {
+  const auto *GA = cast<GlobalAddressSDNode>(Op);
+  if (DAG.getTarget().useEmulatedTLS()) {
+    if (Chain)
+      report_fatal_error("native VAX TLS intrinsic used with emulated TLS");
+    return LowerToTLSEmulatedModel(GA, DAG);
+  }
+
+  // A static link can resolve both local and external TLS definitions to
+  // Variant I offsets. Shared-library TLS models require a dynamic ABI.
+  if (isPositionIndependent() &&
+      DAG.getTarget().getTLSModel(GA->getGlobal()) != TLSModel::LocalExec)
+    DAG.getContext()->emitError(
+        "VAX dynamic TLS models are not supported; use local-exec or emulated TLS");
+
+  SDLoc DL(Op);
+  SDValue Offset = DAG.getTargetGlobalAddress(
+      GA->getGlobal(), DL, MVT::i32, GA->getOffset(), VAXII::MO_TPREL32);
+  if (Chain)
+    return SDValue(DAG.getMachineNode(VAX::TLS_ADDR, DL, MVT::i32,
+                                      MVT::Other, Offset, Chain), 0);
+  return SDValue(DAG.getMachineNode(VAX::TLS_ADDR, DL, MVT::i32, Offset), 0);
 }
 
 SDValue VAXTargetLowering::LowerBlockAddress(SDValue Op,

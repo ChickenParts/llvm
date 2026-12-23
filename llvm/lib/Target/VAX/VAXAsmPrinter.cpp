@@ -140,6 +140,26 @@ bool VAXAsmPrinter::PrintAsmMemoryOperand(const MachineInstr *MI,
 
 void VAXAsmPrinter::emitInstruction(const MachineInstr *MI) {
   VAXMCInstLower Lower(OutContext, *this);
+  if (MI->getOpcode() == VAX::TLS_ADDR) {
+    // The helper has no CALLS entry mask, and must be resolved inside this
+    // image rather than through a CALLS-compatible PLT entry.
+    MCSymbol *TP = OutContext.getOrCreateSymbol("__vax_read_tp");
+    OutStreamer->emitSymbolAttribute(TP, MCSA_Hidden);
+    MCSymbol *TLS = Lower.GetGlobalAddressSymbol(MI->getOperand(1));
+    OutStreamer->emitSymbolAttribute(TLS, MCSA_ELF_TypeTLS);
+    MCInst Call;
+    Call.setOpcode(VAX::JSB);
+    Call.addOperand(MCOperand::createExpr(MCSymbolRefExpr::create(TP, OutContext)));
+    OutStreamer->emitInstruction(Call, getSubtargetInfo());
+
+    MCInst Add;
+    Add.setOpcode(VAX::ADDL3);
+    Add.addOperand(MCOperand::createReg(MI->getOperand(0).getReg()));
+    Add.addOperand(MCOperand::createReg(VAX::R0));
+    Add.addOperand(Lower.LowerSymbolOperand(MI->getOperand(1), TLS));
+    OutStreamer->emitInstruction(Add, getSubtargetInfo());
+    return;
+  }
   MCInst Tmp;
   Lower.Lower(MI, Tmp);
 

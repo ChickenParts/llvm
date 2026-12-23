@@ -13,11 +13,13 @@
 #include "CGValue.h"
 #include "CodeGenModule.h"
 #include "CodeGenTypeCache.h"
+#include "clang/Basic/CodeGenOptions.h"
 #include "llvm/Analysis/TargetFolder.h"
 #include "llvm/Analysis/Utils/Local.h"
 #include "llvm/IR/DataLayout.h"
 #include "llvm/IR/GEPNoWrapFlags.h"
 #include "llvm/IR/IRBuilder.h"
+#include "llvm/IR/IntrinsicsVAX.h"
 #include "llvm/IR/Type.h"
 
 namespace clang {
@@ -56,6 +58,7 @@ class CGBuilderTy : public CGBuilderBaseTy {
   /// to build natural-feeling, target-specific IR.
   const CodeGenTypeCache &TypeCache;
   const bool IsIA16;
+  const bool IsVAXNativeTLS;
   const bool HasFarDefaultPointers;
 
   llvm::GEPNoWrapFlags gepFlags(llvm::Value *Ptr,
@@ -107,23 +110,31 @@ public:
   CGBuilderTy(const CodeGenModule &CGM, llvm::LLVMContext &C)
       : CGBuilderBaseTy(C, llvm::TargetFolder(CGM.getDataLayout())),
         TypeCache(CGM), IsIA16(CGM.getTriple().getArch() == llvm::Triple::ia16),
+        IsVAXNativeTLS(CGM.getTriple().getArch() == llvm::Triple::vax &&
+                       !CGM.getCodeGenOpts().EmulatedTLS),
         HasFarDefaultPointers(CGM.getDataLayout().getPointerSizeInBits(0) ==
                               32) {}
   CGBuilderTy(const CodeGenModule &CGM, llvm::LLVMContext &C,
               const CGBuilderInserterTy &Inserter)
       : CGBuilderBaseTy(C, llvm::TargetFolder(CGM.getDataLayout()), Inserter),
         TypeCache(CGM), IsIA16(CGM.getTriple().getArch() == llvm::Triple::ia16),
+        IsVAXNativeTLS(CGM.getTriple().getArch() == llvm::Triple::vax &&
+                       !CGM.getCodeGenOpts().EmulatedTLS),
         HasFarDefaultPointers(CGM.getDataLayout().getPointerSizeInBits(0) ==
                               32) {}
   CGBuilderTy(const CodeGenModule &CGM, llvm::Instruction *I)
       : CGBuilderBaseTy(I->getParent(), I->getIterator(),
                         llvm::TargetFolder(CGM.getDataLayout())),
         TypeCache(CGM), IsIA16(CGM.getTriple().getArch() == llvm::Triple::ia16),
+        IsVAXNativeTLS(CGM.getTriple().getArch() == llvm::Triple::vax &&
+                       !CGM.getCodeGenOpts().EmulatedTLS),
         HasFarDefaultPointers(CGM.getDataLayout().getPointerSizeInBits(0) ==
                               32) {}
   CGBuilderTy(const CodeGenModule &CGM, llvm::BasicBlock *BB)
       : CGBuilderBaseTy(BB, llvm::TargetFolder(CGM.getDataLayout())),
         TypeCache(CGM), IsIA16(CGM.getTriple().getArch() == llvm::Triple::ia16),
+        IsVAXNativeTLS(CGM.getTriple().getArch() == llvm::Triple::vax &&
+                       !CGM.getCodeGenOpts().EmulatedTLS),
         HasFarDefaultPointers(CGM.getDataLayout().getPointerSizeInBits(0) ==
                               32) {}
 
@@ -192,6 +203,9 @@ public:
   }
 
   llvm::Value *CreateThreadLocalAddress(llvm::Value *Ptr) {
+    if (IsVAXNativeTLS)
+      return CreateIntrinsicWithoutFolding(
+          llvm::Intrinsic::vax_threadlocal_address, {Ptr});
     // threadlocal.address names the allocation, before its conversion back
     // to a segmented source pointer. Its operand must be the TLS GlobalValue,
     // not the constant addrspacecast used for ordinary far lvalues.

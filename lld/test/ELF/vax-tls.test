@@ -1,0 +1,38 @@
+# REQUIRES: vax
+# RUN: split-file %s %t
+# RUN: llvm-mc -triple=vax-unknown-elf -filetype=obj %t/use.s -o %t/use.o
+# RUN: llvm-mc -triple=vax-unknown-elf -filetype=obj %t/defs.s -o %t/defs.o
+# RUN: ld.lld -m elf32vax --image-base=0 -T %t/layout.ld %t/use.o %t/defs.o -o %t/exe
+# RUN: llvm-objdump -s -j .text %t/exe | FileCheck %s
+# RUN: not ld.lld -m elf32vax -shared %t/use.o %t/defs.o -o /dev/null 2>&1 | FileCheck %s --check-prefix=SHARED
+
+# CHECK: 1000 04000000 08000000 40800000
+# SHARED: R_VAX_TPREL32 requires a non-preemptible TLS symbol in an executable
+
+#--- use.s
+.text
+.globl _start
+_start:
+.long first@TPREL32
+.long first@TPREL32+4
+.long last@TPREL32
+
+#--- defs.s
+.section .tdata,"awT",@progbits
+.globl first
+.type first,@tls_object
+first: .long 7
+.section .tbss,"awT",@nobits
+.space 0x8000
+.p2align 6
+.globl last
+.type last,@tls_object
+last: .space 4
+
+#--- layout.ld
+ENTRY(_start)
+SECTIONS {
+  .text 0x1000 : { *(.text) }
+  .tdata 0x3004 : { *(.tdata) }
+  .tbss : { *(.tbss) }
+}

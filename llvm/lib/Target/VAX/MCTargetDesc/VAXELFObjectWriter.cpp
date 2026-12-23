@@ -7,6 +7,7 @@
 //===----------------------------------------------------------------------===//
 
 #include "MCTargetDesc/VAXFixupKinds.h"
+#include "MCTargetDesc/VAXMCExpr.h"
 #include "llvm/ADT/StringRef.h"
 #include "llvm/BinaryFormat/ELF.h"
 #include "llvm/MC/MCELFObjectWriter.h"
@@ -36,7 +37,7 @@ VAXELFObjectWriter::VAXELFObjectWriter(uint8_t OSABI)
                               /*HasRelocationAddend_=*/true) {}
 
 unsigned VAXELFObjectWriter::getRelocType(const MCFixup &Fixup,
-                                          const MCValue &, bool IsPCRel) const {
+                                          const MCValue &Target, bool IsPCRel) const {
   unsigned Kind = static_cast<unsigned>(Fixup.getKind());
   switch (Kind) {
   default:
@@ -49,6 +50,8 @@ unsigned VAXELFObjectWriter::getRelocType(const MCFixup &Fixup,
     return ELF::R_VAX_GOT32;
   case VAX::FIXUP_VAX_PLT32:
     return ELF::R_VAX_PLT32;
+  case VAX::FIXUP_VAX_TPREL32:
+    return ELF::R_VAX_TPREL32;
   case VAX::FIXUP_VAX_PC16:
     return ELF::R_VAX_PC16;
   case VAX::FIXUP_VAX_PC32:
@@ -64,6 +67,8 @@ unsigned VAXELFObjectWriter::getRelocType(const MCFixup &Fixup,
   case FK_Data_2:
     return IsPCRel ? ELF::R_VAX_PC16 : ELF::R_VAX_16;
   case FK_Data_4:
+    if (Target.getSpecifier() == VAXMCExpr::S_TPREL32)
+      return ELF::R_VAX_TPREL32;
     return IsPCRel ? ELF::R_VAX_PC32 : ELF::R_VAX_32;
   }
   llvm_unreachable("Invalid VAX fixup kind!");

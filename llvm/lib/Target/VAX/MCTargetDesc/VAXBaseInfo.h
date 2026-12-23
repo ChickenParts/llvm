@@ -26,6 +26,7 @@ enum TOF {
   MO_ABS_LO,
   MO_GOT32,
   MO_PLT32,
+  MO_TPREL32,
 };
 } // namespace VAXII
 

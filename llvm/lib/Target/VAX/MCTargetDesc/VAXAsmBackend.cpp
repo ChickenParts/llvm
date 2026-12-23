@@ -121,6 +121,7 @@ MCFixupKindInfo VAXAsmBackend::getFixupKindInfo(MCFixupKind Kind) const {
       {"FIXUP_VAX_PC32", 0, 32, 0},  {"FIXUP_VAX_PC16", 0, 16, 0},
       {"FIXUP_VAX_PC8", 0, 8, 0},    {"FIXUP_VAX_GOT32", 0, 32, 0},
       {"FIXUP_VAX_PLT32", 0, 32, 0},
+      {"FIXUP_VAX_TPREL32", 0, 32, 0},
   };
 
   if (Kind < FirstTargetFixupKind)

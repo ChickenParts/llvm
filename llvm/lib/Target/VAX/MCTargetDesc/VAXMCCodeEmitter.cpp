@@ -97,8 +97,16 @@ static bool getVAXDynamicRelocationKind(const MCExpr *E,
                                         VAXMCExpr::Kind &Kind) {
   unsigned RegNo;
   if (VAXMCExpr::getKind(E, Kind, RegNo) &&
-      (Kind == VAXMCExpr::Kind::GOT32 || Kind == VAXMCExpr::Kind::PLT32))
+      (Kind == VAXMCExpr::Kind::GOT32 || Kind == VAXMCExpr::Kind::PLT32 ||
+       Kind == VAXMCExpr::Kind::TPREL32))
     return true;
+
+  if (const auto *SE = dyn_cast<MCSpecifierExpr>(E)) {
+    if (SE->getSpecifier() == VAXMCExpr::S_Immediate &&
+        getVAXDynamicRelocationKind(SE->getSubExpr(), Kind) &&
+        Kind == VAXMCExpr::Kind::TPREL32)
+      return true;
+  }
 
   const auto *Binary = dyn_cast<MCBinaryExpr>(E);
   if (!Binary)
@@ -128,7 +136,17 @@ void VAXMCCodeEmitter::emitSpec(const MCOperand &Op, bool IsCallTarget,
     if (getVAXDynamicRelocationKind(Op.getExpr(), RelocationKind)) {
       if (ImmSize != 4) {
         Ctx.reportError(SMLoc(),
-                        "VAX GOT32/PLT32 relocations require a longword field");
+                        "VAX GOT32/PLT32/TPREL32 relocations require a longword field");
+        return;
+      }
+
+      if (RelocationKind == VAXMCExpr::Kind::TPREL32) {
+        // The value is a byte offset, not a PC-relative memory operand.
+        CB.push_back(char(0x8f));
+        size_t Off = CB.size();
+        support::endian::write<int32_t>(CB, 0, llvm::endianness::little);
+        Fixups.push_back(MCFixup::create(Off, Op.getExpr(),
+                                         VAX::FIXUP_VAX_TPREL32));
         return;
       }
 
@@ -289,6 +307,7 @@ void VAXMCCodeEmitter::emitSpec(const MCOperand &Op, bool IsCallTarget,
         return;
       case VAXMCExpr::Kind::GOT32:
       case VAXMCExpr::Kind::PLT32:
+      case VAXMCExpr::Kind::TPREL32:
         llvm_unreachable("dynamic VAX relocation should be handled above");
       }
     }
