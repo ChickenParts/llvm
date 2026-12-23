@@ -33,10 +33,10 @@ void ordinary_near_memset(unsigned char *buffer) {
 // OZ: movw %es, %[[SAVED_ES:[a-z]+]]
 // OZ: pushw %ss
 // OZ-NEXT: popw %es
+// OZ: xorw %ax, %ax
 // OZ: cld
-// OZ: movb $0, %al
-// OZ: movw $136, %cx
-// OZ: rep;stosb %al, %es:(%di)
+// OZ: movw $68, %cx
+// OZ: rep;stosw %ax, %es:(%di)
 // OZ: movw %[[SAVED_ES]], %es
 // OZ-NOT: callw memset
 

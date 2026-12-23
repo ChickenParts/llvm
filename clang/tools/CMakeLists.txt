@@ -15,6 +15,7 @@ if("M68k" IN_LIST LLVM_TARGETS_TO_BUILD OR
 endif()
 
 if(CLANG_ENABLE_CIR)
+  add_clang_subdirectory(cir-offload-merge)
   add_clang_subdirectory(cir-opt)
   add_clang_subdirectory(cir-translate)
   add_clang_subdirectory(cir-lsp-server)

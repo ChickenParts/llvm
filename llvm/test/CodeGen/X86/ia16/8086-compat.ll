@@ -66,7 +66,7 @@ define i16 @test_sext(i8 %a) #0 {
 ; CHECK-8086: retw
 ;
 ; CHECK-386-LABEL: test_sext:
-; CHECK-386: cbtw
+; CHECK-386: movsbw
 ; CHECK-386: retw
   %ext = sext i8 %a to i16
   ret i16 %ext

@@ -37,12 +37,8 @@ public:
   void writePlt(uint8_t *buf, const Symbol &sym, uint64_t addr) const override;
   void relocate(uint8_t *loc, const Relocation &rel,
                 uint64_t val) const override;
-  template <class ELFT, class RelTy>
-  void scanSectionImpl(InputSectionBase &sec, Relocs<RelTy> rels,
-                       unsigned shard);
-  void scanSection(InputSectionBase &sec, unsigned shard) override {
-    elf::scanSection1<M68k, ELF32BE>(*this, sec, shard);
-  }
+  void scanSectionImpl(InputSection &sec, ArrayRef<Elf_Rela> rels,
+                       unsigned shard) override;
 };
 } // namespace
 
@@ -91,30 +87,30 @@ bool elf::validateM68kIfunc(Ctx &ctx, RelType type, const Symbol &target) {
   return true;
 }
 
-template <class ELFT, class RelTy>
-void M68k::scanSectionImpl(InputSectionBase &sec, Relocs<RelTy> rels,
+void M68k::scanSectionImpl(InputSection &sec, ArrayRef<Elf_Rela> rels,
                            unsigned shard) {
   RelocScan rs(ctx, &sec, shard);
   sec.relocations.reserve(rels.size());
-  for (auto it = rels.begin(); it != rels.end(); ++it) {
-    const RelTy &rel = *it;
+  for (const Elf_Rela &rel : rels) {
     RelType type = rel.getType(false);
-    int64_t addend = rs.getAddend<ELFT>(rel, type);
-    Symbol &target = sec.getFile<ELFT>()->getSymbol(rel.getSymbol(false));
+    uint64_t offset = rel.r_offset;
+    uint32_t symIdx = rel.getSymbol(false);
+    Symbol &target = sec.file->getSymbol(symIdx);
+    int64_t addend = rel.r_addend;
+    if (target.isUndefined() && symIdx != 0 &&
+        rs.maybeReportUndefined(cast<Undefined>(target), offset))
+      continue;
     if (!validateM68kIfunc(ctx, type, target))
       continue;
     if (type == R_68K_TLS_LE8 || type == R_68K_TLS_LE16 ||
         type == R_68K_TLS_LE32) {
-      uint32_t symIdx = rel.getSymbol(false);
-      Symbol &sym = sec.getFile<ELFT>()->getSymbol(symIdx);
-      if (rs.checkTlsLe(rel.r_offset, sym, type))
+      if (rs.checkTlsLe(offset, target, type))
         continue;
     }
     // A symbol-free narrow absolute dynamic relocation cannot incorporate the
     // load bias. Reject it rather than emitting a relocation against dynsym 0.
     if (ctx.arg.isPic && (type == R_68K_8 || type == R_68K_16)) {
-      Symbol &sym = sec.getFile<ELFT>()->getSymbol(rel.getSymbol(false));
-      if (!sym.isPreemptible && !isAbsolute(sym)) {
+      if (!target.isPreemptible && !isAbsolute(target)) {
         Err(ctx) << "relocation " << type
                  << " against a local symbol is not supported in PIC output";
         continue;
@@ -131,26 +127,27 @@ void M68k::scanSectionImpl(InputSectionBase &sec, Relocs<RelTy> rels,
     bool isLD = type == R_68K_TLS_LDM8 || type == R_68K_TLS_LDM16 ||
                 type == R_68K_TLS_LDM32;
     if (!isIE && !isGD && !isLD) {
-      rs.scan<ELFT, RelTy>(it, type, addend);
+      RelExpr expr = getRelExpr(type, target, sec.content().data() + offset);
+      if (expr == R_PC)
+        rs.processR_PC(type, offset, addend, target);
+      else if (expr == R_PLT_PC)
+        rs.processR_PLT_PC(type, offset, addend, target);
+      else if (expr != R_NONE)
+        rs.process(expr, type, offset, target, addend);
       continue;
     }
-    uint32_t symIdx = rel.getSymbol(false);
-    Symbol &sym = sec.getFile<ELFT>()->getSymbol(symIdx);
-    if (sym.isUndefined() && symIdx != 0 &&
-        rs.maybeReportUndefined(cast<Undefined>(sym), rel.r_offset))
-      continue;
     // These relocations address GOT entries, not the TLS object plus the
     // input addend. The M68k ABI ignores their addends; LDO/LE retain theirs.
     addend = 0;
     // There is no instruction relaxation here: keep the GOT-based sequences.
     if (isIE)
-      rs.handleTlsIe<false>(R_GOT_OFF, type, rel.r_offset, addend, sym);
+      rs.handleTlsIe<false>(R_GOT_OFF, type, offset, addend, target);
     else if (isGD)
-      rs.handleTlsGd(R_TLSGD_GOT, R_NONE, R_NONE, type, rel.r_offset, addend,
-                     sym);
+      rs.handleTlsGd(R_TLSGD_GOT, R_NONE, R_NONE, type, offset, addend,
+                     target);
     else {
       ctx.needsTlsLd.store(true, std::memory_order_relaxed);
-      sec.addReloc({R_TLSLD_GOT, type, rel.r_offset, addend, &sym});
+      sec.addReloc({R_TLSLD_GOT, type, offset, addend, &target});
     }
   }
 }

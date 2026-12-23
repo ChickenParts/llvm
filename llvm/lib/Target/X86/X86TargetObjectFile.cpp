@@ -65,9 +65,10 @@ X86ELFTargetObjectFile::X86ELFTargetObjectFile() {
   PLTRelativeSpecifier = X86::S_PLT;
 }
 
-void X86IA16ELFTargetObjectFile::Initialize(MCContext &Ctx,
-                                            const TargetMachine &TM) {
-  X86ELFTargetObjectFile::Initialize(Ctx, TM);
+void X86IA16ELFTargetObjectFile::initialize(MCContext &Ctx,
+                                            const TargetMachine &TM,
+                                            const Module &M) {
+  X86ELFTargetObjectFile::initialize(Ctx, TM, M);
   // DOS has no separate read-only segment. All near data (including string
   // literals and const globals) lives in DGROUP alongside .data.  Redirect
   // .rodata (and mergeable-constant sections) to .data so the linker sees

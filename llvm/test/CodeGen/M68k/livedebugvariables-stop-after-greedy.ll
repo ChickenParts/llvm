@@ -1,6 +1,6 @@
 ; RUN: llc -mtriple=m68k-next-nextstep -mcpu=M68040 -O1 -verify-machineinstrs -stop-after=greedy -o - %s | FileCheck %s --check-prefix=GREEDY
-; RUN: llc -mtriple=m68k-next-nextstep -mcpu=M68040 -O1 -verify-machineinstrs -stop-before=virtregrewriter -o - %s | FileCheck %s --check-prefix=GREEDY
-; RUN: llc -mtriple=m68k-next-nextstep -mcpu=M68040 -O1 -verify-machineinstrs -stop-after=virtregrewriter -o - %s | FileCheck %s --check-prefix=EMITTED
+; RUN: llc -mtriple=m68k-next-nextstep -mcpu=M68040 -O1 -verify-machineinstrs -stop-before=virt-reg-rewriter -o - %s | FileCheck %s --check-prefix=GREEDY
+; RUN: llc -mtriple=m68k-next-nextstep -mcpu=M68040 -O1 -verify-machineinstrs -stop-after=virt-reg-rewriter -o - %s | FileCheck %s --check-prefix=EMITTED
 ; RUN: llc -mtriple=m68k-next-nextstep -mcpu=M68040 -O1 -verify-machineinstrs -o /dev/null %s
 
 ; Stopping after greedy register allocation releases LiveDebugVariables before

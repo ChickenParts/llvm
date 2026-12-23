@@ -1,4 +1,4 @@
-# RUN: llc -mtriple=ia16-pc-msdos -mcpu=8086 -run-pass=postrapseudos -verify-machineinstrs %s -o - | FileCheck %s
+# RUN: llc -mtriple=ia16-pc-msdos -mcpu=8086 -run-pass=post-ra-pseudos -verify-machineinstrs %s -o - | FileCheck %s
 
 # Segment copies must preserve GPRs and FLAGS while restoring SP exactly.
 # CHECK-LABEL: name: ds_to_es

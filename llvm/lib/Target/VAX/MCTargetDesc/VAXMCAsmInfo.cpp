@@ -33,18 +33,15 @@ constexpr EnumStringDef<MCAsmInfo::AtSpecifierKind> AtSpecifierDefs[] = {
 };
 constexpr auto AtSpecifiers = BUILD_ENUM_STRINGS(AtSpecifierDefs);
 
-void VAXMCAsmInfo::anchor() {}
+static void printSpecifierExpr(const MCAsmInfo &MAI, raw_ostream &OS,
+                               const MCSpecifierExpr &Expr);
 
-VAXMCAsmInfo::VAXMCAsmInfo(const Triple & /*TheTriple*/,
+VAXMCAsmInfo::VAXMCAsmInfo(const Triple &TheTriple,
                            const MCTargetOptions &Options)
-    : MCAsmInfoELF(Options) {
+    : MCAsmInfoELF(TheTriple, Options) {
   IsLittleEndian = true;
   InternalSymbolPrefix = ".L";
   WeakRefDirective = "\t.weak\t";
-  ExceptionsType = ExceptionHandling::DwarfCFI;
-
-  // VAX assembly requires ".section" before ".bss"
-  UsesELFSectionDirectiveForBSS = true;
 
   // GNU VAX uses '#' and ';' comments; '#' is line comment.
   CommentString = "#";
@@ -56,12 +53,13 @@ VAXMCAsmInfo::VAXMCAsmInfo(const Triple & /*TheTriple*/,
   MinInstAlignment = 1;
 
   initializeAtSpecifiers(AtSpecifiers);
+  SpecifierExprPrintFn = printSpecifierExpr;
 }
 
-void VAXMCAsmInfo::printSpecifierExpr(raw_ostream &OS,
-                                      const MCSpecifierExpr &Expr) const {
+static void printSpecifierExpr(const MCAsmInfo &MAI, raw_ostream &OS,
+                               const MCSpecifierExpr &Expr) {
   if (Expr.getSpecifier() == 0) {
-    printExpr(OS, *Expr.getSubExpr());
+    MAI.printExpr(OS, *Expr.getSubExpr());
     return;
   }
 
@@ -72,14 +70,14 @@ void VAXMCAsmInfo::printSpecifierExpr(raw_ostream &OS,
     switch (Kind) {
     case VAXMCExpr::Kind::Immediate:
       OS << '$';
-      printExpr(OS, *Value);
+      MAI.printExpr(OS, *Value);
       return;
     case VAXMCExpr::Kind::Absolute:
-      printExpr(OS, *Value);
+      MAI.printExpr(OS, *Value);
       return;
     case VAXMCExpr::Kind::Deferred:
       OS << '*';
-      printExpr(OS, *Value);
+      MAI.printExpr(OS, *Value);
       return;
     case VAXMCExpr::Kind::RegisterIndirect:
       OS << '(' << '%'
@@ -110,7 +108,7 @@ void VAXMCAsmInfo::printSpecifierExpr(raw_ostream &OS,
          << ")+";
       return;
     case VAXMCExpr::Kind::RegisterDisplacement:
-      printExpr(OS, *Value);
+      MAI.printExpr(OS, *Value);
       OS << '(' << '%'
          << StringRef(VAXInstPrinter::getRegisterName(
                           getVAXRegisterFromNumbering(RegNo)))
@@ -119,7 +117,7 @@ void VAXMCAsmInfo::printSpecifierExpr(raw_ostream &OS,
       return;
     case VAXMCExpr::Kind::RegisterDisplacementDeferred:
       OS << '*';
-      printExpr(OS, *Value);
+      MAI.printExpr(OS, *Value);
       OS << '(' << '%'
          << StringRef(VAXInstPrinter::getRegisterName(
                           getVAXRegisterFromNumbering(RegNo)))
@@ -127,7 +125,7 @@ void VAXMCAsmInfo::printSpecifierExpr(raw_ostream &OS,
          << ')';
       return;
     case VAXMCExpr::Kind::Index:
-      printExpr(OS, *Value);
+      MAI.printExpr(OS, *Value);
       OS << '[' << '%'
          << StringRef(VAXInstPrinter::getRegisterName(
                           getVAXRegisterFromNumbering(RegNo)))
@@ -135,31 +133,31 @@ void VAXMCAsmInfo::printSpecifierExpr(raw_ostream &OS,
          << ']';
       return;
     case VAXMCExpr::Kind::GOT32:
-      printExpr(OS, *Value);
+      MAI.printExpr(OS, *Value);
       OS << "@GOT32";
       return;
     case VAXMCExpr::Kind::PLT32:
-      printExpr(OS, *Value);
+      MAI.printExpr(OS, *Value);
       OS << "@PLT32";
       return;
     case VAXMCExpr::Kind::TPREL32:
-      printExpr(OS, *Value);
+      MAI.printExpr(OS, *Value);
       OS << "@TPREL32";
       return;
     case VAXMCExpr::Kind::GOTTPREL32:
-      printExpr(OS, *Value);
+      MAI.printExpr(OS, *Value);
       OS << "@GOTTPREL32";
       return;
     case VAXMCExpr::Kind::TLSGD32:
-      printExpr(OS, *Value);
+      MAI.printExpr(OS, *Value);
       OS << "@TLSGD32";
       return;
     case VAXMCExpr::Kind::DTPMOD32:
-      printExpr(OS, *Value);
+      MAI.printExpr(OS, *Value);
       OS << "@DTPMOD32";
       return;
     case VAXMCExpr::Kind::DTPREL32:
-      printExpr(OS, *Value);
+      MAI.printExpr(OS, *Value);
       OS << "@DTPREL32";
       return;
     }
@@ -177,6 +175,6 @@ void VAXMCAsmInfo::printSpecifierExpr(raw_ostream &OS,
   }
 
   OS << '(';
-  printExpr(OS, *Expr.getSubExpr());
+  MAI.printExpr(OS, *Expr.getSubExpr());
   OS << ')';
 }

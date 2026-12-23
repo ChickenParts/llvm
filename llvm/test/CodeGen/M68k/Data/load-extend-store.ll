@@ -5,8 +5,7 @@
 
 define void @sext_i8_load_to_i32_store() {
 ; CHECK-LABEL: sext_i8_load_to_i32_store:
-; CHECK:       lea (source,%pc), [[SRC:%a[0-7]]]
-; CHECK:       move.b ([[SRC]]), [[REG:%d[0-7]]]
+; CHECK:       move.b (source,%pc), [[REG:%d[0-7]]]
 ; CHECK:       ext.w [[REG]]
 ; CHECK:       ext.l [[REG]]
 ; CHECK:       lea (destination,%pc), [[DST:%a[0-7]]]
@@ -19,9 +18,8 @@ define void @sext_i8_load_to_i32_store() {
 
 define void @zext_i8_load_to_i32_store() {
 ; CHECK-LABEL: zext_i8_load_to_i32_store:
-; CHECK:       lea (source,%pc), [[SRC:%a[0-7]]]
 ; CHECK:       moveq #0, [[REG:%d[0-7]]]
-; CHECK:       move.b ([[SRC]]), [[REG]]
+; CHECK:       move.b (source,%pc), [[REG]]
 ; CHECK:       lea (destination,%pc), [[DST:%a[0-7]]]
 ; CHECK:       move.l [[REG]], ([[DST]])
   %byte = load i8, ptr @source, align 1

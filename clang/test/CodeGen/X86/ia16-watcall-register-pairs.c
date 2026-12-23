@@ -127,15 +127,16 @@ unsigned short __watcall call_far_after_short(unsigned short prefix,
 // ASM-NEXT: movw %dx, [[ARG3:-[0-9]+\(%bp\)]]
 // ASM-LABEL: three_shorts_long_short:
 // The first three scalars remain in registers; the long and trailing scalar
-// occupy consecutive stack words. The unused CX register is preserved.
-// ASM: pushw %cx
-// ASM: movw 4(%bp), %cx
-// ASM: movw 6(%bp), %cx
-// ASM: movw 8(%bp), %cx
-// ASM: movw %ax, [[ARG5:-[0-9]+\(%bp\)]]
-// ASM: movw %dx, [[ARG6:-[0-9]+\(%bp\)]]
-// ASM: movw %bx, [[ARG7:-[0-9]+\(%bp\)]]
-// ASM: popw %cx
+// occupy consecutive stack words. Consume the original DX argument before
+// reusing DX for the high word of the long argument.
+// ASM: addw %dx, %ax
+// ASM: movw 4(%bp), %bx
+// ASM: movw 6(%bp), %dx
+// ASM: addw %bx, %ax
+// ASM: adcw $0, %dx
+// ASM: movw 8(%bp), %bx
+// ASM: addw %bx, %ax
+// ASM: adcw $0, %dx
 // ASM: retw $6
 // WCC's four-word WatCall order is low-to-high DX, CX, BX, AX. The cast
 // returns the low word in AX and makes its incoming register independently

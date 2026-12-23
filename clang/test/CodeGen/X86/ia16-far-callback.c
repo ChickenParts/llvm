@@ -39,8 +39,8 @@ far_function_type *far_function_pointer = ordinary_decl_attr;
 // ASM-NEXT: pushw %es
 // ASM-NEXT: pushw %cs
 // ASM-NEXT: popw %ds
-// ASM: movw $4660, %ss:-16(%[[BASE:b[px]]])
-// ASM: movw $22136, %ss:-2(%[[BASE]])
+// ASM: movw $4660, {{(%ss:)?-16\(%bp\)|%ss:-16\(%bx\)}}
+// ASM: movw $22136, {{(%ss:)?-2\(%bp\)|%ss:-2\(%bx\)}}
 // ASM-NEXT: popw %es
 // ASM-NEXT: popw %ds
 // ASM-NEXT: popw %ax

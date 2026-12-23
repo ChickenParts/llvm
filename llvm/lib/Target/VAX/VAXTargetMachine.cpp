@@ -49,9 +49,11 @@ VAXTargetMachine::VAXTargetMachine(
           T, TT, Cpu, FeatureString, Options,
           getEffectiveRelocModel(RM),
           getEffectiveCodeModel(CodeModel, CodeModel::Medium), OptLevel),
+      CLOpts(cl::LibraryOptionsContext::get<VAXOptions>(
+          Options.MCOptions.LibraryOptions)),
       Subtarget(TT, Cpu, FeatureString, *this, Options, getCodeModel(),
                 OptLevel),
-      TLOF(new VAXTargetObjectFile()) {
+      TLOF(new VAXTargetObjectFile(CLOpts.ssection_threshold)) {
   initAsmInfo();
 }
 

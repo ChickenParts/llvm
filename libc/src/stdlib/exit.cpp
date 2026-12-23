@@ -1,9 +1,14 @@
-//===-- Implementation of exit --------------------------------------------===//
+//===----------------------------------------------------------------------===//
 //
 // Part of the LLVM Project, under the Apache License v2.0 with LLVM Exceptions.
 // See https://llvm.org/LICENSE.txt for license information.
 // SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 //
+//===----------------------------------------------------------------------===//
+///
+/// \file
+/// Implementation of exit.
+///
 //===----------------------------------------------------------------------===//
 
 #include "src/stdlib/exit.h"
@@ -13,6 +18,10 @@
 
 #ifdef LIBC_COPT_SUPPORT_THREADS
 #include "src/__support/threads/thread.h"
+#endif
+
+#ifdef LIBC_COPT_EXIT_FLUSH_STREAMS
+#include "src/stdio/fflush_internal.h"
 #endif
 
 namespace LIBC_NAMESPACE_DECL {
@@ -37,6 +46,10 @@ extern "C" void __dos32_cleanup_exit_tls(void) __attribute__((weak));
     __dos32_cleanup_exit_tls();
 #endif
   __cxa_finalize(nullptr);
+#ifdef LIBC_COPT_EXIT_FLUSH_STREAMS
+  // C23 7.24.4.4: streams are flushed after the atexit handlers have run.
+  internal::flush_all_streams();
+#endif
   internal::exit(status);
 }
 

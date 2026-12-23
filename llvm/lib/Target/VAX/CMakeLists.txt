@@ -2,14 +2,17 @@ add_llvm_component_group(VAX)
 
 set(LLVM_TARGET_DEFINITIONS VAX.td)
 
-tablegen(LLVM VAXGenAsmMatcher.inc -gen-asm-matcher)
-tablegen(LLVM VAXGenAsmWriter.inc -gen-asm-writer)
-tablegen(LLVM VAXGenCallingConv.inc -gen-callingconv)
-tablegen(LLVM VAXGenDAGISel.inc -gen-dag-isel)
-tablegen(LLVM VAXGenInstrInfo.inc -gen-instr-info)
-tablegen(LLVM VAXGenRegisterInfo.inc -gen-register-info)
-tablegen(LLVM VAXGenSDNodeInfo.inc -gen-sd-node-info)
-tablegen(LLVM VAXGenSubtargetInfo.inc -gen-subtarget)
+llvm_tablegen(VAXGenAsmMatcher.inc -gen-asm-matcher)
+llvm_tablegen(VAXGenAsmWriter.inc -gen-asm-writer)
+llvm_tablegen(VAXGenCallingConv.inc -gen-callingconv)
+llvm_tablegen(VAXGenDAGISel.inc -gen-dag-isel)
+llvm_tablegen(VAXGenInstrInfo.inc -gen-instr-info)
+llvm_tablegen(VAXGenRegisterInfo.inc -gen-register-info)
+llvm_tablegen(VAXGenSDNodeInfo.inc -gen-sd-node-info)
+llvm_tablegen(VAXGenSubtargetInfo.inc -gen-subtarget)
+
+set(LLVM_TARGET_DEFINITIONS VAXOptions.td)
+llvm_tablegen(VAXOptions.inc -gen-opt-parser-defs)
 
 add_public_tablegen_target(VAXCommonTableGen)
 
@@ -38,6 +41,7 @@ add_llvm_target(VAXCodeGen
   VAXDesc
   VAXInfo
   MC
+  Option
   Passes
   SelectionDAG
   Support

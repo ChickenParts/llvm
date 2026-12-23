@@ -29,13 +29,8 @@ using namespace llvm;
 
 #define DEBUG_TYPE "x86-selectiondag-info"
 
-static cl::opt<bool>
-    UseFSRMForMemcpy("x86-use-fsrm-for-memcpy", cl::Hidden, cl::init(false),
-                     cl::desc("Use fast short rep mov in memcpy lowering"));
-
 static constexpr uint64_t IA16MinRepmovCopySize = 8;
 static constexpr uint64_t IA16MaxNearCopySize = 65535;
-
 X86SelectionDAGInfo::X86SelectionDAGInfo()
     : SelectionDAGGenTargetInfo(X86GenSDNodeInfo) {}
 
@@ -87,29 +82,62 @@ bool X86SelectionDAGInfo::shouldEmitTargetCodeForMemcpyBeforeGeneric(
 
 void X86SelectionDAGInfo::verifyTargetNode(const SelectionDAG &DAG,
                                            const SDNode *N) const {
+  SelectionDAGGenTargetInfo::verifyTargetNode(DAG, N);
+
   switch (N->getOpcode()) {
   default:
     break;
-  case X86ISD::VP2INTERSECT:
-    // invalid number of results; expected 1, got 2
-  case X86ISD::FSETCCM_SAE:
-    // invalid number of operands; expected 3, got 4
-  case X86ISD::CVTTP2SI_SAE:
-  case X86ISD::CVTTP2UI_SAE:
-  case X86ISD::CVTTP2IBS_SAE:
-    // invalid number of operands; expected 1, got 2
-  case X86ISD::CMPMM_SAE:
-    // invalid number of operands; expected 4, got 5
   case X86ISD::CALL:
-  case X86ISD::NT_BRIND:
-    // operand #1 must have type i32 (iPTR), but has type i64
-  case X86ISD::INSERTQI:
-  case X86ISD::EXTRQI:
-    // result #0 must have type v2i64, but has type v16i8/v8i16
-    return;
+  case X86ISD::TC_RETURN:
+  case X86ISD::TC_RETURN_GLOBALADDR: {
+    // The call target is an integer whose width depends on both the
+    // subtarget and on how the callee is addressed:
+    //  * A direct call to a GlobalAddress/ExternalSymbol is i32 on the
+    //    x32 ABI (as well as plain 32-bit mode) and i64 under LP64.
+    //  * Anything else (register, folded load, or RIP-relative CFGuard call)
+    //    uses the register width the subtarget executes in, i.e. i64 whenever
+    //    the subtarget runs in 64-bit mode (including x32) and i32 otherwise.
+    const X86Subtarget &Subtarget =
+        DAG.getMachineFunction().getSubtarget<X86Subtarget>();
+    SDValue Target = N->getOperand(1);
+    bool IsDirect =
+        isa<GlobalAddressSDNode>(Target) || isa<ExternalSymbolSDNode>(Target);
+    bool WantI64 =
+        IsDirect ? Subtarget.isTarget64BitLP64() : Subtarget.is64Bit();
+    EVT ExpectedVT = Subtarget.isIA16() ? MVT::i16
+                                       : WantI64 ? MVT::i64 : MVT::i32;
+    EVT VT = Target.getValueType();
+    if (VT != ExpectedVT)
+      report_fatal_error("invalid node: " + Twine(N->getOperationName(&DAG)) +
+                         " operand #1 must have type " +
+                         ExpectedVT.getEVTString() + ", but has type " +
+                         VT.getEVTString());
+    break;
   }
-
-  SelectionDAGGenTargetInfo::verifyTargetNode(DAG, N);
+  case X86ISD::Wrapper:
+  case X86ISD::WrapperRIP: {
+    const X86Subtarget &Subtarget =
+        DAG.getMachineFunction().getSubtarget<X86Subtarget>();
+    EVT VT = N->getValueType(0);
+    EVT PtrVT = DAG.getTargetLoweringInfo().getPointerTy(DAG.getDataLayout());
+    // IA-16 far addresses are assembled from individual 16-bit words.
+    if (VT != PtrVT &&
+        !(Subtarget.isIA16() && N->getOpcode() == X86ISD::Wrapper &&
+          VT == MVT::i16))
+      report_fatal_error("invalid node: " + Twine(N->getOperationName(&DAG)) +
+                         " has invalid wrapper address type " +
+                         VT.getEVTString());
+    break;
+  }
+  case X86ISD::SETCC_CARRY: {
+    // SETCC_CARRY materializes CF as 0/-1, so the condition must be COND_B.
+    auto *CC = dyn_cast<ConstantSDNode>(N->getOperand(0));
+    if (!CC || CC->getZExtValue() != X86::COND_B)
+      report_fatal_error("invalid node: " + Twine(N->getOperationName(&DAG)) +
+                         " operand #0 must be X86::COND_B");
+    break;
+  }
+  }
 }
 
 /// Returns the best type to use with repmovs/repstos depending on alignment.
@@ -292,7 +320,8 @@ static SDValue emitIA16ConstantSizeRepstos(
 SDValue X86SelectionDAGInfo::EmitTargetCodeForMemset(
     SelectionDAG &DAG, const SDLoc &dl, SDValue Chain, SDValue Dst, SDValue Val,
     SDValue Size, Align Alignment, bool isVolatile, bool AlwaysInline,
-    MachinePointerInfo DstPtrInfo) const {
+    bool &IsTailCall, MachinePointerInfo DstPtrInfo) const {
+  IsTailCall = false;
   const X86Subtarget &Subtarget =
       DAG.getMachineFunction().getSubtarget<X86Subtarget>();
   if (Subtarget.isIA16()) {
@@ -609,8 +638,9 @@ static SDValue emitConstantSizeRepmov(
 SDValue X86SelectionDAGInfo::EmitTargetCodeForMemcpy(
     SelectionDAG &DAG, const SDLoc &dl, SDValue Chain, SDValue Dst, SDValue Src,
     SDValue Size, Align DstAlign, Align SrcAlign, bool isVolatile,
-    bool AlwaysInline, MachinePointerInfo DstPtrInfo,
+    bool AlwaysInline, bool &IsTailCall, MachinePointerInfo DstPtrInfo,
     MachinePointerInfo SrcPtrInfo) const {
+  IsTailCall = false;
   const X86Subtarget &Subtarget =
       DAG.getMachineFunction().getSubtarget<X86Subtarget>();
   if (Subtarget.isIA16()) {
@@ -653,7 +683,7 @@ SDValue X86SelectionDAGInfo::EmitTargetCodeForMemcpy(
     return SDValue();
 
   // If enabled and available, use fast short rep mov.
-  if (UseFSRMForMemcpy && Subtarget.hasFSRM())
+  if (Subtarget.getCLOpts().use_fsrm_for_memcpy && Subtarget.hasFSRM())
     return emitRepmovs(Subtarget, DAG, dl, Chain, Dst, Src, Size, MVT::i8);
 
   // Handle constant sizes

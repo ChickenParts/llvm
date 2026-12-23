@@ -51,5 +51,5 @@ entry:
 ; CHECK-FP:       and.l #126, %d[[FP_VALUE_INDEX:[0-7]]]
 ; CHECK-FP:       lsl.l #2, %d[[FP_VALUE_INDEX]]
 ; CHECK-FP:       lea (-508,%a6), %a[[FP_VALUE_BASE:[0-6]]]
-; CHECK-FP:       move.l %d{{[0-7]}}, (0,%a[[FP_VALUE_BASE]],%d[[FP_VALUE_INDEX]])
+; CHECK-FP:       move.l (12,%a6), (0,%a[[FP_VALUE_BASE]],%d[[FP_VALUE_INDEX]])
 ; CHECK-FP:       move.l (0,%a[[FP_VALUE_BASE]],%d[[FP_VALUE_INDEX]]), %d{{[0-7]}}

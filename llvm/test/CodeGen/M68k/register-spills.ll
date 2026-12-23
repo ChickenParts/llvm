@@ -83,46 +83,30 @@ define void @test_force_spill_8() {
 ; CHECK-NEXT:    movem.w %d0, (68,%sp)
 ; CHECK-NEXT:    jsr get8
 ; CHECK-NEXT:    movem.w (66,%sp), %d1
-; CHECK-NEXT:    and.l #255, %d0
 ; CHECK-NEXT:    move.l %sp, %a0
 ; CHECK-NEXT:    move.l %d0, (60,%a0)
 ; CHECK-NEXT:    movem.w (68,%sp), %d0
-; CHECK-NEXT:    and.l #255, %d0
 ; CHECK-NEXT:    move.l %d0, (56,%a0)
 ; CHECK-NEXT:    movem.w (70,%sp), %d0
-; CHECK-NEXT:    and.l #255, %d0
 ; CHECK-NEXT:    move.l %d0, (52,%a0)
 ; CHECK-NEXT:    movem.w (72,%sp), %d0
-; CHECK-NEXT:    and.l #255, %d0
 ; CHECK-NEXT:    move.l %d0, (48,%a0)
 ; CHECK-NEXT:    movem.w (74,%sp), %d0
-; CHECK-NEXT:    and.l #255, %d0
 ; CHECK-NEXT:    move.l %d0, (44,%a0)
 ; CHECK-NEXT:    movem.w (76,%sp), %d0
-; CHECK-NEXT:    and.l #255, %d0
 ; CHECK-NEXT:    move.l %d0, (40,%a0)
 ; CHECK-NEXT:    movem.w (78,%sp), %d0
-; CHECK-NEXT:    and.l #255, %d0
 ; CHECK-NEXT:    move.l %d0, (36,%a0)
 ; CHECK-NEXT:    movem.w (80,%sp), %d0
-; CHECK-NEXT:    and.l #255, %d0
 ; CHECK-NEXT:    move.l %d0, (32,%a0)
 ; CHECK-NEXT:    movem.w (82,%sp), %d0
-; CHECK-NEXT:    and.l #255, %d7
 ; CHECK-NEXT:    move.l %d7, (28,%a0)
-; CHECK-NEXT:    and.l #255, %d6
 ; CHECK-NEXT:    move.l %d6, (24,%a0)
-; CHECK-NEXT:    and.l #255, %d5
 ; CHECK-NEXT:    move.l %d5, (20,%a0)
-; CHECK-NEXT:    and.l #255, %d4
 ; CHECK-NEXT:    move.l %d4, (16,%a0)
-; CHECK-NEXT:    and.l #255, %d3
 ; CHECK-NEXT:    move.l %d3, (12,%a0)
-; CHECK-NEXT:    and.l #255, %d2
 ; CHECK-NEXT:    move.l %d2, (8,%a0)
-; CHECK-NEXT:    and.l #255, %d1
 ; CHECK-NEXT:    move.l %d1, (4,%a0)
-; CHECK-NEXT:    and.l #255, %d0
 ; CHECK-NEXT:    move.l %d0, (%a0)
 ; CHECK-NEXT:    jsr test_force_spill_8_consumer
 ; CHECK:    movem.l (84,%sp), %d2-%d7 | 28-byte Folded Reload

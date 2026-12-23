@@ -24,7 +24,7 @@ static_assert(sizeof(void *) != 8 || sizeof(Relocation) == 24,
               "Try to minimize Reloc's size; we create many instances");
 
 InputSection *Relocation::getReferentInputSection() const {
-  if (const auto *sym = referent.dyn_cast<Symbol *>()) {
+  if (const auto *sym = dyn_cast<Symbol *>(referent)) {
     if (const auto *d = dyn_cast<Defined>(sym))
       return d->isec();
     return nullptr;
@@ -64,6 +64,7 @@ static bool addSignedOffset(uint64_t base, int64_t addend, uint64_t &offset) {
 }
 
 StringRef Relocation::getReferentString() const {
+  const int64_t addend = getAddend();
   if (auto *isec = dyn_cast<InputSection *>(referent)) {
     const auto *cisec = dyn_cast<CStringInputSection>(isec);
     if (cisec)
@@ -109,25 +110,6 @@ StringRef Relocation::getReferentString() const {
   }
 
   llvm_unreachable("unknown reference section in getReferentString");
-}
-
-bool macho::validateSymbolRelocation(const Symbol *sym,
-                                     const InputSection *isec,
-                                     const Relocation &r) {
-  const RelocAttrs &relocAttrs = target->getRelocAttrs(r.type);
-  bool valid = true;
-  auto message = [&](const Twine &diagnostic) {
-    valid = false;
-    return (isec->getLocation(r.offset) + ": " + relocAttrs.name +
-            " relocation " + diagnostic)
-        .str();
-  };
-
-  if (relocAttrs.hasAttr(RelocAttrBits::TLV) != sym->isTlv())
-    error(message(Twine("requires that symbol ") + sym->getName() + " " +
-                  (sym->isTlv() ? "not " : "") + "be thread-local"));
-
-  return valid;
 }
 
 // Given an offset in the output buffer, figure out which ConcatInputSection (if
@@ -179,7 +161,7 @@ void macho::reportRangeError(void *loc, const Relocation &r, const Twine &v,
   uint64_t off = reinterpret_cast<const uint8_t *>(loc) - in.bufferStart;
   const InputSection *isec = offsetToInputSection(&off);
   std::string locStr = isec ? isec->getLocation(off) : "(invalid location)";
-  if (auto *sym = r.referent.dyn_cast<Symbol *>())
+  if (auto *sym = dyn_cast_if_present<Symbol *>(r.referent))
     hint = "; references " + toString(*sym);
   error(locStr + ": relocation " + target->getRelocAttrs(r.type).name +
         " is out of range: " + v + " is not in [" + Twine(min) + ", " +

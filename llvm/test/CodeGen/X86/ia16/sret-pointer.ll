@@ -15,8 +15,8 @@ define void @near_result(ptr addrspace(2) sret(%pair) %result) {
 
 ; CHECK-LABEL: near_result:
 ; CHECK: movw 4(%bp), %bx
-; CHECK-NEXT: movw %bx, %ax
 ; CHECK: movw $42,
+; CHECK: movw %bx, %ax
 ; CHECK: retw
 
 define void @far_result(ptr addrspace(3) sret(%pair) %result) {

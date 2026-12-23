@@ -42,10 +42,8 @@ public:
   RelExpr getRelExpr(RelType type, const Symbol &s,
                      const uint8_t *loc) const override;
   int64_t getImplicitAddend(const uint8_t *buf, RelType type) const override;
-  void scanSection(InputSectionBase &sec, unsigned shard) override;
-  template <class ELFT, class RelTy>
-  void scanSectionImpl(InputSectionBase &sec, Relocs<RelTy> rels,
-                       unsigned shard);
+  void scanSectionImpl(InputSection &sec, ArrayRef<Elf_Rela> rels,
+                       unsigned shard) override;
   void relocate(uint8_t *loc, const Relocation &rel,
                 uint64_t val) const override;
   void relocateAlloc(InputSection &sec, uint8_t *buf) const override;
@@ -80,14 +78,14 @@ static bool isMZSectionCompanion(const Symbol &sym) {
   if (!sym.isDefined())
     return false;
   const auto *defined = cast<Defined>(&sym);
-  return defined->section && defined->section->name.ends_with("!");
+  return defined->section && defined->section->name().ends_with("!");
 }
 
 static bool isSectionBackedSegelfCompanion(const Symbol &sym) {
   const auto *defined = dyn_cast<Defined>(&sym);
   return defined && defined->section &&
-         (defined->section->name.ends_with("!") ||
-          defined->section->name.ends_with("&"));
+         (defined->section->name().ends_with("!") ||
+          defined->section->name().ends_with("&"));
 }
 
 static bool isMZSegmentCompanion(const Symbol &sym) {
@@ -109,7 +107,7 @@ static const OutputSection *getCompanionPrimary(Ctx &ctx, const Symbol &aux) {
   if (isMZSectionCompanion(aux)) {
     const auto *defined = cast<Defined>(&aux);
     const OutputSection *result = nullptr;
-    for (const InputSectionBase *primary :
+    for (const InputSection *primary :
          getIA16SegelfPrimarySections(*defined->section)) {
       const OutputSection *candidate = primary->getOutputSection();
       if (!candidate)
@@ -124,7 +122,7 @@ static const OutputSection *getCompanionPrimary(Ctx &ctx, const Symbol &aux) {
     // A legacy companion may match multiple primaries. It still has a
     // well-defined output section when every live candidate lands in the
     // same one; use that shared section without choosing a particular input.
-    for (const InputSectionBase *primary :
+    for (const InputSection *primary :
          getIA16SegelfPrimaryCandidates(*defined->section)) {
       const OutputSection *candidate = primary->getOutputSection();
       if (!candidate)
@@ -155,7 +153,7 @@ static bool hasAmbiguousFixedCompanion(Ctx &ctx, const Symbol &aux) {
 
   const OutputSection *first = nullptr;
   bool ambiguous = false, hasFixed = false;
-  for (const InputSectionBase *primary : candidates) {
+  for (const InputSection *primary : candidates) {
     const OutputSection *osec = primary->getOutputSection();
     if (!osec)
       continue;
@@ -197,7 +195,7 @@ static std::optional<uint64_t> getMZSegmentOrigin(Ctx &ctx, const Symbol &aux,
     // association as section GC, including GNU's terminal '$' convention.
     auto Primaries = getIA16SegelfPrimarySections(*defined->section);
     const OutputSection *osec = nullptr;
-    for (const InputSectionBase *primary : Primaries) {
+    for (const InputSection *primary : Primaries) {
       const OutputSection *candidate = primary->getOutputSection();
       if (!candidate)
         continue;
@@ -209,7 +207,7 @@ static std::optional<uint64_t> getMZSegmentOrigin(Ctx &ctx, const Symbol &aux,
     if (!osec && Primaries.empty()) {
       std::optional<uint64_t> candidateOrigin;
       auto Candidates = getIA16SegelfPrimaryCandidates(*defined->section);
-      for (const InputSectionBase *primary : Candidates) {
+      for (const InputSection *primary : Candidates) {
         const OutputSection *candidate = primary->getOutputSection();
         if (!candidate)
           continue;
@@ -255,6 +253,8 @@ static std::optional<uint64_t> getMZSegmentOrigin(Ctx &ctx, const Symbol &aux,
 RelExpr IA16::getRelExpr(RelType type, const Symbol &s,
                          const uint8_t *loc) const {
   switch (type) {
+  case R_386_NONE:
+    return R_NONE;
   case R_386_32:
   case R_386_16:
   case R_386_SUB16:
@@ -307,26 +307,26 @@ int64_t IA16::getImplicitAddend(const uint8_t *buf, RelType type) const {
   }
 }
 
-template <class ELFT, class RelTy>
-void IA16::scanSectionImpl(InputSectionBase &sec, Relocs<RelTy> rels,
+void IA16::scanSectionImpl(InputSection &sec, ArrayRef<Elf_Rela> rels,
                            unsigned shard) {
   RelocScan scanner(ctx, &sec, shard);
   sec.relocations.reserve(rels.size());
 
-  for (auto it = rels.begin(); it != rels.end(); ++it) {
-    const RelType type = it->getType(false);
-    const uint32_t symIdx = it->getSymbol(false);
-    Symbol &sym = sec.getFile<ELFT>()->getSymbol(symIdx);
-    const int64_t addend = scanner.getAddend<ELFT>(*it, type);
+  for (const Elf_Rela &rel : rels) {
+    const RelType type = rel.getType(false);
+    const uint32_t symIdx = rel.getSymbol(false);
+    Symbol &sym = sec.file->getSymbol(symIdx);
+    const uint64_t offset = rel.r_offset;
+    const int64_t addend = rel.r_addend;
 
     StringRef neName = sym.getName();
     if (neName.ends_with("!"))
       neName = neName.drop_back();
     if (ctx.arg.oFormatNE && sym.isUndefined() &&
         ctx.arg.neImports.contains(neName)) {
-      RelExpr expr = getRelExpr(type, sym, sec.content().data() + it->r_offset);
+      RelExpr expr = getRelExpr(type, sym, sec.content().data() + offset);
       if (expr != R_NONE)
-        sec.addReloc({expr, type, it->r_offset, addend, &sym});
+        sec.addReloc({expr, type, offset, addend, &sym});
       continue;
     }
 
@@ -338,7 +338,6 @@ void IA16::scanSectionImpl(InputSectionBase &sec, Relocs<RelTy> rels,
          sym.getName().ends_with("!") && type == R_386_SEGRELATIVE) ||
         (ctx.arg.oFormatMZ && sym.isDefined() &&
          (type == R_386_SEG16 || type == R_386_SEGRELATIVE))) {
-      const uint64_t offset = it->r_offset;
       const RelExpr expr =
           getRelExpr(type, sym, sec.content().data() + offset);
       if (expr != R_NONE)
@@ -346,12 +345,19 @@ void IA16::scanSectionImpl(InputSectionBase &sec, Relocs<RelTy> rels,
       continue;
     }
 
-    scanner.scan<ELFT, RelTy>(it, type, addend);
-  }
-}
+    if (type == R_386_NONE)
+      continue;
+    if (sym.isUndefined() && symIdx != 0 &&
+        scanner.maybeReportUndefined(cast<Undefined>(sym), offset))
+      continue;
 
-void IA16::scanSection(InputSectionBase &sec, unsigned shard) {
-  lld::elf::scanSection1<IA16, ELF32LE>(*this, sec, shard);
+    const RelExpr expr =
+        getRelExpr(type, sym, sec.content().data() + offset);
+    if (expr == R_PC)
+      scanner.processR_PC(type, offset, addend, sym);
+    else if (expr != R_NONE)
+      scanner.process(expr, type, offset, sym, addend);
+  }
 }
 
 void IA16::relocate(uint8_t *loc, const Relocation &rel, uint64_t val) const {

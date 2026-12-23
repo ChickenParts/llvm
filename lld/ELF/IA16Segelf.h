@@ -20,26 +20,25 @@ namespace lld::elf {
 // Windows reserves the first paragraph of the automatic data segment.
 inline constexpr uint64_t IA16NEInstanceSize = 16;
 
-inline llvm::SmallVector<InputSectionBase *, 1>
-getIA16SegelfPrimaryCandidates(const SectionBase &Companion) {
-  llvm::SmallVector<InputSectionBase *, 1> Result;
-  if ((!Companion.name.ends_with("!") && !Companion.name.ends_with("&")) ||
+inline llvm::SmallVector<InputSection *, 1>
+getIA16SegelfPrimaryCandidates(const InputSection &Companion) {
+  llvm::SmallVector<InputSection *, 1> Result;
+  if ((!Companion.name().ends_with("!") && !Companion.name().ends_with("&")) ||
       !Companion.file || Companion.file->kind() != InputFile::ObjKind)
     return Result;
-  for (InputSectionBase *Sec : Companion.file->getSections())
-    if (Sec && !Sec->name.ends_with("!") && !Sec->name.ends_with("&") &&
-        llvm::getIA16SegelfAuxSectionName(Sec->name, Companion.name.back()) ==
-            Companion.name)
+  for (InputSection *Sec : Companion.file->getSections())
+    if (Sec && !Sec->name().ends_with("!") && !Sec->name().ends_with("&") &&
+        llvm::getIA16SegelfAuxSectionName(Sec->name(), Companion.name().back()) ==
+            Companion.name())
       Result.push_back(Sec);
   return Result;
 }
 
-inline llvm::SmallVector<InputSectionBase *, 1>
-getIA16SegelfPrimarySections(const SectionBase &Companion) {
-  llvm::SmallVector<InputSectionBase *, 1> Result;
-  auto *CompanionInput = llvm::dyn_cast<InputSectionBase>(&Companion);
-  if (!CompanionInput ||
-      (!Companion.name.ends_with("!") && !Companion.name.ends_with("&")) ||
+inline llvm::SmallVector<InputSection *, 1>
+getIA16SegelfPrimarySections(const InputSection &Companion) {
+  llvm::SmallVector<InputSection *, 1> Result;
+  const auto *CompanionInput = &Companion;
+  if ((!Companion.name().ends_with("!") && !Companion.name().ends_with("&")) ||
       !Companion.file || Companion.file->kind() != InputFile::ObjKind)
     return Result;
 
@@ -47,13 +46,13 @@ getIA16SegelfPrimarySections(const SectionBase &Companion) {
   // name as well so legacy objects whose companions inherited an unrelated
   // link-order dependency continue through the unambiguous-name fallback.
   if ((CompanionInput->flags & llvm::ELF::SHF_LINK_ORDER) &&
-      CompanionInput->link < Companion.file->getSections().size()) {
-    InputSectionBase *Primary =
-        Companion.file->getSections()[CompanionInput->link];
+      CompanionInput->link() < Companion.file->getSections().size()) {
+    InputSection *Primary =
+        Companion.file->getSections()[CompanionInput->link()];
     if (Primary && Primary->file == Companion.file &&
-        !Primary->name.ends_with("!") && !Primary->name.ends_with("&") &&
+        !Primary->name().ends_with("!") && !Primary->name().ends_with("&") &&
         llvm::getIA16SegelfAuxSectionName(
-            Primary->name, Companion.name.back()) == Companion.name) {
+            Primary->name(), Companion.name().back()) == Companion.name()) {
       Result.push_back(Primary);
       return Result;
     }
@@ -78,8 +77,8 @@ inline Symbol *getIA16SegelfCommonBSSCompanion(Ctx &ctx, const Symbol &aux) {
 
   const auto *defined = llvm::cast<Defined>(&aux);
   const auto *companion =
-      llvm::dyn_cast_or_null<InputSectionBase>(defined->section);
-  if (!companion || companion->name != ".bss!" ||
+      llvm::dyn_cast_or_null<InputSection>(defined->section);
+  if (!companion || companion->name() != ".bss!" ||
       companion->type != llvm::ELF::SHT_PROGBITS || companion->getSize() != 0 ||
       !(companion->flags & llvm::ELF::SHF_ALLOC))
     return nullptr;
@@ -87,9 +86,9 @@ inline Symbol *getIA16SegelfCommonBSSCompanion(Ctx &ctx, const Symbol &aux) {
   auto primaries = getIA16SegelfPrimarySections(*defined->section);
   bool isEmptyBSSPlaceholder = false;
   if (primaries.size() == 1) {
-    const InputSectionBase *primary = primaries.front();
+    const InputSection *primary = primaries.front();
     isEmptyBSSPlaceholder =
-        primary->name == ".bss" && primary->type == llvm::ELF::SHT_NOBITS &&
+        primary->name() == ".bss" && primary->type == llvm::ELF::SHT_NOBITS &&
         primary->getSize() == 0 && (primary->flags & llvm::ELF::SHF_ALLOC);
   } else if (primaries.empty() &&
              getIA16SegelfPrimaryCandidates(*defined->section).empty()) {
@@ -103,7 +102,7 @@ inline Symbol *getIA16SegelfCommonBSSCompanion(Ctx &ctx, const Symbol &aux) {
   const auto *common =
       targetDefined ? llvm::dyn_cast_or_null<BssSection>(targetDefined->section)
                     : nullptr;
-  if (!common || common->name != "COMMON")
+  if (!common || common->name() != "COMMON")
     return nullptr;
   return target;
 }
@@ -118,7 +117,7 @@ inline bool isIA16SegelfSelectorFor(const Symbol &target, const Symbol &sub,
   const auto *aux = llvm::dyn_cast<Defined>(&selector);
   if (!primary || !primary->section || !aux || !aux->section)
     return false;
-  for (InputSectionBase *sec : getIA16SegelfPrimarySections(*aux->section))
+  for (InputSection *sec : getIA16SegelfPrimarySections(*aux->section))
     if (sec == primary->section)
       return true;
   return false;

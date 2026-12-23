@@ -9,6 +9,7 @@
 #include "M68kInstrInfo.h"
 #include "M68kRegisterInfo.h"
 #include "MCTargetDesc/M68kMCAsmInfo.h"
+#include "MCTargetDesc/M68kMCOptions.h"
 #include "TargetInfo/M68kTargetInfo.h"
 
 #include "llvm/ADT/SmallString.h"
@@ -31,14 +32,10 @@
 
 using namespace llvm;
 
-static cl::opt<bool> RegisterPrefixOptional(
-    "m68k-register-prefix-optional", cl::Hidden,
-    cl::desc("Enable specifying registers without the % prefix"),
-    cl::init(false));
-
 namespace {
 /// Parses M68k assembly from a stream.
 class M68kAsmParser : public MCTargetAsmParser {
+  const M68kMCOptions &CLOpts;
   MCAsmParser &Parser;
   const MCRegisterInfo *MRI;
   bool ParseLegacyFPUControl = false;
@@ -80,14 +77,16 @@ class M68kAsmParser : public MCTargetAsmParser {
 public:
   M68kAsmParser(const MCSubtargetInfo &STI, MCAsmParser &Parser,
                 const MCInstrInfo &MII)
-      : MCTargetAsmParser(STI, MII), Parser(Parser) {
+      : MCTargetAsmParser(STI, MII),
+        CLOpts(M68k_MC::getCLOpts(Parser.getContext().getTargetOptions())),
+        Parser(Parser) {
     MCAsmParserExtension::Initialize(Parser);
     MRI = getContext().getRegisterInfo();
 
     setAvailableFeatures(ComputeAvailableFeatures(STI.getFeatureBits()));
   }
 
-  unsigned validateTargetOperandClass(MCParsedAsmOperand &Op,
+  unsigned validateTargetOperandClass(const MCParsedAsmOperand &Op,
                                       unsigned Kind) override;
   bool parseRegister(MCRegister &Reg, SMLoc &StartLoc, SMLoc &EndLoc) override;
   ParseStatus tryParseRegister(MCRegister &Reg, SMLoc &StartLoc,
@@ -1397,9 +1396,9 @@ bool M68kOperand::isUSPReg() const {
          MemOp.OuterReg == M68k::USP;
 }
 
-unsigned M68kAsmParser::validateTargetOperandClass(MCParsedAsmOperand &Op,
+unsigned M68kAsmParser::validateTargetOperandClass(const MCParsedAsmOperand &Op,
                                                    unsigned Kind) {
-  M68kOperand &Operand = (M68kOperand &)Op;
+  const M68kOperand &Operand = static_cast<const M68kOperand &>(Op);
 
   switch (Kind) {
   case MCK_XR16:
@@ -1564,7 +1563,7 @@ ParseStatus M68kAsmParser::parseRegister(MCRegister &RegNo,
   if (getTok().is(AsmToken::Percent)) {
     HasPercent = true;
     PercentToken = Lex();
-  } else if (!RegisterPrefixOptional.getValue() && !ParseSunSyntax &&
+  } else if (!CLOpts.register_prefix_optional && !ParseSunSyntax &&
              !(ParseLegacyFPUControl &&
                Parser.getTok().is(AsmToken::Identifier) &&
                (Parser.getTok().getString().equals_insensitive("fpc") ||
@@ -1686,7 +1685,7 @@ ParseStatus M68kAsmParser::parseBitfieldMemOp(OperandVector &Operands) {
       BaseName = BaseName.drop_back();
     if (BaseName.empty())
       return ParseStatus::NoMatch;
-    if (!HasPercent && !RegisterPrefixOptional.getValue() && !ParseSunSyntax)
+    if (!HasPercent && !CLOpts.register_prefix_optional && !ParseSunSyntax)
       return ParseStatus::NoMatch;
 
     if (HasEmbeddedAt) {
@@ -1812,7 +1811,7 @@ ParseStatus M68kAsmParser::parseBitfieldMixedMemOp(OperandVector &Operands) {
     if (HasEmbeddedAt)
       BaseName = BaseName.drop_back();
     if (BaseName.empty() ||
-        (!HasPercent && !RegisterPrefixOptional.getValue() && !ParseSunSyntax))
+        (!HasPercent && !CLOpts.register_prefix_optional && !ParseSunSyntax))
       return ParseStatus::NoMatch;
 
     if (HasEmbeddedAt) {
@@ -1933,7 +1932,7 @@ ParseStatus M68kAsmParser::parseBitfieldMixedRegOp(OperandVector &Operands) {
       return ParseStatus::NoMatch;
     BraceIndex = 1;
   } else {
-    if ((!RegisterPrefixOptional.getValue() && !ParseSunSyntax) ||
+    if ((!CLOpts.register_prefix_optional && !ParseSunSyntax) ||
         getLexer().isNot(AsmToken::Identifier) || NumLookahead < 2 ||
         Lookahead[0].isNot(AsmToken::LCurly))
       return ParseStatus::NoMatch;
@@ -2210,7 +2209,7 @@ ParseStatus M68kAsmParser::parseBitfieldStaticMemOp(
   unsigned LParenIndex = 0;
   if (IsSunForm) {
     const bool HasPercent = getLexer().is(AsmToken::Percent);
-    if (!HasPercent && !RegisterPrefixOptional.getValue() && !ParseSunSyntax)
+    if (!HasPercent && !CLOpts.register_prefix_optional && !ParseSunSyntax)
       return ParseStatus::NoMatch;
     StringRef BaseName;
     const unsigned AfterBaseIndex = HasPercent ? 1 : 0;
@@ -2397,7 +2396,7 @@ ParseStatus M68kAsmParser::parseBitfieldStaticIndirectMemOp(
   size_t BraceIndex = 0;
   if (IsSunForm) {
     const bool HasPercent = getLexer().is(AsmToken::Percent);
-    if (!HasPercent && !RegisterPrefixOptional.getValue() && !ParseSunSyntax)
+    if (!HasPercent && !CLOpts.register_prefix_optional && !ParseSunSyntax)
       return ParseStatus::NoMatch;
     StringRef BaseName;
     const size_t AfterBaseIndex = HasPercent ? 1 : 0;
@@ -2542,7 +2541,7 @@ ParseStatus M68kAsmParser::parseBitfieldStaticRegOp(
          Lookahead[2].is(AsmToken::Identifier)))
       return ParseStatus::NoMatch;
   } else {
-    if ((!RegisterPrefixOptional.getValue() && !ParseSunSyntax) ||
+    if ((!CLOpts.register_prefix_optional && !ParseSunSyntax) ||
         getLexer().isNot(AsmToken::Identifier) ||
         getLexer().peekTok().isNot(AsmToken::LCurly))
       return ParseStatus::NoMatch;
@@ -2616,7 +2615,7 @@ ParseStatus M68kAsmParser::parseDRegPair(OperandVector &Operands) {
         Lookahead[1].isNot(AsmToken::Colon))
       return ParseStatus::NoMatch;
   } else {
-    if ((!RegisterPrefixOptional.getValue() && !ParseSunSyntax) ||
+    if ((!CLOpts.register_prefix_optional && !ParseSunSyntax) ||
         getLexer().isNot(AsmToken::Identifier) ||
         getLexer().peekTok().isNot(AsmToken::Colon))
       return ParseStatus::NoMatch;
@@ -2698,7 +2697,7 @@ ParseStatus M68kAsmParser::parseMemOp(OperandVector &Operands) {
       if (getLexer().peekTokens(Lookahead) == 1 &&
           Lookahead.is(AsmToken::Identifier))
         RegisterName = Lookahead.getString();
-    } else if ((RegisterPrefixOptional.getValue() || ParseSunSyntax) &&
+    } else if ((CLOpts.register_prefix_optional || ParseSunSyntax) &&
                getLexer().is(AsmToken::Identifier)) {
       RegisterName = Parser.getTok().getString();
     }
@@ -3188,7 +3187,7 @@ ParseStatus M68kAsmParser::parseRegOrMoveMask(OperandVector &Operands) {
                         (Mnemonic.getToken().equals_insensitive("fmovem.l") ||
                          Mnemonic.getToken().equals_insensitive("fmovem.x"));
   const bool HasPercent = getLexer().is(AsmToken::Percent);
-  if (HasPercent || ((RegisterPrefixOptional.getValue() || ParseSunSyntax) &&
+  if (HasPercent || ((CLOpts.register_prefix_optional || ParseSunSyntax) &&
                      getLexer().is(AsmToken::Identifier))) {
     AsmToken Lookahead[2];
     size_t NumLookahead = getLexer().peekTokens(Lookahead);
@@ -3390,7 +3389,7 @@ ParseStatus M68kAsmParser::parseFPMoveMask(OperandVector &Operands) {
     if (getLexer().peekTokens(Lookahead) >= 2 &&
         Lookahead[0].is(AsmToken::Identifier))
       RegisterName = Lookahead[0].getString();
-  } else if ((RegisterPrefixOptional.getValue() || ParseSunSyntax) &&
+  } else if ((CLOpts.register_prefix_optional || ParseSunSyntax) &&
              getLexer().is(AsmToken::Identifier)) {
     RegisterName = Parser.getTok().getString();
   }

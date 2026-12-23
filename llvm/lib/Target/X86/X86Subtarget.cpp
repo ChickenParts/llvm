@@ -25,11 +25,12 @@
 #include "llvm/IR/Attributes.h"
 #include "llvm/IR/ConstantRange.h"
 #include "llvm/IR/Function.h"
+#include "llvm/IR/GlobalIFunc.h"
 #include "llvm/IR/GlobalValue.h"
 #include "llvm/IR/Module.h"
+#include "llvm/Option/LibraryOptions.h"
 #include "llvm/Support/Casting.h"
 #include "llvm/Support/CodeGen.h"
-#include "llvm/Support/CommandLine.h"
 #include "llvm/Support/Debug.h"
 #include "llvm/Support/ErrorHandling.h"
 #include "llvm/Target/TargetMachine.h"
@@ -47,12 +48,6 @@ using namespace llvm;
 #define GET_SUBTARGETINFO_TARGET_DESC
 #define GET_SUBTARGETINFO_CTOR
 #include "X86GenSubtargetInfo.inc"
-
-// Temporary option to control early if-conversion for x86 while adding machine
-// models.
-static cl::opt<bool>
-X86EarlyIfConv("x86-early-ifcvt", cl::Hidden,
-               cl::desc("Enable early if-conversion on X86"));
 
 static StringRef getCPUForTriple(const Triple &TT, StringRef CPU) {
   return TT.getArch() == Triple::ia16 ? X86::canonicalizeIA16CPUName(CPU)
@@ -84,6 +79,9 @@ void X86Subtarget::initLibcallLoweringInfo(
       Info.setLibcallImplCallingConv(Impl, CallingConv::X86_Far16);
   }
 }
+
+#define OPTIONS_STRUCT_DEFS
+#include "X86Options.inc"
 
 /// Classify a blockaddress reference for the current subtarget according to how
 /// we should reference it in a non-pcrel context.
@@ -148,6 +146,9 @@ X86Subtarget::classifyLocalReference(const GlobalValue *GV) const {
 
     return X86II::MO_PIC_BASE_OFFSET;
   }
+
+  if (isTargetELF() && isa_and_nonnull<GlobalIFunc>(GV))
+    return X86II::MO_GOT;
 
   return X86II::MO_GOTOFF;
 }
@@ -225,8 +226,13 @@ X86Subtarget::classifyGlobalFunctionReference(const GlobalValue *GV,
   // offset/segment relocation chain. Neither uses a flat ELF PLT entry.
   if (isIA16() && TM.getRelocationModel() == Reloc::Static)
     return X86II::MO_NO_FLAG;
-  if (TM.shouldAssumeDSOLocal(GV))
+  if (TM.shouldAssumeDSOLocal(GV)) {
+    // i386 PIC PLT entries, including .iplt for IFUNCs, require %ebx to hold
+    // the GOT address; R_386_PC32 does not guarantee it.
+    if (isPICStyleGOT() && isa_and_nonnull<GlobalIFunc>(GV))
+      return X86II::MO_PLT;
     return X86II::MO_NO_FLAG;
+  }
 
   // Functions on COFF can be non-DSO local for three reasons:
   // - They are intrinsic functions (!GV)
@@ -341,6 +347,12 @@ void X86Subtarget::initSubtargetFeatures(StringRef CPU, StringRef TuneCPU,
   else if (Prefer256Bit)
     PreferVectorWidth = 256;
 
+  if (isLFI()) {
+    ReservedRReg[X86::R11] = true;
+    ReservedRReg[X86::R14] = true;
+    ReservedRReg[X86::R15] = true;
+  }
+
   HasUserReservedRegisters = ReservedRReg.any();
 }
 
@@ -359,6 +371,7 @@ X86Subtarget::X86Subtarget(const Triple &TT, StringRef CPU, StringRef TuneCPU,
                            bool HasIA16WordRegisterSaveABI)
     : X86GenSubtargetInfo(TT, getCPUForTriple(TT, CPU),
                           getTuneCPUForTriple(TT, CPU, TuneCPU), FS),
+      CLOpts(TM.getCLOpts()),
       PICStyle(PICStyles::Style::None), TM(TM), TargetTriple(TT),
       StackAlignOverride(StackAlignOverride),
       PreferVectorWidthOverride(PreferVectorWidthOverride),
@@ -409,7 +422,7 @@ const RegisterBankInfo *X86Subtarget::getRegBankInfo() const {
 }
 
 bool X86Subtarget::enableEarlyIfConversion() const {
-  return canUseCMOV() && X86EarlyIfConv;
+  return canUseCMOV() && CLOpts.early_ifcvt;
 }
 
 void X86Subtarget::getPostRAMutations(

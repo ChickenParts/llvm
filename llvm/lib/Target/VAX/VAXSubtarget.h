@@ -21,6 +21,9 @@
 #include "llvm/IR/DataLayout.h"
 #include "llvm/Target/TargetMachine.h"
 
+#define OPTIONS_STRUCT_DECL
+#include "VAXOptions.inc"
+
 #define GET_SUBTARGETINFO_HEADER
 #include "VAXGenSubtargetInfo.inc"
 

@@ -15,6 +15,7 @@ namespace llvm {
 class VAXTargetObjectFile : public TargetLoweringObjectFileELF {
   MCSection *SmallDataSection;
   MCSection *SmallBSSSection;
+  const unsigned SSThreshold;
 
   bool isGlobalInSmallSection(const GlobalObject *GO, const TargetMachine &TM,
                               SectionKind Kind) const;
@@ -22,7 +23,11 @@ class VAXTargetObjectFile : public TargetLoweringObjectFileELF {
                                   const TargetMachine &TM) const;
 
 public:
-  void Initialize(MCContext &Ctx, const TargetMachine &TM) override;
+  explicit VAXTargetObjectFile(unsigned SSThreshold)
+      : SSThreshold(SSThreshold) {}
+
+  void initialize(MCContext &Ctx, const TargetMachine &TM,
+                  const Module &M) override;
   const MCExpr *getDebugThreadLocalSymbol(const MCSymbol *Sym) const override;
 
   /// Return true if this global address should be placed into small data/bss

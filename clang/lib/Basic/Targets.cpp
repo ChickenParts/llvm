@@ -205,6 +205,9 @@ std::unique_ptr<TargetInfo> AllocateTarget(const llvm::Triple &Triple,
     case llvm::Triple::NetBSD:
       return std::make_unique<NetBSDTargetInfo<AArch64leTargetInfo>>(Triple,
                                                                      Opts);
+    case llvm::Triple::NintendoOS:
+      return std::make_unique<NintendoOSTargetInfo<AArch64leTargetInfo>>(Triple,
+                                                                         Opts);
     case llvm::Triple::OpenBSD:
       return std::make_unique<OpenBSDTargetInfo<AArch64leTargetInfo>>(Triple,
                                                                       Opts);
@@ -214,6 +217,8 @@ std::unique_ptr<TargetInfo> AllocateTarget(const llvm::Triple &Triple,
     case llvm::Triple::Serenity:
       return std::make_unique<SerenityTargetInfo<AArch64leTargetInfo>>(Triple,
                                                                        Opts);
+    case llvm::Triple::UEFI:
+      return std::make_unique<UEFIAArch64TargetInfo>(Triple, Opts);
     case llvm::Triple::Win32:
       switch (Triple.getEnvironment()) {
       case llvm::Triple::GNU:
@@ -277,6 +282,10 @@ std::unique_ptr<TargetInfo> AllocateTarget(const llvm::Triple &Triple,
       // Keep the Windows data model (notably UTF-16 wchar_t) without the
       // desktop ARMNT/Thumb predefined macros.
       return std::make_unique<WindowsTargetInfo<ARMleTargetInfo>>(Triple, Opts);
+
+case llvm::Triple::NintendoOS:
+      return std::make_unique<NintendoOSTargetInfo<ARMleTargetInfo>>(Triple,
+                                                                     Opts);
     case llvm::Triple::Win32:
       switch (Triple.getEnvironment()) {
       case llvm::Triple::Cygnus:
@@ -477,13 +486,15 @@ std::unique_ptr<TargetInfo> AllocateTarget(const llvm::Triple &Triple,
                                              /*TargetPointerWidth=*/64);
 
   case llvm::Triple::amdgpu:
-  case llvm::Triple::r600:
     return std::make_unique<AMDGPUTargetInfo>(Triple, Opts);
 
   case llvm::Triple::riscv32:
     switch (os) {
     case llvm::Triple::ChickenOS:
       return std::make_unique<ChickenOSTargetInfo<RISCV32TargetInfo>>(Triple, Opts);
+
+case llvm::Triple::RTEMS:
+      return std::make_unique<RTEMSTargetInfo<RISCV32TargetInfo>>(Triple, Opts);
     case llvm::Triple::NetBSD:
       return std::make_unique<NetBSDTargetInfo<RISCV32TargetInfo>>(Triple,
                                                                    Opts);
@@ -505,6 +516,9 @@ std::unique_ptr<TargetInfo> AllocateTarget(const llvm::Triple &Triple,
     switch (os) {
     case llvm::Triple::ChickenOS:
       return std::make_unique<ChickenOSTargetInfo<RISCV64TargetInfo>>(Triple, Opts);
+
+case llvm::Triple::RTEMS:
+      return std::make_unique<RTEMSTargetInfo<RISCV64TargetInfo>>(Triple, Opts);
     case llvm::Triple::FreeBSD:
       return std::make_unique<FreeBSDTargetInfo<RISCV64TargetInfo>>(Triple,
                                                                     Opts);

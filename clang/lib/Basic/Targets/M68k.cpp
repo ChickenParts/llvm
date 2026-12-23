@@ -18,8 +18,8 @@
 #include "llvm/ADT/StringSwitch.h"
 #include "llvm/TargetParser/M68kTargetParser.h"
 #include "llvm/TargetParser/TargetParser.h"
+
 #include <cstdint>
-#include <cstring>
 #include <limits>
 #include <optional>
 
@@ -177,6 +177,12 @@ bool M68kTargetInfo::isValidGCCRegisterName(StringRef Name) const {
       !TargetOpts.FeatureMap.lookup("native-fpu"))
     return false;
   return TargetInfo::isValidGCCRegisterName(Name);
+}
+
+void M68kTargetInfo::fillValidCPUList(
+    SmallVectorImpl<StringRef> &Values) const {
+  Values.append(
+      {"generic", "M68000", "M68010", "M68020", "M68030", "M68040", "M68060"});
 }
 
 void M68kTargetInfo::getTargetDefines(const LangOptions &Opts,

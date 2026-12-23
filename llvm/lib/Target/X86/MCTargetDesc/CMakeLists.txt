@@ -24,6 +24,7 @@ add_llvm_component_library(LLVMX86Desc
   CodeGenTypes
   MC
   MCDisassembler
+  Option
   Support
   TargetParser
   X86Info

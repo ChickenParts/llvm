@@ -21,18 +21,30 @@
 #include "llvm/CodeGen/Passes.h"
 #include "llvm/CodeGen/SelectionDAGISel.h"
 #include "llvm/CodeGen/TargetFrameLowering.h"
+#include "llvm/Target/LastSubtargetCache.h"
 
 #include <optional>
 
 namespace llvm {
-class formatted_raw_ostream;
-class M68kRegisterInfo;
 
 class M68kTargetMachine : public CodeGenTargetMachineImpl {
+  const M68kOptions &CLOpts;
   std::unique_ptr<TargetLoweringObjectFile> TLOF;
   M68kSubtarget Subtarget;
 
   mutable StringMap<std::unique_ptr<M68kSubtarget>> SubtargetMap;
+
+  /// The attributes that select a subtarget.
+  struct SubtargetAttrs {
+    Attribute CPU, FS;
+
+    bool operator==(const SubtargetAttrs &RHS) const {
+      return CPU == RHS.CPU && FS == RHS.FS;
+    }
+
+    bool operator!=(const SubtargetAttrs &RHS) const { return !(*this == RHS); }
+  };
+  mutable LastSubtargetCache<M68kSubtarget, SubtargetAttrs> LastSubtarget;
 
 public:
   M68kTargetMachine(const Target &T, const Triple &TT, StringRef CPU,
@@ -43,7 +55,9 @@ public:
 
   ~M68kTargetMachine() override;
 
-  bool isNoopAddrSpaceCast(unsigned SrcAS, unsigned DestAS) const override;
+  bool isNoopAddrSpaceCast(const DataLayout &DL, unsigned SrcAS,
+                           unsigned DestAS) const override;
+  const M68kOptions &getCLOpts() const { return CLOpts; }
 
   const M68kSubtarget *getSubtargetImpl() const { return &Subtarget; }
 
@@ -61,6 +75,12 @@ public:
   TargetLoweringObjectFile *getObjFileLowering() const override {
     return TLOF.get();
   }
+
+  Error buildCodeGenPipeline(ModulePassManager &MPM, ModuleAnalysisManager &MAM,
+                             raw_pwrite_stream &Out, raw_pwrite_stream *DwoOut,
+                             CodeGenFileType FileType,
+                             const CGPassBuilderOption &Opt, MCContext &Ctx,
+                             PassInstrumentationCallbacks *PIC) override;
 };
 } // namespace llvm
 

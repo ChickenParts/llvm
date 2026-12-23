@@ -12,6 +12,7 @@
 
 #include "VAXSubtarget.h"
 #include "llvm/Analysis/LibcallLoweringInfo.h"
+#include "llvm/Option/LibraryOptions.h"
 
 #define DEBUG_TYPE "vax-subtarget"
 
@@ -20,6 +21,9 @@
 #include "VAXGenSubtargetInfo.inc"
 
 using namespace llvm;
+
+#define OPTIONS_STRUCT_DEFS
+#include "VAXOptions.inc"
 
 void VAXSubtarget::initLibcallLoweringInfo(LibcallLoweringInfo &Info) const {
   Info.setLibcallImpl(RTLIB::MUL_I64, RTLIB::impl___muldi3);
@@ -30,6 +34,8 @@ void VAXSubtarget::initLibcallLoweringInfo(LibcallLoweringInfo &Info) const {
   Info.setLibcallImpl(RTLIB::MEMCPY, RTLIB::impl_memcpy);
   Info.setLibcallImpl(RTLIB::MEMMOVE, RTLIB::impl_memmove);
   Info.setLibcallImpl(RTLIB::MEMSET, RTLIB::impl_memset);
+
+  Info.setLibcallImpl(RTLIB::SYNC_SYNCHRONIZE, RTLIB::impl___sync_synchronize);
 
   // Delegate atomicity and memory ordering to the platform's atomic runtime.
   // Keep every width on the same ABI so accesses to one object cannot mix
@@ -45,7 +51,7 @@ void VAXSubtarget::initLibcallLoweringInfo(LibcallLoweringInfo &Info) const {
         VAX_SIZED_ATOMIC(fetch_add), VAX_SIZED_ATOMIC(fetch_sub),
         VAX_SIZED_ATOMIC(fetch_and), VAX_SIZED_ATOMIC(fetch_or),
         VAX_SIZED_ATOMIC(fetch_xor), VAX_SIZED_ATOMIC(fetch_nand)})
-    Info.setLibcallImpl(RTLIB::RuntimeLibcallsInfo::getLibcallFromImpl(Impl),
+    Info.setLibcallImpl(Info.getRuntimeLibcallsInfo().getLibcallFromImpl(Impl),
                         Impl);
 #undef VAX_SIZED_ATOMIC
 }

@@ -43,13 +43,6 @@ public:
 
   bool shouldBuildLookupTables() const override { return false; }
 
-  TargetTransformInfo::PopcntSupportKind
-  getPopcntSupport(unsigned TyWidth) const override {
-    if (TyWidth == 32)
-      return TTI::PSK_FastHardware;
-    return TTI::PSK_Software;
-  }
-
   InstructionCost getIntImmCost(const APInt &Imm, Type *Ty,
                                 TTI::TargetCostKind CostKind) const override {
     assert(Ty->isIntegerTy());
@@ -96,13 +89,15 @@ public:
       TTI::OperandValueInfo Op1Info = {TTI::OK_AnyValue, TTI::OP_None},
       TTI::OperandValueInfo Op2Info = {TTI::OK_AnyValue, TTI::OP_None},
       ArrayRef<const Value *> Args = {},
-      const Instruction *CxtI = nullptr) const override {
+      const Instruction *CxtI = nullptr,
+      const TargetLibraryInfo *TLibInfo = nullptr,
+      ArrayRef<const Value *> Scalars = {}) const override {
     int ISD = TLI->InstructionOpcodeToISD(Opcode);
 
     switch (ISD) {
     default:
       return BaseT::getArithmeticInstrCost(Opcode, Ty, CostKind, Op1Info,
-                                           Op2Info);
+                                           Op2Info, Args, CxtI, TLibInfo, Scalars);
     case ISD::MUL:
     case ISD::SDIV:
     case ISD::UDIV:
@@ -113,7 +108,7 @@ public:
       // of emitting arithmetic instructions that are emulated in software.
       // TODO: Investigate the performance impact given specialized lowerings.
       return 64 * BaseT::getArithmeticInstrCost(Opcode, Ty, CostKind, Op1Info,
-                                                Op2Info);
+                                                Op2Info, Args, CxtI, TLibInfo, Scalars);
     }
   }
 };

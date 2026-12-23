@@ -21,6 +21,7 @@ enum : uint8_t {
 } // namespace VAXCC
 #include "VAXMachineFunctionInfo.h"
 #include "VAXSubtarget.h"
+#include "VAXTargetMachine.h"
 #include "VAXTargetObjectFile.h"
 #include "MCTargetDesc/VAXBaseInfo.h"
 #include "llvm/ADT/APInt.h"
@@ -72,12 +73,6 @@ using namespace llvm;
 // instructions (including the prologue and epilogue but excluding instructions
 // at call site). Until we can inline mulsi3, generating at most 14 instructions
 // will be faster than invoking mulsi3.
-static cl::opt<int> VAXLowerConstantMulThreshold(
-    "vax-constant-mul-threshold", cl::Hidden,
-    cl::desc("Maximum number of instruction to generate when lowering constant "
-             "multiplication instead of calling library function [default=14]"),
-    cl::init(14));
-
 static bool isVAXNativeAtomicSize(Type *Ty, const DataLayout &DL,
                                   Align Alignment) {
   TypeSize StoreSize = DL.getTypeStoreSize(Ty);
@@ -94,7 +89,7 @@ static bool isVAXAtomicSyncScope(SyncScope::ID Scope) {
 }
 
 TargetLoweringBase::AtomicExpansionKind
-VAXTargetLowering::shouldExpandAtomicLoadInIR(LoadInst *LI) const {
+VAXTargetLowering::shouldExpandAtomicLoadInIR(const LoadInst *LI) const {
   if (!isVAXNativeAtomicSize(LI->getType(), LI->getModule()->getDataLayout(),
                              LI->getAlign()) ||
       !isVAXAtomicSyncScope(LI->getSyncScopeID()))
@@ -244,6 +239,12 @@ VAXTargetLowering::VAXTargetLowering(const TargetMachine &TM,
   setMaxAtomicSizeInBitsSupported(0);
   for (MVT VT : {MVT::i8, MVT::i16, MVT::i32})
     setOperationAction(ISD::ATOMIC_LOAD, VT, Legal);
+  // i8 and i16 atomic loads are promoted to i32 during SelectionDAG
+  // legalization. Keep the extension-form atomics legal so the native byte
+  // and word load patterns below can select them instead of falling back to
+  // an unsupported atomic compare-and-swap.
+  setAtomicLoadExtAction({ISD::EXTLOAD, ISD::SEXTLOAD, ISD::ZEXTLOAD},
+                         MVT::i32, {MVT::i8, MVT::i16}, Legal);
   setOperationAction(ISD::ATOMIC_FENCE, MVT::Other, Custom);
 }
 
@@ -1049,7 +1050,8 @@ SDValue VAXTargetLowering::LowerMUL(SDValue Op, SelectionDAG &DAG) const {
   if (std::abs(MulAmt) % 2 == 1)
     --InstrRequired;
   // Return if the form generated would exceed the instruction threshold.
-  if (InstrRequired > VAXLowerConstantMulThreshold)
+  if (InstrRequired > static_cast<const VAXTargetMachine &>(getTargetMachine())
+                          .getCLOpts().constant_mul_threshold)
     return SDValue();
 
   SDValue Res;

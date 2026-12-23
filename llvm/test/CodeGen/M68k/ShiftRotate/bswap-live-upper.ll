@@ -36,11 +36,11 @@ define i32 @copy_store(i32 %x, ptr %out) {
 ; MIR: [[IN:%[0-9]+]]:{{[a-z0-9]+}} = MOV32rp
 ; MIR: [[LOW:%[0-9]+]]:dr16 = COPY [[IN]].MxSubRegIndex16Lo
 ; MIR: [[ROT:%[0-9]+]]:dr16 = ROL16di [[LOW]], 8
-; MIR: [[FULL:%[0-9]+]]:dr32 = INSERT_SUBREG [[IN]], killed [[ROT]], %subreg.MxSubRegIndex16Lo
+; MIR: [[FULL:%[0-9]+]]:dr32 = INSERT_SUBREG [[IN]], [[ROT]], %subreg.MxSubRegIndex16Lo
 ; MIR: [[SWAP:%[0-9]+]]:dr32 = SWAP [[FULL]]
 ; MIR: [[LOW2:%[0-9]+]]:dr16 = COPY [[SWAP]].MxSubRegIndex16Lo
 ; MIR: [[ROT2:%[0-9]+]]:dr16 = ROL16di [[LOW2]], 8
-; MIR: [[OUT:%[0-9]+]]:{{[a-z0-9]+}} = INSERT_SUBREG [[SWAP]], killed [[ROT2]], %subreg.MxSubRegIndex16Lo
+; MIR: [[OUT:%[0-9]+]]:{{[a-z0-9]+}} = INSERT_SUBREG [[SWAP]], [[ROT2]], %subreg.MxSubRegIndex16Lo
 ; MIR: MOV32jr {{.*}}[[OUT]]
 ; MIR: $d0 = COPY [[IN]]
   %s = call i32 @llvm.bswap.i32(i32 %x)

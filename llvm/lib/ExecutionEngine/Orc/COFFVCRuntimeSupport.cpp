@@ -13,6 +13,7 @@
 #include "llvm/ExecutionEngine/Orc/ExecutionUtils.h"
 #include "llvm/ExecutionEngine/Orc/LookupAndApply.h"
 #include "llvm/ExecutionEngine/Orc/RecordProxy.h"
+#include "llvm/ExecutionEngine/Orc/Reexports.h"
 #include "llvm/Support/VirtualFileSystem.h"
 #include "llvm/WindowsDriver/MSVCPaths.h"
 
@@ -115,17 +116,17 @@ Error COFFVCRuntimeBootstrapper::initializeStaticVCRuntime(JITDylib &JD) {
       jit_scrt_initialize_type_info,
       jit_scrt_initialize_default_local_stdio_options;
   if (auto Err = lookupAndApply(
-          JD, {recordAddr(SymbolNameSpec::verbatim("__scrt_initialize_crt"),
-                          &jit_scrt_initialize),
-               recordAddr(SymbolNameSpec::verbatim(
-                              "__scrt_dllmain_before_initialize_c"),
-                          &jit_scrt_dllmain_before_initialize_c),
-               recordAddr(SymbolNameSpec::verbatim(
-                              "?__scrt_initialize_type_info@@YAXXZ"),
-                          &jit_scrt_initialize_type_info),
-               recordAddr(SymbolNameSpec::verbatim(
-                              "__scrt_initialize_default_local_stdio_options"),
-                          &jit_scrt_initialize_default_local_stdio_options)}))
+          JD,
+          {recordAddr(SymbolNameSpec::c("__scrt_initialize_crt"),
+                      &jit_scrt_initialize),
+           recordAddr(SymbolNameSpec::c("__scrt_dllmain_before_initialize_c"),
+                      &jit_scrt_dllmain_before_initialize_c),
+           recordAddr(
+               SymbolNameSpec::linker("?__scrt_initialize_type_info@@YAXXZ"),
+               &jit_scrt_initialize_type_info),
+           recordAddr(SymbolNameSpec::c(
+                          "__scrt_initialize_default_local_stdio_options"),
+                      &jit_scrt_initialize_default_local_stdio_options)}))
     return Err;
 
   CallInt32VoidProxy CallInt32Void;

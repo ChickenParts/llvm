@@ -22,8 +22,11 @@ M68kSelectionDAGInfo::M68kSelectionDAGInfo()
 SDValue M68kSelectionDAGInfo::EmitTargetCodeForMemcpy(
     SelectionDAG &DAG, const SDLoc &DL, SDValue Chain, SDValue Dst,
     SDValue Src, SDValue Size, Align DstAlign, Align SrcAlign,
-    bool /*IsVolatile*/, bool AlwaysInline, MachinePointerInfo DstPtrInfo,
+    bool /*IsVolatile*/, bool AlwaysInline, bool &IsTailCall,
+    MachinePointerInfo DstPtrInfo,
     MachinePointerInfo SrcPtrInfo) const {
+  bool CanTailCall = IsTailCall;
+  IsTailCall = false;
   const M68kSubtarget &Subtarget =
       DAG.getMachineFunction().getSubtarget<M68kSubtarget>();
   // Generic lowering permits a library call for volatile memcpy when it is
@@ -52,9 +55,12 @@ SDValue M68kSelectionDAGInfo::EmitTargetCodeForMemcpy(
                  DAG.getExternalSymbol("bcopy",
                                        TLI.getPointerTy(DAG.getDataLayout())),
                  std::move(Args))
-      .setDiscardResult();
+      .setDiscardResult()
+      .setTailCall(CanTailCall);
 
-  return TLI.LowerCallTo(CLI).second;
+  SDValue Result = TLI.LowerCallTo(CLI).second;
+  IsTailCall = CLI.IsTailCall;
+  return Result;
 }
 
 void M68kSelectionDAGInfo::verifyTargetNode(const SelectionDAG &DAG,

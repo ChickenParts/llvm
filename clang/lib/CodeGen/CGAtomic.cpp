@@ -49,6 +49,7 @@ class ScalarStorageOrderAtomicInfo {
   clang::QualType ValueType;
   uint64_t AtomicSizeInBits = 0;
   clang::CharUnits AtomicAlignment;
+  llvm::SyncScope::ID Scope = llvm::SyncScope::System;
   bool Reverse = false;
 
   llvm::IntegerType *getRawType() const;
@@ -74,7 +75,9 @@ class ScalarStorageOrderAtomicInfo {
 
 public:
   ScalarStorageOrderAtomicInfo(clang::CodeGen::CodeGenFunction &CGF,
-                               clang::CodeGen::LValue &LValue);
+                               clang::CodeGen::LValue &LValue,
+                               llvm::SyncScope::ID Scope =
+                                   llvm::SyncScope::System);
   ~ScalarStorageOrderAtomicInfo();
 
   std::pair<clang::CodeGen::RValue, llvm::Value *>
@@ -213,10 +216,13 @@ namespace {
     bool UseLibcall;
     LValue LVal;
     CGBitFieldInfo BFI;
+    llvm::SyncScope::ID Scope;
+
   public:
-    AtomicInfo(CodeGenFunction &CGF, LValue &lvalue)
+    AtomicInfo(CodeGenFunction &CGF, LValue &lvalue,
+               llvm::SyncScope::ID Scope = llvm::SyncScope::System)
         : CGF(CGF), AtomicSizeInBits(0), ValueSizeInBits(0),
-          EvaluationKind(TEK_Scalar), UseLibcall(true) {
+          EvaluationKind(TEK_Scalar), UseLibcall(true), Scope(Scope) {
       assert(!lvalue.isGlobalReg());
       ASTContext &C = CGF.getContext();
       if (lvalue.isSimple()) {
@@ -1815,7 +1821,7 @@ llvm::Value *AtomicInfo::EmitAtomicLoadOp(llvm::AtomicOrdering AO,
   if (shouldCastToInt(Addr.getElementType(), CmpXchg))
     Addr = castToAtomicIntPointer(Addr);
   llvm::LoadInst *Load = CGF.Builder.CreateLoad(Addr, "atomic-load");
-  Load->setAtomic(AO);
+  Load->setAtomic(AO, Scope);
   CGF.getTargetHooks().setTargetAtomicMetadata(CGF, *Load);
 
   // Other decoration.
@@ -1889,8 +1895,9 @@ RValue AtomicInfo::EmitAtomicLoad(AggValueSlot ResultSlot, SourceLocation Loc,
 /// we produce is an r-value of the atomic *value* type.
 RValue CodeGenFunction::EmitAtomicLoad(LValue src, SourceLocation loc,
                                        llvm::AtomicOrdering AO, bool IsVolatile,
-                                       AggValueSlot resultSlot) {
-  AtomicInfo Atomics(*this, src);
+                                       AggValueSlot resultSlot,
+                                       llvm::SyncScope::ID SSID) {
+  AtomicInfo Atomics(*this, src, SSID);
   return Atomics.EmitAtomicLoad(resultSlot, loc, /*AsValue=*/true, AO,
                                 IsVolatile);
 }
@@ -1980,7 +1987,7 @@ std::pair<llvm::Value *, llvm::Value *> AtomicInfo::EmitAtomicCompareExchangeOp(
   // Do the atomic store.
   Address Addr = getAtomicAddressAsAtomicIntPointer();
   auto *Inst = CGF.Builder.CreateAtomicCmpXchg(Addr, ExpectedVal, DesiredVal,
-                                               Success, Failure);
+                                               Success, Failure, Scope);
   // Other decoration.
   Inst->setVolatile(LVal.isVolatileQualified());
   Inst->setWeak(IsWeak);
@@ -2286,14 +2293,14 @@ void CodeGenFunction::EmitAtomicStore(RValue rvalue, LValue lvalue,
 /// storage for any padding that was necessary.
 void CodeGenFunction::EmitAtomicStore(RValue rvalue, LValue dest,
                                       llvm::AtomicOrdering AO, bool IsVolatile,
-                                      bool isInit) {
+                                      bool isInit, llvm::SyncScope::ID SSID) {
   // If this is an aggregate r-value, it should agree in type except
   // maybe for address-space qualification.
   assert(!rvalue.isAggregate() ||
          rvalue.getAggregateAddress().getElementType() ==
              dest.getAddress().getElementType());
 
-  AtomicInfo atomics(*this, dest);
+  AtomicInfo atomics(*this, dest, SSID);
   LValue LVal = atomics.getAtomicLValue();
 
   // If this is an initialization, just put the value there normally.
@@ -2341,7 +2348,7 @@ void CodeGenFunction::EmitAtomicStore(RValue rvalue, LValue dest,
       AO = llvm::AtomicOrdering::Release;
     // Initializations don't need to be atomic.
     if (!isInit) {
-      store->setAtomic(AO);
+      store->setAtomic(AO, SSID);
       getTargetHooks().setTargetAtomicMetadata(*this, *store);
     }
 
@@ -2396,8 +2403,9 @@ llvm::FenceInst *CodeGenFunction::emitAtomicFence(llvm::AtomicOrdering Order,
 
 void CodeGenFunction::EmitAtomicUpdate(
     LValue LVal, llvm::AtomicOrdering AO,
-    const llvm::function_ref<RValue(RValue)> &UpdateOp, bool IsVolatile) {
-  AtomicInfo Atomics(*this, LVal);
+    const llvm::function_ref<RValue(RValue)> &UpdateOp, bool IsVolatile,
+    llvm::SyncScope::ID SSID) {
+  AtomicInfo Atomics(*this, LVal, SSID);
   Atomics.EmitAtomicUpdate(AO, UpdateOp, IsVolatile);
 }
 
@@ -2447,8 +2455,8 @@ using namespace clang;
 using namespace clang::CodeGen;
 
 ScalarStorageOrderAtomicInfo::ScalarStorageOrderAtomicInfo(
-    CodeGenFunction &CGF, LValue &LValue)
-    : CGF(CGF), LogicalLValue(LValue), RawLValue(LValue) {
+    CodeGenFunction &CGF, LValue &LValue, llvm::SyncScope::ID Scope)
+    : CGF(CGF), LogicalLValue(LValue), RawLValue(LValue), Scope(Scope) {
   QualType AtomicType = LValue.getType();
   if (const auto *Atomic = AtomicType->getAs<clang::AtomicType>())
     ValueType = Atomic->getValueType();
@@ -2462,7 +2470,7 @@ ScalarStorageOrderAtomicInfo::ScalarStorageOrderAtomicInfo(
             CGF.getEvaluationKind(ValueType) != TEK_Aggregate;
 
   RawLValue.setReverseScalarStorageOrder(false);
-  Legacy = std::make_unique<AtomicInfo>(CGF, RawLValue);
+  Legacy = std::make_unique<AtomicInfo>(CGF, RawLValue, Scope);
 
   AtomicSizeInBits = CGF.getContext().getTypeSize(AtomicType);
   AtomicAlignment = LValue.getAlignment();
@@ -2503,6 +2511,7 @@ ScalarStorageOrderAtomicInfo::loadRaw(llvm::AtomicOrdering Order,
     llvm::LoadInst *Load =
         CGF.Builder.CreateLoad(getRawAddress(), "sso.atomic.raw.load");
     Load->setAtomic(Order);
+    Load->setSyncScopeID(Scope);
     CGF.getTargetHooks().setTargetAtomicMetadata(CGF, *Load);
     Load->setVolatile(IsVolatile);
     CGF.CGM.DecorateInstructionWithTBAA(Load, LogicalLValue.getTBAAInfo());
@@ -2530,7 +2539,7 @@ ScalarStorageOrderAtomicInfo::compareExchangeRaw(
     bool IsVolatile, bool IsWeak) {
   if (!shouldUseLibcall()) {
     llvm::AtomicCmpXchgInst *Inst = CGF.Builder.CreateAtomicCmpXchg(
-        getRawAddress(), Expected, Desired, Success, Failure);
+        getRawAddress(), Expected, Desired, Success, Failure, Scope);
     Inst->setVolatile(IsVolatile);
     Inst->setWeak(IsWeak);
     CGF.getTargetHooks().setTargetAtomicMetadata(CGF, *Inst);

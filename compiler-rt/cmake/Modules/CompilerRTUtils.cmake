@@ -441,6 +441,14 @@ macro(construct_compiler_rt_default_triple)
     set(COMPILER_RT_DEFAULT_TARGET_ARCH "i386")
   endif()
 
+  if("${COMPILER_RT_DEFAULT_TARGET_ARCH}" MATCHES "^hppa(1\\.[01]|2\\.0)$")
+    set(COMPILER_RT_DEFAULT_TARGET_ARCH "hppa")
+  endif()
+
+  if("${COMPILER_RT_DEFAULT_TARGET_ARCH}" MATCHES "^ppc")
+    string(REGEX REPLACE "^ppc" "powerpc" COMPILER_RT_DEFAULT_TARGET_ARCH "${COMPILER_RT_DEFAULT_TARGET_ARCH}")
+  endif()
+
   if("${COMPILER_RT_DEFAULT_TARGET_ARCH}" MATCHES "^thumb")
     string(REPLACE "thumb" "arm" COMPILER_RT_DEFAULT_TARGET_ARCH "${COMPILER_RT_DEFAULT_TARGET_ARCH}")
     set(COMPILER_RT_ARM_THUMB ON)
@@ -542,6 +550,16 @@ function(get_compiler_rt_install_dir arch install_dir)
     string(APPEND _install_dir "/${COMPILER_RT_M68K_SOFT_FLOAT_TIER}")
   endif()
   set(${install_dir} ${_install_dir} PARENT_SCOPE)
+endfunction()
+
+# Multi-configuration generators get no per-library install targets, so their
+# libraries are installed with the parent target's component instead.
+function(get_compiler_rt_install_component name parent_target component)
+  if(CMAKE_CONFIGURATION_TYPES AND parent_target)
+    set(${component} ${parent_target} PARENT_SCOPE)
+  else()
+    set(${component} ${name} PARENT_SCOPE)
+  endif()
 endfunction()
 
 function(get_compiler_rt_output_dir arch output_dir)

@@ -1,6 +1,6 @@
 ; RUN: llc -mtriple=m68k-next-nextstep -O0 -disable-tail-calls -stop-after=finalize-isel < %s | FileCheck %s --check-prefix=NEXT
 ; RUN: llc -mtriple=m68k-unknown-linux-gnu -O0 -disable-tail-calls -stop-after=finalize-isel < %s | FileCheck %s --check-prefix=GENERIC
-; RUN: llc -mtriple=m68k-next-nextstep -global-isel -stop-after=irtranslator < %s | FileCheck %s --check-prefix=GI-NEXT
+; RUN: llc -mtriple=m68k-next-nextstep -global-isel -stop-after=ir-translator < %s | FileCheck %s --check-prefix=GI-NEXT
 ; RUN: llc -mtriple=m68k-next-nextstep -O0 < %s | FileCheck %s --check-prefix=NEXT-STACK
 ; RUN: llc -mtriple=m68k-unknown-linux-gnu -O0 < %s | FileCheck %s --check-prefix=GENERIC-STACK
 

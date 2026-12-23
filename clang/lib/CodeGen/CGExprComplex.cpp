@@ -532,28 +532,30 @@ ComplexPairTy ComplexExprEmitter::EmitLoadOfLValue(LValue lvalue,
     llvm::Value *Real = nullptr, *Imag = nullptr;
     if (!IgnoreReal || lvalue.isVolatileQualified())
       Real = LoadComponent(CGF.emitAddrOfRealComponent(lvalue.getAddress(),
-                                                     lvalue.getType()));
+                                                       lvalue.getType()));
     if (!IgnoreImag || lvalue.isVolatileQualified())
       Imag = LoadComponent(CGF.emitAddrOfImagComponent(lvalue.getAddress(),
-                                                     lvalue.getType()));
+                                                       lvalue.getType()));
     return {Real, Imag};
   }
 
   Address SrcPtr = lvalue.getAddress();
   bool isVolatile = lvalue.isVolatileQualified();
-
-  llvm::Value *Real = nullptr, *Imag = nullptr;
-
+  QualType ElemTy = getComplexType(lvalue.getType())->getElementType();
+  TBAAAccessInfo TBAAInfo = CGF.CGM.getTBAAInfoForSubobject(lvalue, ElemTy);
+  llvm::LoadInst *Real = nullptr, *Imag = nullptr;
   if (!IgnoreReal || isVolatile) {
     Address RealP = CGF.emitAddrOfRealComponent(SrcPtr, lvalue.getType());
-    Real = Builder.CreateLoad(RealP, isVolatile, SrcPtr.getName() + ".real");
+    Real = llvm::cast<llvm::LoadInst>(
+        Builder.CreateLoad(RealP, isVolatile, SrcPtr.getName() + ".real"));
+    CGF.CGM.DecorateInstructionWithTBAA(Real, TBAAInfo);
   }
-
   if (!IgnoreImag || isVolatile) {
     Address ImagP = CGF.emitAddrOfImagComponent(SrcPtr, lvalue.getType());
-    Imag = Builder.CreateLoad(ImagP, isVolatile, SrcPtr.getName() + ".imag");
+    Imag = llvm::cast<llvm::LoadInst>(
+        Builder.CreateLoad(ImagP, isVolatile, SrcPtr.getName() + ".imag"));
+    CGF.CGM.DecorateInstructionWithTBAA(Imag, TBAAInfo);
   }
-
   return ComplexPairTy(Real, Imag);
 }
 
@@ -568,11 +570,11 @@ void ComplexExprEmitter::EmitStoreOfComplex(ComplexPairTy Val, LValue lvalue,
   Address Ptr = lvalue.getAddress();
   Address RealPtr = CGF.emitAddrOfRealComponent(Ptr, lvalue.getType());
   Address ImagPtr = CGF.emitAddrOfImagComponent(Ptr, lvalue.getType());
-
+  QualType ElemTy = getComplexType(lvalue.getType())->getElementType();
+  TBAAAccessInfo TBAAInfo = CGF.CGM.getTBAAInfoForSubobject(lvalue, ElemTy);
   if (lvalue.isReverseScalarStorageOrder()) {
-    QualType ElementTy = getComplexType(lvalue.getType())->getElementType();
     auto StoreComponent = [&](llvm::Value *Value, Address Addr) {
-      LValue Component = CGF.MakeAddrLValue(Addr, ElementTy);
+      LValue Component = CGF.MakeAddrLValue(Addr, ElemTy);
       Component.getQuals().addQualifiers(lvalue.getQuals());
       Component.setReverseScalarStorageOrder(true);
       CGF.EmitStoreOfScalar(Value, Component, isInit);
@@ -582,17 +584,15 @@ void ComplexExprEmitter::EmitStoreOfComplex(ComplexPairTy Val, LValue lvalue,
     return;
   }
 
-  auto *R =
-      Builder.CreateStore(Val.first, RealPtr, lvalue.isVolatileQualified());
+  auto *R = Builder.CreateStore(Val.first, RealPtr,
+                                lvalue.isVolatileQualified());
+  CGF.CGM.DecorateInstructionWithTBAA(R, TBAAInfo);
   CGF.addInstToCurrentSourceAtom(R, Val.first);
-  auto *I =
-      Builder.CreateStore(Val.second, ImagPtr, lvalue.isVolatileQualified());
+  auto *I = Builder.CreateStore(Val.second, ImagPtr,
+                                lvalue.isVolatileQualified());
+  CGF.CGM.DecorateInstructionWithTBAA(I, TBAAInfo);
   CGF.addInstToCurrentSourceAtom(I, Val.second);
 }
-
-//===----------------------------------------------------------------------===//
-//                            Visitor Methods
-//===----------------------------------------------------------------------===//
 
 ComplexPairTy ComplexExprEmitter::VisitExpr(Expr *E) {
   CGF.ErrorUnsupported(E, "complex expression");
@@ -740,6 +740,7 @@ ComplexPairTy ComplexExprEmitter::EmitCast(CastKind CK, Expr *Op,
   case CK_FixedPointToIntegral:
   case CK_IntegralToFixedPoint:
   case CK_MatrixCast:
+  case CK_CoopMatrixCast:
   case CK_HLSLVectorTruncation:
   case CK_HLSLMatrixTruncation:
   case CK_HLSLArrayRValue:

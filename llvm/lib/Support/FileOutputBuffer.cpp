@@ -195,7 +195,7 @@ FileOutputBuffer::create(StringRef Path, size_t Size, unsigned Flags) {
     // DOS has neither writable file mappings nor POSIX-style atomic replace.
     return createInMemoryBuffer(Path, Size, Mode);
 #else
-    if (Flags & F_mmap)
+    if (Flags & F_in_memory)
       return createInMemoryBuffer(Path, Size, Mode);
     else
       return createOnDiskBuffer(Path, Size, Mode);

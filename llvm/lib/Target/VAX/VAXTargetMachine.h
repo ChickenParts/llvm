@@ -23,6 +23,7 @@
 namespace llvm {
 
 class VAXTargetMachine : public CodeGenTargetMachineImpl {
+  const VAXOptions &CLOpts;
   VAXSubtarget Subtarget;
   std::unique_ptr<TargetLoweringObjectFile> TLOF;
 
@@ -42,9 +43,12 @@ public:
   TargetTransformInfo getTargetTransformInfo(const Function &F) const override;
 
   // LLVM address spaces share the flat VAX pointer representation.
-  bool isNoopAddrSpaceCast(unsigned SrcAS, unsigned DestAS) const override {
+  bool isNoopAddrSpaceCast(const DataLayout &DL, unsigned SrcAS,
+                           unsigned DestAS) const override {
     return true;
   }
+
+  const VAXOptions &getCLOpts() const { return CLOpts; }
 
   // Pass Pipeline Configuration
   TargetPassConfig *createPassConfig(PassManagerBase &pass_manager) override;

@@ -43,10 +43,8 @@ public:
   void writePltHeader(uint8_t *buf) const override;
   void writePlt(uint8_t *buf, const Symbol &sym,
                 uint64_t pltEntryAddr) const override;
-  template <class ELFT, class RelTy>
-  void scanSectionImpl(InputSectionBase &sec, Relocs<RelTy> rels,
-                       unsigned shard);
-  void scanSection(InputSectionBase &sec, unsigned shard) override;
+  void scanSectionImpl(InputSection &sec, ArrayRef<Elf_Rela> rels,
+                       unsigned shard) override;
   void finalizeRelocScan() override;
   void relocate(uint8_t *loc, const Relocation &rel,
                 uint64_t val) const override;
@@ -166,26 +164,24 @@ void VAX::recordAddend(DenseMap<const Symbol *, int64_t> &addends,
     conflicts.insert(&sym);
 }
 
-template <class ELFT, class RelTy>
-void VAX::scanSectionImpl(InputSectionBase &sec, Relocs<RelTy> rels,
+void VAX::scanSectionImpl(InputSection &sec, ArrayRef<Elf_Rela> rels,
                           unsigned shard) {
   RelocScan rs(ctx, &sec, shard);
   sec.relocations.reserve(rels.size());
-  for (auto it = rels.begin(); it != rels.end(); ++it) {
-    const RelTy &rel = *it;
+  for (const Elf_Rela &rel : rels) {
     RelType type = rel.getType(false);
-    int64_t addend = rs.getAddend<ELFT>(rel, type);
-    if (type != R_VAX_GOTTPREL32 && type != R_VAX_TLSGD32 &&
-        type != R_VAX_DTPMOD32) {
-      rs.scan<ELFT, RelTy>(it, type, addend);
-      continue;
-    }
-
+    int64_t addend = rel.r_addend;
     uint32_t symIdx = rel.getSymbol(false);
-    Symbol &sym = sec.getFile<ELFT>()->getSymbol(symIdx);
+    Symbol &sym = sec.file->getSymbol(symIdx);
     if (sym.isUndefined() && symIdx != 0 &&
         rs.maybeReportUndefined(cast<Undefined>(sym), rel.r_offset))
       continue;
+    if (type != R_VAX_GOTTPREL32 && type != R_VAX_TLSGD32 &&
+        type != R_VAX_DTPMOD32) {
+      RelExpr expr = getRelExpr(type, sym, sec.content().data() + rel.r_offset);
+      rs.process(expr, type, rel.r_offset, sym, addend);
+      continue;
+    }
     if (!sym.isTls() || addend != 0) {
       Err(ctx) << sec.getLocation(rel.r_offset) << ": " << type
                << " requires a TLS symbol and zero addend";
@@ -209,10 +205,7 @@ void VAX::scanSectionImpl(InputSectionBase &sec, Relocs<RelTy> rels,
       ctx.in.relaDyn->addReloc<true>({type, &sec, rel.r_offset}, shard);
     }
   }
-}
 
-void VAX::scanSection(InputSectionBase &sec, unsigned shard) {
-  elf::scanSection1<VAX, ELF32LE>(*this, sec, shard);
   for (const Relocation &rel : sec.relocs()) {
     if (rel.type == R_VAX_GOT32 && rel.expr == R_GOT_PC)
       recordAddend(gotAddends, conflictingGotAddends, *rel.sym, rel.addend);

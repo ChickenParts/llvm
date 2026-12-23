@@ -612,7 +612,9 @@ SmallVector<SectionCommand *, 0> ScriptParser::readOverlay() {
       // Use first section address for subsequent sections. Ensure the first
       // section, even if empty, is not discarded.
       osd->osec.usedInExpression = true;
-      addrExpr = [=]() -> ExprValue { return {&osd->osec, false, 0, ""}; };
+      addrExpr = [=]() -> ExprValue {
+        return {&osd->osec.anchor, false, 0, ""};
+      };
     }
     v.push_back(osd);
     prev = &osd->osec;
@@ -636,7 +638,9 @@ SmallVector<SectionCommand *, 0> ScriptParser::readOverlay() {
   // counter should be equal to the overlay base address plus size of the
   // largest section seen in the overlay.
   // Here we want to create the Dot assignment command to achieve that.
-  Expr moveDot = [=] {
+  Expr moveDot = [=, s = ctx.script]() -> ExprValue {
+    if (!addrExpr)
+      return s->getDot();
     uint64_t max = 0;
     for (SectionCommand *cmd : v)
       max = std::max(max, cast<OutputDesc>(cmd)->osec.size);
@@ -648,7 +652,7 @@ SmallVector<SectionCommand *, 0> ScriptParser::readOverlay() {
 
 SectionClassDesc *ScriptParser::readSectionClassDescription() {
   StringRef name = readSectionClassName();
-  SectionClassDesc *desc = make<SectionClassDesc>(name);
+  SectionClassDesc *desc = make<SectionClassDesc>(ctx, name);
   if (!ctx.script->sectionClasses.insert({CachedHashStringRef(name), desc})
            .second)
     setError("section class '" + name + "' already defined");
@@ -661,7 +665,7 @@ SectionClassDesc *ScriptParser::readSectionClassDescription() {
       if (!isd->classRef.empty())
         setError("section class '" + name + "' references class '" +
                  isd->classRef + "'");
-      desc->sc.commands.push_back(isd);
+      desc->commands.push_back(isd);
     }
   }
   return desc;
@@ -897,30 +901,26 @@ ScriptParser::readInputSectionDescription(StringRef tok) {
   // https://sourceware.org/binutils/docs/ld/Input-Section-Keep.html#Input-Section-Keep
   uint64_t withFlags = 0;
   uint64_t withoutFlags = 0;
-  if (tok == "KEEP") {
+  bool keep = tok == "KEEP";
+  if (keep) {
     expect("(");
-    if (consume("INPUT_SECTION_FLAGS"))
-      std::tie(withFlags, withoutFlags) = readInputSectionFlags();
-
     tok = next();
-    InputSectionDescription *cmd;
-    if (tok == "CLASS")
-      cmd = make<InputSectionDescription>(StringRef{}, withFlags, withoutFlags,
-                                          readSectionClassName());
-    else
-      cmd = readInputSectionRules(tok, withFlags, withoutFlags);
-    expect(")");
-    ctx.script->keptSections.push_back(cmd);
-    return cmd;
   }
   if (tok == "INPUT_SECTION_FLAGS") {
     std::tie(withFlags, withoutFlags) = readInputSectionFlags();
     tok = next();
   }
+  InputSectionDescription *cmd;
   if (tok == "CLASS")
-    return make<InputSectionDescription>(StringRef{}, withFlags, withoutFlags,
-                                         readSectionClassName());
-  return readInputSectionRules(tok, withFlags, withoutFlags);
+    cmd = make<InputSectionDescription>(StringRef{}, withFlags, withoutFlags,
+                                        readSectionClassName());
+  else
+    cmd = readInputSectionRules(tok, withFlags, withoutFlags);
+  if (keep) {
+    expect(")");
+    ctx.script->keptSections.push_back(cmd);
+  }
+  return cmd;
 }
 
 void ScriptParser::readSort() {
@@ -1550,7 +1550,7 @@ Expr ScriptParser::readPrimary() {
     osec->usedInExpression = true;
     return [=, s = ctx.script]() -> ExprValue {
       checkIfExists(*s, *osec, location);
-      return {osec, false, 0, location};
+      return {&osec->anchor, false, 0, location};
     };
   }
   if (tok == "ALIGN") {

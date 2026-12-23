@@ -110,6 +110,12 @@ public:
                                     uint64_t stubsAddr, uint64_t &stubOffset,
                                     uint64_t selrefVA,
                                     Symbol *objcMsgSend) const = 0;
+  virtual void writeObjCMsgSendClassStub(uint8_t *, Symbol *, uint64_t,
+                                         uint64_t &, uint64_t, Symbol *,
+                                         Symbol *) const {
+    llvm_unreachable("target does not support objc class stubs");
+  }
+  virtual bool supportsObjCClassStubs() const { return false; }
 
   // Init 'thunk' so that it be a direct jump to 'branchTarget'.
   virtual void initICFSafeThunkBody(InputSection *thunk,
@@ -141,7 +147,8 @@ public:
     llvm_unreachable("target does not use thunks");
   }
 
-  const RelocAttrs &getRelocAttrs(uint8_t type) const {
+  static const RelocAttrs &getRelocAttrs(llvm::ArrayRef<RelocAttrs> relocAttrs,
+                                         uint8_t type) {
     assert(type < relocAttrs.size() && "invalid relocation type");
     if (type >= relocAttrs.size())
       return invalidRelocAttrs;
@@ -151,6 +158,10 @@ public:
   bool supportsRelocation(uint8_t type) const {
     return type < relocAttrs.size() &&
            relocAttrs[type].name != invalidRelocAttrs.name;
+  }
+
+  const RelocAttrs &getRelocAttrs(uint8_t type) const {
+    return getRelocAttrs(relocAttrs, type);
   }
 
   bool hasAttr(uint8_t type, RelocAttrBits bit) const {
@@ -191,6 +202,8 @@ public:
   size_t stubHelperEntrySize;
   size_t objcStubsFastSize;
   size_t objcStubsSmallSize;
+  size_t objcClassStubsFastSize = 0;
+  size_t objcClassStubsSmallSize = 0;
   size_t objcStubsFastAlignment;
   size_t objcStubsSmallAlignment;
   uint8_t p2WordSize;
@@ -215,6 +228,7 @@ public:
 
 TargetInfo *createX86_64TargetInfo();
 TargetInfo *createARM64TargetInfo();
+TargetInfo *createARM64eTargetInfo();
 TargetInfo *createARM64_32TargetInfo();
 TargetInfo *createM68kTargetInfo();
 

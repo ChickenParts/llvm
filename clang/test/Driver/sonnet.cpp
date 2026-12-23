@@ -4,6 +4,7 @@
 // RUN:   --stdlib=platform 2>&1 | FileCheck --check-prefix=CHECK-X86-64 %s
 // CHECK-X86-64:      "-cc1"
 // CHECK-X86-64-SAME: "-isysroot" "[[SYSROOT:[^"]+]]"
+// CHECK-X86-64-SAME: "-internal-isystem" "{{[^"]+}}/include/cxx"
 // CHECK-X86-64-SAME: {{^}} "-internal-isystem" "[[SYSROOT]]/usr/lib/gcc/x86_64-unknown-sonnet/15.2.0/../../../../include/c++/15.2.0"
 // CHECK-X86-64-SAME: {{^}} "-internal-isystem" "[[SYSROOT]]/usr/lib/gcc/x86_64-unknown-sonnet/15.2.0/../../../../include/c++/15.2.0/x86_64-unknown-sonnet"
 // CHECK-X86-64-SAME: {{^}} "-internal-isystem" "[[SYSROOT]]/usr/lib/gcc/x86_64-unknown-sonnet/15.2.0/../../../../include/c++/15.2.0/backward"

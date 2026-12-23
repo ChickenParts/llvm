@@ -10,9 +10,8 @@ typedef unsigned int uint16_t;
 // These exercise the target's segmented offset arithmetic; C object bounds
 // still apply to pointer arithmetic and dereferences.
 // CHECK-LABEL: at_0x20:
-// CHECK: addw $32, %bx
-// CHECK: movw {{.*}}, %es
-// CHECK: movb %es:(%bx), %al
+// CHECK: lesw {{[46]}}(%bp), %bx
+// CHECK: movb %es:32(%bx), %al
 uint8_t at_0x20(const uint8_t __far *p) { return p[0x20]; }
 
 // CHECK-LABEL: at_i:
@@ -27,7 +26,6 @@ uint8_t at_i(const uint8_t __far *p, uint16_t i) { return p[i]; }
 const uint8_t __far *advance(const uint8_t __far *p, uint16_t n) { return p + n; }
 
 // CHECK-LABEL: first_mcb:
-// CHECK: addw $-2, %bx
-// CHECK: movw {{.*}}, %es
-// CHECK: movw %es:(%bx), %ax
+// CHECK: lesw {{[46]}}(%bp), %bx
+// CHECK: movw %es:-2(%bx), %ax
 uint16_t first_mcb(const uint16_t __far *lol) { return lol[-1]; }

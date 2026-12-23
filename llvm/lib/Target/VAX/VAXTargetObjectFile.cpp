@@ -18,14 +18,9 @@
 
 using namespace llvm;
 
-static cl::opt<unsigned> SSThreshold(
-    "vax-ssection-threshold", cl::Hidden,
-    cl::desc("Small data and bss section threshold size (default=0)"),
-    cl::init(0));
-
-void VAXTargetObjectFile::Initialize(MCContext &Ctx,
-                                       const TargetMachine &TM) {
-  TargetLoweringObjectFileELF::Initialize(Ctx, TM);
+void VAXTargetObjectFile::initialize(MCContext &Ctx, const TargetMachine &TM,
+                                     const Module &M) {
+  TargetLoweringObjectFileELF::initialize(Ctx, TM, M);
 
   SmallDataSection = getContext().getELFSection(
       ".sdata", ELF::SHT_PROGBITS, ELF::SHF_WRITE | ELF::SHF_ALLOC);
@@ -41,7 +36,7 @@ const MCExpr *VAXTargetObjectFile::getDebugThreadLocalSymbol(
 // A address must be loaded from a small section if its size is less than the
 // small section size threshold. Data in this section must be addressed using
 // gp_rel operator.
-static bool isInSmallSection(uint64_t Size) {
+static bool isInSmallSection(uint64_t Size, unsigned SSThreshold) {
   // gcc has traditionally not treated zero-sized objects as small data, so this
   // is effectively part of the ABI.
   return Size > 0 && Size <= SSThreshold;
@@ -98,7 +93,7 @@ bool VAXTargetObjectFile::isGlobalInSmallSectionImpl(
 
   Type *Ty = GVA->getValueType();
   return isInSmallSection(
-      GVA->getDataLayout().getTypeAllocSize(Ty));
+      GVA->getDataLayout().getTypeAllocSize(Ty), SSThreshold);
 }
 
 MCSection *VAXTargetObjectFile::SelectSectionForGlobal(
@@ -116,7 +111,7 @@ MCSection *VAXTargetObjectFile::SelectSectionForGlobal(
 /// Return true if this constant should be placed into small data section.
 bool VAXTargetObjectFile::isConstantInSmallSection(const DataLayout &DL,
                                                      const Constant *CN) const {
-  return isInSmallSection(DL.getTypeAllocSize(CN->getType()));
+  return isInSmallSection(DL.getTypeAllocSize(CN->getType()), SSThreshold);
 }
 
 MCSection *VAXTargetObjectFile::getSectionForConstant(

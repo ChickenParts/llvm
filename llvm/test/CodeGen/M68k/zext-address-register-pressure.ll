@@ -77,6 +77,6 @@ attributes #1 = { nounwind }
 
 ; The register-to-register 16-to-32 extension results feed indexed address
 ; calculations while data registers are live. Keep both pseudos in a
-; data-register class so post-RA expansion cannot target an address register.
-; PRE-RA: :dr32 = MOVZXd32d16
-; PRE-RA: :dr32 = MOVSXd32d16
+; data-register class for zero extension; MOVEA.W also supports sign extension.
+; PRE-RA: :dr32 = MOVZXd32r16
+; PRE-RA: :xr32 = MOVSXr32r16

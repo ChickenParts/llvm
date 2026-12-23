@@ -19,7 +19,7 @@ isSSA:           false
 body:             |
   bb.0:
     liveins: $wd5
-    $d4 = MOVZXd32d16 $wd5, implicit-def dead $ccr
+    $d4 = MOVZXd32r16 $wd5, implicit-def dead $ccr
     $a5 = MOV32rr $d4, implicit-def dead $ccr
     RET 0
 ...
@@ -30,7 +30,7 @@ isSSA:           false
 body:             |
   bb.0:
     liveins: $wd5
-    $d5 = MOVZXd32d16 $wd5, implicit-def dead $ccr
+    $d5 = MOVZXd32r16 $wd5, implicit-def dead $ccr
     RET 0
 ...
 ---
@@ -40,7 +40,7 @@ isSSA:           false
 body:             |
   bb.0:
     liveins: $wd5
-    $d4 = MOVSXd32d16 $wd5, implicit-def dead $ccr
+    $d4 = MOVSXr32r16 $wd5, implicit-def dead $ccr
     RET 0
 ...
 
@@ -48,7 +48,7 @@ body:             |
 # 32-bit result to an address register is legal and remains a full-width move.
 # CHECK-LABEL: name: zext_to_data_then_address
 # CHECK:       $d4 = MOVQ 0
-# CHECK:       $wd4 = MOV16dd $wd5
+# CHECK:       $wd4 = MOV16rr $wd5
 # CHECK:       $a5 = MOV32rr $d4
 # CHECK:       RTS
 
@@ -61,7 +61,7 @@ body:             |
 # Sign extension shares the narrowed register-class contract and keeps its
 # data-register extension sequence.
 # CHECK-LABEL: name: sext_to_data
-# CHECK:       $d4 = MOV32dd $d5
+# CHECK:       $wd4 = MOV16rr $wd5
 # CHECK:       EXT32 $d4
 # CHECK:       RTS
 
@@ -72,5 +72,5 @@ body:             |
 # ASM-NEXT:  move.w %d5, %d4
 # ASM-NEXT:  move.l %d4, %a5
 # ASM-LABEL: _sext_to_data:
-# ASM:       move.l %d5, %d4
+# ASM:       move.w %d5, %d4
 # ASM-NEXT:  ext.l %d4

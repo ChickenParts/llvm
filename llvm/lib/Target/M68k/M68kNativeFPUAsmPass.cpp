@@ -62,6 +62,14 @@ FunctionPass *llvm::createM68kNativeFPUAsmPass() {
   return new M68kNativeFPUAsm();
 }
 
+PreservedAnalyses M68kNativeFPUAsmPass::run(
+    MachineFunction &MF, MachineFunctionAnalysisManager &) {
+  M68kNativeFPUAsm LegacyPass;
+  if (!LegacyPass.runOnMachineFunction(MF))
+    return PreservedAnalyses::all();
+  return getMachineFunctionPassPreservedAnalyses().preserveSet<CFGAnalyses>();
+}
+
 static bool containsRegister(StringRef Asm, StringRef RegName) {
   for (size_t Pos = Asm.find(RegName); Pos != StringRef::npos;
        Pos = Asm.find(RegName, Pos + RegName.size())) {

@@ -128,7 +128,7 @@ define i8 @test8(i8 %x) nounwind {
 ; CHECK:       | %bb.0:
 ; CHECK-NEXT:    move.b (7,%sp), %d0
 ; CHECK-NEXT:    lsr.b #1, %d0
-; CHECK-NEXT:    and.l #255, %d0
+; CHECK-NEXT:    and.w #255, %d0
 ; CHECK-NEXT:    muls #211, %d0
 ; CHECK-NEXT:    moveq #13, %d1
 ; CHECK-NEXT:    lsr.w %d1, %d0
@@ -143,7 +143,7 @@ define i8 @test9(i8 %x) nounwind {
 ; CHECK:       | %bb.0:
 ; CHECK-NEXT:    move.b (7,%sp), %d0
 ; CHECK-NEXT:    lsr.b #2, %d0
-; CHECK-NEXT:    and.l #255, %d0
+; CHECK-NEXT:    and.w #255, %d0
 ; CHECK-NEXT:    muls #71, %d0
 ; CHECK-NEXT:    moveq #11, %d1
 ; CHECK-NEXT:    lsr.w %d1, %d0

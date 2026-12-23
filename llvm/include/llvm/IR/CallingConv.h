@@ -323,6 +323,9 @@ namespace CallingConv {
     /// committed by compiler-owned entry and return lowering.
     X86_IA16_InterruptService32 = 133,
 
+    /// Used for PISA kernel functions.
+    PISA_KERNEL = 134,
+
     /// The highest possible ID. Must be some 2^k - 1.
     MaxID = 1023
   };
@@ -349,6 +352,7 @@ constexpr bool isCallableCC(CallingConv::ID CC) {
   case CallingConv::AMDGPU_PS:
   case CallingConv::AMDGPU_VS:
   case CallingConv::SPIR_KERNEL:
+  case CallingConv::PISA_KERNEL:
   case CallingConv::PTX_Kernel:
   // IA-16 far callbacks are entered by a foreign CALL FAR, not by an LLVM
   // call-like instruction emitted from this module.

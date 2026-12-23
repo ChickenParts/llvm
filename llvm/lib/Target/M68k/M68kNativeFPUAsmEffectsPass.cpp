@@ -1050,7 +1050,8 @@ static bool prepareStrictRawOperations(Function &F, const M68kSubtarget &STI) {
         const M68kTargetLowering *TLI = STI.getTargetLowering();
         RTLIB::LibcallImpl Impl = TLI->getLibcallImpl(*Libcall);
         if (Impl == RTLIB::Unsupported ||
-            TLI->getLibcallImplCallingConv(Impl) != CallingConv::C)
+            TLI->getLibcallLoweringInfo().getLibcallImplCallingConv(Impl) !=
+                CallingConv::C)
           continue;
       }
       SmallPtrSet<Value *, 16> Graph;
@@ -1315,7 +1316,8 @@ static bool prepareStrictRawOperations(Function &F, const M68kSubtarget &STI) {
     RTLIB::LibcallImpl Impl = TLI->getLibcallImpl(*Libcall);
     assert(Impl != RTLIB::Unsupported &&
            "strict libm call must have an available implementation");
-    CallingConv::ID LibcallCC = TLI->getLibcallImplCallingConv(Impl);
+    CallingConv::ID LibcallCC =
+        TLI->getLibcallLoweringInfo().getLibcallImplCallingConv(Impl);
     assert(LibcallCC == CallingConv::C &&
            "raw strict libm calls require the C calling convention");
     StringRef Name = RTLIB::RuntimeLibcallsInfo::getLibcallImplName(Impl);
@@ -1933,7 +1935,8 @@ static bool promoteStrictFPLocals(Function &F, const M68kSubtarget &STI) {
   if (Slots.empty())
     return false;
   DominatorTree DT(F);
-  PromoteMemToReg(Slots, DT);
+  SmallVector<Instruction *, 4> Instructions(Slots.begin(), Slots.end());
+  PromoteMemToReg(Instructions, DT);
   return true;
 }
 

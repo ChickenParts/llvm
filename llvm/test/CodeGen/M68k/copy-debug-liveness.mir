@@ -1,4 +1,4 @@
-# RUN: llc -mtriple=m68k -mcpu=M68040 -run-pass=postrapseudos \
+# RUN: llc -mtriple=m68k -mcpu=M68040 -run-pass=post-ra-pseudos \
 # RUN:   -verify-machineinstrs %s -o - | FileCheck %s
 
 # Debug instructions after a COPY must not participate in the backward CCR
