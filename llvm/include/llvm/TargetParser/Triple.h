@@ -357,7 +357,8 @@ public:
     MSDOS,
     ELKS,
     ChickenOS,
-    LastOSType = ChickenOS
+    Sonnet, // SonnetOS
+    LastOSType = Sonnet
   };
   enum EnvironmentType {
     UnknownEnvironment,
@@ -977,6 +978,9 @@ public:
 
   /// Tests whether the OS is ChickenOS.
   bool isOSChickenOS() const { return getOS() == Triple::ChickenOS; }
+
+  /// Tests whether the OS is SonnetOS.
+  bool isOSSonnet() const { return getOS() == Triple::Sonnet; }
 
   bool isOSFirmware() const { return getOS() == Triple::Firmware; }
 
