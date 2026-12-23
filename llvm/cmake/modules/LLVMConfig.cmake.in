@@ -81,7 +81,9 @@ if(LLVM_ENABLE_ZLIB)
 endif()
 
 set(LLVM_ENABLE_ZSTD @LLVM_ENABLE_ZSTD@)
-if(LLVM_ENABLE_ZSTD)
+# Bare-metal runtime configurations omit the host LLVM library exports.
+# Their CMake platform may also reject importing the host shared zstd library.
+if(LLVM_ENABLE_ZSTD AND NOT LLVM_OMIT_EXPORTS_FROM_CONFIG)
   find_package(zstd)
 endif()
 
