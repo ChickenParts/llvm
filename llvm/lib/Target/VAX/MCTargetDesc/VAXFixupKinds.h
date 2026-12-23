@@ -32,6 +32,8 @@ enum Fixups {
   FIXUP_VAX_GOT32,                       // R_VAX_GOT32
   FIXUP_VAX_PLT32,                       // R_VAX_PLT32
   FIXUP_VAX_TPREL32,                     // R_VAX_TPREL32
+  FIXUP_VAX_GOTTPREL32,                  // R_VAX_GOTTPREL32
+  FIXUP_VAX_TLSGD32,                     // R_VAX_TLSGD32
 
   // Marker
   LastTargetFixupKind,

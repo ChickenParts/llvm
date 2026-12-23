@@ -23,6 +23,7 @@ class VAXTargetObjectFile : public TargetLoweringObjectFileELF {
 
 public:
   void Initialize(MCContext &Ctx, const TargetMachine &TM) override;
+  const MCExpr *getDebugThreadLocalSymbol(const MCSymbol *Sym) const override;
 
   /// Return true if this global address should be placed into small data/bss
   /// section.

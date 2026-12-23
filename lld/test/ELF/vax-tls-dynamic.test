@@ -1,0 +1,41 @@
+# REQUIRES: vax
+# RUN: llvm-mc -triple=vax-unknown-elf -filetype=obj %s -o %t.o
+# RUN: ld.lld -m elf32vax -shared %t.o -o %t.so
+# RUN: llvm-readobj -r -d %t.so | FileCheck %s --check-prefix=DSO
+# RUN: ld.lld -m elf32vax -pie -e _start %t.o -o %t.exe
+# RUN: llvm-readobj -r %t.exe | FileCheck %s --check-prefix=EXE
+# RUN: llvm-objdump -s -j .data %t.exe | FileCheck %s --check-prefix=DATA
+# RUN: llvm-objdump -s -j .debug_tls %t.so | FileCheck %s --check-prefix=DEBUG
+
+.text
+.globl _start
+_start:
+  movab exported@TLSGD32, %r0
+  addl3 %r0, exported@GOTTPREL32, %r1
+  movab hidden@TLSGD32, %r2
+  addl3 %r0, hidden@GOTTPREL32, %r3
+.data
+  .long hidden@DTPMOD32
+  .long hidden@DTPREL32
+  .long exported@DTPMOD32
+  .long exported@DTPREL32
+.section .tdata,"awT",@progbits
+  .long 0
+.globl exported, hidden
+.type exported,@tls_object
+.type hidden,@tls_object
+.hidden hidden
+exported: .long 7
+hidden: .long 8
+.section .debug_tls,"",@progbits
+  .long hidden@DTPREL32+4
+
+# DSO: STATIC_TLS
+# DSO-DAG: R_VAX_DTPMOD32 - 0x0
+# DSO-DAG: R_VAX_DTPMOD32 exported 0x0
+# DSO-DAG: R_VAX_DTPREL32 exported 0x0
+# DSO-DAG: R_VAX_TPREL32 - 0x8
+# DSO-DAG: R_VAX_TPREL32 exported 0x0
+# EXE-NOT: R_VAX_
+# DATA: 01000000 08000000 01000000 04000000
+# DEBUG: 0c000000

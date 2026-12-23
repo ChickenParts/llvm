@@ -6,6 +6,7 @@
 //===----------------------------------------------------------------------===//
 
 #include "VAXTargetObjectFile.h"
+#include "MCTargetDesc/VAXMCExpr.h"
 
 #include "llvm/BinaryFormat/ELF.h"
 #include "llvm/IR/DataLayout.h"
@@ -30,6 +31,11 @@ void VAXTargetObjectFile::Initialize(MCContext &Ctx,
       ".sdata", ELF::SHT_PROGBITS, ELF::SHF_WRITE | ELF::SHF_ALLOC);
   SmallBSSSection = getContext().getELFSection(".sbss", ELF::SHT_NOBITS,
                                                ELF::SHF_WRITE | ELF::SHF_ALLOC);
+}
+
+const MCExpr *VAXTargetObjectFile::getDebugThreadLocalSymbol(
+    const MCSymbol *Sym) const {
+  return MCSpecifierExpr::create(Sym, VAXMCExpr::S_DTPREL32, getContext());
 }
 
 // A address must be loaded from a small section if its size is less than the

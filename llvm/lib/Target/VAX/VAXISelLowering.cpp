@@ -1212,20 +1212,47 @@ SDValue VAXTargetLowering::LowerGlobalTLSAddress(SDValue Op,
     return LowerToTLSEmulatedModel(GA, DAG);
   }
 
-  // A static link can resolve both local and external TLS definitions to
-  // Variant I offsets. Shared-library TLS models require a dynamic ABI.
-  if (isPositionIndependent() &&
-      DAG.getTarget().getTLSModel(GA->getGlobal()) != TLSModel::LocalExec)
-    DAG.getContext()->emitError(
-        "VAX dynamic TLS models are not supported; use local-exec or emulated TLS");
-
+  // Static non-PIC programs can resolve every TLS definition to a Variant I
+  // offset. PIC objects select the requested model; local-dynamic can use a
+  // general-dynamic descriptor without a separate module-base relocation.
+  TLSModel::Model Model = isPositionIndependent()
+                              ? DAG.getTarget().getTLSModel(GA->getGlobal())
+                              : TLSModel::LocalExec;
   SDLoc DL(Op);
-  SDValue Offset = DAG.getTargetGlobalAddress(
-      GA->getGlobal(), DL, MVT::i32, GA->getOffset(), VAXII::MO_TPREL32);
+  bool LocalExec = Model == TLSModel::LocalExec;
+  unsigned Flag = LocalExec ? VAXII::MO_TPREL32
+                  : Model == TLSModel::InitialExec ? VAXII::MO_GOTTPREL32
+                                                   : VAXII::MO_TLSGD32;
+  // Each GOT entry describes the symbol itself. Apply a nonzero input offset
+  // to the resolved address, never to a GOT entry or descriptor address.
+  SDValue Symbol = DAG.getTargetGlobalAddress(
+      GA->getGlobal(), DL, MVT::i32, LocalExec ? GA->getOffset() : 0, Flag);
+  SDValue Address, OutChain;
+  if (Model == TLSModel::GeneralDynamic || Model == TLSModel::LocalDynamic) {
+    SDValue Descriptor = DAG.getNode(VAXISD::WRAPPER, DL, MVT::i32, Symbol);
+    PointerType *PtrTy = PointerType::get(*DAG.getContext(), 0);
+    ArgListTy Args;
+    Args.emplace_back(Descriptor, PtrTy);
+    CallLoweringInfo CLI(DAG);
+    CLI.setDebugLoc(DL)
+        .setChain(Chain ? Chain : DAG.getEntryNode())
+        .setLibCallee(CallingConv::C, PtrTy,
+                      DAG.getExternalSymbol("__tls_get_addr", MVT::i32),
+                      std::move(Args));
+    std::tie(Address, OutChain) = LowerCallTo(CLI);
+  } else if (Chain) {
+    Address = SDValue(DAG.getMachineNode(VAX::TLS_ADDR, DL, MVT::i32,
+                                         MVT::Other, Symbol, Chain), 0);
+    OutChain = Address.getValue(1);
+  } else {
+    Address = SDValue(DAG.getMachineNode(VAX::TLS_ADDR, DL, MVT::i32, Symbol), 0);
+  }
+  if (!LocalExec && GA->getOffset())
+    Address = DAG.getNode(ISD::ADD, DL, MVT::i32, Address,
+                          DAG.getSignedConstant(GA->getOffset(), DL, MVT::i32));
   if (Chain)
-    return SDValue(DAG.getMachineNode(VAX::TLS_ADDR, DL, MVT::i32,
-                                      MVT::Other, Offset, Chain), 0);
-  return SDValue(DAG.getMachineNode(VAX::TLS_ADDR, DL, MVT::i32, Offset), 0);
+    return DAG.getMergeValues({Address, OutChain}, DL);
+  return Address;
 }
 
 SDValue VAXTargetLowering::LowerBlockAddress(SDValue Op,

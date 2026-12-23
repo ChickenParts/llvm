@@ -26,6 +26,10 @@ constexpr EnumStringDef<MCAsmInfo::AtSpecifierKind> AtSpecifierDefs[] = {
     {{"GOT32"}, VAXMCExpr::S_GOT32},
     {{"PLT32"}, VAXMCExpr::S_PLT32},
     {{"TPREL32"}, VAXMCExpr::S_TPREL32},
+    {{"GOTTPREL32"}, VAXMCExpr::S_GOTTPREL32},
+    {{"TLSGD32"}, VAXMCExpr::S_TLSGD32},
+    {{"DTPMOD32"}, VAXMCExpr::S_DTPMOD32},
+    {{"DTPREL32"}, VAXMCExpr::S_DTPREL32},
 };
 constexpr auto AtSpecifiers = BUILD_ENUM_STRINGS(AtSpecifierDefs);
 
@@ -141,6 +145,22 @@ void VAXMCAsmInfo::printSpecifierExpr(raw_ostream &OS,
     case VAXMCExpr::Kind::TPREL32:
       printExpr(OS, *Value);
       OS << "@TPREL32";
+      return;
+    case VAXMCExpr::Kind::GOTTPREL32:
+      printExpr(OS, *Value);
+      OS << "@GOTTPREL32";
+      return;
+    case VAXMCExpr::Kind::TLSGD32:
+      printExpr(OS, *Value);
+      OS << "@TLSGD32";
+      return;
+    case VAXMCExpr::Kind::DTPMOD32:
+      printExpr(OS, *Value);
+      OS << "@DTPMOD32";
+      return;
+    case VAXMCExpr::Kind::DTPREL32:
+      printExpr(OS, *Value);
+      OS << "@DTPREL32";
       return;
     }
   }

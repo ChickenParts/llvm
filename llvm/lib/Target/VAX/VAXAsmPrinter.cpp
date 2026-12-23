@@ -14,6 +14,7 @@
 #include "VAXMCInstLower.h"
 #include "VAXMachineFunctionInfo.h"
 #include "VAXTargetMachine.h"
+#include "MCTargetDesc/VAXBaseInfo.h"
 #include "MCTargetDesc/VAXInstPrinter.h"
 #include "TargetInfo/VAXTargetInfo.h"
 #include "llvm/CodeGen/AsmPrinter.h"
@@ -160,6 +161,10 @@ void VAXAsmPrinter::emitInstruction(const MachineInstr *MI) {
     OutStreamer->emitInstruction(Add, getSubtargetInfo());
     return;
   }
+  for (const MachineOperand &MO : MI->operands())
+    if (MO.isGlobal() && MO.getTargetFlags() == VAXII::MO_TLSGD32)
+      OutStreamer->emitSymbolAttribute(Lower.GetGlobalAddressSymbol(MO),
+                                        MCSA_ELF_TypeTLS);
   MCInst Tmp;
   Lower.Lower(MI, Tmp);
 

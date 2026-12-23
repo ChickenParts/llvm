@@ -12,6 +12,7 @@
 #include "llvm/BinaryFormat/ELF.h"
 #include "llvm/MC/MCELFObjectWriter.h"
 #include "llvm/MC/MCObjectWriter.h"
+#include "llvm/MC/MCSymbolELF.h"
 #include "llvm/MC/MCValue.h"
 #include "llvm/Support/ErrorHandling.h"
 
@@ -39,6 +40,27 @@ VAXELFObjectWriter::VAXELFObjectWriter(uint8_t OSABI)
 unsigned VAXELFObjectWriter::getRelocType(const MCFixup &Fixup,
                                           const MCValue &Target, bool IsPCRel) const {
   unsigned Kind = static_cast<unsigned>(Fixup.getKind());
+  unsigned Spec = Target.getSpecifier();
+  bool TLS = Kind == VAX::FIXUP_VAX_TPREL32 ||
+             Kind == VAX::FIXUP_VAX_GOTTPREL32 ||
+             Kind == VAX::FIXUP_VAX_TLSGD32 ||
+             Spec == VAXMCExpr::S_TPREL32 || Spec == VAXMCExpr::S_GOTTPREL32 ||
+             Spec == VAXMCExpr::S_TLSGD32 || Spec == VAXMCExpr::S_DTPMOD32 ||
+             Spec == VAXMCExpr::S_DTPREL32;
+  if (TLS) {
+    if (const auto *Sym = Target.getAddSym())
+      static_cast<const MCSymbolELF *>(Sym)->setType(ELF::STT_TLS);
+    if (Kind == FK_Data_1 || Kind == FK_Data_2) {
+      reportError(Fixup.getLoc(), "VAX TLS relocations require a longword field");
+      return ELF::R_VAX_NONE;
+    }
+    if (Kind == FK_Data_4 && (Spec == VAXMCExpr::S_GOTTPREL32 ||
+                             Spec == VAXMCExpr::S_TLSGD32)) {
+      reportError(Fixup.getLoc(),
+                  "VAX TLS GOT relocations require a PC-relative operand");
+      return ELF::R_VAX_NONE;
+    }
+  }
   switch (Kind) {
   default:
     break;
@@ -52,6 +74,10 @@ unsigned VAXELFObjectWriter::getRelocType(const MCFixup &Fixup,
     return ELF::R_VAX_PLT32;
   case VAX::FIXUP_VAX_TPREL32:
     return ELF::R_VAX_TPREL32;
+  case VAX::FIXUP_VAX_GOTTPREL32:
+    return ELF::R_VAX_GOTTPREL32;
+  case VAX::FIXUP_VAX_TLSGD32:
+    return ELF::R_VAX_TLSGD32;
   case VAX::FIXUP_VAX_PC16:
     return ELF::R_VAX_PC16;
   case VAX::FIXUP_VAX_PC32:
@@ -69,6 +95,10 @@ unsigned VAXELFObjectWriter::getRelocType(const MCFixup &Fixup,
   case FK_Data_4:
     if (Target.getSpecifier() == VAXMCExpr::S_TPREL32)
       return ELF::R_VAX_TPREL32;
+    if (Target.getSpecifier() == VAXMCExpr::S_DTPMOD32)
+      return ELF::R_VAX_DTPMOD32;
+    if (Target.getSpecifier() == VAXMCExpr::S_DTPREL32)
+      return ELF::R_VAX_DTPREL32;
     return IsPCRel ? ELF::R_VAX_PC32 : ELF::R_VAX_32;
   }
   llvm_unreachable("Invalid VAX fixup kind!");

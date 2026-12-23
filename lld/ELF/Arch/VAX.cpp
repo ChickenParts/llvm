@@ -12,6 +12,7 @@
 //   R_VAX_GOT32 and R_VAX_PLT32 forms.
 //===----------------------------------------------------------------------===//
 
+#include "RelocScan.h"
 #include "Symbols.h"
 #include "SyntheticSections.h"
 #include "Target.h"
@@ -42,6 +43,9 @@ public:
   void writePltHeader(uint8_t *buf) const override;
   void writePlt(uint8_t *buf, const Symbol &sym,
                 uint64_t pltEntryAddr) const override;
+  template <class ELFT, class RelTy>
+  void scanSectionImpl(InputSectionBase &sec, Relocs<RelTy> rels,
+                       unsigned shard);
   void scanSection(InputSectionBase &sec, unsigned shard) override;
   void finalizeRelocScan() override;
   void relocate(uint8_t *loc, const Relocation &rel,
@@ -74,6 +78,9 @@ VAX::VAX(Ctx &ctx) : TargetInfo(ctx) {
   pltRel = R_VAX_JMP_SLOT;
   relativeRel = R_VAX_RELATIVE;
   symbolicRel = R_VAX_32;
+  tlsGotRel = R_VAX_TPREL32;
+  tlsModuleIndexRel = R_VAX_DTPMOD32;
+  tlsOffsetRel = R_VAX_DTPREL32;
   pltHeaderSize = 12;
   pltEntrySize = 12;
   gotPltHeaderEntriesNum = 3;
@@ -87,6 +94,7 @@ RelType VAX::getDynRel(RelType type) const {
   case R_VAX_PC8:
   case R_VAX_PC16:
   case R_VAX_PC32:
+  case R_VAX_DTPREL32:
     return type;
   default:
     return 0;
@@ -109,6 +117,10 @@ int64_t VAX::getImplicitAddend(const uint8_t *buf, RelType type) const {
   case R_VAX_JMP_SLOT:
   case R_VAX_RELATIVE:
   case R_VAX_TPREL32:
+  case R_VAX_GOTTPREL32:
+  case R_VAX_TLSGD32:
+  case R_VAX_DTPMOD32:
+  case R_VAX_DTPREL32:
     return static_cast<int32_t>(read32le(buf));
   default:
     return 0;
@@ -154,8 +166,53 @@ void VAX::recordAddend(DenseMap<const Symbol *, int64_t> &addends,
     conflicts.insert(&sym);
 }
 
+template <class ELFT, class RelTy>
+void VAX::scanSectionImpl(InputSectionBase &sec, Relocs<RelTy> rels,
+                          unsigned shard) {
+  RelocScan rs(ctx, &sec, shard);
+  sec.relocations.reserve(rels.size());
+  for (auto it = rels.begin(); it != rels.end(); ++it) {
+    const RelTy &rel = *it;
+    RelType type = rel.getType(false);
+    int64_t addend = rs.getAddend<ELFT>(rel, type);
+    if (type != R_VAX_GOTTPREL32 && type != R_VAX_TLSGD32 &&
+        type != R_VAX_DTPMOD32) {
+      rs.scan<ELFT, RelTy>(it, type, addend);
+      continue;
+    }
+
+    uint32_t symIdx = rel.getSymbol(false);
+    Symbol &sym = sec.getFile<ELFT>()->getSymbol(symIdx);
+    if (sym.isUndefined() && symIdx != 0 &&
+        rs.maybeReportUndefined(cast<Undefined>(sym), rel.r_offset))
+      continue;
+    if (!sym.isTls() || addend != 0) {
+      Err(ctx) << sec.getLocation(rel.r_offset) << ": " << type
+               << " requires a TLS symbol and zero addend";
+      continue;
+    }
+    // Keep the original sequences. There is no IE/GD instruction relaxation
+    // on VAX, and the GOT slots contain the symbol's offset or descriptor.
+    if (type == R_VAX_GOTTPREL32) {
+      rs.handleTlsIe<false>(R_GOT_PC, type, rel.r_offset, 0, sym);
+    } else if (type == R_VAX_TLSGD32) {
+      rs.handleTlsGd(R_TLSGD_PC, R_NONE, R_NONE, type, rel.r_offset, 0, sym);
+    } else if (!ctx.arg.shared && !sym.isPreemptible) {
+      sec.addReloc({R_ADDEND, type, rel.r_offset, 1, &sym});
+    } else if (!(sec.flags & SHF_WRITE)) {
+      Err(ctx) << sec.getLocation(rel.r_offset)
+               << ": dynamic R_VAX_DTPMOD32 requires a writable section";
+    } else if (sym.isPreemptible) {
+      ctx.in.relaDyn->addReloc<true>(
+          {type, &sec, rel.r_offset, true, sym, 0, R_ADDEND}, shard);
+    } else {
+      ctx.in.relaDyn->addReloc<true>({type, &sec, rel.r_offset}, shard);
+    }
+  }
+}
+
 void VAX::scanSection(InputSectionBase &sec, unsigned shard) {
-  TargetInfo::scanSection(sec, shard);
+  elf::scanSection1<VAX, ELF32LE>(*this, sec, shard);
   for (const Relocation &rel : sec.relocs()) {
     if (rel.type == R_VAX_GOT32 && rel.expr == R_GOT_PC)
       recordAddend(gotAddends, conflictingGotAddends, *rel.sym, rel.addend);
@@ -203,6 +260,15 @@ RelExpr VAX::getRelExpr(RelType type, const Symbol &s,
   case R_VAX_16:
   case R_VAX_8:
     return R_ABS;
+  case R_VAX_DTPREL32:
+    if (s.isTls())
+      return R_DTPREL;
+    Err(ctx) << getErrorLoc(ctx, loc) << "R_VAX_DTPREL32 requires a TLS symbol";
+    return R_NONE;
+  case R_VAX_GOTTPREL32:
+    return R_GOT_PC;
+  case R_VAX_TLSGD32:
+    return R_TLSGD_PC;
   case R_VAX_TPREL32:
     if (ctx.arg.shared || s.isPreemptible || s.type != STT_TLS) {
       Err(ctx) << getErrorLoc(ctx, loc)
@@ -278,6 +344,8 @@ void VAX::relocate(uint8_t *loc, const Relocation &rel, uint64_t val) const {
     return;
   case R_VAX_32:
   case R_VAX_TPREL32:
+  case R_VAX_DTPMOD32:
+  case R_VAX_DTPREL32:
     // VAX addresses are 32 bits; absolute relocations keep the low 32 bits,
     // including when the linker represents a high address as sign-extended.
     write32le(loc, val);
@@ -291,6 +359,17 @@ void VAX::relocate(uint8_t *loc, const Relocation &rel, uint64_t val) const {
     val -= 2;
     checkInt(ctx, loc, val, 16, rel);
     write16le(loc, val);
+    return;
+  case R_VAX_GOTTPREL32:
+  case R_VAX_TLSGD32:
+    // The IE operand reads a GOT word; the GD operand takes the address of
+    // a GOT pair. Both already use the correct non-deferred PC-relative mode.
+    if (rel.offset == 0 || loc[-1] != 0xef) {
+      Err(ctx) << getErrorLoc(ctx, loc)
+               << "invalid VAX TLS GOT operand";
+      return;
+    }
+    write32le(loc, val - 4);
     return;
   case R_VAX_PC32:
   case R_VAX_GOT32:

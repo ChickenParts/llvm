@@ -247,7 +247,7 @@ one-page file budget with `-Os`, or with `-O2` and `--hash-style=sysv`. See
 [the validation notes](plans/2026-12-09-vax-pic-atomics.md) for the measured
 cases.
 
-## VAX static ELF TLS
+## VAX ELF TLS
 
 Native static TLS uses Variant I with a hidden `__vax_read_tp` routine
 entered by JSB and returning by RSB. It returns the thread pointer in R0,
@@ -257,10 +257,30 @@ from that pointer, including `PT_TLS.p_vaddr % PT_TLS.p_align`. Native Clang
 TLS expressions use an ordered VAX address intrinsic so the thread pointer
 is read again across a call that can change the current thread.
 
-Static links resolve TLS models to local-exec. Dynamic TLS models are
-unsupported and diagnosed. `-femulated-tls` selects the ordinary emulated
-TLS runtime ABI. See [the SIMH fixture](../utils/vax/tls-runtime/README.md)
-for the executable ABI probe.
+Non-PIC compilation uses local-exec for static programs. PIC and PIE select
+local-exec, initial-exec or general-dynamic according to the TLS model.
+Local-dynamic uses the general-dynamic descriptor sequence as well.
+Initial-exec loads a TP-relative offset from a GOT word, and general-dynamic
+passes a pointer to a two-word GOT descriptor to the runtime's ordinary
+CALLS `__tls_get_addr` function. Both GOT operands use a long PC-relative
+displacement from the end of the field, without the extra indirection of
+an ordinary interposable VAX GOT reference.
+
+The additional relocation numbers are `R_VAX_GOTTPREL32` (26),
+`R_VAX_TLSGD32` (27), `R_VAX_DTPMOD32` (28) and `R_VAX_DTPREL32` (29).
+The dynamic loader writes the module index and module-relative offset into
+the GD descriptor. A dynamic `R_VAX_TPREL32` writes the requested symbol's
+offset in the static TLS area. For symbol-index-zero TLS relocations the
+module is the image containing the relocation, and the relocation addend
+is the offset within that module. DTP offsets have no bias. The loader
+must place each module's TLS block at an address congruent to its PT_TLS
+virtual address modulo its alignment. LLD preserves the IE and GD
+sequences and marks libraries using IE with `DF_STATIC_TLS`.
+
+`-femulated-tls` selects the ordinary emulated TLS runtime ABI.
+The [static](../utils/vax/tls-runtime/README.md) and
+[dynamic](../utils/vax/tls-dynamic/README.md) SIMH fixtures qualify the
+compiler and linker using small independent test runtimes.
 
 ## VAX assembly addressing
 
@@ -284,6 +304,6 @@ by linked GOT and PLT references.
   needs its VAX architecture headers and floating-point environment support.
 - Full CFA/prologue/epilogue unwind rules, carry-dependent instruction forms,
   and platform atomic runtime behavior are unvalidated.
-- Full userspace dynamic-loader acceptance and dynamic ELF TLS remain open.
+- Full operating-system userspace dynamic-loader acceptance remains open.
 - Interactive menu/input/timer acceptance and stronger VAX handoff metadata
   remain consumer/emulator work distinct from the immediate-boot milestone.

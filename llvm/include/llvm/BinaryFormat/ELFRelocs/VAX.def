@@ -22,3 +22,7 @@ ELF_RELOC(R_VAX_GNU_VTENTRY, 24)
 // ChickenParts VAX TLS ABI. Numbers 0 through 24 are reserved by the
 // existing VAX ELF ABI (including the unused GOT/PLT variants).
 ELF_RELOC(R_VAX_TPREL32,    25)
+ELF_RELOC(R_VAX_GOTTPREL32, 26)
+ELF_RELOC(R_VAX_TLSGD32,    27)
+ELF_RELOC(R_VAX_DTPMOD32,   28)
+ELF_RELOC(R_VAX_DTPREL32,   29)

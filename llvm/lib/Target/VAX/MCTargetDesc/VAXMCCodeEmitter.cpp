@@ -93,18 +93,26 @@ static bool exprIsVAXRegister(const MCExpr *E) {
          VAXMCExpr::isRegisterKind(Kind);
 }
 
-static bool getVAXDynamicRelocationKind(const MCExpr *E,
+static bool getVAXRelocationKind(const MCExpr *E,
                                         VAXMCExpr::Kind &Kind) {
   unsigned RegNo;
   if (VAXMCExpr::getKind(E, Kind, RegNo) &&
       (Kind == VAXMCExpr::Kind::GOT32 || Kind == VAXMCExpr::Kind::PLT32 ||
-       Kind == VAXMCExpr::Kind::TPREL32))
+       Kind == VAXMCExpr::Kind::TPREL32 ||
+       Kind == VAXMCExpr::Kind::GOTTPREL32 ||
+       Kind == VAXMCExpr::Kind::TLSGD32 ||
+       Kind == VAXMCExpr::Kind::DTPMOD32 ||
+       Kind == VAXMCExpr::Kind::DTPREL32))
     return true;
 
   if (const auto *SE = dyn_cast<MCSpecifierExpr>(E)) {
     if (SE->getSpecifier() == VAXMCExpr::S_Immediate &&
-        getVAXDynamicRelocationKind(SE->getSubExpr(), Kind) &&
-        Kind == VAXMCExpr::Kind::TPREL32)
+        getVAXRelocationKind(SE->getSubExpr(), Kind) &&
+        (Kind == VAXMCExpr::Kind::TPREL32 ||
+         Kind == VAXMCExpr::Kind::GOTTPREL32 ||
+         Kind == VAXMCExpr::Kind::TLSGD32 ||
+         Kind == VAXMCExpr::Kind::DTPMOD32 ||
+         Kind == VAXMCExpr::Kind::DTPREL32))
       return true;
   }
 
@@ -113,8 +121,8 @@ static bool getVAXDynamicRelocationKind(const MCExpr *E,
     return false;
 
   VAXMCExpr::Kind LHSKind, RHSKind;
-  bool HasLHS = getVAXDynamicRelocationKind(Binary->getLHS(), LHSKind);
-  bool HasRHS = getVAXDynamicRelocationKind(Binary->getRHS(), RHSKind);
+  bool HasLHS = getVAXRelocationKind(Binary->getLHS(), LHSKind);
+  bool HasRHS = getVAXRelocationKind(Binary->getRHS(), RHSKind);
   if (HasLHS == HasRHS)
     return false;
   Kind = HasLHS ? LHSKind : RHSKind;
@@ -133,10 +141,22 @@ void VAXMCCodeEmitter::emitSpec(const MCOperand &Op, bool IsCallTarget,
   int64_t V;
   if (Op.isExpr()) {
     VAXMCExpr::Kind RelocationKind;
-    if (getVAXDynamicRelocationKind(Op.getExpr(), RelocationKind)) {
+    if (getVAXRelocationKind(Op.getExpr(), RelocationKind)) {
+      if (RelocationKind == VAXMCExpr::Kind::DTPMOD32 ||
+          RelocationKind == VAXMCExpr::Kind::DTPREL32) {
+        Ctx.reportError(SMLoc(), "VAX DTPMOD32/DTPREL32 require a data field");
+        return;
+      }
+      const auto *SE = dyn_cast<MCSpecifierExpr>(Op.getExpr());
+      if (SE && SE->getSpecifier() == VAXMCExpr::S_Immediate &&
+          (RelocationKind == VAXMCExpr::Kind::GOTTPREL32 ||
+           RelocationKind == VAXMCExpr::Kind::TLSGD32)) {
+        Ctx.reportError(SMLoc(), "VAX TLS GOT relocations require a PC-relative operand");
+        return;
+      }
       if (ImmSize != 4) {
         Ctx.reportError(SMLoc(),
-                        "VAX GOT32/PLT32/TPREL32 relocations require a longword field");
+                        "VAX GOT/PLT/TLS relocations require a longword field");
         return;
       }
 
@@ -156,9 +176,23 @@ void VAXMCCodeEmitter::emitSpec(const MCOperand &Op, bool IsCallTarget,
       CB.push_back(char(0xEF));
       size_t Off = CB.size();
       support::endian::write<int32_t>(CB, 0, llvm::endianness::little);
-      MCFixupKind FixupKind = RelocationKind == VAXMCExpr::Kind::GOT32
-                                  ? VAX::FIXUP_VAX_GOT32
-                                  : VAX::FIXUP_VAX_PLT32;
+      MCFixupKind FixupKind;
+      switch (RelocationKind) {
+      case VAXMCExpr::Kind::GOT32:
+        FixupKind = VAX::FIXUP_VAX_GOT32;
+        break;
+      case VAXMCExpr::Kind::PLT32:
+        FixupKind = VAX::FIXUP_VAX_PLT32;
+        break;
+      case VAXMCExpr::Kind::GOTTPREL32:
+        FixupKind = VAX::FIXUP_VAX_GOTTPREL32;
+        break;
+      case VAXMCExpr::Kind::TLSGD32:
+        FixupKind = VAX::FIXUP_VAX_TLSGD32;
+        break;
+      default:
+        llvm_unreachable("unexpected VAX PC-relative relocation");
+      }
       Fixups.push_back(MCFixup::create(Off, Op.getExpr(), FixupKind, true));
       return;
     }
@@ -308,7 +342,11 @@ void VAXMCCodeEmitter::emitSpec(const MCOperand &Op, bool IsCallTarget,
       case VAXMCExpr::Kind::GOT32:
       case VAXMCExpr::Kind::PLT32:
       case VAXMCExpr::Kind::TPREL32:
-        llvm_unreachable("dynamic VAX relocation should be handled above");
+      case VAXMCExpr::Kind::GOTTPREL32:
+      case VAXMCExpr::Kind::TLSGD32:
+      case VAXMCExpr::Kind::DTPMOD32:
+      case VAXMCExpr::Kind::DTPREL32:
+        llvm_unreachable("VAX relocation should be handled above");
       }
     }
   }
