@@ -154,14 +154,12 @@ void VAXMCCodeEmitter::emitSpec(const MCOperand &Op, bool IsCallTarget,
         Ctx.reportError(SMLoc(), "VAX TLS GOT relocations require a PC-relative operand");
         return;
       }
-      if (ImmSize != 4) {
-        Ctx.reportError(SMLoc(),
-                        "VAX GOT/PLT/TLS relocations require a longword field");
-        return;
-      }
-
       if (RelocationKind == VAXMCExpr::Kind::TPREL32) {
         // The value is a byte offset, not a PC-relative memory operand.
+        if (ImmSize != 4) {
+          Ctx.reportError(SMLoc(), "VAX TPREL32 requires a longword immediate");
+          return;
+        }
         CB.push_back(char(0x8f));
         size_t Off = CB.size();
         support::endian::write<int32_t>(CB, 0, llvm::endianness::little);
@@ -173,6 +171,8 @@ void VAXMCCodeEmitter::emitSpec(const MCOperand &Op, bool IsCallTarget,
       // GNU VAX ELF uses the long PC-relative addressing mode (0xEF) for
       // GOT32/PLT32. The dynamic linker may set the indirect bit later when
       // resolving through a GOT/PLT entry, so leave that choice to the linker.
+      // This addressing mode has a 32-bit displacement regardless of the
+      // instruction's data operand size.
       CB.push_back(char(0xEF));
       size_t Off = CB.size();
       support::endian::write<int32_t>(CB, 0, llvm::endianness::little);
