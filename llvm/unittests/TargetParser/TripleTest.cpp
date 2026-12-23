@@ -1488,6 +1488,11 @@ EXPECT_TRUE(T.isOSGlibc()); // the glibc userland
 EXPECT_FALSE(T.isOSLinux());
 EXPECT_EQ("chickenos", Triple::getOSTypeName(Triple::ChickenOS));
 
+  T = Triple("x86_64-unknown-sonnet");
+  EXPECT_EQ(Triple::x86_64, T.getArch());
+  EXPECT_EQ(Triple::UnknownVendor, T.getVendor());
+  EXPECT_EQ(Triple::Sonnet, T.getOS());
+
   T = Triple("huh");
   EXPECT_EQ(Triple::UnknownArch, T.getArch());
 
