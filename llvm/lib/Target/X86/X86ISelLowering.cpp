@@ -60193,6 +60193,24 @@ static SDValue combineZext(SDNode *N, SelectionDAG &DAG,
     SDValue LHS = N0.getOperand(0);
     SDValue RHS = N0.getOperand(1);
     bool IsNonZero = CC == ISD::SETNE && isNullConstant(RHS);
+    bool SizeEquality = DAG.getMachineFunction().getFunction().hasMinSize() &&
+                        (CC == ISD::SETEQ || CC == ISD::SETNE) && !IsNonZero;
+    if (SizeEquality) {
+      // Subtraction yields zero exactly for equal operands. NEG converts its
+      // nonzero result to CF, allowing a full word boolean without a branch.
+      SDValue Difference = DAG.getNode(ISD::SUB, dl, MVT::i16, LHS, RHS);
+      SDValue Flags = DAG.getNode(
+          X86ISD::SUB, dl, DAG.getVTList(MVT::i16, MVT::i32),
+          DAG.getConstant(0, dl, MVT::i16), Difference).getValue(1);
+      SDValue Mask = DAG.getNode(
+          X86ISD::SETCC_CARRY, dl, MVT::i16,
+          DAG.getTargetConstant(X86::COND_B, dl, MVT::i8), Flags);
+      if (CC == ISD::SETEQ)
+        return DAG.getNode(ISD::ADD, dl, MVT::i16, Mask,
+                           DAG.getConstant(1, dl, MVT::i16));
+      return DAG.getNode(ISD::SUB, dl, MVT::i16,
+                         DAG.getConstant(0, dl, MVT::i16), Mask);
+    }
     if (CC == ISD::SETULT || IsNonZero) {
       if (IsNonZero)
         RHS = DAG.getConstant(1, dl, MVT::i16);
@@ -60210,6 +60228,26 @@ static SDValue combineZext(SDNode *N, SelectionDAG &DAG,
           X86ISD::SETCC_CARRY, dl, MVT::i16,
           DAG.getTargetConstant(X86::COND_B, dl, MVT::i8), EFLAGS);
       if (IsNonZero)
+        return DAG.getNode(ISD::ADD, dl, MVT::i16, Mask,
+                           DAG.getConstant(1, dl, MVT::i16));
+      return DAG.getNode(ISD::SUB, dl, MVT::i16,
+                         DAG.getConstant(0, dl, MVT::i16), Mask);
+    }
+  }
+
+  // Type legalization splits an unsigned multiword comparison into CMP/SBB.
+  // Its final target SETCC already has the exact carry required for a word
+  // result. Reuse it without the byte SETCC branch and subsequent extension.
+  if (!DCI.isBeforeLegalizeOps() && Subtarget.isIA16() &&
+      !Subtarget.hasISA386() && VT == MVT::i16 &&
+      DAG.getMachineFunction().getFunction().hasMinSize() &&
+      N0.getOpcode() == X86ISD::SETCC && N0.hasOneUse()) {
+    auto CC = X86::CondCode(N0.getConstantOperandVal(0));
+    if (CC == X86::COND_B || CC == X86::COND_AE) {
+      SDValue Mask = DAG.getNode(
+          X86ISD::SETCC_CARRY, dl, MVT::i16,
+          DAG.getTargetConstant(X86::COND_B, dl, MVT::i8), N0.getOperand(1));
+      if (CC == X86::COND_AE)
         return DAG.getNode(ISD::ADD, dl, MVT::i16, Mask,
                            DAG.getConstant(1, dl, MVT::i16));
       return DAG.getNode(ISD::SUB, dl, MVT::i16,

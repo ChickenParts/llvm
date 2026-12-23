@@ -106,3 +106,46 @@ bounds, and entry policy in QEMU real mode, including negative controls. The
 canaries, local variables, and calls. `llvm-ia16-boot` builds a minimal FAT12
 entry and checks its 448-byte code budget. These checks do not establish
 physical 8086 or full-system release acceptance.
+
+## Small-model DOS MZ programs with no CRT
+
+The installed DOS small-model linker script `dos-clang-small.ld` also works
+with a standalone raw entry named `_start`. Declare `__stack_end` and
+`__sdata` as external, two-byte-aligned linker symbols. Select `__sdata`
+for both the stack and data segment operands, so the compiler emits the
+load-relocated segment references and uses the linked DGROUP. For example:
+
+```c
+#include <ia16intrin.h>
+extern unsigned char __stack_end[] __attribute__((aligned(2)));
+extern unsigned char __sdata[] __attribute__((aligned(2)));
+
+[[noreturn]]
+[[clang::ia16_raw_entry(__stack_end, __sdata, __sdata,
+                       IA16_ENTRY_CLEAR_DF, IA16_ENTRY_ENABLE_IF_AFTER_SETUP,
+                       IA16_ENTRY_NO_CAPTURE)]]
+void _start(void) {
+  ia16_regs_t regs = {0};
+  regs.ax = 0x4c00;
+  __ia16_intcall(0x21, &regs);
+  __builtin_unreachable();
+}
+```
+
+With the installed resource headers and DOS sysroot, link using:
+
+```sh
+clang --target=ia16-pc-msdos -march=8086 -mmemory-model=small \
+  -Oz -ffreestanding -fno-builtin -nostdlib -fuse-ld=lld \
+  -Wl,-m,elf_ia16,--oformat=mz,--gc-sections,--defsym=__stack_size=0x200 \
+  -Wl,-T,/path/to/ia16-pc-msdos/small/lib/dos-clang-small.ld \
+  raw.c -o RAW.EXE
+```
+
+`-nostdlib` omits startup files and standard libraries. The script places
+code and DGROUP separately, emits MZ relocations, and reserves the explicit
+512-byte stack. A program using raw entry owns initialization of BSS,
+arguments, environment, heap, and C-library state. Use the ordinary DOS
+startup for applications that need these services. The maintained IA16
+Newlib `tests/exit-hooks/raw.c` fixture additionally writes a string using
+DOS handle 1 and verifies the returned count and exit status.

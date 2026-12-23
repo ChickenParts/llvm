@@ -123,6 +123,11 @@ ruby .worktrees/ia16-newlib/libgloss/ia16/tools/build-clang-sysroot.rb \
 
 The small-model DOS library is
 `/mnt/build/llvm-chickenparts/ia16-pc-msdos/small/lib/libdos-s.a`.
+Newlib revision `444bb56` adds the optional exit-provider hooks to all five
+Clang DOS profiles. The standard startup still runs constructors and
+finalizers, with registered exit procedures and stdio cleanup linked when
+their providers are used. The `libgloss/ia16/tests/exit-hooks/run.rb` test
+checks this behavior and the raw small-model MZ entry.
 Source the generated `profile.sh` to use matching compiler and linker settings
 for each model. Validate all five models through the maintained Newlib
 `libgloss/ia16/tests/memory-models/run.rb` acceptance harness before claiming a
