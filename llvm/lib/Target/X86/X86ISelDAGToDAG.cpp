@@ -176,6 +176,9 @@ namespace {
     /// If true, selector should try to optimize for minimum code size.
     bool OptForMinSize;
 
+    /// Byte packing constrains values to the four byte-addressable registers.
+    bool IA16PackByteShifts = false;
+
     /// Disable direct TLS access through segment registers.
     bool IndirectTlsSegRefs;
 
@@ -999,6 +1002,14 @@ static bool needBWI(MVT VT) {
 }
 
 void X86DAGToDAGISel::PreprocessISelDAG() {
+  // Values carried across a call often need SI/DI on IA-16. Constraining
+  // both words and the zero byte to AX/BX/CX/DX in such a block can add
+  // spills that outweigh the shift savings, so keep the ordinary lowering.
+  IA16PackByteShifts = Subtarget->isIA16() && !Subtarget->hasISA386() &&
+                       OptForMinSize &&
+                       llvm::none_of(CurDAG->allnodes(), [](const SDNode &N) {
+                         return N.getOpcode() == ISD::CALLSEQ_START;
+                       });
   bool MadeChange = false;
   for (SelectionDAG::allnodes_iterator I = CurDAG->allnodes_begin(),
        E = CurDAG->allnodes_end(); I != E; ) {
@@ -5750,6 +5761,76 @@ void X86DAGToDAGISel::Select(SDNode *Node) {
     LLVM_DEBUG(dbgs() << "== "; Node->dump(CurDAG); dbgs() << '\n');
     Node->setNodeId(-1);
     return;   // Already selected.
+  }
+
+  // The 8086 has byte-addressable word registers but no double-word shifts
+  // or immediate shift counts other than one. Pack the two result bytes
+  // directly, including the funnel produced by splitting a 32-bit shift.
+  if (IA16PackByteShifts && NVT == MVT::i16 &&
+      (Opcode == ISD::SHL || Opcode == ISD::SRL || Opcode == ISD::OR)) {
+    auto IsByteShift = [](SDValue V, unsigned ShiftOpcode) {
+      if (V.getOpcode() != ShiftOpcode)
+        return false;
+      const auto *Shift = dyn_cast<ConstantSDNode>(V.getOperand(1));
+      return Shift && Shift->getZExtValue() == 8;
+    };
+    auto ExtractByte = [&](SDValue Word, unsigned SubReg) {
+      return CurDAG->getTargetExtractSubreg(SubReg, dl, MVT::i8, Word);
+    };
+    auto ZeroByte = [&]() {
+      return SDValue(CurDAG->getMachineNode(
+                         X86::MOV8ri, dl, MVT::i8,
+                         CurDAG->getTargetConstant(0, dl, MVT::i8)),
+                     0);
+    };
+    SDValue Lo, Hi;
+    SDValue V(Node, 0);
+    // Preserve existing byte-pack patterns within larger word expressions.
+    // A shift half being copied to a register can be packed independently.
+    bool IsStandalone = V.hasOneUse() &&
+                        Node->use_begin()->getUser()->getOpcode() ==
+                            ISD::CopyToReg;
+    if (IsStandalone && IsByteShift(V, ISD::SHL)) {
+      Lo = ZeroByte();
+      Hi = ExtractByte(V.getOperand(0), X86::sub_8bit);
+    } else if (IsStandalone && IsByteShift(V, ISD::SRL)) {
+      Lo = ExtractByte(V.getOperand(0), X86::sub_8bit_hi);
+      Hi = ZeroByte();
+    } else if (Opcode == ISD::OR) {
+      SDValue High = Node->getOperand(0);
+      SDValue Low = Node->getOperand(1);
+      if (IsByteShift(Low, ISD::SHL))
+        std::swap(High, Low);
+      if (IsByteShift(High, ISD::SHL)) {
+        if (IsByteShift(Low, ISD::SRL))
+          Lo = ExtractByte(Low.getOperand(0), X86::sub_8bit_hi);
+        else if (const auto *LowLoad = dyn_cast<LoadSDNode>(Low)) {
+          // The low part of a logical right shift can already have been
+          // narrowed to a zero-extending byte load by the DAG combiner.
+          // Only intercept this form for two pieces of the same object;
+          // existing byte-pack patterns handle independent byte operands.
+          const auto *HighLoad = dyn_cast<LoadSDNode>(High.getOperand(0));
+          if (HighLoad && HighLoad->getMemoryVT() == MVT::i16 &&
+              LowLoad->getMemoryVT() == MVT::i8 &&
+              LowLoad->getExtensionType() == ISD::ZEXTLOAD &&
+              !LowLoad->getPointerInfo().V.isNull() &&
+              LowLoad->getPointerInfo().V == HighLoad->getPointerInfo().V)
+            Lo = ExtractByte(Low, X86::sub_8bit);
+        }
+        if (Lo)
+          Hi = ExtractByte(High.getOperand(0), X86::sub_8bit);
+      }
+    }
+    if (Lo && Hi) {
+      SDValue Result(CurDAG->getMachineNode(TargetOpcode::IMPLICIT_DEF, dl,
+                                            MVT::i16), 0);
+      Result = CurDAG->getTargetInsertSubreg(X86::sub_8bit, dl, MVT::i16,
+                                            Result, Lo);
+      Result = CurDAG->getTargetInsertSubreg(X86::sub_8bit_hi, dl, MVT::i16,
+                                            Result, Hi);
+      ReplaceNode(Node, Result.getNode());
+      return;
+    }
   }
 
   switch (Opcode) {
