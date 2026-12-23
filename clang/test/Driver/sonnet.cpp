@@ -24,3 +24,12 @@
 // RUN:   -shared 2>&1 | FileCheck --check-prefix=CHECK-X86-64-SHARED %s
 // CHECK-X86-64-SHARED:      "{{.*}}ld" "--sysroot=[[SYSROOT:[^"]+]]"
 // CHECK-X86-64-SHARED-SAME: "{{.*}}/usr/lib/gcc/x86_64-unknown-sonnet/15.2.0/crtbeginS.o"
+
+// RUN: not %clang -### %s --target=i386-unknown-sonnet 2>&1 | FileCheck %s --check-prefix=BAD-ARCH
+// RUN: not %clang -### %s --target=x86_64-unknown-sonnet -m32 2>&1 | FileCheck %s --check-prefix=BAD-ARCH
+// BAD-ARCH: error: the target architecture 'i386' is not supported by the target 'i386-unknown-sonnet'
+// BAD-ARCH-NOT: UNREACHABLE
+
+// RUN: not %clang -### %s --target=x86_64-unknown-sonnet -mx32 2>&1 | FileCheck %s --check-prefix=BAD-ABI
+// BAD-ABI: error: unsupported option '-mx32' for target
+// BAD-ABI-NOT: UNREACHABLE

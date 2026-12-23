@@ -38,6 +38,13 @@ static StringRef getOSLibDir(const llvm::Triple &Triple, const ArgList &Args) {
 
 Sonnet::Sonnet(const Driver &D, const llvm::Triple &Triple, const ArgList &Args)
     : Generic_ELF(D, Triple, Args) {
+  if (Triple.getArch() != llvm::Triple::x86_64)
+    D.Diag(diag::err_target_unsupported_arch)
+        << Triple.getArchName() << Triple.getTriple();
+  else if (Triple.isX32())
+    D.Diag(diag::err_drv_unsupported_opt_for_target)
+        << "-mx32" << Triple.getTriple();
+
   GCCInstallation.init(Triple, Args);
   Multilibs = GCCInstallation.getMultilibs();
   SelectedMultilibs.assign({GCCInstallation.getMultilib()});
@@ -85,12 +92,7 @@ std::string Sonnet::computeSysRoot() const {
 
 // The run-time linker is always installed as /lib/ld.so.
 std::string Sonnet::getDynamicLinker(const ArgList &Args) const {
-  switch (getTriple().getArch()) {
-  case llvm::Triple::x86_64:
-    return "/lib/ld.so";
-  default:
-    llvm_unreachable("unsupported architecture");
-  }
+  return "/lib/ld.so";
 }
 
 void Sonnet::AddClangSystemIncludeArgs(const ArgList &DriverArgs,
