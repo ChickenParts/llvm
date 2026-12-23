@@ -31121,8 +31121,12 @@ static SDValue LowerMINMAX(SDValue Op, const X86Subtarget &Subtarget,
     SDValue Sub = DAG.getNode(X86ISD::SUB, DL, DAG.getVTList(VT, MVT::i32), X,
                               Op.getOperand(1));
     SDValue EFLAGS(Sub.getNode(), 1);
-    // Avoid 8/16-bit ADC: only the low bits of the result are demanded.
-    MVT AdcVT = VT.getSizeInBits() < 32 ? MVT::i32 : VT;
+    // Use a wider ADC so only the low bits of its result need to be
+    // considered. IA-16 without dword registers has no legal i32 value type,
+    // so use the native word width instead.
+    MVT AdcVT = VT;
+    if (VT.getSizeInBits() < 32)
+      AdcVT = Subtarget.isIA16() ? MVT::i16 : MVT::i32;
     SDValue Res = DAG.getNode(X86ISD::ADC, DL, DAG.getVTList(AdcVT, MVT::i32),
                               DAG.getAnyExtOrTrunc(X, DL, AdcVT),
                               DAG.getConstant(0, DL, AdcVT), EFLAGS);
