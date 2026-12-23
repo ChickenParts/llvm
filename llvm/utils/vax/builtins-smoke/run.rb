@@ -48,12 +48,12 @@ expected_archive_symbols = %w[
   __adddf3 __addsf3 __clzdi2 __clzsi2
   __cmpdf2 __eqdf2 __gedf2 __gtdf2 __ledf2 __ltdf2 __nedf2 __unorddf2
   __cmpsf2 __eqsf2 __gesf2 __gtsf2 __lesf2 __ltsf2 __nesf2 __unordsf2
-  __ctzdi2 __ctzsi2 __divdf3 __divdi3 __divsf3 __extendsfdf2
+  __ctzdi2 __ctzsi2 __divdc3 __divdf3 __divdi3 __divsc3 __divsf3 __extendsfdf2
   __fixdfdi __fixdfsi __fixsfdi __fixsfsi
   __fixunsdfdi __fixunsdfsi __fixunssfdi __fixunssfsi
   __floatdidf __floatdisf __floatsidf __floatsisf
   __floatundidf __floatundisf __floatunsidf __floatunsisf
-  __fe_getround __fe_raise_inexact __moddi3 __muldf3 __muldi3 __mulsf3
+  __fe_getround __fe_raise_inexact __moddi3 __muldc3 __muldf3 __muldi3 __mulsc3 __mulsf3
   __negdf2 __negsf2 __powidf2 __powisf2 __subdf3 __subsf3 __truncdfsf2
   __udivdi3 __udivmoddi4 __umoddi3
 ]
@@ -92,7 +92,8 @@ options[:modes].each do |mode|
            '-fno-pie', '-fno-unwind-tables', '-fno-asynchronous-unwind-tables',
            '-mllvm', '-verify-machineinstrs', '-S', File.join(root, 'builtins.c'), '-o', 'builtins.s')
   unresolved = run.call('object-undefineds', options[:nm], '-u', 'builtins.o')
-  required_object_symbols = %w[__muldi3 __divdi3 __udivdi3 __moddi3 __umoddi3]
+  required_object_symbols = %w[__muldi3 __divdi3 __udivdi3 __moddi3 __umoddi3
+                               __mulsc3 __muldc3 __divsc3 __divdc3]
   missing_object_symbols = required_object_symbols.reject { |symbol| unresolved.match?(/\b#{Regexp.escape(symbol)}\b/) }
   raise "#{mode} caller did not exercise helpers: #{missing_object_symbols.join(', ')}" unless missing_object_symbols.empty?
 
@@ -133,7 +134,7 @@ options[:modes].each do |mode|
     raise "#{mode}/#{name}: unexpected R10 #{registers}" unless registers['R10'] == expected_r10
     if name == 'positive'
       expected_registers = { 'R0' => '00000000', 'R6' => '12345678', 'SP' => '00100000' }
-      raise "#{mode}: integer result/register/stack failure #{registers}" unless expected_registers.all? { |key, value| registers[key] == value }
+      raise "#{mode}: builtin result/register/stack failure #{registers}" unless expected_registers.all? { |key, value| registers[key] == value }
     end
     puts "#{mode}/#{name}: PASS #{registers}"
   end

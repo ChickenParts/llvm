@@ -1111,8 +1111,10 @@ set(vax_SOURCES
   comparesf2.c
   ctzdi2.c
   ctzsi2.c
+  divdc3.c
   divdf3.c
   divdi3.c
+  divsc3.c
   divsf3.c
   extendsfdf2.c
   fixdfdi.c
@@ -1133,8 +1135,10 @@ set(vax_SOURCES
   floatunsisf.c
   fp_mode.c
   moddi3.c
+  muldc3.c
   muldf3.c
   muldi3.c
+  mulsc3.c
   mulsf3.c
   negdf2.c
   negsf2.c

@@ -1,13 +1,14 @@
-# VAX integer builtins smoke
+# VAX integer and complex builtins smoke
 
 `run.rb` compiles a C caller for VAX, checks that the caller references the five
-integer helpers selected by the VAX backend, and verifies the exact symbol
+integer helpers selected by the VAX backend and four complex helpers, and verifies the exact symbol
 inventory of the expanded compiler-rt archive. The inventory includes those
 integer helpers, their shared division implementation, and the default IEEE
-binary32/binary64 soft-float arithmetic, comparisons, conversions, and support
-helpers. It links only the supplied source-built compiler-rt archive and
-executes the integer caller on a SIMH VAXstation 3100 M30. The caller checks
-signed and unsigned 64-bit division/remainder, 64-bit multiplication, R6
+binary32/binary64 soft-float arithmetic, comparisons, conversions, complex
+arithmetic, and support helpers. It links only the supplied source-built
+compiler-rt archive and executes the caller on a SIMH VAXstation 3100 M30.
+The caller checks signed and unsigned 64-bit division/remainder, 64-bit
+multiplication, finite complex multiplication and scaled division, R6
 preservation, stack restoration, and a wrong-expectation control at both
 `-O0` and `-O2`.
 
@@ -24,6 +25,7 @@ ruby llvm/utils/vax/builtins-smoke/run.rb \
 
 The runner has no execution timeout. It records tool, source, and archive
 hashes, emitted assembly, unresolved symbols, linked-image hashes, and SIMH
-logs. It does not use GCC or GNU libgcc. This integer smoke preserves the
-original integer execution checks; it does not by itself qualify floating-point
-results or native VAX floating-point formats.
+logs. It does not use GCC or GNU libgcc. The complex checks cover finite IEEE
+values, including scale factors chosen to overflow or underflow an unscaled
+denominator. Full IEEE special-value coverage and native VAX floating-point
+formats are outside this smoke test.

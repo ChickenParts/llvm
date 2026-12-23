@@ -2,7 +2,8 @@
 
 The VAX archive provides the compiler-rt helpers for 64-bit integer
 multiplication, division, and remainder, along with software IEEE binary32
-and binary64 arithmetic, comparisons, and conversions. LLVM VAX passes the
+and binary64 arithmetic, comparisons, conversions, and complex multiplication
+and division. LLVM VAX passes the
 floating-point bit patterns in the ordinary CALLS argument list and returns
 them in R0 for binary32 or R0 and R1 for binary64, with the low word first.
 The software runtime uses round-to-nearest, ties-to-even.
@@ -70,8 +71,9 @@ build. It does not change the profile's default architecture list.
 
 ## SIMH acceptance
 
-`llvm/utils/vax/builtins-smoke/run.rb` checks the five backend-emitted helpers
-and executes signed/unsigned division, remainder, and multiplication cases at
-`-O0` and `-O2`. It also checks the helper archive's required symbols, R6 and
-stack preservation, and a wrong-expectation control. The runner uses LLVM
+`llvm/utils/vax/builtins-smoke/run.rb` checks the integer and complex helpers
+and executes signed/unsigned division, remainder, multiplication, and finite
+complex multiplication and scaled division cases at `-O0` and `-O2`. It also
+checks the helper archive's required symbols, R6 and stack preservation, and a
+wrong-expectation control. The runner uses LLVM
 Clang, MC, LLD, objcopy, and nm plus SIMH; it does not use GCC or GNU libgcc.

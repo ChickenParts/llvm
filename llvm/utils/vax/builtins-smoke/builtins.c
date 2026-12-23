@@ -3,6 +3,15 @@ _Static_assert(sizeof(unsigned long long) == 8, "VAX unsigned long long width");
 
 extern long long __moddi3(long long, long long);
 extern unsigned long long __umoddi3(unsigned long long, unsigned long long);
+extern _Complex float __mulsc3(float, float, float, float);
+extern _Complex double __muldc3(double, double, double, double);
+extern _Complex float __divsc3(float, float, float, float);
+extern _Complex double __divdc3(double, double, double, double);
+
+static volatile float ComplexFloat[] = {3.0f, 4.0f, 1.0f, -2.0f, 0x1p80f,
+                                        0x1p-80f};
+static volatile double ComplexDouble[] = {3.0, 4.0, 1.0, -2.0, 0x1p600,
+                                         0x1p-600};
 
 static volatile long long SignedNumerators[] = {
     123456789012345LL,
@@ -85,6 +94,36 @@ int vax_builtins_smoke(void) {
   for (unsigned i = 0; i != sizeof(MultiplyLeft) / sizeof(MultiplyLeft[0]); ++i) {
     if (MultiplyLeft[i] * MultiplyRight[i] != MultiplyProducts[i])
       return 50 + (int)i;
+  }
+
+  float a = ComplexFloat[0], b = ComplexFloat[1];
+  float c = ComplexFloat[2], d = ComplexFloat[3];
+  double A = ComplexDouble[0], B = ComplexDouble[1];
+  double C = ComplexDouble[2], D = ComplexDouble[3];
+  _Complex float mf = __mulsc3(a, b, c, d);
+  _Complex double md = __muldc3(A, B, C, D);
+  if (__real__ mf != 11.0f || __imag__ mf != -2.0f)
+    return 60;
+  if (__real__ md != 11.0 || __imag__ md != -2.0)
+    return 61;
+  _Complex float df = __divsc3(a, b, c, d);
+  _Complex double dd = __divdc3(A, B, C, D);
+  if (__real__ df != -1.0f || __imag__ df != 2.0f)
+    return 62;
+  if (__real__ dd != -1.0 || __imag__ dd != 2.0)
+    return 63;
+
+  // These division cases would overflow or underflow if the squared
+  // denominator were computed without scaling.
+  for (unsigned i = 4; i != 6; ++i) {
+    float f = ComplexFloat[i];
+    double g = ComplexDouble[i];
+    df = __divsc3(f, f, f, f);
+    dd = __divdc3(g, g, g, g);
+    if (__real__ df != 1.0f || __imag__ df != 0.0f)
+      return 64 + (int)i;
+    if (__real__ dd != 1.0 || __imag__ dd != 0.0)
+      return 66 + (int)i;
   }
 
   return 0;
