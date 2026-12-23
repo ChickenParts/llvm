@@ -33,6 +33,8 @@ public:
       MachineInstr &MI, MachineBasicBlock *MBB) const override;
 
   SDValue LowerOperation(SDValue Op, SelectionDAG &DAG) const override;
+  EVT getSetCCResultType(const DataLayout &DL, LLVMContext &Context,
+                         EVT VT) const override;
 
   AtomicExpansionKind shouldExpandAtomicLoadInIR(LoadInst *LI) const override;
 

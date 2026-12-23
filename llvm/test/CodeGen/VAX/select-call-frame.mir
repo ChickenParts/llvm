@@ -1,0 +1,32 @@
+# RUN: llc -mtriple=vax-unknown-elf -run-pass=finalize-isel -verify-machineinstrs %s -o - | FileCheck %s
+# Selecting a call argument can split a basic block after CALLSEQ_START.
+# Both new blocks must inherit the active outgoing stack frame.
+--- |
+  declare void @callee(i32)
+  define void @select_argument() { ret void }
+...
+---
+name: select_argument
+tracksRegLiveness: true
+noPhis: false
+isSSA: true
+frameInfo:
+  hasCalls: true
+body: |
+  bb.0:
+    %0:gpr = MOVLri 1, implicit-def dead $psl
+    %1:gpr = MOVLri 2, implicit-def dead $psl
+    %2:gpr = MOVLri 32, implicit-def dead $psl
+    %3:gpr = MOVLri 48, implicit-def dead $psl
+    ADJCALLSTACKDOWN 4, 0, implicit-def dead $sp, implicit $sp
+    %4:gpr = SELECT_CC %0, %1, %2, %3, 17
+    STORE32 %4, $sp, 0, implicit-def dead $psl
+    CALLS 1, @callee, csr_call, implicit-def dead $r0, implicit-def dead $r1, implicit-def dead $r2, implicit-def dead $r3, implicit-def dead $r4, implicit-def dead $r5, implicit-def $sp, implicit-def dead $psl, implicit $sp
+    ADJCALLSTACKUP 4, 4, implicit-def dead $sp, implicit $sp
+    RET
+...
+# CHECK: ADJCALLSTACKDOWN 4, 0
+# CHECK: bb.1
+# CHECK: bb.2
+# CHECK: PHI
+# CHECK: ADJCALLSTACKUP 4, 4

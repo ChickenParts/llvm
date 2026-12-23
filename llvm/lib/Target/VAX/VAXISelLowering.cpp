@@ -236,6 +236,7 @@ VAXTargetLowering::VAXTargetLowering(const TargetMachine &TM,
 
   // Booleans always contain 0 or 1.
   setBooleanContents(ZeroOrOneBooleanContent);
+  setBooleanVectorContents(ZeroOrOneBooleanContent);
 
   // The maximum width remains zero because the target runtime, rather than
   // native instructions, implements stores, RMW, and compare-exchange. Loads
@@ -244,6 +245,13 @@ VAXTargetLowering::VAXTargetLowering(const TargetMachine &TM,
   for (MVT VT : {MVT::i8, MVT::i16, MVT::i32})
     setOperationAction(ISD::ATOMIC_LOAD, VT, Legal);
   setOperationAction(ISD::ATOMIC_FENCE, MVT::Other, Custom);
+}
+
+EVT VAXTargetLowering::getSetCCResultType(const DataLayout &DL,
+                                           LLVMContext &Context, EVT VT) const {
+  if (VT.isVector())
+    return EVT::getVectorVT(Context, MVT::i1, VT.getVectorElementCount());
+  return getPointerTy(DL);
 }
 
 SDValue VAXTargetLowering::LowerOperation(SDValue Op, SelectionDAG &DAG) const {
@@ -1514,6 +1522,10 @@ VAXTargetLowering::EmitInstrWithCustomInserter(MachineInstr &MI,
   auto Next = std::next(MBB->getIterator());
   MF.insert(Next, FalseBB);
   MF.insert(Next, SinkBB);
+  // A select can be scheduled while a CALLS argument frame is active.
+  unsigned CallFrameSize = TII.getCallFrameSizeAt(MI);
+  FalseBB->setCallFrameSize(CallFrameSize);
+  SinkBB->setCallFrameSize(CallFrameSize);
   SinkBB->splice(SinkBB->begin(), MBB, std::next(MI.getIterator()), MBB->end());
   SinkBB->transferSuccessorsAndUpdatePHIs(MBB);
   MBB->addSuccessor(FalseBB);
