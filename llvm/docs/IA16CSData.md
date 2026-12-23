@@ -42,11 +42,12 @@ runtime ABI has no CS-qualified pointer parameter. Non-atomic memory
 intrinsics preserve the address space; transfers involving AS7 compare
 physical addresses with A20 enabled when deciding `memmove` direction.
 
-## Fixed selectors in ELF links
+## Fixed selectors in ELF and flat-binary links
 
 An ELF linker script may associate an allocated output section with a fixed
-runtime selector and a logical offset origin. Supply both absolute symbols,
-formed by appending the output section's name to the prefixes shown here:
+runtime selector and a logical offset origin. The same metadata applies to
+flat-binary output. Supply both absolute symbols, formed by appending the
+output section's name to the prefixes shown here:
 
 ```ld
 __ia16_selector_.text = 0xffff;
@@ -70,6 +71,17 @@ with such references are rejected because their loaders manage selectors and
 load-relative relocations differently. The runtime is responsible for loading
 code at the physical address implied by its chosen selector and for enabling
 A20 when accessing the HMA.
+
+The checked near-call/jump relocation used by IA-16 tail outlining is also
+available in flat-binary output. If its executable output section starts after
+a ROM header or uses a load address different from its VMA, define the fixed
+selector and offset-origin pair for that section. The offset origin must be a
+paragraph-aligned segment base that covers the complete executable section.
+Without fixed metadata, binary output infers the segment base from the section
+VMA only when the VMA is paragraph-aligned and equals its load address; the
+runtime must enter that section with the inferred VMA as the code-segment base.
+The linker still rejects checked near transfers between output sections and
+sections that extend beyond the selected 64 KB code segment.
 
 If a referenced SEGELF companion is associated with primary input sections
 in different output sections, and any of those sections declares fixed layout

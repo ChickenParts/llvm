@@ -265,8 +265,7 @@ RelExpr IA16::getRelExpr(RelType type, const Symbol &s,
     return R_ABS;
   case R_386_IA16_PCREL16_CHECKED:
     if (ctx.arg.oFormatNE || ctx.arg.oFormatELKS || ctx.arg.oFormatOMF ||
-        ctx.arg.oFormatROM || ctx.arg.oFormatBinary || ctx.arg.isPic ||
-        s.isPreemptible) {
+        ctx.arg.oFormatROM || ctx.arg.isPic || s.isPreemptible) {
       Err(ctx) << getErrorLoc(ctx, loc)
                << "unsupported output for checked IA-16 near relocation";
       return R_NONE;
@@ -877,12 +876,26 @@ void IA16::relocateAlloc(InputSection &sec, uint8_t *buf) const {
         continue;
       }
       uint64_t base = osec->addr;
+      std::optional<FixedSegmentLayout> layout;
       if (ctx.arg.oFormatMZ)
         base = 0;
-      else if (std::optional<FixedSegmentLayout> layout = fixedLayout(osec))
+      else if ((layout = fixedLayout(osec)))
         base = layout->offsetOrigin;
       if (invalidFixedLayout)
         continue;
+      // A flat binary has no file header to identify its runtime segment
+      // origin. An explicit fixed-layout pair makes that origin part of the
+      // script contract. Without one, infer it from the executable section's
+      // own VMA only when the section begins on a paragraph boundary and its
+      // load address is the same; otherwise the linker cannot prove that the
+      // bytes will execute at the inferred origin.
+      if (ctx.arg.oFormatBinary && !layout &&
+          (osec->getLMA() != osec->addr || (osec->addr & 15))) {
+        Err(ctx) << getErrorLoc(ctx, loc)
+                 << "checked IA-16 binary near relocation requires fixed "
+                    "segment metadata for an unaligned or load-addressed code section";
+        continue;
+      }
       uint64_t target = rel.sym->getVA(ctx);
       bool invalidMZOrigin =
           ctx.arg.oFormatMZ &&

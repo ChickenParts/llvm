@@ -37,9 +37,27 @@
 # RUN: od -An -tx1 -j 65533 -N3 %t/end.bin | FileCheck %s --check-prefix=END
 # RUN: ld.lld -m elf_ia16 --oformat=mz --gc-sections -T %t/end.ld %t/input.o -o %t/end.exe
 # RUN: od -An -tx1 -j 65565 -N3 %t/end.exe | FileCheck %s --check-prefix=END
+# RUN: llvm-mc -triple=ia16-unknown-elf -filetype=obj %t/checked.s -o %t/checked.o
+# RUN: llvm-mc -triple=ia16-unknown-elf -filetype=obj %t/header3.s -o %t/header3.o
+# RUN: llvm-mc -triple=ia16-unknown-elf -filetype=obj %t/header20.s -o %t/header20.o
+# RUN: ld.lld -m elf_ia16 -T %t/header3.ld %t/checked.o %t/header3.o -o %t/header3.bin
+# RUN: od -An -tx1 %t/header3.bin | FileCheck %s --check-prefix=HEADER3
+# RUN: ld.lld -m elf_ia16 -T %t/header20.ld %t/checked.o %t/header20.o -o %t/header20.bin
+# RUN: od -An -tx1 -j 20 -N4 %t/header20.bin | FileCheck %s --check-prefix=CODE
+# RUN: ld.lld -m elf_ia16 -T %t/header3-elf.ld %t/checked.o %t/header3.o -o %t/header3.elf
+# RUN: llvm-objdump -s -j .text %t/header3.elf | FileCheck %s --check-prefix=ELF-HEADER
+# RUN: ld.lld -m elf_ia16 --oformat=binary -T %t/aligned.ld %t/checked.o -o %t/aligned.bin
+# RUN: od -An -tx1 -N4 %t/aligned.bin | FileCheck %s --check-prefix=CODE
+# RUN: not ld.lld -m elf_ia16 --oformat=binary -T %t/header3-no-origin.ld %t/checked.o %t/header3.o -o /dev/null 2>&1 | FileCheck %s --check-prefix=NO-ORIGIN
+# RUN: not ld.lld -m elf_ia16 --oformat=binary -T %t/header3-wrong-origin.ld %t/checked.o %t/header3.o -o /dev/null 2>&1 | FileCheck %s --check-prefix=RANGE
+# RUN: not ld.lld -m elf_ia16 --oformat=binary -T %t/mismatched-lma.ld %t/checked.o -o /dev/null 2>&1 | FileCheck %s --check-prefix=NO-ORIGIN
+# RUN: ld.lld -m elf_ia16 --oformat=binary -T %t/boundary.ld %t/checked.o -o %t/boundary.bin
+# RUN: od -An -tx1 %t/boundary.bin | FileCheck %s --check-prefix=CODE
+# RUN: not ld.lld -m elf_ia16 --oformat=binary -T %t/boundary-overflow.ld %t/checked.o -o /dev/null 2>&1 | FileCheck %s --check-prefix=RANGE
 # RUN: not ld.lld -m elf_ia16 --oformat=ne --gc-sections -T %t/same.ld %t/input.o -o /dev/null 2>&1 | FileCheck %s --check-prefix=FORMAT
 # RUN: not ld.lld -m elf_ia16 --gc-sections --no-check-sections -T %t/split.ld %t/input.o -o /dev/null 2>&1 | FileCheck %s --check-prefix=CROSS
 # RUN: not ld.lld -m elf_ia16 --oformat=mz --gc-sections --no-check-sections -T %t/split.ld %t/input.o -o /dev/null 2>&1 | FileCheck %s --check-prefix=CROSS
+# RUN: not ld.lld -m elf_ia16 --oformat=binary --gc-sections --no-check-sections -T %t/split.ld %t/input.o -o /dev/null 2>&1 | FileCheck %s --check-prefix=CROSS
 # RUN: not ld.lld -m elf_ia16 --gc-sections -T %t/large.ld %t/input.o -o /dev/null 2>&1 | FileCheck %s --check-prefix=RANGE
 # RUN: not ld.lld -m elf_ia16 --oformat=mz --gc-sections -T %t/unaligned.ld %t/input.o -o /dev/null 2>&1 | FileCheck %s --check-prefix=UNALIGNED
 # RUN: sed s/E9FEFF/90FEFF/ %t/input.yaml > %t/bad-opcode.yaml
@@ -63,8 +81,12 @@
 # BOTHSYMS: entry2
 # BOTHSYMS: helper
 # END: e9 00 00
+# HEADER3: a1 a2 a3 e9 00 00 c3
+# CODE: e9 00 00 c3
+# ELF-HEADER: e90000c3
 # WRAP: e90080
 # FORMAT: unsupported output for checked IA-16 near relocation
+# NO-ORIGIN: checked IA-16 binary near relocation requires fixed segment metadata
 # LIVE: entry
 # LIVE: helper
 # LIVE-NOT: standalone
@@ -150,6 +172,58 @@ SECTIONS { .text 0 : AT(1) { *(.text.call) *(.text.tail) } }
 #--- end.ld
 ENTRY(entry)
 SECTIONS { .text 0 : { *(.text.tail) . = 0xfffd; *(.text.call) } }
+#--- checked.s
+.code16
+.section .text.call,"ax",@progbits
+.globl entry
+entry:
+ .byte 0xe9
+ .short -2
+ .reloc entry+1, R_386_IA16_PCREL16_CHECKED, helper
+.section .text.tail,"ax",@progbits
+helper:
+ retw
+#--- header3.s
+.section .romheader,"a",@progbits
+ .byte 0xa1, 0xa2, 0xa3
+#--- header20.s
+.section .romheader,"a",@progbits
+ .fill 20, 1, 0xa5
+#--- header3.ld
+OUTPUT_FORMAT(binary)
+__ia16_selector_.text = 0;
+__ia16_offset_origin_.text = 0;
+SECTIONS { .header 0 : { KEEP(*(.romheader)) } .text 3 : { *(.text.call) *(.text.tail) } }
+#--- header20.ld
+OUTPUT_FORMAT(binary)
+__ia16_selector_.text = 0;
+__ia16_offset_origin_.text = 0;
+SECTIONS { .header 0 : { KEEP(*(.romheader)) } .text 20 : { *(.text.call) *(.text.tail) } }
+#--- header3-no-origin.ld
+OUTPUT_FORMAT(binary)
+SECTIONS { .header 0 : { KEEP(*(.romheader)) } .text 3 : { *(.text.call) *(.text.tail) } }
+#--- header3-wrong-origin.ld
+OUTPUT_FORMAT(binary)
+__ia16_selector_.text = 0;
+__ia16_offset_origin_.text = 0x10;
+SECTIONS { .header 0 : { KEEP(*(.romheader)) } .text 3 : { *(.text.call) *(.text.tail) } }
+#--- header3-elf.ld
+__ia16_selector_.text = 0;
+__ia16_offset_origin_.text = 0;
+SECTIONS { .header 0 : { KEEP(*(.romheader)) } .text 3 : { *(.text.call) *(.text.tail) } }
+#--- aligned.ld
+SECTIONS { .text 0x10 : { *(.text.call) *(.text.tail) } }
+#--- mismatched-lma.ld
+OUTPUT_FORMAT(binary)
+SECTIONS { .text 0x10 : AT(0x20) { *(.text.call) *(.text.tail) } }
+#--- boundary.ld
+__ia16_selector_.text = 0;
+__ia16_offset_origin_.text = 0;
+SECTIONS { .text 0xfffc : { *(.text.call) *(.text.tail) } }
+#--- boundary-overflow.ld
+__ia16_selector_.text = 0;
+__ia16_offset_origin_.text = 0;
+SECTIONS { .text 0xfffd : { *(.text.call) *(.text.tail) } }
 #--- named.s
 .code16
 .section .text.kernel.core,"ax",@progbits,unique,1
