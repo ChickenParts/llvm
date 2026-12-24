@@ -5345,6 +5345,10 @@ def isX86_32WindowsMSVCOrItanium : RuntimeLibcallAvailability<
 def isX86_32NotWindowsMSVCOrItanium : RuntimeLibcallAvailability<
   (all_of IsX86_32, (not IsWindowsMSVCEnv), (not IsWindowsItaniumEnv))>;
 
+// The exclusion and replacement library must share a predicate so the
+// emitter applies the exclusion before adding the replacement implementations.
+def isX86NotIA16 : RuntimeLibcallAvailability<(all_of IsX86, (not IsIA16))>;
+
 // X86's compiler-rt extras. These include the x86_32 div/rem/mul
 // helpers that replace the generic ones.
 def X86CompilerRt : LibcallLibrary<"compiler-rt",
@@ -5353,7 +5357,7 @@ def X86CompilerRt : LibcallLibrary<"compiler-rt",
                       isX86_32WindowsMSVCOrItanium>,
        LibcallImpls<(add WindowsDivRemMulLibcallOverrides),
                     isX86_32NotWindowsMSVCOrItanium>),
-  isX86>;
+  isX86NotIA16>;
 
 // X86's libc extras. Darwin uses __bzero instead of bzero, and PS has
 // no mem*_chk functions.
@@ -5374,8 +5378,7 @@ def X86SystemLibrary
                            ["compiler-rt", "libatomic", "llvm-client-runtime",
                             "libm", "libc", "unwind", "clang_rt.asan"]>;
 
-def : LibraryExclusion<"compiler-rt",
-  RuntimeLibcallAvailability<(all_of IsX86, (not IsIA16))>,
+def : LibraryExclusion<"compiler-rt", isX86NotIA16,
   !listconcat(WindowsDivRemMulLibcallOverrides, [__powitf2_f128])>;
 def : LibraryExclusion<"libc", isX86, !listconcat(MemChkLibcalls, [bzero])>;
 
