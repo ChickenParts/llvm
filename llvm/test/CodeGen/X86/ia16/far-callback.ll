@@ -21,8 +21,9 @@ define x86_ia16_far_callbackcc void @callback() addrspace(6) #0 {
 ; CHECK-NEXT: pushw %es
 ; CHECK-NEXT: pushw %cs
 ; CHECK-NEXT: popw %ds
-; CHECK: movw $4660, %ss:-16(%[[BASE:b[px]]])
-; CHECK: movw $22136, %ss:-2(%[[BASE]])
+; BP-based operands default to SS; BX operands need the explicit override.
+; CHECK: movw $4660, {{%ss:-16\(%bx\)|-16\(%bp\)}}
+; CHECK: movw $22136, {{%ss:-2\(%bx\)|-2\(%bp\)}}
 ; CHECK-NEXT: popw %es
 ; CHECK-NEXT: popw %ds
 ; CHECK-NEXT: popw %ax

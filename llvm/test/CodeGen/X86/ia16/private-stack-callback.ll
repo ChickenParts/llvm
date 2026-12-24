@@ -17,7 +17,8 @@ attributes #0 = { nounwind "ia16-private-stack" "ia16-private-stack-bottom"="bot
 ; CHECK-NEXT: popfw
 ; CHECK: cld
 ; CHECK: cli
-; CHECK: movw %ss:12(%bp), %ax
+; BP-based operands default to SS, so the explicit override is optional.
+; CHECK: movw {{(%ss:)?}}12(%bp), %ax
 ; CHECK: movw %ax, %cs:{{.*}}scratch{{.*}}+10
 ; CHECK: movw %dx, %ss
 ; CHECK-NEXT: movw %di, %sp

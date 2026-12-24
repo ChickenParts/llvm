@@ -51,18 +51,21 @@ define void @far_volatile_store(ptr addrspace(3) %p, i32 %v) {
 define i32 @huge_volatile_load(ptr addrspace(4) %p) {
 ; HUGE-LABEL: huge_volatile_load:
 ; HUGE:       addw $2, [[OFF:%[a-z]+]]
+; HUGE:       movb $1, %dl
 ; HUGE:       jb
+; HUGE:       movb $0, %dl
 ; HUGE:       movb $4, %cl
 ; HUGE:       movw %{{[a-z]+}}, %di
 ; HUGE:       shrw %cl, %di
-; HUGE:       movb $0, %ah
+; HUGE:       movb $0, %dh
 ; HUGE:       movb $12, %cl
-; HUGE:       shlw %cl, %ax
-; HUGE:       addw {{.*}}, %ax
+; HUGE:       shlw %cl, %dx
+; HUGE:       orw %di, %dx
+; HUGE:       addw %ax, %dx
 ; HUGE:       movw {{.*}}, %es
 ; HUGE:       movw %es:(%{{[a-z]+}}), %{{[a-z]+}}
 ; HUGE:       andw $15, [[OFF]]
-; HUGE:       movw %{{[a-z]+}}, %es
+; HUGE:       movw %dx, %es
 ; HUGE:       movw %es:(%{{[a-z]+}}), %{{[a-z]+}}
   %v = load volatile i32, ptr addrspace(4) %p, align 1
   ret i32 %v

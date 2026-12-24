@@ -25,8 +25,9 @@ attributes #0 = { nounwind "ia16-private-stack" "ia16-private-stack-bottom"="bot
 ; CHECK: movw %ax, %ss:8(%bx)
 ; CHECK: movw %ax, %ss:10(%bx)
 ; CHECK: cli
-; CHECK: movw %ss:8(%bp), %dx
-; CHECK: movw %ss:10(%bp), %bx
+; BP-based operands default to SS, so the explicit override is optional.
+; CHECK: movw {{(%ss:)?}}8(%bp), %dx
+; CHECK: movw {{(%ss:)?}}10(%bp), %bx
 ; CHECK: movw %ss:22(%si), %ax
 ; CHECK-NEXT: movw %ax, %es:22(%di)
 ; CHECK: movw %dx, %ss

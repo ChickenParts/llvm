@@ -15,12 +15,19 @@ define void @zero18(ptr addrspace(2) %p) minsize {
 }
 ; CHECK-LABEL: zero18:
 ; CHECK-NOT: adcw
-; CHECK-NOT: movb
+; CHECK: pushw %di
 ; CHECK: movw %es, %[[SAVED:[a-z]+]]
 ; CHECK: pushw %ss
-; CHECK: popw %es
+; CHECK-NEXT: popw %es
+; CHECK: xorw %ax, %ax
+; CHECK: cld
+; CHECK-NOT: movb
+; CHECK: movw $9, %cx
 ; CHECK: rep;stosw
+; CHECK-NOT: movb
 ; CHECK: movw %[[SAVED]], %es
+; CHECK: popw %di
+; CHECK-NEXT: popw %bp
 ; CHECK-NOT: jne
 ; CHECK: retw
 
@@ -51,8 +58,19 @@ define void @unaligned18(ptr addrspace(2) %p) minsize {
   ret void
 }
 ; CHECK-LABEL: unaligned18:
-; CHECK: movw $18, %cx
-; CHECK: rep;stosb
+; An unknown start alignment still permits word stores on 8086. Nine words
+; cover all eighteen bytes without a wider loop counter.
+; CHECK: pushw %di
+; CHECK: movw %es, %[[SAVED:[a-z]+]]
+; CHECK: pushw %ss
+; CHECK-NEXT: popw %es
+; CHECK: xorw %ax, %ax
+; CHECK: cld
+; CHECK: movw $9, %cx
+; CHECK: rep;stosw
+; CHECK: movw %[[SAVED]], %es
+; CHECK: popw %di
+; CHECK-NEXT: popw %bp
 ; CHECK: retw
 
 define void @near18(ptr %p) minsize {

@@ -4,6 +4,7 @@
 ;
 ; Size optimization must not materialize 16-bit +/-1 through 32-bit registers,
 ; or send small aggregate operations through the flat 32-bit REP lowering.
+; The small aggregate copies/fills below use exact 16-bit REP counts.
 ; The object runs retain the real 8086 instruction-floor checks.
 ; CHECK-LABEL: one:
 ; CHECK: movw $1, %ax
@@ -13,13 +14,36 @@
 ; CHECK: retw
 ; CHECK-LABEL: copy14:
 ; CHECK-NOT: call
-; CHECK-NOT: rep
-; CHECK: movw
+; CHECK-NOT: rep;movsl
+; CHECK: pushw %di
+; CHECK-NEXT: pushw %si
+; CHECK: movw %es, %[[SAVED_ES_COPY:[a-z]+]]
+; CHECK: pushw %ds
+; CHECK-NEXT: popw %es
+; CHECK: cld
+; CHECK: movw $7, %cx
+; CHECK: rep;movsw
+; CHECK-NOT: rep;movsl
+; CHECK: movw %[[SAVED_ES_COPY]], %es
+; CHECK: popw %si
+; CHECK-NEXT: popw %di
+; CHECK-NEXT: popw %bp
 ; CHECK: retw
 ; CHECK-LABEL: zero32:
 ; CHECK-NOT: call
-; CHECK-NOT: rep
-; CHECK: movw
+; CHECK-NOT: rep;stosd
+; CHECK: pushw %di
+; CHECK: movw %es, %[[SAVED_ES_ZERO:[a-z]+]]
+; CHECK: pushw %ds
+; CHECK-NEXT: popw %es
+; CHECK: xorw %ax, %ax
+; CHECK: cld
+; CHECK: movw $16, %cx
+; CHECK: rep;stosw
+; CHECK-NOT: rep;stosd
+; CHECK: movw %[[SAVED_ES_ZERO]], %es
+; CHECK: popw %di
+; CHECK-NEXT: popw %bp
 ; CHECK: retw
 
 target triple = "ia16-none-elf"
@@ -71,8 +95,21 @@ declare void @llvm.memset.p2.i16(ptr addrspace(2), i8, i16, i1 immarg)
 ; Frame-index destinations must retain SS-relative stack addressing.
 ; CHECK-LABEL: copy_to_local:
 ; CHECK-NOT: call
-; CHECK-NOT: rep
-; CHECK: movw %{{[a-z]+}}, -{{[0-9]+}}(%bp)
+; CHECK-NOT: rep;movsl
+; CHECK: pushw %di
+; CHECK-NEXT: pushw %si
+; CHECK: movw %es, %[[SAVED_ES_LOCAL:[a-z]+]]
+; CHECK: pushw %ss
+; CHECK-NEXT: popw %es
+; CHECK: leaw -{{[0-9]+}}(%bp), %di
+; CHECK: cld
+; CHECK: movw $7, %cx
+; CHECK: rep;movsw
+; CHECK-NOT: rep;movsl
+; CHECK: movw %[[SAVED_ES_LOCAL]], %es
+; CHECK: popw %si
+; CHECK-NEXT: popw %di
+; CHECK-NEXT: popw %bp
 ; CHECK: retw
 define i16 @copy_to_local(ptr %src) minsize {
  %local = alloca [14 x i8], align 2, addrspace(2)

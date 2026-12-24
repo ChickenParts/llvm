@@ -29,19 +29,20 @@ attributes #0 = { nounwind "ia16-private-stack"
 ; CHECK:       movw %ax, %es
 ; CHECK:       movw %cs:{{.*}}__resident_irq_scratch{{.*}}+2, %si
 ; CHECK:       movw %es:(%si), %ax
-; CHECK:       movw %ax, %ss:2(%bp)
+; BP-based operands default to SS, so the explicit override is optional.
+; CHECK:       movw %ax, {{(%ss:)?}}2(%bp)
 ; CHECK:       movw %es:2(%si), %ax
-; CHECK:       movw %ax, %ss:4(%bp)
+; CHECK:       movw %ax, {{(%ss:)?}}4(%bp)
 ; CHECK:       movw %es:4(%si), %ax
-; CHECK:       movw %ax, %ss:6(%bp)
+; CHECK:       movw %ax, {{(%ss:)?}}6(%bp)
 ; CHECK:       popw %es
 ; CHECK-NEXT:  popw %ds
-; CHECK:       movw %ss:-12(%bp), %ax
-; CHECK:       movw %ss:-4(%bp), %si
+; CHECK:       movw {{(%ss:)?}}-12(%bp), %ax
+; CHECK:       movw {{(%ss:)?}}-4(%bp), %si
 ; CHECK:       cld
 ; CHECK:       cli
-; CHECK:       movw %ss:8(%bp), %dx
-; CHECK:       movw %ss:10(%bp), %bx
+; CHECK:       movw {{(%ss:)?}}8(%bp), %dx
+; CHECK:       movw {{(%ss:)?}}10(%bp), %bx
 ; CHECK:       movw %dx, %es
 ; CHECK:       movw %ss:22(%si), %ax
 ; CHECK:       movw %ax, %es:22(%di)
