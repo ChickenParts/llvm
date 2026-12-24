@@ -5636,6 +5636,11 @@ MachineBasicBlock::iterator X86FrameLowering::eliminateCallFramePseudoInstr(
 bool X86FrameLowering::canUseAsPrologue(const MachineBasicBlock &MBB) const {
   assert(MBB.getParent() && "Block is not attached to a function!");
   const MachineFunction &MF = *MBB.getParent();
+  // The handler's DS must be established before executing any of its body,
+  // including when shrink wrapping is explicitly enabled for testing.
+  if (STI.isIA16() && MF.getFunction().hasFnAttribute("ia16-loadds") &&
+      &MBB != &MF.front())
+    return false;
   if (!MBB.isLiveIn(X86::EFLAGS))
     return true;
 
@@ -5677,6 +5682,10 @@ bool X86FrameLowering::canUseAsEpilogue(const MachineBasicBlock &MBB) const {
 }
 
 bool X86FrameLowering::enableShrinkWrapping(const MachineFunction &MF) const {
+  // The DS load is part of the entry ABI, even on paths that do not modify
+  // callee-saved registers or require a stack frame.
+  if (STI.isIA16() && MF.getFunction().hasFnAttribute("ia16-loadds"))
+    return false;
   if (STI.isIA16() && (hasIA16AuxDSParam(MF.getFunction()) ||
                        hasIA16AuxDSResult(MF.getFunction()) ||
                        hasIA16AuxDSModify(MF.getFunction())))
