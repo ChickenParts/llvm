@@ -705,7 +705,8 @@ void X86PassConfig::addPreEmitPass2() {
 
   // This CFG-changing IA-16 size pass must run after block placement and CFI
   // insertion. It independently rejects functions carrying CFI or EH state.
-  addPass(createX86IA16ReturnIslandsLegacyPass());
+  if (TT.getArch() == Triple::ia16)
+    addPass(createX86IA16ReturnIslandsLegacyPass());
 }
 
 std::unique_ptr<CSEConfigBase> X86PassConfig::getCSEConfig() const {

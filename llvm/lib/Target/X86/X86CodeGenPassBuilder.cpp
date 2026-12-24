@@ -347,7 +347,8 @@ void X86CodeGenPassBuilder::addPreEmitPass2(PassManagerWrapper &PMW) {
 
   // Keep this last: the IA-16 transform needs final block layout and must
   // account for every instruction that can still be added to the function.
-  addMachineFunctionPass(X86IA16ReturnIslandsPass(), PMW);
+  if (TT.getArch() == Triple::ia16)
+    addMachineFunctionPass(X86IA16ReturnIslandsPass(), PMW);
 }
 
 void X86CodeGenPassBuilder::addAsmPrinterBegin(PassManagerWrapper &PMW) {
