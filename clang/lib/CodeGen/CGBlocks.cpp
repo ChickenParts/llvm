@@ -32,6 +32,18 @@
 using namespace clang;
 using namespace CodeGen;
 
+static bool isSupportedYolkBlocksTarget(CodeGenModule &CGM) {
+  return CGM.getTriple().getArch() == llvm::Triple::x86_64 &&
+         CGM.getTriple().isOSBinFormatELF() &&
+         CGM.getTarget().getLongWidth() == 64 &&
+         CGM.getDataLayout().getPointerSize() == 8 &&
+         CGM.getDataLayout().isLittleEndian();
+}
+
+static bool isYolkBlocks(CodeGenModule &CGM) {
+  return CGM.getLangOpts().ObjCRuntime.getKind() == ObjCRuntime::Yolk;
+}
+
 CGBlockInfo::CGBlockInfo(const BlockDecl *block, StringRef name)
     : Name(name), CXXThisIndex(0), CanBeGlobal(false), NeedsCopyDispose(false),
       NoEscape(false), HasCXXObject(false), UsesStret(false),
@@ -570,7 +582,8 @@ static void computeBlockInfo(CodeGenModule &CGM, CodeGenFunction *CGF,
     info.CanBeGlobal = true;
     return;
   } else if (C.getLangOpts().ObjC &&
-             CGM.getLangOpts().getGC() == LangOptions::NonGC)
+             CGM.getLangOpts().getGC() == LangOptions::NonGC &&
+             !isYolkBlocks(CGM))
     info.HasCapturedVariableLayout = true;
 
   if (block->doesNotEscape())
@@ -753,6 +766,12 @@ static void computeBlockInfo(CodeGenModule &CGM, CodeGenFunction *CGF,
 
 /// Emit a block literal expression in the current function.
 llvm::Value *CodeGenFunction::EmitBlockLiteral(const BlockExpr *blockExpr) {
+  if (isYolkBlocks(CGM) && !isSupportedYolkBlocksTarget(CGM)) {
+    CGM.Error(blockExpr->getBeginLoc(),
+              "Yolk Objective-C ABI v1: blocks require x86-64 ELF LP64 little-endian");
+    return llvm::PoisonValue::get(ConvertType(blockExpr->getType()));
+  }
+
   // If the block has no captures, we won't have a pre-computed
   // layout for it.
   if (!blockExpr->getBlockDecl()->hasCaptures())
@@ -1279,6 +1298,12 @@ void CodeGenModule::setAddrOfGlobalBlock(const BlockExpr *BE,
 llvm::Constant *
 CodeGenModule::GetAddrOfGlobalBlock(const BlockExpr *BE,
                                     StringRef Name) {
+  if (isYolkBlocks(*this) && !isSupportedYolkBlocksTarget(*this)) {
+    Error(BE->getBeginLoc(),
+          "Yolk Objective-C ABI v1: blocks require x86-64 ELF LP64 little-endian");
+    return llvm::Constant::getNullValue(getTypes().ConvertType(BE->getType()));
+  }
+
   if (llvm::Constant *Block = getAddrOfGlobalBlockIfEmitted(BE))
     return Block;
 
@@ -2689,8 +2714,13 @@ const BlockByrefInfo &CodeGenFunction::getBlockByrefInfo(const VarDecl *D) {
 
   bool HasByrefExtendedLayout = false;
   Qualifiers::ObjCLifetime Lifetime = Qualifiers::OCL_None;
-  if (getContext().getByrefLifetime(Ty, Lifetime, HasByrefExtendedLayout) &&
-      HasByrefExtendedLayout) {
+  bool HasByrefLifetime =
+      getContext().getByrefLifetime(Ty, Lifetime, HasByrefExtendedLayout);
+  // Keep the byref type and initializer in sync: Yolk uses generated helpers
+  // instead of the optional legacy extended-layout bitmap.
+  if (isYolkBlocks(CGM))
+    HasByrefExtendedLayout = false;
+  if (HasByrefLifetime && HasByrefExtendedLayout) {
     /// void *__byref_variable_layout;
     types.push_back(VoidPtrTy);
     size += CharUnits::fromQuantity(PointerSizeInBytes);
@@ -2771,6 +2801,11 @@ void CodeGenFunction::emitByrefStructureInit(const AutoVarEmission &emission) {
   Qualifiers::ObjCLifetime ByrefLifetime = Qualifiers::OCL_None;
   bool ByRefHasLifetime =
     getContext().getByrefLifetime(type, ByrefLifetime, HasByrefExtendedLayout);
+  // Yolk uses the standard copy/dispose helpers for every managed capture and
+  // does not consume the optional legacy bitmap encoding. Keep the extended
+  // layout flag and its trailing pointer absent as well.
+  if (isYolkBlocks(CGM))
+    HasByrefExtendedLayout = false;
 
   llvm::Value *V;
 
@@ -2898,7 +2933,8 @@ static void configureBlocksRuntimeObject(CodeGenModule &CGM,
     }
   }
 
-  if (CGM.getLangOpts().BlocksRuntimeOptional && GV->isDeclaration() &&
+  if (!isYolkBlocks(CGM) && CGM.getLangOpts().BlocksRuntimeOptional &&
+      GV->isDeclaration() &&
       GV->hasExternalLinkage())
     GV->setLinkage(llvm::GlobalValue::ExternalWeakLinkage);
 
@@ -2910,8 +2946,11 @@ llvm::FunctionCallee CodeGenModule::getBlockObjectDispose() {
     return BlockObjectDispose;
 
   QualType args[] = {Context.VoidPtrTy, Context.IntTy};
+  const char *Name = isYolkBlocks(*this)
+                         ? "yolk_objc_block_object_dispose_v1"
+                         : "_Block_object_dispose";
   BlockObjectDispose =
-      CreateRuntimeFunction(Context.VoidTy, args, "_Block_object_dispose");
+      CreateRuntimeFunction(Context.VoidTy, args, Name);
   configureBlocksRuntimeObject(
       *this, cast<llvm::Constant>(BlockObjectDispose.getCallee()));
   return BlockObjectDispose;
@@ -2922,8 +2961,11 @@ llvm::FunctionCallee CodeGenModule::getBlockObjectAssign() {
     return BlockObjectAssign;
 
   QualType args[] = {Context.VoidPtrTy, Context.VoidPtrTy, Context.IntTy};
+  const char *Name = isYolkBlocks(*this)
+                         ? "yolk_objc_block_object_assign_v1"
+                         : "_Block_object_assign";
   BlockObjectAssign =
-      CreateRuntimeFunction(Context.VoidTy, args, "_Block_object_assign");
+      CreateRuntimeFunction(Context.VoidTy, args, Name);
   configureBlocksRuntimeObject(
       *this, cast<llvm::Constant>(BlockObjectAssign.getCallee()));
   return BlockObjectAssign;
@@ -2933,8 +2975,13 @@ llvm::Constant *CodeGenModule::getNSConcreteGlobalBlock() {
   if (NSConcreteGlobalBlock)
     return NSConcreteGlobalBlock;
 
+  bool IsYolk = isYolkBlocks(*this);
+  llvm::Type *BlockClassType = Int8PtrTy;
+  if (IsYolk)
+    BlockClassType = Int8Ty;
   NSConcreteGlobalBlock = GetOrCreateLLVMGlobal(
-      "_NSConcreteGlobalBlock", Int8PtrTy, LangAS::Default, nullptr);
+      IsYolk ? "yolk_objc_global_block_class_v1" : "_NSConcreteGlobalBlock",
+      BlockClassType, LangAS::Default, nullptr);
   configureBlocksRuntimeObject(*this, NSConcreteGlobalBlock);
   return NSConcreteGlobalBlock;
 }
@@ -2943,8 +2990,13 @@ llvm::Constant *CodeGenModule::getNSConcreteStackBlock() {
   if (NSConcreteStackBlock)
     return NSConcreteStackBlock;
 
+  bool IsYolk = isYolkBlocks(*this);
+  llvm::Type *BlockClassType = Int8PtrTy;
+  if (IsYolk)
+    BlockClassType = Int8Ty;
   NSConcreteStackBlock = GetOrCreateLLVMGlobal(
-      "_NSConcreteStackBlock", Int8PtrTy, LangAS::Default, nullptr);
+      IsYolk ? "yolk_objc_stack_block_class_v1" : "_NSConcreteStackBlock",
+      BlockClassType, LangAS::Default, nullptr);
   configureBlocksRuntimeObject(*this, NSConcreteStackBlock);
   return NSConcreteStackBlock;
 }

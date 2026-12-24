@@ -1530,6 +1530,48 @@ CodeGenFunction::generateObjCSetterBody(const ObjCImplementationDecl *classImpl,
     return;
   }
 
+  // Yolk's ownership setter is deliberately a small, fully typed hook. It
+  // performs retain/copy-before-release so self-assignment and nil are safe;
+  // the ordinary expression path is not sufficient for manual reference
+  // counting. Plain value properties continue through the existing lowering.
+  if (CGM.getLangOpts().ObjCRuntime.getKind() == ObjCRuntime::Yolk) {
+    const ObjCPropertyDecl *Property = propImpl->getPropertyDecl();
+    ObjCPropertyDecl::SetterKind SetterKind = Property->getSetterKind();
+    bool IsCopy = SetterKind == ObjCPropertyDecl::Copy;
+    bool IsRetain = SetterKind == ObjCPropertyDecl::Retain;
+    if (IsCopy || IsRetain) {
+      if (Property->isAtomic()) {
+        CGM.Error(Property->getLocation(),
+                  "Yolk Objective-C ABI v1: atomic retained/copied properties are unsupported");
+        return;
+      }
+
+      llvm::FunctionType *SetterTy = llvm::FunctionType::get(
+          VoidTy,
+          {VoidPtrTy, ConvertType(getContext().getPointerDiffType()), VoidPtrTy,
+           ConvertType(getContext().BoolTy)},
+          false);
+      llvm::FunctionCallee SetterFn = CGM.CreateRuntimeFunction(
+          SetterTy, "yolk_objc_set_property_v1");
+
+      llvm::Value *Receiver = Builder.CreateBitCast(LoadObjCSelf(), VoidPtrTy);
+      llvm::Value *Offset = EmitIvarOffsetAsPointerDiff(
+          classImpl->getClassInterface(), ivar);
+      Address ArgAddr = GetAddrOfLocalVar(*setterMethod->param_begin());
+      llvm::Value *Value = Builder.CreateLoad(ArgAddr, "arg");
+      Value = Builder.CreateBitCast(Value, VoidPtrTy);
+      CallArgList Args;
+      Args.add(RValue::get(Receiver), getContext().VoidPtrTy);
+      Args.add(RValue::get(Offset), getContext().getPointerDiffType());
+      Args.add(RValue::get(Value), getContext().VoidPtrTy);
+      Args.add(RValue::get(Builder.getInt1(IsCopy)), getContext().BoolTy);
+      CGCallee Callee = CGCallee::forDirect(SetterFn);
+      EmitCall(getTypes().arrangeBuiltinFunctionCall(getContext().VoidTy, Args),
+               Callee, ReturnValueSlot(), Args);
+      return;
+    }
+  }
+
   PropertyImplStrategy strategy(CGM, propImpl);
   switch (strategy.getKind()) {
   case PropertyImplStrategy::Native: {
@@ -2930,6 +2972,18 @@ namespace {
       CGF.EmitObjCAutoreleasePoolPop(Token);
     }
   };
+  struct CallYolkAutoreleasePoolObject final : EHScopeStack::Cleanup {
+    llvm::FunctionCallee PopFn;
+    llvm::Value *Token;
+
+    CallYolkAutoreleasePoolObject(llvm::FunctionCallee popFn,
+                                  llvm::Value *token)
+        : PopFn(popFn), Token(token) {}
+
+    void Emit(CodeGenFunction &CGF, Flags flags) override {
+      CGF.EmitNounwindRuntimeCall(PopFn, Token);
+    }
+  };
   struct CallObjCMRRAutoreleasePoolObject final : EHScopeStack::Cleanup {
     llvm::Value *Token;
 
@@ -3714,6 +3768,20 @@ CodeGenFunction::EmitARCStoreAutoreleasing(const BinaryOperator *e) {
 
 void CodeGenFunction::EmitObjCAutoreleasePoolStmt(
                                           const ObjCAutoreleasePoolStmt &ARPS) {
+  const bool IsYolk =
+      CGM.getLangOpts().ObjCRuntime.getKind() == ObjCRuntime::Yolk;
+  if (IsYolk) {
+    const llvm::DataLayout &DL = CGM.getModule().getDataLayout();
+    if (CGM.getTriple().getArch() != llvm::Triple::x86_64 ||
+        !CGM.getTriple().isOSBinFormatELF() ||
+        CGM.getTarget().getLongWidth() != 64 || DL.getPointerSize() != 8 ||
+        !DL.isLittleEndian()) {
+      CGM.Error(ARPS.getAtLoc(),
+                "Yolk Objective-C ABI v1: unsupported @autoreleasepool");
+      return;
+    }
+  }
+
   const Stmt *subStmt = ARPS.getSubStmt();
   const CompoundStmt &S = cast<CompoundStmt>(*subStmt);
 
@@ -3723,7 +3791,19 @@ void CodeGenFunction::EmitObjCAutoreleasePoolStmt(
 
   // Keep track of the current cleanup stack depth.
   RunCleanupsScope Scope(*this);
-  if (CGM.getLangOpts().ObjCRuntime.hasNativeARC()) {
+  if (IsYolk) {
+    llvm::FunctionType *PushTy =
+        llvm::FunctionType::get(Int8PtrTy, false);
+    llvm::FunctionType *PopTy =
+        llvm::FunctionType::get(VoidTy, {Int8PtrTy}, false);
+    llvm::FunctionCallee PushFn = CGM.CreateRuntimeFunction(
+        PushTy, "yolk_objc_pool_push_v1");
+    llvm::FunctionCallee PopFn = CGM.CreateRuntimeFunction(
+        PopTy, "yolk_objc_pool_pop_v1");
+    llvm::Value *Token = EmitNounwindRuntimeCall(PushFn);
+    EHStack.pushCleanup<CallYolkAutoreleasePoolObject>(NormalAndEHCleanup,
+                                                       PopFn, Token);
+  } else if (CGM.getLangOpts().ObjCRuntime.hasNativeARC()) {
     llvm::Value *token = EmitObjCAutoreleasePoolPush();
     EHStack.pushCleanup<CallObjCAutoreleasePoolObject>(NormalCleanup, token);
   } else {

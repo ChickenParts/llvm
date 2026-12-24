@@ -95,6 +95,22 @@ ExprResult SemaObjC::BuildObjCStringLiteral(SourceLocation AtLoc,
   QualType Ty = Context.getObjCConstantStringInterface();
   if (!Ty.isNull()) {
     Ty = Context.getObjCObjectPointerType(Ty);
+  } else if (getLangOpts().ObjCRuntime.getKind() == ObjCRuntime::Yolk) {
+    // The native loader resolves the literal's class by name. Its interface
+    // need not be declared in the current translation unit.
+    StringRef Name = getLangOpts().ObjCConstantStringClass;
+    if (Name.empty())
+      Name = "YolkConstantString";
+    NamedDecl *D = SemaRef.LookupSingleName(
+        SemaRef.TUScope, &Context.Idents.get(Name), AtLoc,
+        Sema::LookupOrdinaryName);
+    if (auto *IF = dyn_cast_or_null<ObjCInterfaceDecl>(D)) {
+      Context.setObjCConstantStringInterface(IF);
+      Ty = Context.getObjCObjectPointerType(
+          Context.getObjCConstantStringInterface());
+    } else {
+      Ty = Context.getObjCIdType();
+    }
   } else if (getLangOpts().NoConstantCFStrings) {
     IdentifierInfo *NSIdent=nullptr;
     std::string StringClass(getLangOpts().ObjCConstantStringClass);

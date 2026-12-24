@@ -89,7 +89,15 @@ qualified. Host-only floating-point IR does not grant guest-FPU safety.
 
 ## Ownership, safety and integration
 
-Manual strong ownership is the first execution gate; weak/ARC/blocks follow as
+The desktop toolkit extensions are specified in
+[Yolk desktop Objective-C extensions](superpowers/specs/2026-12-24-yolk-desktop-objc-design.md).
+The base module record remains 48 bytes. Modules using new features set
+feature bits and associate versioned metadata records through
+`.yolk.objc.extension`, which the linker must retain alongside the base module
+records. The runtime may reject features independently before publication.
+Modules with no extension features retain the original flags-zero contract.
+
+Manual strong ownership is the first execution gate; weak/ARC remain future
 compiler/runtime features. Retain/release, exact object layout, subclass
 finalization, publication pins and rollback must be tested together. No
 Objective-C object pointer is transferred across the microkernel's public IPC

@@ -77,6 +77,7 @@ static const EHPersonality &getObjCPersonality(const TargetInfo &Target,
     return EHPersonality::GNU_Wasm_CPlusPlus;
 
   switch (L.ObjCRuntime.getKind()) {
+  case ObjCRuntime::Yolk:
   case ObjCRuntime::FragileMacOSX:
     return getCPersonality(Target, CGOpts);
   case ObjCRuntime::MacOSX:
@@ -136,6 +137,11 @@ static const EHPersonality &getObjCXXPersonality(const TargetInfo &Target,
     return EHPersonality::GNU_Wasm_CPlusPlus;
 
   switch (L.ObjCRuntime.getKind()) {
+  // Yolk diagnoses Objective-C exceptions in its emitter. C++ still uses
+  // the target's ordinary C++ unwinding ABI.
+  case ObjCRuntime::Yolk:
+    return getCXXEHPersonality(Target, CGOpts, L);
+
   // In the fragile ABI, just use C++ exception handling and hope
   // they're not doing crazy exception mixing.
   case ObjCRuntime::FragileMacOSX:
