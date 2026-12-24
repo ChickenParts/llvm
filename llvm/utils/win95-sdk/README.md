@@ -1,48 +1,69 @@
 # Windows 95 i386 GNU ABI SDK slice
 
 This directory builds a small, source-owned SDK for Clang's
-`i386-w64-windows-gnu` target. It is an initial C runtime slice for ordinary
-console programs. It does not consume GCC or MinGW headers, startup files, or
-import libraries.
+`i386-w64-windows-gnu` target. Its C runtime provides console, GUI, and DLL
+startup for the documented first slice. It does not consume GCC or MinGW
+headers, startup files, or import libraries.
 
 The installed layout is:
 
 ```text
-<prefix>/i386-pc-windows-gnu/include/{stddef.h,stdint.h,stdio.h,stdlib.h}
-<prefix>/i386-pc-windows-gnu/lib/{crt2.o,libclang_rt.builtins-i386.a,
-  libkernel32.a,libmsvcrt40.a}
+<prefix>/i386-pc-windows-gnu/include/{stddef.h,stdint.h,stdio.h,stdlib.h,
+  string.h,windows.h,windef.h,winbase.h,winuser.h}
+<prefix>/i386-pc-windows-gnu/lib/{crt2.o,crt2-gui.o,dllcrt2.o,
+  libclang_rt.builtins-i386.a,libkernel32.a,libmsvcrt40.a,libuser32.a}
 <prefix>/i386-pc-windows-gnu/win95-sdk.version
 <prefix>/bin/win95-i386.cfg
 ```
 
-`crt2.o` is compiled from `src/crt_startup.c`. It provides
-`mainCRTStartup`, the C `exit`/`atexit` glue and Clang's `__main` hook. It
-obtains `argc`, `argv` and the environment through the installed Windows 95
-MSVCRT40's `__getmainargs`, validates the output arguments instead of treating
-the legacy function's return register as status, runs the main return path
-through `exit`, flushes stdio, then calls the installed KERNEL32 `ExitProcess`
-export. The two import
-libraries are generated from the narrow `.def` files in `exports/` with
-`llvm-dlltool`. The compiler-rt archive is copied from the separate
-source-built i386 Windows builtins build specified by `WIN95_SDK_BUILTINS`.
+The startup objects are compiled from `src/crt_startup.c` with distinct
+startup selections. `crt2.o` provides `mainCRTStartup`, the C `exit`/`atexit`
+glue, and Clang's `__main` hook. It obtains `argc`, `argv`, and the environment
+through the installed Windows 95 MSVCRT40 `__getmainargs`, validates the output
+arguments instead of treating the legacy function's return register as
+status, runs the main return path through `exit`, flushes stdio, and calls
+KERNEL32 `ExitProcess`.
 
-The header and import list intentionally expose only the first milestone's
+`crt2-gui.o` provides `WinMainCRTStartup`. It gets the application instance
+with `GetModuleHandleA(NULL)`, reads the command line through `GetCommandLineA`,
+and gets the default show state with `GetStartupInfoA`. Startup removes the
+executable token, including a quoted path containing spaces, skips separator
+whitespace, and passes the remaining ANSI command tail unchanged to
+`WinMain(instance, NULL, tail, show)`. Returning from `WinMain` follows the
+normal `exit` path.
+
+`dllcrt2.o` provides the i386 stdcall `_DllMainCRTStartup@12` entry. It runs
+constructors before `DllMain(DLL_PROCESS_ATTACH)`, forwards thread attach and
+detach notifications, and calls user process detach before running this
+module's `atexit` handlers and destructors. If process attach fails, startup
+sends the matching process-detach rollback notification and runs CRT cleanup
+once; the later loader detach notification is ignored. DLL teardown does not
+call `ExitProcess`. The initial DLL profile expects the DLL source to define
+`BOOL WINAPI DllMain(HINSTANCE, DWORD, LPVOID)`.
+
+The KERNEL32, MSVCRT40, and USER32 import libraries are generated from the
+maintained `.def` files in `exports/` with `llvm-dlltool`. The compiler-rt
+archive is copied from the separate source-built i386 Windows builtins build
+specified by `WIN95_SDK_BUILTINS`.
+
+The headers and import lists intentionally expose only the first milestone's
 surface. `stdio.h` describes the legacy 32-byte `FILE` layout and declares the
-stdio functions used by startup and the smoke test. The startup checks that
-layout at compile time. The current slice does not claim a complete ISO C
+stdio functions used by startup and the smoke test. Startup checks that layout
+at compile time. `windows.h` includes the maintained base and user interface
+declarations used by the GUI/DLL probe. The SDK does not claim a complete ISO C
 library or a complete Win32 SDK.
 
 The export names are based on the maintained Chicago source definitions at
 `api/kernel32/kernel32.def` and `api/msvcrt40/msvcrt40.def`. The default CRT is
-`MSVCRT40.DLL`, which is present on the target Windows 95 installations.
-Chicago's decorated `ExitProcess@4` export is passed to `llvm-dlltool -k`, so
-the import archive uses the undecorated DLL export name expected by stock
-Windows 95 while retaining the i386 stdcall link spelling. No
-Chicago-specific ordinal is embedded in the import. The selected MSVCRT40
-exports are named imports: `printf`, `fflush`, `_iob`, `__getmainargs`,
-`malloc`, and `free`. The imported
-functions are provided by the Windows 95/Chicago runtime DLLs and are not
-reimplemented by this SDK.
+`MSVCRT40.DLL`, present on the target Windows 95 installations. Chicago's
+decorated `ExitProcess@4` export is passed to `llvm-dlltool -k`, so the import
+archive uses the undecorated DLL export name expected by stock Windows 95 while
+retaining the i386 stdcall link spelling. No Chicago-specific ordinal is
+embedded in the import. Selected MSVCRT40 imports include `printf`, `fflush`,
+`_iob`, `__getmainargs`, allocation, and memory functions. USER32 supplies the
+ANSI window and message functions used by the GUI acceptance program. Imported
+functions come from the Windows 95/Chicago runtime DLLs; this SDK does not
+reimplement them.
 
 ## Build and install
 
@@ -73,18 +94,24 @@ cmake -G Ninja -S llvm/utils/win95-sdk -B "$BUILD_ROOT/win95-sdk" \
 ninja -C "$BUILD_ROOT/win95-sdk" check-win95-sdk
 ninja -C "$BUILD_ROOT/win95-sdk" install
 ninja -C "$BUILD_ROOT/win95-sdk" check-win95-sdk-driver
+ninja -C "$BUILD_ROOT/win95-sdk" check-win95-sdk-gui
 ```
 
-`LLVM_BIN` points to the source-built LLVM tools, `BUILD_ROOT` is a
-directory for reproducible build outputs, and `PREFIX` is the SDK installation
-prefix. The last check compiles the C23 `tests/hello.c` program using normal
-driver startup and runtime discovery, checks the resulting PE imports, and
-produces `sdk-driver.exe` for guest acceptance. It exercises 64-bit division,
-an 8 KB stack probe, standard output and normal process termination.
+`LLVM_BIN` points to the source-built LLVM tools, `BUILD_ROOT` is a directory
+for reproducible build outputs, and `PREFIX` is the SDK installation prefix.
+The normal-driver checks require the SDK to be installed first. The console
+check compiles the C23 `tests/hello.c` program, checks its PE imports, and
+produces an executable for guest acceptance. It exercises 64-bit division, an
+8 KB stack probe, standard output, and normal process termination.
 
-`check-win95-sdk` compiles and links the maintained C23 smoke source and
-checks the PE machine and import names. Running the resulting image in a
-Chicago or Windows 95 guest is a separate acceptance step.
+`check-win95-sdk-gui` uses the installed Clang driver and configuration to
+build a normal DLL, a DLL whose process attach deliberately fails, a GUI
+executable, and a console launcher. It checks PE DLL characteristics, GUI
+versus console subsystem, Windows 4.0 OS version, imports, the normal DLL
+export, and its generated import library. In a guest, the launcher checks the
+quoted command tail and `STARTUPINFOA` show state in `WinMain`, loads and
+unloads the normal DLL, verifies failed-attach rollback notifications, and
+runs the GUI message loop. Guest execution is a separate acceptance step.
 
 ## Use the installed SDK
 
@@ -94,6 +121,7 @@ Chicago or Windows 95 guest is a separate acceptance step.
 ```
 
 The profile locates its sysroot relative to the configuration file. If the SDK
-is installed alongside Clang itself, `--config=win95-i386.cfg` also works.
-The profile currently covers console C programs. DLL, GUI, complete C23
-library and C++ runtime support have separate workstream acceptance criteria.
+is installed alongside Clang, `--config=win95-i386.cfg` also works. `-mwindows`
+selects GUI startup and `-shared` selects DLL startup. The maintained probes
+cover this small ABI slice; complete C23 library and C++ runtime support have
+separate workstream acceptance criteria.

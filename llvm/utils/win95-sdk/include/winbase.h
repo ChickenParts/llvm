@@ -1,0 +1,104 @@
+// Part of the LLVM Project, under the Apache License v2.0 with LLVM Exceptions.
+// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+
+#ifndef __WIN95_SDK_WINBASE_H
+#define __WIN95_SDK_WINBASE_H
+
+#include <windef.h>
+
+#define MAX_PATH 260
+
+#define DLL_PROCESS_DETACH 0
+#define DLL_PROCESS_ATTACH 1
+#define DLL_THREAD_ATTACH 2
+#define DLL_THREAD_DETACH 3
+
+#define STARTF_USESHOWWINDOW 0x00000001UL
+
+#define WAIT_OBJECT_0 0x00000000UL
+#define WAIT_TIMEOUT 0x00000102UL
+#define WAIT_FAILED 0xFFFFFFFFUL
+#define INFINITE 0xFFFFFFFFUL
+
+#pragma pack(push, 4)
+
+typedef struct _SECURITY_ATTRIBUTES {
+  DWORD nLength;
+  LPVOID lpSecurityDescriptor;
+  BOOL bInheritHandle;
+} SECURITY_ATTRIBUTES, *LPSECURITY_ATTRIBUTES;
+
+typedef struct _STARTUPINFOA {
+  DWORD cb;
+  LPSTR lpReserved;
+  LPSTR lpDesktop;
+  LPSTR lpTitle;
+  DWORD dwX;
+  DWORD dwY;
+  DWORD dwXSize;
+  DWORD dwYSize;
+  DWORD dwXCountChars;
+  DWORD dwYCountChars;
+  DWORD dwFillAttribute;
+  DWORD dwFlags;
+  WORD wShowWindow;
+  WORD cbReserved2;
+  BYTE *lpReserved2;
+  HANDLE hStdInput;
+  HANDLE hStdOutput;
+  HANDLE hStdError;
+} STARTUPINFOA, *LPSTARTUPINFOA;
+
+typedef struct _PROCESS_INFORMATION {
+  HANDLE hProcess;
+  HANDLE hThread;
+  DWORD dwProcessId;
+  DWORD dwThreadId;
+} PROCESS_INFORMATION, *LPPROCESS_INFORMATION;
+
+typedef INT_PTR (WINAPI *FARPROC)(void);
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+__declspec(dllimport) HMODULE WINAPI GetModuleHandleA(LPCSTR lpModuleName);
+__declspec(dllimport) DWORD WINAPI GetModuleFileNameA(HMODULE hModule,
+                                                       LPSTR lpFilename,
+                                                       DWORD nSize);
+__declspec(dllimport) LPSTR WINAPI GetCommandLineA(void);
+__declspec(dllimport) VOID WINAPI GetStartupInfoA(LPSTARTUPINFOA lpStartupInfo);
+__declspec(dllimport) __declspec(noreturn) VOID WINAPI
+ExitProcess(UINT uExitCode);
+
+__declspec(dllimport) HMODULE WINAPI LoadLibraryA(LPCSTR lpLibFileName);
+__declspec(dllimport) FARPROC WINAPI GetProcAddress(HMODULE hModule,
+                                                     LPCSTR lpProcName);
+__declspec(dllimport) BOOL WINAPI FreeLibrary(HMODULE hLibModule);
+
+__declspec(dllimport) HANDLE WINAPI CreateEventA(
+    LPSECURITY_ATTRIBUTES lpEventAttributes, BOOL bManualReset,
+    BOOL bInitialState, LPCSTR lpName);
+__declspec(dllimport) BOOL WINAPI SetEvent(HANDLE hEvent);
+__declspec(dllimport) DWORD WINAPI WaitForSingleObject(HANDLE hHandle,
+                                                        DWORD dwMilliseconds);
+__declspec(dllimport) BOOL WINAPI CloseHandle(HANDLE hObject);
+
+__declspec(dllimport) BOOL WINAPI CreateProcessA(
+    LPCSTR lpApplicationName, LPSTR lpCommandLine,
+    LPSECURITY_ATTRIBUTES lpProcessAttributes,
+    LPSECURITY_ATTRIBUTES lpThreadAttributes, BOOL bInheritHandles,
+    DWORD dwCreationFlags, LPVOID lpEnvironment, LPCSTR lpCurrentDirectory,
+    LPSTARTUPINFOA lpStartupInfo, LPPROCESS_INFORMATION lpProcessInformation);
+__declspec(dllimport) BOOL WINAPI GetExitCodeProcess(HANDLE hProcess,
+                                                      LPDWORD lpExitCode);
+__declspec(dllimport) DWORD WINAPI GetLastError(void);
+__declspec(dllimport) VOID WINAPI OutputDebugStringA(LPCSTR lpOutputString);
+
+#ifdef __cplusplus
+} /* extern "C" */
+#endif
+
+#pragma pack(pop)
+
+#endif /* __WIN95_SDK_WINBASE_H */

@@ -2,4 +2,21 @@
 ; SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 LIBRARY KERNEL32.dll
 EXPORTS
+; The @N suffixes are i386 stdcall link spellings. The SDK's llvm-dlltool
+; invocation uses -k so imports resolve to the undecorated Win95 export names.
+    CloseHandle@4
+    CreateEventA@16
+    CreateProcessA@40
     ExitProcess@4
+    FreeLibrary@4
+    GetCommandLineA@0
+    GetExitCodeProcess@8
+    GetLastError@0
+    GetModuleFileNameA@12
+    GetModuleHandleA@4
+    GetProcAddress@8
+    GetStartupInfoA@4
+    LoadLibraryA@4
+    OutputDebugStringA@4
+    SetEvent@4
+    WaitForSingleObject@8

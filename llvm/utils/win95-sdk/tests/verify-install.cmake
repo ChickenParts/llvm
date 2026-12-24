@@ -12,10 +12,18 @@ foreach(_path IN ITEMS
     "${_target}/include/stdint.h"
     "${_target}/include/stdio.h"
     "${_target}/include/stdlib.h"
+    "${_target}/include/string.h"
+    "${_target}/include/windows.h"
+    "${_target}/include/windef.h"
+    "${_target}/include/winbase.h"
+    "${_target}/include/winuser.h"
     "${_target}/lib/crt2.o"
+    "${_target}/lib/crt2-gui.o"
+    "${_target}/lib/dllcrt2.o"
     "${_target}/lib/libclang_rt.builtins-i386.a"
     "${_target}/lib/libkernel32.a"
     "${_target}/lib/libmsvcrt40.a"
+    "${_target}/lib/libuser32.a"
     "${WIN95_SDK_PREFIX}/bin/win95-i386.cfg")
   if(NOT EXISTS "${_path}")
     message(FATAL_ERROR "Installed SDK file is missing: ${_path}")

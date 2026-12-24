@@ -1,0 +1,17 @@
+; Part of the LLVM Project, under the Apache License v2.0 with LLVM Exceptions.
+; SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+LIBRARY USER32.dll
+EXPORTS
+; The @N suffixes are i386 stdcall link spellings. The SDK's llvm-dlltool
+; invocation uses -k so imports resolve to the undecorated Win95 export names.
+    RegisterClassA@4
+    UnregisterClassA@8
+    CreateWindowExA@48
+    DefWindowProcA@16
+    PostMessageA@16
+    GetMessageA@16
+    TranslateMessage@4
+    DispatchMessageA@4
+    DestroyWindow@4
+    PostQuitMessage@4
+    ShowWindow@8

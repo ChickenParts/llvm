@@ -1,0 +1,85 @@
+// Part of the LLVM Project, under the Apache License v2.0 with LLVM Exceptions.
+// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+
+#ifndef __WIN95_SDK_WINUSER_H
+#define __WIN95_SDK_WINUSER_H
+
+#include <windef.h>
+
+#define WM_CREATE 0x0001U
+#define WM_DESTROY 0x0002U
+#define WM_QUIT 0x0012U
+#define WM_APP 0x8000U
+
+#define WS_OVERLAPPED 0x00000000UL
+#define WS_CAPTION 0x00C00000UL
+#define WS_SYSMENU 0x00080000UL
+#define WS_THICKFRAME 0x00040000UL
+#define WS_MINIMIZEBOX 0x00020000UL
+#define WS_MAXIMIZEBOX 0x00010000UL
+#define WS_OVERLAPPEDWINDOW \
+  (WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_THICKFRAME | WS_MINIMIZEBOX | \
+   WS_MAXIMIZEBOX)
+
+#define SW_HIDE 0
+#define SW_SHOWDEFAULT 10
+
+#pragma pack(push, 4)
+
+typedef LRESULT (CALLBACK *WNDPROC)(HWND hWnd, UINT message, WPARAM wParam,
+                                    LPARAM lParam);
+
+typedef struct tagWNDCLASSA {
+  UINT style;
+  WNDPROC lpfnWndProc;
+  INT cbClsExtra;
+  INT cbWndExtra;
+  HINSTANCE hInstance;
+  HICON hIcon;
+  HCURSOR hCursor;
+  HBRUSH hbrBackground;
+  LPCSTR lpszMenuName;
+  LPCSTR lpszClassName;
+} WNDCLASSA, *LPWNDCLASSA;
+
+typedef struct tagMSG {
+  HWND hwnd;
+  UINT message;
+  WPARAM wParam;
+  LPARAM lParam;
+  DWORD time;
+  POINT pt;
+} MSG, *LPMSG;
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+__declspec(dllimport) ATOM WINAPI RegisterClassA(const WNDCLASSA *lpWndClass);
+__declspec(dllimport) BOOL WINAPI UnregisterClassA(LPCSTR lpClassName,
+                                                    HINSTANCE hInstance);
+__declspec(dllimport) HWND WINAPI CreateWindowExA(
+    DWORD dwExStyle, LPCSTR lpClassName, LPCSTR lpWindowName, DWORD dwStyle,
+    INT x, INT y, INT nWidth, INT nHeight, HWND hWndParent, HMENU hMenu,
+    HINSTANCE hInstance, LPVOID lpParam);
+__declspec(dllimport) LRESULT WINAPI DefWindowProcA(HWND hWnd, UINT message,
+                                                     WPARAM wParam,
+                                                     LPARAM lParam);
+__declspec(dllimport) BOOL WINAPI PostMessageA(HWND hWnd, UINT message,
+                                                WPARAM wParam, LPARAM lParam);
+__declspec(dllimport) BOOL WINAPI GetMessageA(LPMSG lpMsg, HWND hWnd,
+                                               UINT wMsgFilterMin,
+                                               UINT wMsgFilterMax);
+__declspec(dllimport) BOOL WINAPI TranslateMessage(const MSG *lpMsg);
+__declspec(dllimport) LRESULT WINAPI DispatchMessageA(const MSG *lpMsg);
+__declspec(dllimport) BOOL WINAPI DestroyWindow(HWND hWnd);
+__declspec(dllimport) VOID WINAPI PostQuitMessage(INT nExitCode);
+__declspec(dllimport) BOOL WINAPI ShowWindow(HWND hWnd, INT nCmdShow);
+
+#ifdef __cplusplus
+} /* extern "C" */
+#endif
+
+#pragma pack(pop)
+
+#endif /* __WIN95_SDK_WINUSER_H */

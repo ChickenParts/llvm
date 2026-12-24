@@ -60,25 +60,44 @@ set(_sdk_build_dir "${CMAKE_CURRENT_BINARY_DIR}/i386-pc-windows-gnu")
 file(MAKE_DIRECTORY "${_sdk_build_dir}/lib")
 
 set(_crt_object "${_sdk_build_dir}/lib/crt2.o")
-add_custom_command(
-  OUTPUT "${_crt_object}"
-  COMMAND "${WIN95_CLANG}"
-          --target=i386-w64-windows-gnu
-          -march=i386 -mno-sse -mno-sse2
-          -std=c23 -ffreestanding -fno-stack-protector -fno-builtin
-          -nostdinc
-          -isystem "${WIN95_CLANG_RESOURCE_DIR}/include"
-          -I "${CMAKE_CURRENT_SOURCE_DIR}/include"
-          -c "${CMAKE_CURRENT_SOURCE_DIR}/src/crt_startup.c"
-          -o "${_crt_object}"
-  DEPENDS
-    src/crt_startup.c
-    include/stddef.h
-    include/stdint.h
-    include/stdio.h
-    include/stdlib.h
-  COMMENT "Building the i386 Windows 95 C startup object"
-  VERBATIM)
+set(_crt_gui_object "${_sdk_build_dir}/lib/crt2-gui.o")
+set(_dll_crt_object "${_sdk_build_dir}/lib/dllcrt2.o")
+set(_crt_headers
+  include/stddef.h
+  include/stdint.h
+  include/stdio.h
+  include/stdlib.h
+  include/windows.h
+  include/windef.h
+  include/winbase.h
+  include/winuser.h)
+foreach(_crt_target IN ITEMS
+    "${_crt_object}"
+    "${_crt_gui_object}"
+    "${_dll_crt_object}")
+  if(_crt_target STREQUAL "${_crt_gui_object}")
+    set(_crt_variant WIN95_CRT_GUI)
+  elseif(_crt_target STREQUAL "${_dll_crt_object}")
+    set(_crt_variant WIN95_CRT_DLL)
+  else()
+    set(_crt_variant WIN95_CRT_CONSOLE)
+  endif()
+  add_custom_command(
+    OUTPUT "${_crt_target}"
+    COMMAND "${WIN95_CLANG}"
+            --target=i386-w64-windows-gnu
+            -march=i386 -mno-sse -mno-sse2
+            -std=c23 -ffreestanding -fno-stack-protector -fno-builtin
+            -nostdinc
+            -isystem "${WIN95_CLANG_RESOURCE_DIR}/include"
+            -I "${CMAKE_CURRENT_SOURCE_DIR}/include"
+            "-D${_crt_variant}=1"
+            -c "${CMAKE_CURRENT_SOURCE_DIR}/src/crt_startup.c"
+            -o "${_crt_target}"
+    DEPENDS src/crt_startup.c ${_crt_headers}
+    COMMENT "Building the i386 Windows 95 ${_crt_variant} startup object"
+    VERBATIM)
+endforeach()
 
 set(_kernel32_import "${_sdk_build_dir}/lib/libkernel32.a")
 add_custom_command(
@@ -88,6 +107,16 @@ add_custom_command(
           -l "${_kernel32_import}"
   DEPENDS exports/kernel32.def
   COMMENT "Building the KERNEL32 import library from the Win95 export name"
+  VERBATIM)
+
+set(_user32_import "${_sdk_build_dir}/lib/libuser32.a")
+add_custom_command(
+  OUTPUT "${_user32_import}"
+  COMMAND "${WIN95_DLLTOOL}" -m i386 -k -D USER32.dll
+          -d "${CMAKE_CURRENT_SOURCE_DIR}/exports/user32.def"
+          -l "${_user32_import}"
+  DEPENDS exports/user32.def
+  COMMENT "Building the USER32 import library from the Win95 export names"
   VERBATIM)
 
 set(_msvcrt_import "${_sdk_build_dir}/lib/libmsvcrt40.a")
@@ -101,7 +130,8 @@ add_custom_command(
   VERBATIM)
 
 add_custom_target(win95-sdk ALL
-  DEPENDS "${_crt_object}" "${_kernel32_import}" "${_msvcrt_import}")
+  DEPENDS "${_crt_object}" "${_crt_gui_object}" "${_dll_crt_object}"
+          "${_kernel32_import}" "${_msvcrt_import}" "${_user32_import}")
 
 set(_smoke_source "${CMAKE_CURRENT_SOURCE_DIR}/tests/sdk-smoke.c")
 set(_smoke_object "${_sdk_build_dir}/sdk-smoke.obj")
@@ -160,7 +190,102 @@ add_custom_target(check-win95-sdk-driver
   COMMENT "Compiling and linking a C23 program through the installed SDK driver"
   VERBATIM)
 
-install(FILES "${_crt_object}" "${_kernel32_import}" "${_msvcrt_import}"
+set(_gui_dll "${_sdk_build_dir}/SDKTEST.DLL")
+set(_gui_dll_import "${_sdk_build_dir}/libsdktest.a")
+set(_gui_fail_dll "${_sdk_build_dir}/SDKFAIL.DLL")
+set(_gui_image "${_sdk_build_dir}/SDKGUI.EXE")
+set(_gui_launcher "${_sdk_build_dir}/SDKRUN.EXE")
+set(_driver_config "--config=${CMAKE_INSTALL_PREFIX}/bin/win95-i386.cfg")
+set(_installed_sdk_dir "${CMAKE_INSTALL_PREFIX}/i386-pc-windows-gnu")
+set(_driver_sdk_inputs
+  "${CMAKE_INSTALL_PREFIX}/bin/win95-i386.cfg"
+  "${_installed_sdk_dir}/include/stddef.h"
+  "${_installed_sdk_dir}/include/stdint.h"
+  "${_installed_sdk_dir}/include/stdio.h"
+  "${_installed_sdk_dir}/include/stdlib.h"
+  "${_installed_sdk_dir}/include/string.h"
+  "${_installed_sdk_dir}/include/windows.h"
+  "${_installed_sdk_dir}/include/windef.h"
+  "${_installed_sdk_dir}/include/winbase.h"
+  "${_installed_sdk_dir}/include/winuser.h"
+  "${_installed_sdk_dir}/lib/crt2.o"
+  "${_installed_sdk_dir}/lib/crt2-gui.o"
+  "${_installed_sdk_dir}/lib/dllcrt2.o"
+  "${_installed_sdk_dir}/lib/libclang_rt.builtins-i386.a"
+  "${_installed_sdk_dir}/lib/libkernel32.a"
+  "${_installed_sdk_dir}/lib/libmsvcrt40.a"
+  "${_installed_sdk_dir}/lib/libuser32.a"
+  "${WIN95_READOBJ}")
+
+add_custom_command(
+  OUTPUT "${_gui_dll}" "${_gui_dll_import}"
+  COMMAND "${WIN95_CLANG}" --target=i386-pc-windows-gnu "${_driver_config}"
+          -std=c23 -O2 -Werror -shared
+          "-Wl,--out-implib,${_gui_dll_import}"
+          "${CMAKE_CURRENT_SOURCE_DIR}/tests/dll.c" -o "${_gui_dll}"
+  COMMAND "${CMAKE_COMMAND}"
+          "-DWIN95_READOBJ=${WIN95_READOBJ}"
+          "-DWIN95_IMAGE=${_gui_dll}"
+          "-DWIN95_IMPORT_LIBRARY=${_gui_dll_import}"
+          -DWIN95_IMAGE_KIND=dll
+          -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/verify-gui-image.cmake"
+  DEPENDS tests/dll.c tests/verify-gui-image.cmake "${WIN95_CLANG}"
+          ${_driver_sdk_inputs}
+  COMMENT "Building the installed-driver DLL startup and lifecycle smoke"
+  VERBATIM)
+
+add_custom_command(
+  OUTPUT "${_gui_fail_dll}"
+  COMMAND "${WIN95_CLANG}" --target=i386-pc-windows-gnu "${_driver_config}"
+          -std=c23 -O2 -Werror -mdll
+          "${CMAKE_CURRENT_SOURCE_DIR}/tests/dll-fail.c" -o "${_gui_fail_dll}"
+  COMMAND "${CMAKE_COMMAND}"
+          "-DWIN95_READOBJ=${WIN95_READOBJ}"
+          "-DWIN95_IMAGE=${_gui_fail_dll}"
+          -DWIN95_IMAGE_KIND=dll-fail
+          -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/verify-gui-image.cmake"
+  DEPENDS tests/dll-fail.c tests/verify-gui-image.cmake "${WIN95_CLANG}"
+          ${_driver_sdk_inputs}
+  COMMENT "Building the installed-driver failed-attach rollback smoke"
+  VERBATIM)
+
+add_custom_command(
+  OUTPUT "${_gui_image}"
+  COMMAND "${WIN95_CLANG}" --target=i386-pc-windows-gnu "${_driver_config}"
+          -std=c23 -O2 -Werror -mwindows
+          "${CMAKE_CURRENT_SOURCE_DIR}/tests/gui.c" -o "${_gui_image}"
+  COMMAND "${CMAKE_COMMAND}"
+          "-DWIN95_READOBJ=${WIN95_READOBJ}"
+          "-DWIN95_IMAGE=${_gui_image}"
+          -DWIN95_IMAGE_KIND=gui
+          -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/verify-gui-image.cmake"
+  DEPENDS tests/gui.c tests/verify-gui-image.cmake "${WIN95_CLANG}"
+          ${_driver_sdk_inputs}
+  COMMENT "Building the installed-driver GUI startup smoke"
+  VERBATIM)
+
+add_custom_command(
+  OUTPUT "${_gui_launcher}"
+  COMMAND "${WIN95_CLANG}" --target=i386-pc-windows-gnu "${_driver_config}"
+          -std=c23 -O2 -Werror
+          "${CMAKE_CURRENT_SOURCE_DIR}/tests/launcher.c" -o "${_gui_launcher}"
+  COMMAND "${CMAKE_COMMAND}"
+          "-DWIN95_READOBJ=${WIN95_READOBJ}"
+          "-DWIN95_IMAGE=${_gui_launcher}"
+          -DWIN95_IMAGE_KIND=console
+          -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/verify-gui-image.cmake"
+  DEPENDS tests/launcher.c tests/verify-gui-image.cmake "${WIN95_CLANG}"
+          ${_driver_sdk_inputs}
+  COMMENT "Building the installed-driver GUI/DLL launcher smoke"
+  VERBATIM)
+
+add_custom_target(check-win95-sdk-gui
+  DEPENDS "${_gui_dll}" "${_gui_dll_import}" "${_gui_fail_dll}"
+          "${_gui_image}" "${_gui_launcher}")
+add_dependencies(check-win95-sdk-gui check-win95-sdk-install)
+
+install(FILES "${_crt_object}" "${_crt_gui_object}" "${_dll_crt_object}"
+  "${_kernel32_import}" "${_user32_import}" "${_msvcrt_import}"
   "${WIN95_SDK_BUILTINS}"
   DESTINATION i386-pc-windows-gnu/lib)
 install(DIRECTORY include/

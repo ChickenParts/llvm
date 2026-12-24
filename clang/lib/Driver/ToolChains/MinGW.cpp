@@ -121,19 +121,16 @@ void tools::MinGW::Linker::ConstructJob(Compilation &C, const JobAction &JA,
   const SanitizerArgs &Sanitize = TC.getSanitizerArgs(Args);
   const bool StandaloneWin95SDK =
       static_cast<const toolchains::MinGW &>(TC).isStandaloneWin95SDK();
+  const bool IsDLL = Args.hasArg(options::OPT_shared, options::OPT_mdll);
+  Arg *SubsysArg = Args.getLastArg(options::OPT_mwindows, options::OPT_mconsole);
+  const bool IsWindowsApp =
+      SubsysArg && SubsysArg->getOption().matches(options::OPT_mwindows);
 
   if (StandaloneWin95SDK) {
     if (D.CCCIsCXX())
       D.Diag(diag::err_drv_unsupported_opt_for_target)
           << "-stdlib"
           << "i386-pc-windows-gnu (Win95 standalone SDK)";
-    if (Arg *A = Args.getLastArg(options::OPT_shared, options::OPT_mdll))
-      D.Diag(diag::err_drv_unsupported_opt_for_target)
-          << A->getSpelling()
-          << "i386-pc-windows-gnu (Win95 standalone SDK)";
-    if (Args.hasArg(options::OPT_mwindows))
-      D.Diag(diag::err_drv_unsupported_opt_for_target)
-          << "-mwindows" << "i386-pc-windows-gnu (Win95 standalone SDK)";
     if (Args.hasArg(options::OPT_municode))
       D.Diag(diag::err_drv_unsupported_opt_for_target)
           << "-municode" << "i386-pc-windows-gnu (Win95 standalone SDK)";
@@ -186,15 +183,18 @@ void tools::MinGW::Linker::ConstructJob(Compilation &C, const JobAction &JA,
     D.Diag(diag::err_target_unknown_triple) << TC.getEffectiveTriple().str();
   }
 
-  Arg *SubsysArg =
-      Args.getLastArg(options::OPT_mwindows, options::OPT_mconsole);
-  if (SubsysArg && SubsysArg->getOption().matches(options::OPT_mwindows)) {
-    CmdArgs.push_back("--subsystem");
-    CmdArgs.push_back("windows");
-  } else if (SubsysArg &&
-             SubsysArg->getOption().matches(options::OPT_mconsole)) {
-    CmdArgs.push_back("--subsystem");
-    CmdArgs.push_back("console");
+  // The standalone SDK's config file adds -mconsole as its default. A DLL
+  // does not have an executable subsystem, so ignore that default when
+  // choosing DLL startup and linker options.
+  if (!StandaloneWin95SDK || !IsDLL) {
+    if (IsWindowsApp) {
+      CmdArgs.push_back("--subsystem");
+      CmdArgs.push_back("windows");
+    } else if (SubsysArg &&
+               SubsysArg->getOption().matches(options::OPT_mconsole)) {
+      CmdArgs.push_back("--subsystem");
+      CmdArgs.push_back("console");
+    }
   }
 
   if (Args.hasArg(options::OPT_mdll))
@@ -264,7 +264,15 @@ void tools::MinGW::Linker::ConstructJob(Compilation &C, const JobAction &JA,
   }
 
   if (!Args.hasArg(options::OPT_nostdlib, options::OPT_nostartfiles)) {
-    if (StandaloneWin95SDK) {
+    if (StandaloneWin95SDK && IsDLL) {
+      const auto &Win95TC = static_cast<const toolchains::MinGW &>(TC);
+      CmdArgs.push_back(Args.MakeArgString(
+          Win95TC.getStandaloneSDKFilePath("dllcrt2.o")));
+    } else if (StandaloneWin95SDK && IsWindowsApp) {
+      const auto &Win95TC = static_cast<const toolchains::MinGW &>(TC);
+      CmdArgs.push_back(Args.MakeArgString(
+          Win95TC.getStandaloneSDKFilePath("crt2-gui.o")));
+    } else if (StandaloneWin95SDK) {
       const auto &Win95TC = static_cast<const toolchains::MinGW &>(TC);
       CmdArgs.push_back(Args.MakeArgString(
           Win95TC.getStandaloneSDKFilePath("crt2.o")));
@@ -385,6 +393,7 @@ void tools::MinGW::Linker::ConstructJob(Compilation &C, const JobAction &JA,
       TC.addProfileRTLibs(Args, CmdArgs);
 
       if (!HasWindowsApp && !NoLibc && StandaloneWin95SDK) {
+        CmdArgs.push_back("-luser32");
         CmdArgs.push_back("-lkernel32");
       } else if (!HasWindowsApp && !NoLibc) {
         // Add system libraries. If linking to libwindowsapp.a, that import

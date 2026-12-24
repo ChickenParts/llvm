@@ -5192,11 +5192,17 @@ clang --target=i386-pc-windows-gnu --config=win95-i386.cfg \
 
 The profile selects i386 code generation, LLD, the SDK sysroot, Win95 PE
 version fields, and the SDK startup/runtime libraries. It does not change
-ordinary MinGW invocations. This initial profile supports console C
-executables; C++ standard-library startup and DLL startup are not provided.
-`-print-file-name=crt2.o` and `-print-libgcc-file-name` can be used with the
-same target and config to query the installed startup object and compiler-rt
-builtins paths.
+ordinary MinGW invocations. The profile defaults to console C executables.
+Use `-mwindows` for a GUI C executable; the last `-mconsole` or `-mwindows`
+option selects the subsystem and startup object. C DLLs can use `-shared` or
+`-mdll`. These links select the SDK's DLL startup object and DllMain entry.
+The driver adds the SDK's User32 and Kernel32 import libraries to supported C
+links unless default libraries are disabled.
+
+C++ standard-library startup, Unicode startup, and profiling are not provided
+by this profile. `-print-file-name=crt2.o` and `-print-libgcc-file-name` can be
+used with the same target and config to query the installed startup object and
+compiler-rt builtins paths.
 
 [Some tests might fail](https://bugs.llvm.org/show_bug.cgi?id=9072) on
 `x86_64-w64-mingw32`.
