@@ -100,6 +100,18 @@ public:
                              llvm::opt::ArgStringList &CC1Args) const override;
 
   void printVerboseInfo(raw_ostream &OS) const override;
+  RuntimeLibType GetDefaultRuntimeLibType() const override;
+
+  /// True when an explicit sysroot has the standalone i386 Win95 SDK layout.
+  /// This profile has its own crt2.o, compiler-rt builtins, and import libs;
+  /// it does not use the MinGW GCC startup or support libraries.
+  bool isStandaloneWin95SDK() const { return StandaloneWin95SDK; }
+  std::string getStandaloneSDKFilePath(StringRef Name) const;
+
+  std::string getCompilerRT(const llvm::opt::ArgList &Args,
+                            StringRef Component,
+                            FileType Type = ToolChain::FT_Static,
+                            bool IsFortran = false) const override;
 
   unsigned GetDefaultDwarfVersion() const override { return 4; }
 
@@ -117,6 +129,7 @@ private:
   std::string Ver;
   std::string SubdirName;
   std::string TripleDirName;
+  bool StandaloneWin95SDK = false;
   mutable std::unique_ptr<tools::gcc::Preprocessor> Preprocessor;
   mutable std::unique_ptr<tools::gcc::Compiler> Compiler;
   mutable std::unique_ptr<tools::ARM64XObjcopy> Objcopy;

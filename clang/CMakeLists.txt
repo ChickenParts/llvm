@@ -399,6 +399,11 @@ set(CLANG_TOOLS_INSTALL_DIR "${CMAKE_INSTALL_BINDIR}" CACHE PATH
     "Path for binary subdirectory (defaults to '${CMAKE_INSTALL_BINDIR}')")
 mark_as_advanced(CLANG_TOOLS_INSTALL_DIR)
 
+# Keep the opt-in Win95 SDK config alongside clang so <CFGDIR> can resolve the
+# target sysroot after a staged install is moved to another prefix.
+install(FILES config/win95-i386.cfg
+  DESTINATION "${CLANG_TOOLS_INSTALL_DIR}")
+
 set(CLANG_SOURCE_DIR ${CMAKE_CURRENT_SOURCE_DIR})
 set(CLANG_BINARY_DIR ${CMAKE_CURRENT_BINARY_DIR})
 

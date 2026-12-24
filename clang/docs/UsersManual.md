@@ -5175,6 +5175,29 @@ official [MinGW-w64 website](http://mingw-w64.sourceforge.net).
 Clang expects the GCC executable "gcc.exe" compiled for
 `i686-w64-mingw32` (or `x86_64-w64-mingw32`) to be present on PATH.
 
+##### Standalone Win95 i386 SDK
+
+Clang installs an opt-in `win95-i386.cfg` profile beside the compiler. It uses
+the standard `i386-pc-windows-gnu` target and expects the SDK at
+`../i386-pc-windows-gnu` relative to the installed `bin` directory. The SDK
+must include its `win95-sdk.version` marker, headers, `crt2.o`, compiler-rt
+builtins, and the `msvcrt40` and `kernel32` import libraries.
+
+Use the profile explicitly for a console C executable:
+
+```sh
+clang --target=i386-pc-windows-gnu --config=win95-i386.cfg \
+  -std=c23 hello.c -o hello.exe
+```
+
+The profile selects i386 code generation, LLD, the SDK sysroot, Win95 PE
+version fields, and the SDK startup/runtime libraries. It does not change
+ordinary MinGW invocations. This initial profile supports console C
+executables; C++ standard-library startup and DLL startup are not provided.
+`-print-file-name=crt2.o` and `-print-libgcc-file-name` can be used with the
+same target and config to query the installed startup object and compiler-rt
+builtins paths.
+
 [Some tests might fail](https://bugs.llvm.org/show_bug.cgi?id=9072) on
 `x86_64-w64-mingw32`.
 

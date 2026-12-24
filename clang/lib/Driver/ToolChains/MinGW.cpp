@@ -61,12 +61,21 @@ void tools::MinGW::Assembler::ConstructJob(Compilation &C, const JobAction &JA,
 
 void tools::MinGW::Linker::AddLibGCC(const ArgList &Args,
                                      ArgStringList &CmdArgs) const {
+  const auto &TC = static_cast<const toolchains::MinGW &>(getToolChain());
   bool NoLibc = Args.hasArg(options::OPT_nolibc);
-  if (!NoLibc)
+  if (!NoLibc && !TC.isStandaloneWin95SDK())
     CmdArgs.push_back("-lmingw32");
 
   // Make use of compiler-rt if --rtlib option is used
   ToolChain::RuntimeLibType RLT = getToolChain().GetRuntimeLibType(Args);
+  if (TC.isStandaloneWin95SDK()) {
+    if (RLT == ToolChain::RLT_CompilerRT)
+      AddRunTimeLibs(TC, TC.getDriver(), CmdArgs, Args);
+    if (!NoLibc)
+      CmdArgs.push_back("-lmsvcrt40");
+    return;
+  }
+
   if (RLT == ToolChain::RLT_Libgcc) {
     bool Static = Args.hasArg(options::OPT_static_libgcc) ||
                   Args.hasArg(options::OPT_static);
@@ -110,6 +119,28 @@ void tools::MinGW::Linker::ConstructJob(Compilation &C, const JobAction &JA,
   const ToolChain &TC = getToolChain();
   const Driver &D = TC.getDriver();
   const SanitizerArgs &Sanitize = TC.getSanitizerArgs(Args);
+  const bool StandaloneWin95SDK =
+      static_cast<const toolchains::MinGW &>(TC).isStandaloneWin95SDK();
+
+  if (StandaloneWin95SDK) {
+    if (D.CCCIsCXX())
+      D.Diag(diag::err_drv_unsupported_opt_for_target)
+          << "-stdlib"
+          << "i386-pc-windows-gnu (Win95 standalone SDK)";
+    if (Arg *A = Args.getLastArg(options::OPT_shared, options::OPT_mdll))
+      D.Diag(diag::err_drv_unsupported_opt_for_target)
+          << A->getSpelling()
+          << "i386-pc-windows-gnu (Win95 standalone SDK)";
+    if (Args.hasArg(options::OPT_mwindows))
+      D.Diag(diag::err_drv_unsupported_opt_for_target)
+          << "-mwindows" << "i386-pc-windows-gnu (Win95 standalone SDK)";
+    if (Args.hasArg(options::OPT_municode))
+      D.Diag(diag::err_drv_unsupported_opt_for_target)
+          << "-municode" << "i386-pc-windows-gnu (Win95 standalone SDK)";
+    if (Args.hasArg(options::OPT_pg))
+      D.Diag(diag::err_drv_unsupported_opt_for_target)
+          << "-pg" << "i386-pc-windows-gnu (Win95 standalone SDK)";
+  }
 
   ArgStringList CmdArgs;
 
@@ -233,7 +264,11 @@ void tools::MinGW::Linker::ConstructJob(Compilation &C, const JobAction &JA,
   }
 
   if (!Args.hasArg(options::OPT_nostdlib, options::OPT_nostartfiles)) {
-    if (Args.hasArg(options::OPT_shared) || Args.hasArg(options::OPT_mdll)) {
+    if (StandaloneWin95SDK) {
+      const auto &Win95TC = static_cast<const toolchains::MinGW &>(TC);
+      CmdArgs.push_back(Args.MakeArgString(
+          Win95TC.getStandaloneSDKFilePath("crt2.o")));
+    } else if (Args.hasArg(options::OPT_shared) || Args.hasArg(options::OPT_mdll)) {
       CmdArgs.push_back(Args.MakeArgString(TC.GetFilePath("dllcrt2.o")));
     } else {
       if (Args.hasArg(options::OPT_municode))
@@ -243,7 +278,8 @@ void tools::MinGW::Linker::ConstructJob(Compilation &C, const JobAction &JA,
     }
     if (Args.hasArg(options::OPT_pg))
       CmdArgs.push_back(Args.MakeArgString(TC.GetFilePath("gcrt2.o")));
-    CmdArgs.push_back(Args.MakeArgString(TC.GetFilePath("crtbegin.o")));
+    if (!StandaloneWin95SDK)
+      CmdArgs.push_back(Args.MakeArgString(TC.GetFilePath("crtbegin.o")));
   }
 
   Args.AddAllArgs(CmdArgs, options::OPT_L);
@@ -291,6 +327,12 @@ void tools::MinGW::Linker::ConstructJob(Compilation &C, const JobAction &JA,
   }
 
   bool NoLibc = Args.hasArg(options::OPT_nolibc);
+  if (StandaloneWin95SDK &&
+      TC.GetRuntimeLibType(Args) == ToolChain::RLT_Libgcc)
+    D.Diag(diag::err_drv_unsupported_option_argument_for_target)
+        << "-rtlib" << "libgcc"
+        << "i386-pc-windows-gnu (Win95 standalone SDK)";
+
   if (!Args.hasArg(options::OPT_nostdlib)) {
     if (!Args.hasArg(options::OPT_nodefaultlibs)) {
       if (Args.hasArg(options::OPT_static))
@@ -342,7 +384,9 @@ void tools::MinGW::Linker::ConstructJob(Compilation &C, const JobAction &JA,
 
       TC.addProfileRTLibs(Args, CmdArgs);
 
-      if (!HasWindowsApp && !NoLibc) {
+      if (!HasWindowsApp && !NoLibc && StandaloneWin95SDK) {
+        CmdArgs.push_back("-lkernel32");
+      } else if (!HasWindowsApp && !NoLibc) {
         // Add system libraries. If linking to libwindowsapp.a, that import
         // library replaces all these and we shouldn't accidentally try to
         // link to the normal desktop mode dlls.
@@ -374,7 +418,8 @@ void tools::MinGW::Linker::ConstructJob(Compilation &C, const JobAction &JA,
           CmdArgs.push_back(Args.MakeArgString(std::move(*O)));
       }
 
-      CmdArgs.push_back(Args.MakeArgString(TC.GetFilePath("crtend.o")));
+      if (!StandaloneWin95SDK)
+        CmdArgs.push_back(Args.MakeArgString(TC.GetFilePath("crtend.o")));
     }
   }
   const char *Exec = Args.MakeArgString(TC.GetLinkerPath());
@@ -511,6 +556,22 @@ static bool looksLikeMinGWSysroot(const std::string &Directory) {
   return true;
 }
 
+static bool looksLikeStandaloneWin95SDK(const Driver &D,
+                                        const llvm::Triple &T,
+                                        StringRef SysRoot) {
+  if (SysRoot.empty() || T.getArch() != llvm::Triple::x86 ||
+      T.getOS() != llvm::Triple::Win32 ||
+      T.getEnvironment() != llvm::Triple::GNU)
+    return false;
+
+  // The version marker is owned by the SDK package. Requiring it keeps this
+  // opt-in toolchain profile separate from arbitrary MinGW sysroots that happen
+  // to contain a CRT startup object or compiler-rt.
+  SmallString<256> Marker(SysRoot);
+  llvm::sys::path::append(Marker, "win95-sdk.version");
+  return D.getVFS().exists(Marker);
+}
+
 toolchains::MinGW::MinGW(const Driver &D, const llvm::Triple &Triple,
                          const ArgList &Args)
     : ToolChain(D, Triple, Args), CudaInstallation(D, Triple, Args),
@@ -542,6 +603,19 @@ toolchains::MinGW::MinGW(const Driver &D, const llvm::Triple &Triple,
     Base = InstallBase;
 
   Base += llvm::sys::path::get_separator();
+  StandaloneWin95SDK = looksLikeStandaloneWin95SDK(
+      D, getTriple(), getDriver().SysRoot);
+  if (StandaloneWin95SDK) {
+    SmallString<256> SDKLib(Base);
+    llvm::sys::path::append(SDKLib, "lib");
+    getFilePaths().push_back(std::string(SDKLib));
+    getLibraryPaths().push_back(std::string(SDKLib));
+    NativeLLVMSupport =
+        Args.getLastArgValue(options::OPT_fuse_ld_EQ, D.getPreferredLinker())
+            .equals_insensitive("lld");
+    return;
+  }
+
   findGccLibDir(LiteralTriple);
   TripleDirName = SubdirName;
   // GccLibDir must precede Base/lib so that the
@@ -574,6 +648,32 @@ toolchains::MinGW::MinGW(const Driver &D, const llvm::Triple &Triple,
   NativeLLVMSupport =
       Args.getLastArgValue(options::OPT_fuse_ld_EQ, D.getPreferredLinker())
           .equals_insensitive("lld");
+}
+
+std::string toolchains::MinGW::getCompilerRT(const ArgList &Args,
+                                             StringRef Component,
+                                             FileType Type,
+                                             bool IsFortran) const {
+  if (StandaloneWin95SDK && Component == "builtins" &&
+      Type == ToolChain::FT_Static && !IsFortran) {
+    SmallString<256> Path(Base);
+    llvm::sys::path::append(Path, "lib", "libclang_rt.builtins-i386.a");
+    return std::string(Path);
+  }
+  return ToolChain::getCompilerRT(Args, Component, Type, IsFortran);
+}
+
+std::string toolchains::MinGW::getStandaloneSDKFilePath(StringRef Name) const {
+  SmallString<256> Path(Base);
+  llvm::sys::path::append(Path, "lib", Name);
+  return std::string(Path);
+}
+
+ToolChain::RuntimeLibType
+toolchains::MinGW::GetDefaultRuntimeLibType() const {
+  if (StandaloneWin95SDK)
+    return ToolChain::RLT_CompilerRT;
+  return ToolChain::GetDefaultRuntimeLibType();
 }
 
 Tool *toolchains::MinGW::getTool(Action::ActionClass AC) const {

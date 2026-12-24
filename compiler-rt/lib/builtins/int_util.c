@@ -41,7 +41,7 @@ void __compilerrt_abort_impl(const char *file, int line, const char *function) {
 
 #else
 
-#ifdef _WIN32
+#if defined(_WIN32) && __STDC_HOSTED__
 #include <stdlib.h>
 #endif
 
