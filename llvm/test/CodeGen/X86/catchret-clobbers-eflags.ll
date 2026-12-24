@@ -47,6 +47,6 @@ no:
 ; The comparison's condition is used in the catch and again after the runtime
 ; resumes the parent funclet. The catch return is a runtime boundary, so the
 ; parent must not reuse EFLAGS produced by the catch.
-; PEEPHOLE-LABEL: bb.{{[0-9]+}}.resume:
+; PEEPHOLE-LABEL: bb.{{[0-9]+}}.resume (ehcont-target):
 ; PEEPHOLE: CMP32ri
 ; PEEPHOLE: JCC_1

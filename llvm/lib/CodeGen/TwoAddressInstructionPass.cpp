@@ -58,6 +58,7 @@
 #include "llvm/Support/ErrorHandling.h"
 #include "llvm/Support/raw_ostream.h"
 #include "llvm/Target/TargetMachine.h"
+#include "llvm/TargetParser/Triple.h"
 #include <cassert>
 #include <iterator>
 #include <utility>
@@ -1537,11 +1538,15 @@ void TwoAddressInstructionImpl::processTiedPairs(MachineInstr *MI,
 
   bool RemovedKillFlag = false;
   bool AllUsesCopied = true;
+  const bool IsIA16 =
+      MF->getTarget().getTargetTriple().getArch() == Triple::ia16;
   Register LastCopiedReg;
   SlotIndex LastCopyIdx;
   Register RegB = 0;
   unsigned SubRegB = 0;
-  for (auto &TP : TiedPairs) {
+  for (unsigned TiedPairIdx = 0; TiedPairIdx != TiedPairs.size();
+       ++TiedPairIdx) {
+    auto &TP = TiedPairs[TiedPairIdx];
     unsigned SrcIdx = TP.first;
     unsigned DstIdx = TP.second;
 
@@ -1634,17 +1639,56 @@ void TwoAddressInstructionImpl::processTiedPairs(MachineInstr *MI,
       RemovedKillFlag = true;
     }
 
-    // Make sure regA is a legal regclass for the SrcIdx operand. The source
-    // virtual register's class can be narrower than the instruction's operand
-    // constraint because of its other uses. Propagating that narrower class
-    // would unnecessarily restrict the independent copy created above.
-    if (!SubRegB) {
-      if (const TargetRegisterClass *OperandRC =
-              MI->getRegClassConstraint(SrcIdx, TII, TRI))
-        RC = OperandRC;
-    }
-    if (RegA.isVirtual() && RegB.isVirtual())
+    if (RegA.isVirtual() && RegB.isVirtual() && IsIA16 && !SubRegB) {
+      // The source virtual register's class can be narrower than the tied
+      // operand constraint because of its other uses. Do not propagate that
+      // narrower class to the copy destination. Start with the destination's
+      // class and account for all uses that will be rewritten to the copy:
+      // replacing the tied use must not widen the destination past constraints
+      // from other operands (for example, an address-index use that excludes
+      // ESP).
+      RC = MI->getRegClassConstraintEffectForVReg(
+          RegA, MRI->getRegClass(RegA), TII, TRI, /*ExploreBundle=*/true);
+
+      auto IntersectOperandConstraint =
+          [&](const MachineInstr &UseMI, unsigned OpIdx) {
+            if (RC)
+              if (const TargetRegisterClass *OperandRC =
+                      UseMI.getRegClassConstraint(OpIdx, TII, TRI))
+                RC = TRI->getCommonSubClass(RC, OperandRC);
+          };
+
+      // The tied source operand is always replaced by RegA, with its
+      // subregister cleared below.
+      IntersectOperandConstraint(*MI, SrcIdx);
+
+      if (MI->isBundle()) {
+        // The bundle rewrite below also replaces every occurrence of RegB
+        // in the bundle, so include the constraints of each rewritten
+        // operand. Its subregister is cleared by the rewrite as well.
+        for (MachineOperand &BundleMO : mi_bundle_ops(*MI))
+          if (BundleMO.isReg() && BundleMO.getReg() == RegB)
+            IntersectOperandConstraint(*BundleMO.getParent(),
+                                       BundleMO.getOperandNo());
+      } else if (AllUsesCopied && !IsEarlyClobber &&
+                 TiedPairIdx + 1 == TiedPairs.size()) {
+        // After the final copy, the pass rewrites every remaining use of
+        // RegB to LastCopiedReg. Account for those operands too.
+        for (unsigned OpIdx = 0, E = MI->getNumOperands(); OpIdx != E;
+             ++OpIdx) {
+          const MachineOperand &UseMO = MI->getOperand(OpIdx);
+          if (UseMO.isReg() && UseMO.isUse() && UseMO.getReg() == RegB &&
+              UseMO.getSubReg() == SubRegB)
+            IntersectOperandConstraint(*MI, OpIdx);
+        }
+      }
+
+      if (RC)
+        MRI->constrainRegClass(RegA, RC);
+    } else if (RegA.isVirtual() && RegB.isVirtual()) {
+      // Preserve the original behavior for other targets and subregister ties.
       MRI->constrainRegClass(RegA, RC);
+    }
     MO.setReg(RegA);
     // The getMatchingSuper asserts guarantee that the register class projected
     // by SubRegB is compatible with RegA with no subregister. So regardless of
