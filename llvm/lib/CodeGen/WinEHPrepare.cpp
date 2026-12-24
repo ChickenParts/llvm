@@ -47,6 +47,7 @@ using namespace llvm;
 static bool isMalformedCatchpad(const CatchPadInst *CPI,
                                 EHPersonality Personality) {
   switch (Personality) {
+  case EHPersonality::MSVC_CXX_V1:
   case EHPersonality::MSVC_CXX: {
     if (CPI->arg_size() != 3)
       return true;
@@ -985,6 +986,7 @@ bool WinEHPrepareImpl::removeMalformedCatchswitch(Value *FuncletToken) {
       Value *nullPtr = ConstantPointerNull::get(PointerType::getUnqual(CTX));
       Value *constantZero = ConstantInt::get(Type::getInt32Ty(CTX), 0);
       switch (Personality) {
+      case EHPersonality::MSVC_CXX_V1:
       case EHPersonality::MSVC_CXX:
         args = {nullPtr, constantZero, nullPtr};
         break;
