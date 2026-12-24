@@ -92,6 +92,28 @@ int WINAPI WinMain(HINSTANCE instance, HINSTANCE previous, LPSTR tail,
   CloseHandle(cleaned);
   CloseHandle(detached);
 
+  // A DLL can omit DllMain entirely. Its CRT constructors, registered exit
+  // callbacks and destructors must still run on each load/unload cycle.
+  if (!companion_path(dll_path, "SDKDEF.DLL"))
+    return 27;
+  for (unsigned cycle = 0; cycle < 2; ++cycle) {
+    module = LoadLibraryA(dll_path);
+    if (!module)
+      return 28;
+    probe = (probe_fn)GetProcAddress(module, "sdk_default_probe");
+    cleaned = CreateEventA(NULL, TRUE, FALSE, NULL);
+    HANDLE finalized = CreateEventA(NULL, TRUE, FALSE, NULL);
+    if (!probe || !cleaned || !finalized ||
+        probe(cleaned, finalized, 19) != 37)
+      return 29;
+    if (!FreeLibrary(module) ||
+        WaitForSingleObject(cleaned, 0) != WAIT_OBJECT_0 ||
+        WaitForSingleObject(finalized, 0) != WAIT_OBJECT_0)
+      return 30;
+    CloseHandle(finalized);
+    CloseHandle(cleaned);
+  }
+
   static const char class_name[] = "Win95SdkProbe";
   WNDCLASSA window_class = {0};
   window_class.lpfnWndProc = window_proc;

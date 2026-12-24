@@ -128,7 +128,16 @@ _Noreturn void __cdecl WinMainCRTStartup(void) {
 
 #elif defined(WIN95_CRT_DLL)
 
-BOOL WINAPI DllMain(HINSTANCE instance, DWORD reason, LPVOID reserved);
+// COFF weak external aliases allow an ordinary user-defined DllMain to
+// replace this fallback. Keep the CRT entry separate so a DLL without a
+// notification callback still receives constructor and module cleanup.
+__attribute__((weak)) BOOL WINAPI DllMain(HINSTANCE instance, DWORD reason,
+                                         LPVOID reserved) {
+  (void)instance;
+  (void)reason;
+  (void)reserved;
+  return TRUE;
+}
 
 static bool process_attached;
 

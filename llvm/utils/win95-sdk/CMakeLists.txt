@@ -193,6 +193,7 @@ add_custom_target(check-win95-sdk-driver
 set(_gui_dll "${_sdk_build_dir}/SDKTEST.DLL")
 set(_gui_dll_import "${_sdk_build_dir}/libsdktest.a")
 set(_gui_fail_dll "${_sdk_build_dir}/SDKFAIL.DLL")
+set(_gui_default_dll "${_sdk_build_dir}/SDKDEF.DLL")
 set(_gui_image "${_sdk_build_dir}/SDKGUI.EXE")
 set(_gui_launcher "${_sdk_build_dir}/SDKRUN.EXE")
 set(_driver_config "--config=${CMAKE_INSTALL_PREFIX}/bin/win95-i386.cfg")
@@ -250,6 +251,21 @@ add_custom_command(
   VERBATIM)
 
 add_custom_command(
+  OUTPUT "${_gui_default_dll}"
+  COMMAND "${WIN95_CLANG}" --target=i386-pc-windows-gnu "${_driver_config}"
+          -std=c23 -O2 -Werror -shared
+          "${CMAKE_CURRENT_SOURCE_DIR}/tests/dll-default.c" -o "${_gui_default_dll}"
+  COMMAND "${CMAKE_COMMAND}"
+          "-DWIN95_READOBJ=${WIN95_READOBJ}"
+          "-DWIN95_IMAGE=${_gui_default_dll}"
+          -DWIN95_IMAGE_KIND=dll-default
+          -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/verify-gui-image.cmake"
+  DEPENDS tests/dll-default.c tests/verify-gui-image.cmake "${WIN95_CLANG}"
+          ${_driver_sdk_inputs}
+  COMMENT "Building the installed-driver DLL without a user DllMain"
+  VERBATIM)
+
+add_custom_command(
   OUTPUT "${_gui_image}"
   COMMAND "${WIN95_CLANG}" --target=i386-pc-windows-gnu "${_driver_config}"
           -std=c23 -O2 -Werror -mwindows
@@ -281,7 +297,7 @@ add_custom_command(
 
 add_custom_target(check-win95-sdk-gui
   DEPENDS "${_gui_dll}" "${_gui_dll_import}" "${_gui_fail_dll}"
-          "${_gui_image}" "${_gui_launcher}")
+          "${_gui_default_dll}" "${_gui_image}" "${_gui_launcher}")
 add_dependencies(check-win95-sdk-gui check-win95-sdk-install)
 
 install(FILES "${_crt_object}" "${_crt_gui_object}" "${_dll_crt_object}"

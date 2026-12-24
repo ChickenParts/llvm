@@ -5195,7 +5195,8 @@ version fields, and the SDK startup/runtime libraries. It does not change
 ordinary MinGW invocations. The profile defaults to console C executables.
 Use `-mwindows` for a GUI C executable; the last `-mconsole` or `-mwindows`
 option selects the subsystem and startup object. C DLLs can use `-shared` or
-`-mdll`. These links select the SDK's DLL startup object and DllMain entry.
+`-mdll`. These links select the SDK's DLL startup object. A user-defined
+`DllMain` is optional; the CRT provides the default notification callback.
 The driver adds the SDK's User32 and Kernel32 import libraries to supported C
 links unless default libraries are disabled.
 

@@ -38,8 +38,9 @@ detach notifications, and calls user process detach before running this
 module's `atexit` handlers and destructors. If process attach fails, startup
 sends the matching process-detach rollback notification and runs CRT cleanup
 once; the later loader detach notification is ignored. DLL teardown does not
-call `ExitProcess`. The initial DLL profile expects the DLL source to define
-`BOOL WINAPI DllMain(HINSTANCE, DWORD, LPVOID)`.
+call `ExitProcess`. A DLL may provide `BOOL WINAPI DllMain(HINSTANCE, DWORD,
+LPVOID)` for custom notifications, or omit it and use the CRT's default
+successful callback. Its CRT initialization and cleanup run in either case.
 
 The KERNEL32, MSVCRT40, and USER32 import libraries are generated from the
 maintained `.def` files in `exports/` with `llvm-dlltool`. The compiler-rt
@@ -105,12 +106,14 @@ produces an executable for guest acceptance. It exercises 64-bit division, an
 8 KB stack probe, standard output, and normal process termination.
 
 `check-win95-sdk-gui` uses the installed Clang driver and configuration to
-build a normal DLL, a DLL whose process attach deliberately fails, a GUI
-executable, and a console launcher. It checks PE DLL characteristics, GUI
+build a normal DLL, a DLL whose process attach deliberately fails, a DLL
+without a user-defined `DllMain`, a GUI executable, and a console launcher.
+It checks PE DLL characteristics, GUI
 versus console subsystem, Windows 4.0 OS version, imports, the normal DLL
 export, and its generated import library. In a guest, the launcher checks the
 quoted command tail and `STARTUPINFOA` show state in `WinMain`, loads and
-unloads the normal DLL, verifies failed-attach rollback notifications, and
+unloads the normal DLL, verifies failed-attach rollback notifications, checks
+constructors and cleanup across repeated loads of the default-entry DLL, and
 runs the GUI message loop. Guest execution is a separate acceptance step.
 
 ## Use the installed SDK
