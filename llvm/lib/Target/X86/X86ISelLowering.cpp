@@ -40823,14 +40823,14 @@ X86TargetLowering::EmitInstrWithCustomInserter(MachineInstr &MI,
       Register NewCW =
           MF->getRegInfo().createVirtualRegister(&X86::GR32RegClass);
       BuildMI(*BB, MI, MIMD, TII->get(X86::OR32ri), NewCW)
-          .addReg(OldCW, RegState::Kill)
+          .addReg(OldCW)
           .addImm(0xC00)
           .setOperandDead(3);
 
       // Extract to 16 bits.
       NewCW16 = MF->getRegInfo().createVirtualRegister(&X86::GR16RegClass);
       BuildMI(*BB, MI, MIMD, TII->get(TargetOpcode::COPY), NewCW16)
-          .addReg(NewCW, RegState::Kill, X86::sub_16bit);
+          .addReg(NewCW, {}, X86::sub_16bit);
     }
 
     // Prepare memory for FLDCW.
