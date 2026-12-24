@@ -308,7 +308,9 @@ M68kTargetLowering::M68kTargetLowering(const M68kTargetMachine &TM,
   for (auto OP : {ISD::MULHS, ISD::MULHU, ISD::UMUL_LOHI, ISD::SMUL_LOHI}) {
     setOperationAction(OP, MVT::i8, Promote);
     setOperationAction(OP, MVT::i16, Legal);
-    setOperationAction(OP, MVT::i32, LibCall);
+    // There is no runtime libcall for the high half or both halves of a
+    // 32-bit product. Expand through the supported word multiply operations.
+    setOperationAction(OP, MVT::i32, Expand);
   }
   setOperationAction(ISD::UDIVREM, MVT::i8, Promote);
   setOperationAction(ISD::UDIVREM, MVT::i16, Legal);
