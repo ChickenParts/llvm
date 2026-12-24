@@ -3880,12 +3880,15 @@ def Libm : LibcallLibrary<"libm", LibmImpls>;
 
 // MSVCRT lacks __powisf2 and __powidf2.
 defvar CompilerRtPowiF32F64 = [__powisf2, __powidf2];
-defvar CompilerRtLibgccImpls_core_noPowi =
-    !listremove(CompilerRtLibgccImpls_core, CompilerRtPowiF32F64);
+// __popcounthi2 is provided only by the IA16 compiler-rt runtime below.
+defvar CompilerRtLibgccImpls_core_default =
+    !listremove(
+        !listremove(CompilerRtLibgccImpls_core, CompilerRtPowiF32F64),
+        [__popcounthi2]);
 
 // The compiler builtins runtime, compiler-rt or libgcc.
 def CompilerRtLibgcc : LibcallLibrary<"compiler-rt",
-  (add CompilerRtLibgccImpls_core_noPowi,
+  (add CompilerRtLibgccImpls_core_default,
        LibcallImpls<(add CompilerRtPowiF32F64), isNotOSMSVCRT>,
        LibcallImpls<(add CompilerRtLibgccImpls_f80), isX86>,
        LibcallImpls<(add CompilerRtLibgccImpls_ppcf128), isLongDoublePPCF128>,
@@ -4060,6 +4063,12 @@ defset list<RuntimeLibcallImpl> WinArm64ECDefaultRuntimeLibcallImpls = {
   }
 }
 
+// The generic set retains the prefixed implementation record for stable
+// RuntimeLibcalls enum values, but the Arm64EC runtime does not provide it.
+defvar WinArm64ECDefaultRuntimeLibcallImplsWithoutPopcountHi =
+    !listremove(WinArm64ECDefaultRuntimeLibcallImpls,
+                [arm64ec___popcounthi2]);
+
 defset list<RuntimeLibcallImpl> WinArm64ECLibatomicImpls = {
   foreach libcall = LibatomicImpls in {
     def arm64ec_#libcall : DuplicateLibcallImplWithPrefix<libcall, "#">;
@@ -4115,7 +4124,8 @@ def Arm64ECExceptionRuntime : LibcallLibrary<"unwind",
 
 // '#'-prefixed compiler-rt builtins and AArch64 outline atomics.
 def Arm64ECRuntime : LibcallLibrary<"compiler-rt",
-  (add WinArm64ECDefaultRuntimeLibcallImpls), isWindowsArm64EC> {
+  (add WinArm64ECDefaultRuntimeLibcallImplsWithoutPopcountHi),
+  isWindowsArm64EC> {
   let Isolated = true;
 }
 
@@ -5386,6 +5396,7 @@ def isIA16 : RuntimeLibcallAvailability<(all_of IsIA16)>;
 def IA16SystemLibrary
     : SystemRuntimeLibrary<isIA16,
       ["compiler-rt", "libatomic", "llvm-client-runtime", "libm", "libc", "unwind", "clang_rt.asan"]>;
+def IA16CompilerRt : LibcallLibrary<"compiler-rt", (add __popcounthi2), isIA16>;
 
 //===----------------------------------------------------------------------===//
 // XCore Runtime Libcalls

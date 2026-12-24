@@ -8,7 +8,7 @@ define void @foo() sspreq {
 ; ARM-SAME: ) #[[ATTR0:[0-9]+]] {
 ; ARM-NEXT:    [[STACKGUARDSLOT:%.*]] = alloca ptr, align 4
 ; ARM-NEXT:    [[TMP1:%.*]] = call ptr @llvm.stackguard()
-; ARM-NEXT:    call void @llvm.stackprotector(ptr [[TMP1]], ptr [[STACKGUARDSLOT]])
+; ARM-NEXT:    call void @llvm.stackprotector.p0(ptr [[TMP1]], ptr [[STACKGUARDSLOT]])
 ; ARM-NEXT:    [[A:%.*]] = alloca i32, align 4
 ; ARM-NEXT:    call void @capture(ptr [[A]])
 ; ARM-NEXT:    [[TMP2:%.*]] = call ptr @llvm.stackguard()
@@ -25,7 +25,7 @@ define void @foo() sspreq {
 ; OPENBSD-SAME: ) #[[ATTR0:[0-9]+]] {
 ; OPENBSD-NEXT:    [[STACKGUARDSLOT:%.*]] = alloca ptr, align 8
 ; OPENBSD-NEXT:    [[STACKGUARD:%.*]] = load volatile ptr, ptr @__guard_local, align 8
-; OPENBSD-NEXT:    call void @llvm.stackprotector(ptr [[STACKGUARD]], ptr [[STACKGUARDSLOT]])
+; OPENBSD-NEXT:    call void @llvm.stackprotector.p0(ptr [[STACKGUARD]], ptr [[STACKGUARDSLOT]])
 ; OPENBSD-NEXT:    [[A:%.*]] = alloca i32, align 4
 ; OPENBSD-NEXT:    call void @capture(ptr [[A]])
 ; OPENBSD-NEXT:    [[STACKGUARD1:%.*]] = load volatile ptr, ptr @__guard_local, align 8
