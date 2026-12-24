@@ -6,17 +6,32 @@ EXPORTS
 ; invocation uses -k so imports resolve to the undecorated Win95 export names.
     CloseHandle@4
     CreateEventA@16
+    CreateMutexA@12
     CreateProcessA@40
+    CreateThread@24
     ExitProcess@4
     FreeLibrary@4
     GetCommandLineA@0
     GetExitCodeProcess@8
+    GetExitCodeThread@8
+    GetCurrentThreadId@0
     GetLastError@0
     GetModuleFileNameA@12
     GetModuleHandleA@4
     GetProcAddress@8
+    GetProcessHeap@0
     GetStartupInfoA@4
+    HeapAlloc@12
+    HeapFree@12
+    InterlockedExchange@8
     LoadLibraryA@4
     OutputDebugStringA@4
+    ReleaseMutex@4
     SetEvent@4
+    SetLastError@4
+    Sleep@4
+    TlsAlloc@0
+    TlsFree@4
+    TlsGetValue@4
+    TlsSetValue@8
     WaitForSingleObject@8

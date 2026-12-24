@@ -63,6 +63,7 @@ set(_crt_object "${_sdk_build_dir}/lib/crt2.o")
 set(_crt_gui_object "${_sdk_build_dir}/lib/crt2-gui.o")
 set(_dll_crt_object "${_sdk_build_dir}/lib/dllcrt2.o")
 set(_crt_headers
+  include/errno.h
   include/stddef.h
   include/stdint.h
   include/stdio.h
@@ -190,6 +191,32 @@ add_custom_target(check-win95-sdk-driver
   COMMENT "Compiling and linking a C23 program through the installed SDK driver"
   VERBATIM)
 
+set(_atomic_image "${_sdk_build_dir}/ATOMICS.EXE")
+add_custom_target(check-win95-sdk-atomics
+  COMMAND "${WIN95_CLANG}" --target=i386-pc-windows-gnu
+          "--config=${CMAKE_INSTALL_PREFIX}/bin/win95-i386.cfg"
+          -std=c23 -O2 -Werror -Wno-atomic-alignment
+          "${CMAKE_CURRENT_SOURCE_DIR}/tests/atomics.c" -o "${_atomic_image}"
+  DEPENDS check-win95-sdk-install
+  BYPRODUCTS "${_atomic_image}"
+  COMMENT "Building the installed-driver Win95 80386 atomic contention test"
+  VERBATIM)
+
+set(_cxx_crt_image "${_sdk_build_dir}/CXXCRT.EXE")
+set(_cxx_crt_object "${_sdk_build_dir}/cxx-crt.obj")
+add_custom_target(check-win95-sdk-cxx-crt
+  COMMAND "${WIN95_CLANG}" --driver-mode=g++ --target=i386-pc-windows-gnu
+          "--config=${CMAKE_INSTALL_PREFIX}/bin/win95-i386.cfg"
+          -std=c++23 -O2 -Werror -fno-exceptions -fno-rtti -c
+          "${CMAKE_CURRENT_SOURCE_DIR}/tests/cxx-crt.cpp" -o "${_cxx_crt_object}"
+  COMMAND "${WIN95_CLANG}" --target=i386-pc-windows-gnu
+          "--config=${CMAKE_INSTALL_PREFIX}/bin/win95-i386.cfg"
+          "${_cxx_crt_object}" -o "${_cxx_crt_image}"
+  DEPENDS check-win95-sdk-install
+  BYPRODUCTS "${_cxx_crt_image}" "${_cxx_crt_object}"
+  COMMENT "Building the C++ startup and aligned allocation ABI test"
+  VERBATIM)
+
 set(_gui_dll "${_sdk_build_dir}/SDKTEST.DLL")
 set(_gui_dll_import "${_sdk_build_dir}/libsdktest.a")
 set(_gui_fail_dll "${_sdk_build_dir}/SDKFAIL.DLL")
@@ -200,6 +227,7 @@ set(_driver_config "--config=${CMAKE_INSTALL_PREFIX}/bin/win95-i386.cfg")
 set(_installed_sdk_dir "${CMAKE_INSTALL_PREFIX}/i386-pc-windows-gnu")
 set(_driver_sdk_inputs
   "${CMAKE_INSTALL_PREFIX}/bin/win95-i386.cfg"
+  "${_installed_sdk_dir}/include/errno.h"
   "${_installed_sdk_dir}/include/stddef.h"
   "${_installed_sdk_dir}/include/stdint.h"
   "${_installed_sdk_dir}/include/stdio.h"

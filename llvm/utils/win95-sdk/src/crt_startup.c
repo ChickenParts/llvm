@@ -7,6 +7,8 @@
 //===----------------------------------------------------------------------===//
 
 #include <stdbool.h>
+#include <errno.h>
+#include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <windows.h>
@@ -31,6 +33,35 @@ static_assert(offsetof(FILE, _file) == 16,
               "expected Chicago's legacy MSVCRT FILE descriptor offset");
 static_assert(sizeof(DWORD) == 4, "expected Win32 DWORD");
 static_assert(sizeof(HINSTANCE) == 4, "expected Win32 HINSTANCE");
+
+// MSVCRT40 does not export aligned allocation. Keep the original allocation
+// immediately before the aligned result so allocation and freeing both use
+// the legacy CRT heap, including for C++ over-aligned new/delete.
+void *__cdecl _aligned_malloc(size_t size, size_t alignment) {
+  if (!alignment || (alignment & (alignment - 1))) {
+    errno = EINVAL;
+    return NULL;
+  }
+  if (alignment < sizeof(void *))
+    alignment = sizeof(void *);
+  size_t overhead = alignment - 1 + sizeof(void *);
+  if (size > SIZE_MAX - overhead) {
+    errno = ENOMEM;
+    return NULL;
+  }
+  void *allocation = malloc(size + overhead);
+  if (!allocation)
+    return NULL;
+  uintptr_t address = (uintptr_t)allocation + sizeof(void *);
+  void **result = (void **)((address + alignment - 1) & ~(alignment - 1));
+  result[-1] = allocation;
+  return result;
+}
+
+void __cdecl _aligned_free(void *ptr) {
+  if (ptr)
+    free(((void **)ptr)[-1]);
+}
 
 int __cdecl atexit(initializer run) {
   struct exit_handler *handler = malloc(sizeof(*handler));

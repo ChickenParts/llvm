@@ -96,6 +96,8 @@ ninja -C "$BUILD_ROOT/win95-sdk" check-win95-sdk
 ninja -C "$BUILD_ROOT/win95-sdk" install
 ninja -C "$BUILD_ROOT/win95-sdk" check-win95-sdk-driver
 ninja -C "$BUILD_ROOT/win95-sdk" check-win95-sdk-gui
+ninja -C "$BUILD_ROOT/win95-sdk" check-win95-sdk-atomics
+ninja -C "$BUILD_ROOT/win95-sdk" check-win95-sdk-cxx-crt
 ```
 
 `LLVM_BIN` points to the source-built LLVM tools, `BUILD_ROOT` is a directory
@@ -115,6 +117,23 @@ quoted command tail and `STARTUPINFOA` show state in `WinMain`, loads and
 unloads the normal DLL, verifies failed-attach rollback notifications, checks
 constructors and cleanup across repeated loads of the default-entry DLL, and
 runs the GUI message loop. Guest execution is a separate acceptance step.
+
+The i386 Windows GNU target uses compiler-rt for atomics that require the
+80486's XADD or CMPXCHG instructions. The Win95 builtins cache builds a
+kernel-mutex implementation using the original Win95 InterlockedExchange
+export for initial publication. Atomic operations are reported as non-lock-free.
+This static runtime supports process-private objects accessed by callers in a
+single linked image. Sharing an atomic object across independently linked DLLs
+requires a common runtime instance. `check-win95-sdk-atomics` builds an
+executable that checks concurrent 8-, 16-, 32- and 64-bit operations,
+aggregate compare/exchange and release/acquire publication.
+
+The CRT startup objects provide paired `_aligned_malloc` and `_aligned_free`
+using the MSVCRT40 heap with overflow checking. The C++ CRT smoke target
+compiles a C++ translation unit and separately links it through the C driver.
+It tests global construction/destruction, alignment through 4096 bytes,
+invalid alignment and size overflow. It is a prerequisite for the source-built
+libc++/libc++abi package and does not require those libraries.
 
 ## Use the installed SDK
 

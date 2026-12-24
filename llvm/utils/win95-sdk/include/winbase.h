@@ -16,9 +16,12 @@
 #define STARTF_USESHOWWINDOW 0x00000001UL
 
 #define WAIT_OBJECT_0 0x00000000UL
+#define WAIT_ABANDONED 0x00000080UL
 #define WAIT_TIMEOUT 0x00000102UL
 #define WAIT_FAILED 0xFFFFFFFFUL
 #define INFINITE 0xFFFFFFFFUL
+#define HEAP_ZERO_MEMORY 0x00000008UL
+#define TLS_OUT_OF_INDEXES 0xFFFFFFFFUL
 
 #pragma pack(push, 4)
 
@@ -57,6 +60,7 @@ typedef struct _PROCESS_INFORMATION {
 } PROCESS_INFORMATION, *LPPROCESS_INFORMATION;
 
 typedef INT_PTR (WINAPI *FARPROC)(void);
+typedef DWORD (WINAPI *LPTHREAD_START_ROUTINE)(LPVOID);
 
 #ifdef __cplusplus
 extern "C" {
@@ -83,6 +87,28 @@ __declspec(dllimport) BOOL WINAPI SetEvent(HANDLE hEvent);
 __declspec(dllimport) DWORD WINAPI WaitForSingleObject(HANDLE hHandle,
                                                         DWORD dwMilliseconds);
 __declspec(dllimport) BOOL WINAPI CloseHandle(HANDLE hObject);
+__declspec(dllimport) HANDLE WINAPI CreateMutexA(
+    LPSECURITY_ATTRIBUTES attributes, BOOL initialOwner, LPCSTR name);
+__declspec(dllimport) BOOL WINAPI ReleaseMutex(HANDLE mutex);
+__declspec(dllimport) LONG WINAPI InterlockedExchange(volatile LONG *target,
+                                                      LONG value);
+__declspec(dllimport) HANDLE WINAPI CreateThread(
+    LPSECURITY_ATTRIBUTES attributes, SIZE_T stackSize,
+    LPTHREAD_START_ROUTINE start, LPVOID argument, DWORD flags, LPDWORD id);
+__declspec(dllimport) BOOL WINAPI GetExitCodeThread(HANDLE thread,
+                                                    LPDWORD exitCode);
+__declspec(dllimport) DWORD WINAPI GetCurrentThreadId(void);
+__declspec(dllimport) VOID WINAPI Sleep(DWORD milliseconds);
+__declspec(dllimport) HANDLE WINAPI GetProcessHeap(void);
+__declspec(dllimport) LPVOID WINAPI HeapAlloc(HANDLE heap, DWORD flags,
+                                             SIZE_T size);
+__declspec(dllimport) BOOL WINAPI HeapFree(HANDLE heap, DWORD flags,
+                                          LPVOID memory);
+__declspec(dllimport) DWORD WINAPI TlsAlloc(void);
+__declspec(dllimport) BOOL WINAPI TlsFree(DWORD index);
+__declspec(dllimport) LPVOID WINAPI TlsGetValue(DWORD index);
+__declspec(dllimport) BOOL WINAPI TlsSetValue(DWORD index, LPVOID value);
+__declspec(dllimport) VOID WINAPI SetLastError(DWORD error);
 
 __declspec(dllimport) BOOL WINAPI CreateProcessA(
     LPCSTR lpApplicationName, LPSTR lpCommandLine,

@@ -18,6 +18,10 @@ __declspec(dllimport) void *memset(void *destination, int value,
                                    size_t count) __attribute__((cdecl));
 __declspec(dllimport) int memcmp(const void *left, const void *right,
                                  size_t count) __attribute__((cdecl));
+__declspec(dllimport) size_t strlen(const char *string) __attribute__((cdecl));
+__declspec(dllimport) int strcmp(const char *left, const char *right)
+    __attribute__((cdecl));
+__declspec(dllimport) char *strerror(int error) __attribute__((cdecl));
 
 #ifdef __cplusplus
 } /* extern "C" */

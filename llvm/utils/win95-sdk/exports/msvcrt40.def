@@ -3,12 +3,30 @@
 LIBRARY MSVCRT40.dll
 EXPORTS
     __getmainargs
+    _assert
+    _errno
     _iob DATA
+    abort
+    calloc
+    fclose
     fflush
+    fopen
+    fprintf
+    fputs
+    fread
     free
+    fseek
+    ftell
+    fwrite
     malloc
     memcmp
     memcpy
     memmove
     memset
     printf
+    puts
+    realloc
+    strcmp
+    strerror
+    strlen
+    vfprintf
