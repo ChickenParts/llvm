@@ -12,6 +12,8 @@ set(WIN95_SDK_BUILTINS "" CACHE FILEPATH
   "Source-built i386 Windows compiler-rt builtins archive to install")
 set(WIN95_SDK_CXX_BUILD "" CACHE PATH "Source-built Win95 C++ runtimes build directory")
 set(WIN95_SDK_LIBC "" CACHE FILEPATH "Source-built Win95 LLVM libc overlay archive")
+set(WIN95_SDK_FREESTANDING_LIBC "" CACHE FILEPATH
+  "Source-built freestanding Win95 LLVM libc memory archive")
 set(WIN95_AR "" CACHE FILEPATH "LLVM archive tool for the optional C++ runtime")
 set(WIN95_HOSTED_BUILD "" CACHE PATH "Configured native Windows LLVM tools build")
 set(WIN95_HOSTED_PACKAGE "" CACHE PATH "Destination for the native Windows LLVM package")
@@ -148,6 +150,19 @@ add_custom_command(
 add_custom_target(win95-sdk ALL
   DEPENDS "${_crt_object}" "${_crt_gui_object}" "${_dll_crt_object}"
           "${_kernel32_import}" "${_msvcrt_import}" "${_user32_import}" "${_advapi32_import}")
+
+if(WIN95_SDK_FREESTANDING_LIBC)
+  execute_process(COMMAND "${WIN95_READOBJ}" --file-headers
+    "${WIN95_SDK_FREESTANDING_LIBC}"
+    RESULT_VARIABLE _status OUTPUT_VARIABLE _headers)
+  string(REGEX MATCHALL "Format: [A-Za-z0-9_-]+" _formats "${_headers}")
+  list(REMOVE_DUPLICATES _formats)
+  if(NOT _status EQUAL 0 OR NOT _formats STREQUAL "Format: COFF-i386")
+    message(FATAL_ERROR "Invalid Win95 freestanding libc archive: ${WIN95_SDK_FREESTANDING_LIBC}")
+  endif()
+  install(FILES "${WIN95_SDK_FREESTANDING_LIBC}"
+    DESTINATION i386-pc-windows-gnu/lib RENAME libwin95freestanding.a)
+endif()
 
 set(_smoke_source "${CMAKE_CURRENT_SOURCE_DIR}/tests/sdk-smoke.c")
 set(_smoke_object "${_sdk_build_dir}/sdk-smoke.obj")

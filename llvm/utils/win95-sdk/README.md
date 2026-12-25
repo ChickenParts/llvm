@@ -187,6 +187,32 @@ additional named locales and a shared cross-DLL C++ ABI are outside this
 initial profile. The check target builds executable, concurrent SJLJ, and
 80-cycle DLL unload probes; execute them on the target for behavioral tests.
 
+## Freestanding system DLLs
+
+The operating system's own runtime DLLs may need compiler-generated memory
+operations before an application CRT is available. Build the separate
+freestanding LLVM libc profile for these consumers. It provides `memcpy`,
+`memmove`, `memset`, and `memcmp` without imports or an application startup
+object. The hosted SDK's ordinary driver selection is unaffected.
+
+```sh
+cmake -G Ninja -S runtimes -B "$BUILD_ROOT/Win95LibcFreestanding" \
+  -DWIN95_SDK_ROOT="$PREFIX/i386-pc-windows-gnu" \
+  -C llvm/utils/win95-sdk/cmake/Win95LibcFreestanding.cmake \
+  -DCMAKE_C_COMPILER="$LLVM_BIN/clang" \
+  -DCMAKE_CXX_COMPILER="$LLVM_BIN/clang++" \
+  -DCMAKE_ASM_COMPILER="$LLVM_BIN/clang" \
+  -DCMAKE_AR="$LLVM_BIN/llvm-ar" \
+  -DCMAKE_RANLIB="$LLVM_BIN/llvm-ranlib"
+ninja -C "$BUILD_ROOT/Win95LibcFreestanding" libc/lib/libllvmlibc.a
+cmake -S llvm/utils/win95-sdk -B "$BUILD_ROOT/win95-sdk" \
+  -DWIN95_SDK_FREESTANDING_LIBC="$BUILD_ROOT/Win95LibcFreestanding/libc/lib/libllvmlibc.a"
+ninja -C "$BUILD_ROOT/win95-sdk" install
+```
+
+Freestanding DLL links can explicitly use `libwin95freestanding.a` from the
+installed SDK library directory, alongside compiler-rt builtins as needed.
+
 ## Qualify a native build tool
 
 The Win95 Ninja port uses the legacy ANSI filesystem and pipe APIs. The

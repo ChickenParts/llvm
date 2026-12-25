@@ -1,0 +1,11 @@
+# Part of the LLVM Project, under the Apache License v2.0 with LLVM Exceptions.
+# SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+
+set(TARGET_LIBC_ENTRYPOINTS
+    libc.src.string.memcmp
+    libc.src.string.memcpy
+    libc.src.string.memmove
+    libc.src.string.memset
+)
+set(TARGET_LIBM_ENTRYPOINTS)
+set(TARGET_LLVMLIBC_ENTRYPOINTS ${TARGET_LIBC_ENTRYPOINTS})
