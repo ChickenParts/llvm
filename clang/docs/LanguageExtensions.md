@@ -5841,6 +5841,11 @@ You can also use the GCC compatibility macros `__seg_fs` and `__seg_gs` for
 the same purpose. The preprocessor symbols `__SEG_FS` and `__SEG_GS`
 indicate their support.
 
+On bare-metal 32-bit X86 ELF targets, Clang diagnoses numeric data address
+spaces other than 0 (default), 256–258 (GS, FS, SS), and 270–272 (the X86
+pointer-size representations). In particular, assigning an arbitrary number
+to a pointer cannot select another segment register.
+
 #### X86 interrupt flag control
 
 On i386 and x86-64, `__builtin_x86_cli()` and `__builtin_x86_sti()` emit

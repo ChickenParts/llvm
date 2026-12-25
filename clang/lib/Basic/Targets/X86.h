@@ -489,6 +489,28 @@ public:
     return TargetInfo::CharPtrBuiltinVaList;
   }
 
+  bool isValidDataAddressSpace(LangAS AS) const override {
+    // Bare-metal i386 uses the architectural data spaces. Other numeric
+    // spaces would compile to memory accesses with no segment override.
+    // Preserve the abstract address-space qualifiers permitted by hosted x86.
+    if (getTriple().getOS() != llvm::Triple::UnknownOS ||
+        !getTriple().isOSBinFormatELF() || !isTargetAddressSpace(AS))
+      return true;
+
+    switch (toTargetAddressSpace(AS)) {
+    case 0:   // Default data space.
+    case 256: // GS.
+    case 257: // FS.
+    case 258: // SS.
+    case 270: // Signed 32-bit pointer representation.
+    case 271: // Unsigned 32-bit pointer representation.
+    case 272: // 64-bit pointer representation.
+      return true;
+    default:
+      return false;
+    }
+  }
+
   int getEHDataRegisterNumber(unsigned RegNo) const override {
     if (RegNo == 0)
       return 0;
