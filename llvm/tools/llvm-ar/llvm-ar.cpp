@@ -579,6 +579,10 @@ static bool comparePaths(StringRef Path1, StringRef Path2) {
   failIfError(sys::windows::UTF8ToUTF16(normalizePath(Path2), WPath2));
 
 #ifdef LLVM_ENABLE_LEGACY_WIN32
+  // A missing relative-position operand is represented by an empty path.
+  // Legacy LCMapStringA rejects a zero-length source.
+  if (WPath1.empty() || WPath2.empty())
+    return WPath1.empty() && WPath2.empty();
   auto folded = [](ArrayRef<wchar_t> Path) {
     SmallVector<char, 128> ANSI;
     failIfError(sys::windows::UTF16ToCurCP(Path.data(), Path.size(), ANSI));

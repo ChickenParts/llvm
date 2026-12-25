@@ -239,9 +239,13 @@ host C++ runtime are independently selected through the SDK configuration.
 
 The `check-win95-sdk-host-functions` target builds a probe for the i386 CRT
 nonlocal-jump ABI, file search, memory protection, math and process launch.
-The `check-win95-sdk-native-tools` probe exercises archive creation and
-extraction, ELF binary conversion and resource compilation using the native
-tools and matching reference output files.
+The `check-win95-sdk-native-tools` probe exercises archive creation,
+replacement and extraction, ELF binary conversion and resource compilation
+using the native tools and matching reference output files. The
+`check-win95-sdk-native-compiler` target builds a separate probe that invokes
+the installed Clang driver for C23 and C++23, links with LLD, and checks
+the exit status of both generated executables. Stage the installed SDK and
+host tools together in `CMROOT` beside the probe.
 
 ## CMake cross-compilation toolchain
 
