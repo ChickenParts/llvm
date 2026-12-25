@@ -5,19 +5,29 @@
 #define __WIN95_SDK_WINDOWS_H
 
 #include <stddef.h>
-#include <windef.h>
 #include <winbase.h>
+#include <windef.h>
+#include <winerror.h>
 #include <winuser.h>
 
+#ifndef UNICODE
+#define WriteConsoleOutput WriteConsoleOutputA
+#endif
+
 #if defined(__cplusplus)
-#define WIN95_SDK_STATIC_ASSERT(condition, message) \
+#define WIN95_SDK_STATIC_ASSERT(condition, message)                            \
   static_assert(condition, message)
 #else
-#define WIN95_SDK_STATIC_ASSERT(condition, message) \
+#define WIN95_SDK_STATIC_ASSERT(condition, message)                            \
   _Static_assert(condition, message)
 #endif
 
 WIN95_SDK_STATIC_ASSERT(sizeof(WNDCLASSA) == 40, "WNDCLASSA ABI size");
+WIN95_SDK_STATIC_ASSERT(sizeof(WIN32_FIND_DATAA) == 320,
+                        "WIN32_FIND_DATAA ABI size");
+WIN95_SDK_STATIC_ASSERT(sizeof(OVERLAPPED) == 20, "OVERLAPPED ABI size");
+WIN95_SDK_STATIC_ASSERT(sizeof(CONSOLE_SCREEN_BUFFER_INFO) == 22,
+                        "CONSOLE_SCREEN_BUFFER_INFO ABI size");
 WIN95_SDK_STATIC_ASSERT(sizeof(MSG) == 28, "MSG ABI size");
 WIN95_SDK_STATIC_ASSERT(sizeof(STARTUPINFOA) == 68, "STARTUPINFOA ABI size");
 WIN95_SDK_STATIC_ASSERT(sizeof(PROCESS_INFORMATION) == 16,

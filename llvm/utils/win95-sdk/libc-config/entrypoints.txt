@@ -42,6 +42,7 @@ set(TARGET_LIBC_ENTRYPOINTS
     libc.src.wchar.wcstoull
 )
 set(TARGET_LIBM_ENTRYPOINTS
+    libc.src.math.ceilf
     libc.src.math.atan2f
     libc.src.math.atan2l
     libc.src.fenv.feclearexcept

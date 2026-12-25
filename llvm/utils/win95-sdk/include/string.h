@@ -29,6 +29,13 @@ __declspec(dllimport) int strcoll(const char *left, const char *right)
 __declspec(dllimport) size_t strxfrm(char *destination, const char *source, size_t count)
     __attribute__((cdecl));
 
+__declspec(dllimport) char *__cdecl strchr(const char *string, int character);
+__declspec(dllimport) char *__cdecl strpbrk(const char *string, const char *accept);
+__declspec(dllimport) char *__cdecl strstr(const char *string, const char *needle);
+__declspec(dllimport) char *__cdecl strncpy(char *destination, const char *source, size_t count);
+__declspec(dllimport) int __cdecl _strnicmp(const char *left, const char *right, size_t count);
+__declspec(dllimport) int __cdecl _stricmp(const char *left, const char *right);
+__declspec(dllimport) char *__cdecl _strdup(const char *source);
 #ifdef __cplusplus
 } /* extern "C" */
 #endif

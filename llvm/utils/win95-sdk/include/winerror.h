@@ -5,6 +5,9 @@
 #define __WIN95_SDK_WINERROR_H
 
 // Win32 system error values used by the C++ error-category implementation.
+#define ERROR_SUCCESS 0L
+#define ERROR_NO_MORE_FILES 18L
+#define ERROR_INSUFFICIENT_BUFFER 122L
 #define ERROR_ACCESS_DENIED 5L
 #define ERROR_ALREADY_EXISTS 183L
 #define ERROR_BAD_NETPATH 53L

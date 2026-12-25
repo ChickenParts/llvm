@@ -6,6 +6,7 @@
 
 /* Fundamental types for the 32-bit Windows 95 ABI. */
 typedef unsigned char BYTE;
+typedef short SHORT;
 typedef unsigned short WORD;
 typedef unsigned int UINT;
 typedef int INT;

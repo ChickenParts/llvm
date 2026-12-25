@@ -409,6 +409,14 @@ if(WIN95_SDK_CXX_BUILD OR WIN95_SDK_LIBC)
     BYPRODUCTS "${_sdk_build_dir}/CXXRUN.EXE" "${_sdk_build_dir}/SJLJ.EXE"
       "${_sdk_build_dir}/CXXDLL.DLL" "${_sdk_build_dir}/CXXLOAD.EXE"
     VERBATIM)
+  add_custom_target(check-win95-sdk-native-ninja
+    COMMAND "${WIN95_CLANG}" --target=i386-pc-windows-gnu
+      "${_driver_config}" -std=c23 -O2 -Werror
+      "${CMAKE_CURRENT_SOURCE_DIR}/tests/native-ninja.c"
+      -o "${_sdk_build_dir}/NINJAPROBE.EXE"
+    DEPENDS check-win95-sdk-install
+    BYPRODUCTS "${_sdk_build_dir}/NINJAPROBE.EXE"
+    VERBATIM)
 endif()
 
 install(FILES "${_crt_object}" "${_crt_gui_object}" "${_dll_crt_object}"

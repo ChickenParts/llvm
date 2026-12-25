@@ -6,6 +6,12 @@
 
 #include <stddef.h>
 
+#define _MAX_PATH 260
+#define _MAX_DRIVE 3
+#define _MAX_DIR 256
+#define _MAX_FNAME 256
+#define _MAX_EXT 256
+
 #define EXIT_SUCCESS 0
 #define EXIT_FAILURE 1
 #define MB_CUR_MAX 1
@@ -30,6 +36,11 @@ long __declspec(dllimport) __cdecl labs(long value);
 div_t __declspec(dllimport) __cdecl div(int numerator, int denominator);
 ldiv_t __declspec(dllimport) __cdecl ldiv(long numerator, long denominator);
 lldiv_t __cdecl lldiv(long long numerator, long long denominator);
+int __declspec(dllimport) __cdecl atoi(const char *string);
+long __declspec(dllimport) __cdecl atol(const char *string);
+char *__declspec(dllimport) __cdecl _fullpath(char *result, const char *path, size_t count);
+void __declspec(dllimport) __cdecl _splitpath(const char *path, char *drive, char *dir, char *name, char *ext);
+int __declspec(dllimport) __cdecl _putenv(const char *setting);
 char *__declspec(dllimport) __cdecl getenv(const char *name);
 double __declspec(dllimport) __cdecl strtod(const char *string, char **end);
 long __declspec(dllimport) __cdecl strtol(const char *string, char **end, int base);

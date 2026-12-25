@@ -128,3 +128,33 @@ EXPORTS
     ungetwc
     wcscoll
     wcsxfrm
+    atoi
+    atol
+    _fullpath
+    _splitpath
+    _putenv
+    _chdir
+    _mkdir
+    _getcwd
+    _rmdir
+    _open
+    _sopen
+    _close
+    _read
+    _write
+    _setmode
+    _unlink
+    _lseek
+    _dup
+    _dup2
+    _stricmp
+    _strdup
+    _stat
+    _fstat
+    _chsize
+    _strnicmp
+    strncpy
+    putchar
+    strchr
+    strpbrk
+    strstr

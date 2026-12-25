@@ -186,3 +186,29 @@ boundaries between independently linked DLLs. Filesystem, random_device,
 additional named locales and a shared cross-DLL C++ ABI are outside this
 initial profile. The check target builds executable, concurrent SJLJ, and
 80-cycle DLL unload probes; execute them on the target for behavioral tests.
+
+## Qualify a native build tool
+
+The Win95 Ninja port uses the legacy ANSI filesystem and pipe APIs. The
+following configures the existing Ninja source checkout using its
+`NINJA_WIN95` option and this SDK. Select a revision containing the NUL-device
+sharing fix (ChickenParts/ninja `a8e6d14` or later).
+
+```sh
+cmake -G Ninja -S "$NINJA_SOURCE" -B "$BUILD_ROOT/native-ninja" \
+  -DCMAKE_SYSTEM_NAME=Windows -DCMAKE_SYSTEM_VERSION=4.0 \
+  -DCMAKE_CXX_COMPILER="$LLVM_BIN/clang++" \
+  -DCMAKE_CXX_COMPILER_TARGET=i386-pc-windows-gnu \
+  -DCMAKE_CXX_FLAGS="--config=$PREFIX/bin/win95-i386.cfg" \
+  -DCMAKE_CXX_STANDARD_LIBRARIES:STRING= \
+  -DCMAKE_BUILD_TYPE=MinSizeRel -DBUILD_TESTING=OFF -DNINJA_WIN95=ON
+ninja -C "$BUILD_ROOT/native-ninja" ninja
+ninja -C "$BUILD_ROOT/win95-sdk" check-win95-sdk-native-ninja
+```
+
+Copy `ninja.exe` and `NINJAPROBE.EXE` into an empty test directory as
+`NINJA.EXE` and `SDKHELLO.EXE`. Run `SDKHELLO.EXE`. It checks the actual CRT
+errno and `_stat` ABI, aligned allocation/free, two child build actions,
+no-op rebuild, and a rebuild of only the changed input. The success marker
+is `WIN95_NATIVE_NINJA_OK 37`, with process exit code 37. The test creates
+and deletes temporary files in its own directory; use a disposable directory.

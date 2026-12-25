@@ -31,15 +31,17 @@ static __inline__ void *__attribute__((__always_inline__, __nodebug__,
                                        __malloc__, __alloc_size__(1),
                                        __alloc_align__(2)))
 _mm_malloc(size_t __size, size_t __align) {
+#if !defined(__WIN95_SDK_MALLOC_H)
   if (__align == 1) {
     return malloc(__size);
   }
+#endif
 
   if (!(__align & (__align - 1)) && __align < sizeof(void *))
     __align = sizeof(void *);
 
   void *__mallocedMemory;
-#if defined(__MINGW32__)
+#if defined(__MINGW32__) && !defined(__WIN95_SDK_MALLOC_H)
   __mallocedMemory = __mingw_aligned_malloc(__size, __align);
 #elif defined(_WIN32)
   __mallocedMemory = _aligned_malloc(__size, __align);
@@ -54,7 +56,7 @@ _mm_malloc(size_t __size, size_t __align) {
 static __inline__ void __attribute__((__always_inline__, __nodebug__))
 _mm_free(void *__p)
 {
-#if defined(__MINGW32__)
+#if defined(__MINGW32__) && !defined(__WIN95_SDK_MALLOC_H)
   __mingw_aligned_free(__p);
 #elif defined(_WIN32)
   _aligned_free(__p);

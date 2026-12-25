@@ -32,6 +32,7 @@ extern "C" {
 extern __declspec(dllimport) FILE _iob[];
 int __declspec(dllimport) __cdecl fflush(FILE *stream);
 int __declspec(dllimport) __cdecl printf(const char *format, ...);
+int __declspec(dllimport) __cdecl putchar(int character);
 int __declspec(dllimport) __cdecl puts(const char *string);
 int __declspec(dllimport) __cdecl fprintf(FILE *stream, const char *format, ...);
 int __declspec(dllimport) __cdecl vfprintf(FILE *stream, const char *format,

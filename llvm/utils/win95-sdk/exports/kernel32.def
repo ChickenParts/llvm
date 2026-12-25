@@ -47,3 +47,41 @@ EXPORTS
     WaitForSingleObject@8
     WideCharToMultiByte@32
     WriteConsoleW@20
+    CreateFileA@28
+    ReadFile@20
+    WriteFile@20
+    GetFileSize@8
+    GetFileAttributesA@4
+    GetFullPathNameA@16
+    FindFirstFileA@8
+    FindNextFileA@8
+    FindClose@4
+    CreateDirectoryA@8
+    RemoveDirectoryA@4
+    DeleteFileA@4
+    MoveFileA@8
+    GetCurrentDirectoryA@8
+    SetCurrentDirectoryA@4
+    GetCurrentProcess@0
+    GetCurrentProcessId@0
+    DuplicateHandle@28
+    SetHandleInformation@12
+    CreatePipe@16
+    PeekNamedPipe@24
+    CreateSemaphoreA@16
+    OpenSemaphoreA@12
+    ReleaseSemaphore@12
+    WaitForMultipleObjects@16
+    TerminateProcess@8
+    GetStdHandle@4
+    SetConsoleMode@8
+    GetConsoleScreenBufferInfo@8
+    SetConsoleCursorPosition@8
+    FillConsoleOutputCharacterA@20
+    WriteConsoleOutputA@20
+    SetConsoleCtrlHandler@8
+    GenerateConsoleCtrlEvent@8
+    GetACP@0
+    GetOEMCP@0
+    GetConsoleOutputCP@0
+    SetFileAttributesA@8
