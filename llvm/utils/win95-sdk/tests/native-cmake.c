@@ -28,18 +28,27 @@ static int contents_equal(const char *name, const char *expected) {
 static int run_cmake(const char *arguments) {
   STARTUPINFOA startup = {sizeof(startup)};
   PROCESS_INFORMATION process;
+  startup.dwFlags = STARTF_USESTDHANDLES;
+  startup.hStdInput = GetStdHandle(STD_INPUT_HANDLE);
+  startup.hStdOutput = GetStdHandle(STD_OUTPUT_HANDLE);
+  startup.hStdError = startup.hStdOutput;
   char command[768];
   int count = snprintf(command, sizeof(command), "CMROOT\\BIN\\CMAKE.EXE %s",
                        arguments);
-  if (count < 0 || (size_t)count >= sizeof(command) ||
-      !CreateProcessA("CMROOT\\BIN\\CMAKE.EXE", command, NULL, NULL, TRUE, 0,
-                      NULL, NULL, &startup, &process))
+  if (count < 0 || (size_t)count >= sizeof(command))
     return 0;
+  if (!CreateProcessA("CMROOT\\BIN\\CMAKE.EXE", command, NULL, NULL, TRUE, 0,
+                      NULL, NULL, &startup, &process)) {
+    printf("CMake launch failed (%lu): %s\n", GetLastError(), arguments);
+    return 0;
+  }
   DWORD code = 1;
   int ok = WaitForSingleObject(process.hProcess, INFINITE) == WAIT_OBJECT_0 &&
            GetExitCodeProcess(process.hProcess, &code) && code == 0;
   CloseHandle(process.hThread);
   CloseHandle(process.hProcess);
+  if (!ok)
+    printf("CMake failed (%lu): %s\n", code, arguments);
   return ok;
 }
 
@@ -68,10 +77,12 @@ int main(void) {
   if (!write_file("CMakeLists.txt",
                   "cmake_minimum_required(VERSION 3.13)\n"
                   "project(Win95Probe NONE)\n"
+                  "get_filename_component(input_file INPUT.TXT ABSOLUTE "
+                  "BASE_DIR ${CMAKE_CURRENT_SOURCE_DIR})\n"
                   "add_custom_command(OUTPUT result.txt\n"
                   " COMMAND ${CMAKE_COMMAND} -E copy_if_different "
-                  "${CMAKE_CURRENT_SOURCE_DIR}/INPUT.TXT result.txt\n"
-                  " DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/INPUT.TXT VERBATIM)\n"
+                  "${input_file} result.txt\n"
+                  " DEPENDS ${input_file} VERBATIM)\n"
                   "add_custom_target(check ALL DEPENDS result.txt)\n") ||
       !write_file("INPUT.TXT", "first") || !run_cmake("--version"))
     return 5;
