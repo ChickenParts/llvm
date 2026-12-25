@@ -1607,7 +1607,7 @@ std::error_code mapped_file_region::init(sys::fs::file_t OrigFileHandle,
                            Lo_32(Size), Name ? c_str(NameUTF16) : 0);
   if (FileMappingHandle == NULL) {
     std::error_code ec = mapWindowsError(GetLastError());
-    return ec;
+    return ec ? ec : make_error_code(errc::not_enough_memory);
   }
 
   DWORD dwDesiredAccess;
@@ -1627,7 +1627,9 @@ std::error_code mapped_file_region::init(sys::fs::file_t OrigFileHandle,
   if (Mapping == NULL) {
     std::error_code ec = mapWindowsError(GetLastError());
     ::CloseHandle(FileMappingHandle);
-    return ec;
+    // A failed view must never be treated as a valid memory buffer, even if
+    // a legacy Win32 host did not set last-error when its view table filled.
+    return ec ? ec : make_error_code(errc::not_enough_memory);
   }
 
   if (Size == 0) {
@@ -1637,7 +1639,7 @@ std::error_code mapped_file_region::init(sys::fs::file_t OrigFileHandle,
       std::error_code ec = mapWindowsError(GetLastError());
       ::UnmapViewOfFile(Mapping);
       ::CloseHandle(FileMappingHandle);
-      return ec;
+      return ec ? ec : make_error_code(errc::io_error);
     }
     Size = mbi.RegionSize;
   }
@@ -1654,7 +1656,7 @@ std::error_code mapped_file_region::init(sys::fs::file_t OrigFileHandle,
                          DUPLICATE_SAME_ACCESS)) {
     std::error_code ec = mapWindowsError(GetLastError());
     ::UnmapViewOfFile(Mapping);
-    return ec;
+    return ec ? ec : make_error_code(errc::io_error);
   }
 
   FileHandle = H;
