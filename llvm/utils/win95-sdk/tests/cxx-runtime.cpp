@@ -4,6 +4,7 @@
 #include <atomic>
 #include <chrono>
 #include <condition_variable>
+#include <cstdint>
 #include <cstdio>
 #include <cstdlib>
 #include <future>
@@ -12,6 +13,7 @@
 #include <iostream>
 #include <sstream>
 #include <mutex>
+#include <new>
 #include <stdexcept>
 #include <string>
 #include <thread>
@@ -68,6 +70,19 @@ static void initialize() {
 }
 
 int main() {
+  // The original MSVCRT40 heap may align allocations to only four bytes.
+  // Exercise several slab and small allocations before returning any to it.
+  void *allocations[128];
+  for (std::size_t i = 0; i < 128; ++i) {
+    allocations[i] = i % 2 ? ::operator new(4096 + i)
+                            : ::operator new(i + 1, std::nothrow);
+    if (!allocations[i] || reinterpret_cast<std::uintptr_t>(allocations[i]) %
+                               __STDCPP_DEFAULT_NEW_ALIGNMENT__)
+      return 14;
+  }
+  for (void *allocation : allocations)
+    ::operator delete(allocation);
+
   thread_probe.value = 33;
   std::vector<int> values{1, 2, 3, 4};
   std::string text = std::to_string(values.back());

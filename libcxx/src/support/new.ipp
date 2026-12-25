@@ -33,7 +33,13 @@ static void* operator_new_impl(std::size_t size) {
   if (size == 0)
     size = 1;
   void* p;
+#if defined(_LIBCPP_WIN95_RUNTIME)
+  // The original Win95 MSVCRT40 heap can return four-byte-aligned storage.
+  // C++ default new must satisfy the target's default new alignment.
+  while ((p = ::_aligned_malloc(size, __STDCPP_DEFAULT_NEW_ALIGNMENT__)) == nullptr) {
+#else
   while ((p = std::malloc(size)) == nullptr) {
+#endif
     // If malloc fails and there is a new_handler,
     // call it to try free up memory.
     std::new_handler nh = std::get_new_handler();
@@ -101,7 +107,13 @@ OVERRIDABLE_FUNCTION void* operator new[](size_t size) _THROW_BAD_ALLOC { return
 #endif
 }
 
-[[gnu::weak]] void operator delete(void* ptr) noexcept { std::free(ptr); }
+[[gnu::weak]] void operator delete(void* ptr) noexcept {
+#if defined(_LIBCPP_WIN95_RUNTIME)
+  ::_aligned_free(ptr);
+#else
+  std::free(ptr);
+#endif
+}
 
 [[gnu::weak]] void operator delete(void* ptr, const std::nothrow_t&) noexcept { ::operator delete(ptr); }
 
