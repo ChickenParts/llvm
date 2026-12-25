@@ -1310,6 +1310,13 @@ if (NOT TENSORFLOW_AOT_PATH STREQUAL "")
 endif()
 
 # Configure the LLVM configuration header files.
+# Keep the default host's generated header byte-identical. The optional
+# legacy profile is used by public headers but does not affect other builds.
+set(LLVM_LEGACY_WIN32_DEFINE "")
+if(LLVM_ENABLE_LEGACY_WIN32)
+  set(LLVM_LEGACY_WIN32_DEFINE
+    "\n/* Define for the legacy Win32 bootstrap host profile. */\n#define LLVM_ENABLE_LEGACY_WIN32\n")
+endif()
 configure_file(
   ${LLVM_MAIN_INCLUDE_DIR}/llvm/Config/config.h.cmake
   ${LLVM_INCLUDE_DIR}/llvm/Config/config.h)
