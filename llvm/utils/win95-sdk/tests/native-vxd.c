@@ -110,9 +110,19 @@ int main(void) {
       !equal_files("LLVMTEST.VXD", "CMROOT\\DRIVER.REF"))
     return 5;
 
-  // The image is produced above by the in-guest compiler and linker.
-  HANDLE device = CreateFileA("\\\\.\\C:\\LLVMTEST.VXD", 0, 0, NULL,
-                              OPEN_EXISTING, FILE_FLAG_DELETE_ON_CLOSE, NULL);
+  // Dynamic VxDs are found in the Win95 system directory. Keep the original
+  // native-link output for byte comparison and load an identical copy.
+  char system[MAX_PATH], destination[MAX_PATH];
+  length = GetSystemDirectoryA(system, sizeof(system));
+  if (!length || length >= sizeof(system))
+    return 6;
+  int written = snprintf(destination, sizeof(destination), "%s\\LLVMTEST.VXD",
+                         system);
+  if (written < 0 || (unsigned)written >= sizeof(destination) ||
+      !CopyFileA("LLVMTEST.VXD", destination, FALSE))
+    return 6;
+  HANDLE device = CreateFileA("\\\\.\\LLVMTEST.VXD", 0, 0, NULL, 0,
+                              FILE_FLAG_DELETE_ON_CLOSE, NULL);
   if (device == INVALID_HANDLE_VALUE) {
     printf("VxD open failed: %lu\n", GetLastError());
     return 6;

@@ -295,8 +295,9 @@ of that directory in `CMROOT` and the native `clang.exe`, `ld.lld.exe`, and
 launcher from the root of drive C. It compiles i386 ELF and IA16/8086 objects,
 links their flat binary images, and compares the output against the host
 references. It then compiles and links a Win95 LE VxD, compares the image,
-dynamically loads it, and verifies a `DeviceIoControl` response that depends
-on the driver's initialization. The success marker is `WIN95_NATIVE_VXD_OK 37`.
+dynamically loads an identical copy from the guest's system directory, and
+verifies a `DeviceIoControl` response that depends on the driver's
+initialization. The success marker is `WIN95_NATIVE_VXD_OK 37`.
 
 The same target builds `LEPROBE.EXE` for a fixed-address ELF-to-LE kernel
 link. Provide the consumer's linker script as `CMROOT/KERNEL.LD`, its ordered

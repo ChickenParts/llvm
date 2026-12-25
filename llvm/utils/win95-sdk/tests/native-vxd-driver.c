@@ -15,12 +15,14 @@ struct __attribute__((packed)) descriptor {
   u32 order;
   void (*control)(void);
   u32 reserved[8];
+  u32 previous, size, reserve1, reserve2, reserve3;
 };
-_Static_assert(sizeof(struct descriptor) == 60, "DDB layout");
+_Static_assert(sizeof(struct descriptor) == 80, "Win95 DDB layout");
 
 __attribute__((section("_LDATA"))) struct descriptor ProbeDDB = {
-    .sdk = 0x0400, .device = 0x7eaf, .major = 1, .flags = 8,
-    .name = "LLVMTEST", .order = 0xffffffff, .control = ProbeControl};
+    .sdk = 0x0400, .major = 1, .name = "LLVMTEST", .order = 0x7fffffff,
+    .control = ProbeControl, .previous = 0x50726576, .size = 0x50,
+    .reserve1 = 0x52737631, .reserve2 = 0x52737632, .reserve3 = 0x52737633};
 
 __attribute__((section("_LDATA"))) static volatile u32 initialized;
 
@@ -39,8 +41,10 @@ __attribute__((section("_LTEXT"))) u32 probe_dispatch(u32 message,
                                                     struct params *p) {
   if (message == 1 || message == 0x1b) {
     initialized = 0x03860025;
-    return 0;
+    return 1;
   }
+  if (message == 0x1c)
+    return 1;
   if (message != 0x23)
     return 0;
   if (p->code == 0 || p->code == 0xffffffff)
