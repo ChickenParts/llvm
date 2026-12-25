@@ -4023,7 +4023,8 @@ bool SemaX86::checkX86OwnedFarEntry32Attributes(
     const VarDecl *NewStack =
         getX86OwnedInterrupt32LinkerDecl(Owned->getStackTop());
     uint64_t OldData = 0, NewData = 0, OldSS = 0, NewSS = 0;
-    if (!OldStack || !NewStack ||
+    if (StringRef(PreviousAttr->getSpelling()) != Owned->getSpelling() ||
+        !OldStack || !NewStack ||
         OldStack->getCanonicalDecl() != NewStack->getCanonicalDecl() ||
         !evaluateX86OwnedInterrupt32Selector(
             Context, PreviousAttr->getDataSelector(), OldData) ||

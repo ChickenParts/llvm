@@ -1295,6 +1295,7 @@ class X86OwnedFarEntry32Emitter {
   MCSymbol *Body;
   unsigned DataSelector;
   unsigned StackSelector;
+  bool CSRelative;
 
   void op(unsigned Opcode) { Emit(MCInstBuilder(Opcode)); }
 
@@ -1343,6 +1344,16 @@ class X86OwnedFarEntry32Emitter {
     Emit(mem(MCInstBuilder(X86::MOV32mr), Base, Offset, Segment).addReg(Src));
   }
 
+  void loadProviderSelector(MCRegister Reg32, MCRegister Reg16,
+                            unsigned Selector) {
+    if (CSRelative) {
+      regs(X86::MOV16rs, Reg16, X86::CS);
+      imm(X86::ADD16ri, Reg16, Reg16, Selector);
+    } else {
+      movImm32(Reg32, MCOperand::createImm(Selector));
+    }
+  }
+
   void saveSelector(MCRegister Selector, int Offset) {
     regs(X86::MOV16rs, X86::AX, Selector);
     store16(X86::EDI, Offset, X86::AX, X86::DS);
@@ -1353,10 +1364,12 @@ public:
                             MCStreamer &OS, MCContext &Ctx,
                             const MCExpr *StackTop, MCSymbol *Entry,
                             MCSymbol *Body,
-                            unsigned DataSelector, unsigned StackSelector)
+                            unsigned DataSelector, unsigned StackSelector,
+                            bool CSRelative)
       : Emit(Emit), OS(OS), Ctx(Ctx), StackTop(StackTop), Entry(Entry),
         Body(Body),
-        DataSelector(DataSelector), StackSelector(StackSelector) {}
+        DataSelector(DataSelector), StackSelector(StackSelector),
+        CSRelative(CSRelative) {}
 
   void emit() {
     MCSymbol *ReturnWithIFClear = Ctx.createTempSymbol();
@@ -1372,14 +1385,14 @@ public:
     // record is then writable through provider DS, while every remaining
     // client-stack read explicitly uses the original SS base.
     regs(X86::MOV16rs, X86::AX, X86::DS);
-    movImm32(X86::EDX, MCOperand::createImm(DataSelector));
+    loadProviderSelector(X86::EDX, X86::DX, DataSelector);
     regs(X86::MOV16sr, X86::DS, X86::DX);
     movImm32(X86::EDI, MCOperand::createExpr(StackTop));
     imm(X86::SUB32ri8, X86::EDI, X86::EDI, 64);
     store16(X86::EDI, 32, X86::AX, X86::DS);
 
     saveSelector(X86::ES, 34);
-    movImm32(X86::EDX, MCOperand::createImm(DataSelector));
+    loadProviderSelector(X86::EDX, X86::DX, DataSelector);
     regs(X86::MOV16sr, X86::ES, X86::DX);
     saveSelector(X86::FS, 36);
     saveSelector(X86::GS, 38);
@@ -1417,7 +1430,7 @@ public:
     // [top-64, top-4); the 16-byte C argument area is [top-80, top-64), so
     // normal C stack growth cannot overwrite the snapshot.
     movImm32(X86::EDX, MCOperand::createExpr(StackTop));
-    movImm32(X86::EAX, MCOperand::createImm(StackSelector));
+    loadProviderSelector(X86::EAX, X86::AX, StackSelector);
     regs(X86::MOV16sr, X86::SS, X86::AX);
     regs(X86::MOV32rr, X86::ESP, X86::EDX);
     imm(X86::SUB32ri8, X86::ESP, X86::ESP, 80);
@@ -1964,9 +1977,10 @@ void X86AsmPrinter::emitOwnedFarEntry32() {
     MCInst Copy = Inst;
     EmitAndCountInstruction(Copy);
   };
+  bool CSRelative = F.hasFnAttribute("x86-owned-far-entry32-cs-relative");
   X86OwnedFarEntry32Emitter Emitter(Emit, *OutStreamer, OutContext,
-                                    StackTopExpr, CurrentFnSym, Body,
-                                    DataSelector, StackSelector);
+                                   StackTopExpr, CurrentFnSym, Body,
+                                   DataSelector, StackSelector, CSRelative);
   Emitter.emit();
 }
 

@@ -24,6 +24,13 @@ static unsigned mix(unsigned value, unsigned salt) {
 
 #ifdef OWNED32_FAR_ENTRY
 static volatile unsigned far_site_placeholder;
+#ifdef OWNED32_FAR_ENTRY_CS_RELATIVE
+// With ES based 0x2000 bytes above DS, the same segment-relative offset
+// names a different protected canary through each selector.
+volatile unsigned client_far_canaries[0x801]
+    __attribute__((section(".client_far_canaries"))) = {
+    [0] = 0xd475a1c3u, [0x800] = 0xe475b2d4u};
+#endif
 
 // The debugger replaces the first eight bytes with a real LCALL and a near
 // return. Give the site its own function and room for both instructions.
@@ -85,6 +92,10 @@ static unsigned check_one(unsigned iteration, unsigned error_case) {
 #ifdef OWNED32_FAR_ENTRY
   for (unsigned visit = 0; visit < 4; ++visit)
     client_far_site();
+#ifdef OWNED32_FAR_ENTRY_CS_RELATIVE
+  ok &= client_far_canaries[0] == 0xd475a1c3u &&
+        client_far_canaries[0x800] == 0xe475b2d4u;
+#endif
 #endif
   for (unsigned iteration = 0; iteration < 2; ++iteration) {
     ok &= check_one(iteration, 0);

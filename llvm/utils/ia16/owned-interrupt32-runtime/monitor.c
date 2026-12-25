@@ -12,7 +12,11 @@ enum {
   SEL_PROVIDER_CODE = 64,
   SEL_PROVIDER_DATA = 72,
   SEL_PROVIDER_SS = 80,
-  GDT_ENTRIES = 11,
+  SEL_PROVIDER_CODE_ALT = 88,
+  SEL_PROVIDER_DATA_ALT = 96,
+  SEL_PROVIDER_SS_ALT = 104,
+  SEL_CLIENT_FAR_ES = 112,
+  GDT_ENTRIES = 15,
   CLIENT_STACK_SIZE = 1024,
   PROVIDER_STACK_SIZE = 2048,
   PROVIDER_STACK_TOP_SLACK = 16,
@@ -270,6 +274,12 @@ static volatile unsigned long *near_dword(unsigned char *offset) {
   write_descriptor(8, provider_code_base, 0x1ffff, 0x9b, 0x40);
   write_descriptor(9, provider_data_base, 0x1ffff, 0x93, 0x40);
   write_descriptor(10, provider_data_base, 0x1ffff, 0x93, 0x40);
+#ifdef OWNED32_FAR_ENTRY_CS_RELATIVE
+  write_descriptor(11, provider_code_base, 0x1ffff, 0x9b, 0x40);
+  write_descriptor(12, provider_data_base, 0x1ffff, 0x93, 0x40);
+  write_descriptor(13, provider_data_base, 0x1ffff, 0x93, 0x40);
+  write_descriptor(14, client_data_base + 0x2000UL, 0x1ffff, 0x93, 0x40);
+#endif
 
   write_gate(0x31, 0x10000UL + (unsigned short)int31_gate_low,
              SEL_PROVIDER_CODE);

@@ -35,6 +35,10 @@ SECTIONS {
   }
   client_stack_low = client_stack - 0xf000;
 
+  .client_far_canaries 0x14000 : AT(0x5000) {
+    client.o(.client_far_canaries)
+  }
+
   . = 0x18000;
   .provider : AT(0x8000) {
     gate.o(.text*)
@@ -70,6 +74,8 @@ SECTIONS {
   ASSERT(ADDR(.client_stack) + SIZEOF(.client_stack) <= 0x18000,
          "client stack overlaps provider image")
   ASSERT(SIZEOF(.client_stack) == 1024, "unexpected client stack size")
+  ASSERT(LOADADDR(.client_far_canaries) + SIZEOF(.client_far_canaries) <= 0x8000,
+         "client canaries overlap provider image")
   ASSERT(ADDR(.provider) + SIZEOF(.provider) <= 0x20000,
          "provider image exceeds its 32-bit segment")
   ASSERT(LOADADDR(.provider) + SIZEOF(.provider) < 0xf000,

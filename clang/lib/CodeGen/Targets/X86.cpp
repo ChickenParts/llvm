@@ -1482,6 +1482,8 @@ void X86_32TargetCodeGenInfo::setTargetAttributes(
                   "x86 owned far-entry requires unwind tables disabled");
 
       llvm::Function *Fn = cast<llvm::Function>(GV);
+      if (StringRef(Owned->getSpelling()).ends_with("_cs_relative"))
+        Fn->addFnAttr("x86-owned-far-entry32-cs-relative");
       Fn->addFnAttr("x86-owned-far-entry32-stack-top",
                     getX86OwnedInterrupt32OperandName(CGM,
                                                        Owned->getStackTop()));

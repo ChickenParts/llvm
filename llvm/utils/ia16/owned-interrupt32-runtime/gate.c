@@ -12,6 +12,8 @@ enum {
   SEL_MONITOR_SS = 32,
   SEL_PROVIDER_DATA = 72,
   SEL_PROVIDER_SS = 80,
+  SEL_PROVIDER_CODE_ALT = 88,
+  SEL_CLIENT_FAR_ES = 112,
   CLIENT_STACK_ALIAS_DELTA = 0x1000,
   CLIENT_STACK_SIZE = 1024,
   PROVIDER_STACK_SIZE = 2048,
@@ -56,11 +58,26 @@ volatile unsigned long provider_stack_values[PROVIDER_ENTRY_COUNT];
 
 #ifdef OWNED32_FAR_ENTRY
 volatile unsigned provider_far_hits;
-
+#ifdef OWNED32_FAR_ENTRY_CS_RELATIVE
+static volatile unsigned provider_far_probe_hits;
+[[gnu::noinline]] void provider_far_probe(void) {
+  provider_far_probe_hits++;
+}
+[[clang::x86_owned_far_entry32_cs_relative(provider_stack_top, 8, 16)]]
+#else
 [[clang::x86_owned_far_entry32(provider_stack_top, SEL_PROVIDER_DATA,
                               SEL_PROVIDER_SS)]]
+#endif
+
 void provider_far_entry(x86_owned_far_entry32_state_t const *state) {
   unsigned visit = provider_far_hits++;
+  unsigned expected_cs = 64;
+  unsigned expected_es = SEL_CLIENT_SS;
+#ifdef OWNED32_FAR_ENTRY_CS_RELATIVE
+  expected_cs = (visit & 1u) ? SEL_PROVIDER_CODE_ALT : 64;
+  expected_es = SEL_CLIENT_FAR_ES;
+  provider_far_probe();
+#endif
   unsigned expected_flags = (visit & 1u) ? 0x481u : 0x440u;
   if (visit < 2)
     expected_flags |= 0x200u;
@@ -70,8 +87,8 @@ void provider_far_entry(x86_owned_far_entry32_state_t const *state) {
       state->edi != 0x15018u || state->ebp != 0xf1965060u ||
       state->ds != SEL_CLIENT_DATA || state->fs != SEL_CLIENT_DATA ||
       state->gs != SEL_CLIENT_SS ||
-      state->es != SEL_CLIENT_SS || state->ss != SEL_CLIENT_SS ||
-      state->cs != 64 || state->return_cs != SEL_CLIENT_CODE ||
+      state->es != expected_es || state->ss != SEL_CLIENT_SS ||
+      state->cs != expected_cs || state->return_cs != SEL_CLIENT_CODE ||
       state->return_eip < 0x10000u || state->esp < 0x11000u ||
       (state->eflags & 0xed5u) != expected_flags ||
       (__builtin_ia32_readeflags_u32() & 0x600u))

@@ -14,7 +14,6 @@ extern volatile unsigned int observed_edi;
 
 // IR-LABEL: define dso_local void @protected_callback(
 // IR-SAME: #[[ATTR:[0-9]+]]
-// IR-DAG: attributes #[[ATTR]] = {{.*}}noipa{{.*}}noinline{{.*}}"disable-tail-calls"="true"{{.*}}"x86-owned-far-entry32-data-selector"="32"{{.*}}"x86-owned-far-entry32-stack-selector"="40"{{.*}}"x86-owned-far-entry32-stack-top"="callback_stack_top"
 // ASM-LABEL: protected_callback:
 // ASM: pushfl
 // ASM-NEXT: cli
@@ -39,4 +38,31 @@ void protected_callback(
   observed_es = state->es;
   observed_edi = state->edi;
   return;
+}
+
+// IR-LABEL: define dso_local void @relative_callback(
+// IR-SAME: #[[REL_ATTR:[0-9]+]]
+// IR-DAG: attributes #[[ATTR]] = {{.*}}noipa{{.*}}noinline{{.*}}"disable-tail-calls"="true"{{.*}}"x86-owned-far-entry32-data-selector"="32"{{.*}}"x86-owned-far-entry32-stack-selector"="40"{{.*}}"x86-owned-far-entry32-stack-top"="callback_stack_top"
+// IR-DAG: attributes #[[REL_ATTR]] = {{.*}}"x86-owned-far-entry32-cs-relative"{{.*}}"x86-owned-far-entry32-data-selector"="8"{{.*}}"x86-owned-far-entry32-stack-selector"="16"
+// ASM-LABEL: relative_callback:
+// ASM: pushfl
+// ASM-NEXT: cli
+// ASM-NEXT: pushal
+// ASM-NEXT: movl %esp, %ebx
+// ASM-NEXT: movw %ds, %ax
+// ASM-NEXT: movw %cs, %dx
+// ASM-NEXT: addw $8, %dx
+// ASM-NEXT: movw %dx, %ds
+// ASM: movw %cs, %dx
+// ASM-NEXT: addw $8, %dx
+// ASM-NEXT: movw %dx, %es
+// ASM: movl $callback_stack_top, %edx
+// ASM-NEXT: movw %cs, %ax
+// ASM-NEXT: addw $16, %ax
+// ASM-NEXT: movw %ax, %ss
+// ASM-NEXT: movl %edx, %esp
+// ASM: lretl
+[[clang::x86_owned_far_entry32_cs_relative(callback_stack_top, 8, 16)]]
+void relative_callback(x86_owned_far_entry32_state_t const *state) {
+  observed_eax = state->eax;
 }

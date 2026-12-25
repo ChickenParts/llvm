@@ -10,12 +10,13 @@ require 'shellwords'
 require_relative 'debugger'
 
 negative = ARGV.delete('--negative')
-far_entry = ARGV.delete('--far-entry')
+far_relative = ARGV.delete('--far-entry-cs-relative')
+far_entry = ARGV.delete('--far-entry') || far_relative
 opt_arg = ARGV.find { |arg| arg.start_with?('--opt=') }
 ARGV.delete(opt_arg) if opt_arg
 opt = opt_arg ? opt_arg.delete_prefix('--opt=') : 'O2'
 unless ARGV.size == 3 && %w[O0 O2 Oz].include?(opt)
-  abort 'Usage: run.rb [--negative] [--far-entry] [--opt=O0|O2|Oz] TOOLCHAIN DOS_IMAGE NEW_OUTPUT'
+  abort 'Usage: run.rb [--negative] [--far-entry|--far-entry-cs-relative] [--opt=O0|O2|Oz] TOOLCHAIN DOS_IMAGE NEW_OUTPUT'
 end
 
 toolchain, image, out = ARGV.map { |path| File.expand_path(path) }
@@ -85,6 +86,9 @@ monitor_flags << '-DOWNED32_NEGATIVE' if negative
 client_flags << '-DOWNED32_NEGATIVE' if negative
 monitor_flags << '-DOWNED32_FAR_ENTRY' if far_entry
 client_flags << '-DOWNED32_FAR_ENTRY' if far_entry
+monitor_flags << '-DOWNED32_FAR_ENTRY_CS_RELATIVE' if far_relative
+client_flags << '-DOWNED32_FAR_ENTRY_CS_RELATIVE' if far_relative
+client_flags[client_flags.index('-march=i486')] = '-march=i386' if far_relative
 finish_flags = [clang, '--target=ia16-pc-msdos', '-march=i386',
                 '-mmemory-model=tiny', '-std=gnu23', '-ffreestanding',
                 '-fno-builtin', '-fno-stack-protector', '-fno-pic', '-fno-pie',
@@ -218,6 +222,16 @@ begin
       Integer(address, 16)
     end
     far_call_layout = offsets + [(cs << 4) - 0xf000, (ds << 4) - 0xe000]
+    if far_relative
+      probe = map[/^\s*([0-9a-f]+)\s+[^\n]*\sprovider_far_probe\s*$/i, 1]
+      abort 'Missing CS-relative far probe' unless probe
+      far_call_layout << ((cs << 4) - 0x10000 + Integer(probe, 16))
+      far_call_layout << (0x10000 + stack_low)
+      far_call_layout << (0x10000 + stack_top_low)
+      canaries = map[/^\s*([0-9a-f]+)\s+[^\n]*\sclient_far_canaries\s*$/i, 1]
+      abort 'Missing client DS/ES canaries' unless canaries
+      far_call_layout << ((ds << 4) - 0xf000 + Integer(canaries, 16))
+    end
   end
   provider_rows = OwnedInterrupt32Debugger.capture(
     tools.fetch('gdb'), socket, (cs << 4) + probe_low, (ds << 4) + release_low,
@@ -351,6 +365,7 @@ receipt[:assertions] << 'altered expected register result was rejected' if negat
 if far_entry
   receipt[:assertions] << 'four 32-bit LCALL/RETF pairs preserve GPRs, selectors, FLAGS, the caller stack and the untouched far frame'
   receipt[:assertions] << 'each AL operation and IF state reaches C with high EDI and intact scratch-floor canaries'
+  receipt[:assertions] << 'one CS-relative entry uses both GDT triplets and distinct client DS/ES canaries' if far_relative
 end
 File.write(File.join(out, 'receipt.json'), JSON.pretty_generate(receipt))
 mode = far_entry ? 'owned far entry32' : 'owned interrupt32'

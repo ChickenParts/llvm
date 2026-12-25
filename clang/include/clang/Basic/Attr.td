@@ -4482,9 +4482,13 @@ def X86OwnedFarJump32 : InheritableAttr,
 // depth must be available there. NMI is not masked: the caller must prevent
 // NMI delivery/reentry for the call or provide a handler that cannot touch the
 // reserved client scratch or the exclusive provider stack.
+// The cs_relative spelling treats each selector constant as a positive aligned
+// byte offset from the entered CS. The caller must provide valid GDT selectors
+// without 16-bit wraparound and the compatible bases described above.
 def X86OwnedFarEntry32 : InheritableAttr,
     TargetSpecificAttr<TargetAnyX86> {
-  let Spellings = [Clang<"x86_owned_far_entry32">];
+  let Spellings = [Clang<"x86_owned_far_entry32">,
+                   Clang<"x86_owned_far_entry32_cs_relative">];
   let Args = [ExprArgument<"StackTop">, ExprArgument<"DataSelector">,
               ExprArgument<"StackSelector">];
   let Subjects = SubjectList<[HasFunctionProto], ErrorDiag>;

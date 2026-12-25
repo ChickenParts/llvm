@@ -11,7 +11,8 @@ module OwnedInterrupt32Debugger
     esi: 0xe9854050, edi: 0x15018, ebp: 0xf1965060
   }.freeze
 
-  def self.far_calls(site, gate, code_base, stack_base)
+  def self.far_calls(site, gate, code_base, stack_base, probe = nil,
+                     stack_low = nil, stack_top = nil, canaries = nil)
     site_linear = code_base + site
     commands = [
       "set {unsigned char}#{site_linear} = 0x9a",
@@ -21,6 +22,9 @@ module OwnedInterrupt32Debugger
     ]
     4.times do |visit|
       commands.concat(["hbreak *#{site_linear}", 'continue', 'delete $bpnum'])
+      selector = probe && visit.odd? ? 88 : 64
+      client_es = probe ? 112 : 56
+      commands << "set {unsigned short}#{site_linear + 5} = #{selector}"
       commands << 'set $initial_flags = $eflags'
       commands << 'set $initial_es = $es'
       commands << 'set $initial_esp = $esp'
@@ -34,18 +38,44 @@ module OwnedInterrupt32Debugger
       end
       flags = visit.odd? ? 0x481 : 0x440
       flags |= 0x200 if visit < 2
-      commands << 'set $es = 56'
+      commands << "set $es = #{client_es}"
       commands << "set $eflags = ($eflags & ~0xed5) | #{flags}"
+      commands << 'set $far_flags = $eflags'
+      if canaries
+        commands << "if *(unsigned int *)#{canaries} != 0xd475a1c3 || " \
+                    "*(unsigned int *)#{canaries + 0x2000} != 0xe475b2d4"
+        commands << '  echo Client data canaries incorrect before far call\n'
+        commands << '  quit 1'
+        commands << 'end'
+      end
+      if probe
+        commands.concat(["hbreak *#{probe}", 'continue', 'delete $bpnum'])
+        checks = ["$cs == #{selector}", "$ds == #{selector + 8}",
+                  "$es == #{selector + 8}", "$ss == #{selector + 16}",
+                  '$fs == 0', '$gs == 0', '($eflags & 0x600) == 0',
+                  "$esp >= #{stack_low + 64}", "$esp < #{stack_top}"]
+        commands << "if !(#{checks.map { |check| "(#{check})" }.join(' && ')})"
+        commands << '  info registers'
+        commands << '  echo CS-relative provider selectors or stack incorrect\n'
+        commands << '  quit 1'
+        commands << 'end'
+        commands << %(printf "OWNED475_PROVIDER #{visit} %x %x %x %x\\n", $cs, $ds, $es, $ss)
+      end
       commands.concat(["hbreak *#{site_linear + 7}", 'continue', 'delete $bpnum'])
       checks = [
         "(unsigned int)$eip == #{site + 7}", '$cs == 40', '$ds == 48',
-        '$es == 56', '$fs == 48', '$gs == 56', '$ss == 56',
+        "$es == #{client_es}", '$fs == 48', '$gs == 56', '$ss == 56',
         '$esp == $initial_esp', "($eflags & 0xed5) == #{flags}",
+        '($eflags & ~0x10000) == ($far_flags & ~0x10000)',
         '*(unsigned int *)$client_stack_linear == $near_return',
         "*(unsigned int *)($client_stack_linear - 8) == #{site + 7}",
         '*(unsigned short *)($client_stack_linear - 4) == 40',
         '*(unsigned int *)($client_stack_linear - 48) == 0xa3855cce'
       ]
+      if canaries
+        checks << "*(unsigned int *)#{canaries} == 0xd475a1c3"
+        checks << "*(unsigned int *)#{canaries + 0x2000} == 0xe475b2d4"
+      end
       FAR_GPRS.each do |name, value|
         value += visit & 1 if name == :eax
         checks << "(unsigned int)$#{name} == #{value}"
@@ -92,6 +122,10 @@ module OwnedInterrupt32Debugger
     File.write(File.join(output, 'provider-oracle.log'), text)
     if far_call_layout && text.lines.grep(/^OWNED385_RETF /).length != 4
       raise 'Expected four real protected far returns'
+    end
+    if far_call_layout && far_call_layout.length > 4 &&
+       text.lines.grep(/^OWNED475_PROVIDER /).length != 4
+      raise 'Expected four CS-relative provider observations'
     end
     rows = text.lines.grep(/^OWNED374_PROVIDER /).map do |line|
       line.split.drop(1).map { |value| Integer(value, 16) }
