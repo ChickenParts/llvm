@@ -1,3 +1,4 @@
+// RUN: rm -rf %t
 // RUN: mkdir -p %t/stage/bin %t/stage/i386-pc-windows-gnu/include %t/stage/i386-pc-windows-gnu/lib
 // RUN: cp %S/../../config/win95-i386.cfg %t/stage/bin/win95-i386.cfg
 // RUN: touch %t/stage/i386-pc-windows-gnu/win95-sdk.version
