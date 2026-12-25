@@ -1,0 +1,10 @@
+; Part of the LLVM Project, under the Apache License v2.0 with LLVM Exceptions.
+; SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+; Win95 named exports with i386 stdcall spellings from SDK declarations.
+LIBRARY COMDLG32.dll
+EXPORTS
+    ChooseColorA@4
+    ChooseFontA@4
+    CommDlgExtendedError@0
+    GetOpenFileNameA@4
+    GetSaveFileNameA@4

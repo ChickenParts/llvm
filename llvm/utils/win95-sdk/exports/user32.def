@@ -15,3 +15,7 @@ EXPORTS
     DestroyWindow@4
     PostQuitMessage@4
     ShowWindow@8
+    wvsprintfA@12
+    FillRect@12
+    FrameRect@12
+    DrawTextA@20

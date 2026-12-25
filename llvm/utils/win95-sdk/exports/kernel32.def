@@ -157,3 +157,5 @@ EXPORTS
     UnmapViewOfFile@4
     GetTempFileNameA@16
     WriteConsoleW@20
+    lstrlenA@4
+    InterlockedIncrement@4

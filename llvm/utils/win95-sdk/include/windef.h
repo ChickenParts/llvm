@@ -87,6 +87,28 @@ typedef HANDLE HICON;
 typedef HANDLE HCURSOR;
 typedef HANDLE HBRUSH;
 typedef HANDLE HMENU;
+typedef HANDLE HDC;
+typedef HANDLE HPEN;
+typedef HANDLE HFONT;
+typedef HANDLE HBITMAP;
+typedef HANDLE HRGN;
+typedef HANDLE HPALETTE;
+typedef HANDLE HGLOBAL;
+typedef HANDLE HLOCAL;
+typedef HANDLE HRSRC;
+typedef INT HFILE;
+typedef DWORD COLORREF;
+#define RGB(r, g, b) ((COLORREF)((BYTE)(r) | ((DWORD)(BYTE)(g) << 8) | \
+                                  ((DWORD)(BYTE)(b) << 16)))
+#define GetRValue(c) ((BYTE)(c))
+#define GetGValue(c) ((BYTE)((DWORD)(c) >> 8))
+#define GetBValue(c) ((BYTE)((DWORD)(c) >> 16))
+#define LOWORD(value) ((WORD)(DWORD_PTR)(value))
+#define HIWORD(value) ((WORD)((DWORD_PTR)(value) >> 16))
+#define LOBYTE(value) ((BYTE)(WORD)(value))
+#define HIBYTE(value) ((BYTE)((WORD)(value) >> 8))
+#define MAKEWORD(lo, hi) ((WORD)((BYTE)(lo) | ((WORD)(BYTE)(hi) << 8)))
+#define MAKELONG(lo, hi) ((LONG)((WORD)(lo) | ((DWORD)(WORD)(hi) << 16)))
 typedef WORD ATOM;
 
 #define NTAPI WINAPI
@@ -112,6 +134,11 @@ typedef struct tagPOINT {
   LONG x;
   LONG y;
 } POINT, *LPPOINT;
+
+typedef struct tagSIZE {
+  LONG cx;
+  LONG cy;
+} SIZE, *LPSIZE;
 
 typedef struct tagRECT {
   LONG left;

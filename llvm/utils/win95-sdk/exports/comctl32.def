@@ -1,0 +1,51 @@
+; Part of the LLVM Project, under the Apache License v2.0 with LLVM Exceptions.
+; SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+; Win95 named exports with i386 stdcall spellings from SDK declarations.
+LIBRARY COMCTL32.dll
+EXPORTS
+    CreatePropertySheetPageA@4
+    CreateStatusWindowA@16
+    CreateToolbarEx@52
+    CreateUpDownControl@48
+    DestroyPropertySheetPage@4
+    DrawInsert@12
+    GetEffectiveClientRect@12
+    ImageList_Add@12
+    ImageList_AddIcon@8
+    ImageList_AddMasked@12
+    ImageList_BeginDrag@16
+    ImageList_Copy@20
+    ImageList_Create@20
+    ImageList_Destroy@4
+    ImageList_DragEnter@12
+    ImageList_DragLeave@4
+    ImageList_DragMove@8
+    ImageList_DragShowNolock@4
+    ImageList_Draw@24
+    ImageList_DrawEx@40
+    ImageList_EndDrag@0
+    ImageList_GetBkColor@4
+    ImageList_GetDragImage@8
+    ImageList_GetIcon@12
+    ImageList_GetIconSize@12
+    ImageList_GetImageCount@4
+    ImageList_GetImageInfo@12
+    ImageList_LoadImageW@28
+    ImageList_Merge@24
+    ImageList_Read@4
+    ImageList_Remove@8
+    ImageList_Replace@16
+    ImageList_ReplaceIcon@12
+    ImageList_SetBkColor@8
+    ImageList_SetDragCursorImage@16
+    ImageList_SetIconSize@12
+    ImageList_SetImageCount@8
+    ImageList_SetOverlayImage@12
+    ImageList_Write@8
+    InitCommonControls@0
+    InitCommonControlsEx@4
+    LBItemFromPt@16
+    MakeDragList@4
+    MenuHelp@28
+    PropertySheetA@4
+    ShowHideMenuCtl@12

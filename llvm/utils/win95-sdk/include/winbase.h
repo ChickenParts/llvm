@@ -663,6 +663,8 @@ __declspec(dllimport) BOOL WINAPI CreateProcessA(
 __declspec(dllimport) BOOL WINAPI GetExitCodeProcess(HANDLE hProcess,
                                                      LPDWORD lpExitCode);
 __declspec(dllimport) DWORD WINAPI GetLastError(void);
+__declspec(dllimport) INT WINAPI lstrlenA(LPCSTR string);
+__declspec(dllimport) LONG WINAPI InterlockedIncrement(volatile LONG *target);
 __declspec(dllimport) VOID WINAPI OutputDebugStringA(LPCSTR lpOutputString);
 
 #ifdef __cplusplus

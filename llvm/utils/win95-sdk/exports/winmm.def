@@ -1,0 +1,37 @@
+; Part of the LLVM Project, under the Apache License v2.0 with LLVM Exceptions.
+; SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+; Win95 named exports with i386 stdcall spellings from SDK declarations.
+LIBRARY WINMM.dll
+EXPORTS
+    PlaySoundA@12
+    mciGetErrorStringA@12
+    mciSendCommandA@16
+    mciSendStringA@16
+    midiOutClose@4
+    midiOutGetDevCapsA@12
+    midiOutGetNumDevs@0
+    midiOutOpen@20
+    midiOutReset@4
+    midiOutShortMsg@8
+    mixerClose@4
+    mixerGetControlDetailsA@12
+    mixerGetDevCapsA@12
+    mixerGetLineControlsA@12
+    mixerGetLineInfoA@12
+    mixerGetNumDevs@0
+    mixerOpen@20
+    mixerSetControlDetails@12
+    sndPlaySoundA@8
+    timeBeginPeriod@4
+    timeEndPeriod@4
+    timeGetDevCaps@8
+    timeGetTime@0
+    timeKillEvent@4
+    timeSetEvent@20
+    waveOutClose@4
+    waveOutGetDevCapsA@12
+    waveOutGetNumDevs@0
+    waveOutOpen@24
+    waveOutPrepareHeader@12
+    waveOutReset@4
+    waveOutWrite@12

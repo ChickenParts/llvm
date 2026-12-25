@@ -5,6 +5,7 @@
 #define __WIN95_SDK_WINUSER_H
 
 #include <windef.h>
+#include <stdarg.h>
 
 #define WM_CREATE 0x0001U
 #define WM_DESTROY 0x0002U
@@ -22,12 +23,14 @@
    WS_MAXIMIZEBOX)
 
 #define SW_HIDE 0
+#define SW_SHOWMINNOACTIVE 7
 #define SW_SHOWDEFAULT 10
 
 #pragma pack(push, 4)
 
 typedef LRESULT (CALLBACK *WNDPROC)(HWND hWnd, UINT message, WPARAM wParam,
                                     LPARAM lParam);
+typedef INT_PTR (CALLBACK *DLGPROC)(HWND, UINT, WPARAM, LPARAM);
 
 typedef struct tagWNDCLASSA {
   UINT style;
@@ -54,6 +57,12 @@ typedef struct tagMSG {
 #ifdef __cplusplus
 extern "C" {
 #endif
+
+__declspec(dllimport) INT WINAPI wvsprintfA(LPSTR buffer, LPCSTR format,
+                                            va_list arguments);
+__declspec(dllimport) INT WINAPI FillRect(HDC, const RECT *, HBRUSH);
+__declspec(dllimport) INT WINAPI FrameRect(HDC, const RECT *, HBRUSH);
+__declspec(dllimport) INT WINAPI DrawTextA(HDC, LPCSTR, INT, LPRECT, UINT);
 
 __declspec(dllimport) ATOM WINAPI RegisterClassA(const WNDCLASSA *lpWndClass);
 __declspec(dllimport) BOOL WINAPI UnregisterClassA(LPCSTR lpClassName,

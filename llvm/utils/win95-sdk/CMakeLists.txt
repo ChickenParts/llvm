@@ -149,9 +149,24 @@ add_custom_command(
   COMMENT "Building the MSVCRT40 import library from the Win95 export list"
   VERBATIM)
 
+set(_desktop_imports)
+foreach(_dll IN ITEMS gdi32 comdlg32 shell32 ole32 comctl32 winmm)
+  set(_import "${_sdk_build_dir}/lib/lib${_dll}.a")
+  add_custom_command(
+    OUTPUT "${_import}"
+    COMMAND "${WIN95_DLLTOOL}" -m i386 -k -D "${_dll}.dll"
+            -d "${CMAKE_CURRENT_SOURCE_DIR}/exports/${_dll}.def"
+            -l "${_import}"
+    DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/exports/${_dll}.def"
+    COMMENT "Building the ${_dll} Win95 import library"
+    VERBATIM)
+  list(APPEND _desktop_imports "${_import}")
+endforeach()
+
 add_custom_target(win95-sdk ALL
   DEPENDS "${_crt_object}" "${_crt_gui_object}" "${_dll_crt_object}"
-          "${_kernel32_import}" "${_msvcrt_import}" "${_user32_import}" "${_advapi32_import}")
+          "${_kernel32_import}" "${_msvcrt_import}" "${_user32_import}" "${_advapi32_import}"
+          ${_desktop_imports})
 
 if(WIN95_SDK_FREESTANDING_LIBC)
   execute_process(COMMAND "${WIN95_READOBJ}" --file-headers
@@ -206,6 +221,17 @@ add_custom_target(check-win95-sdk-install
           -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/verify-install.cmake"
   DEPENDS win95-sdk
   COMMENT "Checking the installed SDK package layout"
+  VERBATIM)
+
+add_custom_target(check-win95-sdk-desktop
+  COMMAND "${WIN95_CLANG}" --target=i386-pc-windows-gnu
+          "--config=${CMAKE_INSTALL_PREFIX}/bin/win95-i386.cfg"
+          -std=c23 -O2 -Werror
+          "${CMAKE_CURRENT_SOURCE_DIR}/tests/desktop-abi.c"
+          -lgdi32 -lcomdlg32 -lshell32 -lole32 -lcomctl32 -lwinmm -luser32
+          -o "${_sdk_build_dir}/desktop-abi.exe"
+  DEPENDS check-win95-sdk-install
+  BYPRODUCTS "${_sdk_build_dir}/desktop-abi.exe"
   VERBATIM)
 
 set(_driver_image "${_sdk_build_dir}/sdk-driver.exe")
@@ -546,6 +572,7 @@ endif()
 
 install(FILES "${_crt_object}" "${_crt_gui_object}" "${_dll_crt_object}"
   "${_kernel32_import}" "${_user32_import}" "${_msvcrt_import}" "${_advapi32_import}"
+  ${_desktop_imports}
   "${WIN95_SDK_BUILTINS}"
   DESTINATION i386-pc-windows-gnu/lib)
 install(DIRECTORY include/

@@ -47,12 +47,20 @@ maintained `.def` files in `exports/` with `llvm-dlltool`. The compiler-rt
 archive is copied from the separate source-built i386 Windows builtins build
 specified by `WIN95_SDK_BUILTINS`.
 
-The headers and import lists intentionally expose only the first milestone's
-surface. `stdio.h` describes the legacy 32-byte `FILE` layout and declares the
+The headers and import lists expose the maintained Win95 ABI surface.
+`stdio.h` describes the legacy 32-byte `FILE` layout and declares the
 stdio functions used by startup and the smoke test. Startup checks that layout
 at compile time. `windows.h` includes the maintained base and user interface
 declarations used by the GUI/DLL probe. The SDK does not claim a complete ISO C
-library or a complete Win32 SDK.
+library or a complete Win32 SDK. The desktop headers cover the maintained GDI,
+common dialog, shell, COM/OLE, common controls and multimedia declarations.
+Their foundations are the Chicago project's hand-authored Win32 ABI declarations;
+the corresponding copyright and license are shipped as `include/LICENSE-Chicago.txt`.
+The import libraries cover named exports present in retail Windows 95 and use
+the i386 calling convention determined from the SDK declarations. Later
+COMCTL32 and shell APIs present in Chicago's headers need their corresponding
+later system DLLs. `check-win95-sdk-desktop` verifies ABI structure sizes and
+links against the six desktop import libraries.
 
 The export names are based on the maintained Chicago source definitions at
 `api/kernel32/kernel32.def` and `api/msvcrt40/msvcrt40.def`. The default CRT is
@@ -124,7 +132,11 @@ kernel-mutex implementation using the original Win95 InterlockedExchange
 export for initial publication. Atomic operations are reported as non-lock-free.
 This static runtime supports process-private objects accessed by callers in a
 single linked image. Sharing an atomic object across independently linked DLLs
-requires a common runtime instance. `check-win95-sdk-atomics` builds an
+requires a common runtime instance. The unnamed mutex cannot serialize with
+independent processes or machine-level LOCK instructions accessing the same
+storage. System DLLs implementing the mutex or interlocked APIs themselves
+require an OS-owned atomic provider; linking this archive into their own
+implementation would create a circular dependency. `check-win95-sdk-atomics` builds an
 executable that checks concurrent 8-, 16-, 32- and 64-bit operations,
 aggregate compare/exchange and release/acquire publication.
 

@@ -1,0 +1,20 @@
+; Part of the LLVM Project, under the Apache License v2.0 with LLVM Exceptions.
+; SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+; Win95 named exports with i386 stdcall spellings from SDK declarations.
+LIBRARY OLE32.dll
+EXPORTS
+    CLSIDFromString@8
+    CoCreateGuid@4
+    CoCreateInstance@20
+    CoGetClassObject@20
+    CoGetMalloc@8
+    CoInitialize@4
+    CoRegisterClassObject@20
+    CoRevokeClassObject@4
+    CoTaskMemAlloc@4
+    CoTaskMemFree@4
+    CoTaskMemRealloc@8
+    CoUninitialize@0
+    OleInitialize@4
+    OleUninitialize@0
+    StringFromGUID2@12

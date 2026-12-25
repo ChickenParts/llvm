@@ -9,6 +9,7 @@
 #include <windef.h>
 #include <winerror.h>
 #include <winuser.h>
+#include <wingdi.h>
 #include <winnt.h>
 #include <winreg.h>
 

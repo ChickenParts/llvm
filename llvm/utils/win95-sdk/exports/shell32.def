@@ -1,0 +1,17 @@
+; Part of the LLVM Project, under the Apache License v2.0 with LLVM Exceptions.
+; SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+; Win95 named exports with i386 stdcall spellings from SDK declarations.
+LIBRARY SHELL32.dll
+EXPORTS
+    DragAcceptFiles@8
+    DragFinish@4
+    DragQueryFileA@16
+    ExtractIconA@12
+    SHBrowseForFolderA@4
+    SHFileOperationA@4
+    SHGetFileInfoA@20
+    SHGetMalloc@4
+    SHGetPathFromIDListA@8
+    ShellAboutA@16
+    ShellExecuteA@24
+    Shell_NotifyIconA@8
