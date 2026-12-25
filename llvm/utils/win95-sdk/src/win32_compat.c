@@ -403,6 +403,10 @@ BOOL WINAPI CreateProcessW(LPCWSTR application, LPWSTR command,
       (startup->lpDesktop && !(desktop = narrow_text(startup->lpDesktop))) ||
       (startup->lpTitle && !(title = narrow_text(startup->lpTitle))))
     goto done;
+  // The original Win95 CreateProcessA requires native executable separators.
+  for (char *cursor = app; cursor && *cursor; ++cursor)
+    if (*cursor == '/')
+      *cursor = '\\';
   STARTUPINFOA ansi;
   memcpy(&ansi, startup, sizeof(ansi));
   ansi.lpDesktop = desktop;
@@ -670,4 +674,46 @@ DWORD WINAPI GetLongPathNameW(LPCWSTR short_path, LPWSTR long_path,
 too_long:
   SetLastError(ERROR_BUFFER_OVERFLOW);
   return 0;
+}
+
+UINT WINAPI GetSystemDirectoryW(LPWSTR buffer, UINT capacity) {
+  char path[MAX_PATH];
+  UINT length = GetSystemDirectoryA(path, MAX_PATH);
+  if (!length)
+    return 0;
+  if (length >= MAX_PATH) {
+    SetLastError(ERROR_BUFFER_OVERFLOW);
+    return 0;
+  }
+  return wide_path_result(path, capacity, buffer);
+}
+
+DWORD WINAPI SearchPathW(LPCWSTR path, LPCWSTR file, LPCWSTR extension,
+                          DWORD capacity, LPWSTR buffer, LPWSTR *file_part) {
+  char search[MAX_PATH], input[MAX_PATH], suffix[MAX_PATH], result[MAX_PATH];
+  char *part = NULL;
+  if ((path && !narrow_path(path, search)) || !narrow_path(file, input) ||
+      (extension && !narrow_path(extension, suffix)))
+    return 0;
+  DWORD length = SearchPathA(path ? search : NULL, input,
+                             extension ? suffix : NULL, MAX_PATH, result, &part);
+  if (!length)
+    return 0;
+  if (length >= MAX_PATH) {
+    SetLastError(ERROR_BUFFER_OVERFLOW);
+    return 0;
+  }
+  DWORD count = wide_path_result(result, capacity, buffer);
+  if (file_part && count && count < capacity) {
+    *file_part = NULL;
+    if (part) {
+      UINT codepage = AreFileApisANSI() ? CP_ACP : CP_OEMCP;
+      int prefix = part == result ? 0 : MultiByteToWideChar(
+          codepage, 0, result, (int)(part - result), NULL, 0);
+      if (!prefix && part != result)
+        return 0;
+      *file_part = buffer + prefix;
+    }
+  }
+  return count;
 }

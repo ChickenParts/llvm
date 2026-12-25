@@ -437,6 +437,22 @@ if(WIN95_SDK_CXX_BUILD OR WIN95_SDK_LIBC)
     DEPENDS check-win95-sdk-install
     BYPRODUCTS "${_sdk_build_dir}/CMAKEPROBE.EXE"
     VERBATIM)
+  add_custom_target(check-win95-sdk-host-functions
+    COMMAND "${WIN95_CLANG}" --target=i386-pc-windows-gnu
+      "${_driver_config}" -std=c23 -O2 -Werror
+      "${CMAKE_CURRENT_SOURCE_DIR}/tests/host-functions.c"
+      -o "${_sdk_build_dir}/HOSTFUNC.EXE"
+    DEPENDS check-win95-sdk-install
+    BYPRODUCTS "${_sdk_build_dir}/HOSTFUNC.EXE"
+    VERBATIM)
+  add_custom_target(check-win95-sdk-native-tools
+    COMMAND "${WIN95_CLANG}" --target=i386-pc-windows-gnu
+      "${_driver_config}" -std=c23 -O2 -Werror
+      "${CMAKE_CURRENT_SOURCE_DIR}/tests/native-tools.c"
+      -o "${_sdk_build_dir}/TOOLPROBE.EXE"
+    DEPENDS check-win95-sdk-install
+    BYPRODUCTS "${_sdk_build_dir}/TOOLPROBE.EXE"
+    VERBATIM)
   add_custom_target(check-win95-sdk-native-ninja
     COMMAND "${WIN95_CLANG}" --target=i386-pc-windows-gnu
       "${_driver_config}" -std=c23 -O2 -Werror
@@ -457,4 +473,5 @@ install(FILES "${CMAKE_CURRENT_SOURCE_DIR}/../../../clang/config/win95-i386.cfg"
   DESTINATION bin)
 install(FILES win95-sdk.version DESTINATION i386-pc-windows-gnu)
 
-install(FILES cmake/Win95Consumer.cmake DESTINATION share/win95-sdk)
+install(FILES cmake/Win95Consumer.cmake cmake/Win95HostedTools.cmake
+  DESTINATION share/win95-sdk)

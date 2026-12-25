@@ -3,6 +3,7 @@
 #ifndef __WIN95_SDK_SYS_TYPES_H
 #define __WIN95_SDK_SYS_TYPES_H
 #include <stddef.h>
+typedef __PTRDIFF_TYPE__ ssize_t;
 typedef long _off_t;
 typedef _off_t off_t;
 typedef unsigned int _dev_t;

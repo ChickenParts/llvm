@@ -231,7 +231,11 @@ ErrorOr<Status> RealFile::status() {
   assert(FD.isValid() && "cannot stat closed file");
   if (!S.isStatusKnown()) {
     file_status RealStatus;
+#ifdef LLVM_LEGACY_WIN32
+    if (std::error_code EC = sys::fs::status(FD, OriginalName, RealStatus))
+#else
     if (std::error_code EC = sys::fs::status(FD, RealStatus))
+#endif
       return EC;
     S = Status::copyWithNewName(RealStatus, S.getName());
   }
@@ -338,10 +342,20 @@ private:
   openFileForReadWithFlags(const Twine &Name, sys::fs::OpenFlags Flags) {
     SmallString<256> Path, Storage;
     adjustPath(Name, Storage).toVector(Path);
+#ifdef LLVM_LEGACY_WIN32
+    SmallString<256> OpenedPath;
+    Expected<file_t> FDOrErr =
+        sys::fs::openNativeFileForRead(Path, Flags, &OpenedPath);
+    if (!FDOrErr)
+      return errorToErrorCode(FDOrErr.takeError());
+    return std::unique_ptr<File>(new RealFile(
+        *FDOrErr, Name.str(), OpenedPath.empty() ? Path : OpenedPath));
+#else
     Expected<file_t> FDOrErr = sys::fs::openNativeFileForRead(Path, Flags);
     if (!FDOrErr)
       return errorToErrorCode(FDOrErr.takeError());
     return std::unique_ptr<File>(new RealFile(*FDOrErr, Name.str(), Path));
+#endif
   }
 
   struct WorkingDirectory {
@@ -2847,7 +2861,11 @@ void vfs::collectVFSEntries(RedirectingFileSystem &VFS,
 }
 
 UniqueID vfs::getNextVirtualUniqueID() {
+#if defined(LLVM_LEGACY_WIN32) && !LLVM_ENABLE_THREADS
+  static unsigned UID;
+#else
   static std::atomic<unsigned> UID;
+#endif
   unsigned ID = ++UID;
   // The following assumes that uint64_t max will never collide with a real
   // dev_t value from the OS.

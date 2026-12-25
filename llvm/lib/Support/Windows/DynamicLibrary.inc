@@ -14,7 +14,9 @@
 #include "llvm/Support/Windows/WindowsSupport.h"
 #include "llvm/Support/raw_ostream.h"
 
+#ifndef LLVM_LEGACY_WIN32
 #include <psapi.h>
+#endif
 
 //===----------------------------------------------------------------------===//
 //=== WARNING: Implementation here must contain only Win32 specific code
@@ -65,6 +67,7 @@ void DynamicLibrary::HandleSet::DLClose(void *Handle) {
     FreeLibrary((HMODULE)Handle);
 }
 
+#ifndef LLVM_LEGACY_WIN32
 static bool GetProcessModules(HANDLE H, DWORD &Bytes, HMODULE *Data = nullptr) {
   // EnumProcessModules will fail on Windows 64 while some versions of
   // MingW-32 don't have EnumProcessModulesEx.
@@ -82,6 +85,7 @@ static bool GetProcessModules(HANDLE H, DWORD &Bytes, HMODULE *Data = nullptr) {
   }
   return true;
 }
+#endif
 
 void *DynamicLibrary::HandleSet::DLSym(void *Handle, const char *Symbol) {
   HandleSet *HS = IsOpenedHandlesInstance(Handle);
@@ -92,6 +96,10 @@ void *DynamicLibrary::HandleSet::DLSym(void *Handle, const char *Symbol) {
   if (HS->Process == &Invalid)
     return nullptr;
 
+#ifdef LLVM_LEGACY_WIN32
+  HMODULE Self = ::GetModuleHandleA(nullptr);
+  return Self ? (void *)uintptr_t(::GetProcAddress(Self, Symbol)) : nullptr;
+#else
   // Trials indicate EnumProcessModulesEx is consistantly faster than using
   // EnumerateLoadedModules64 or CreateToolhelp32Snapshot.
   //
@@ -142,6 +150,7 @@ void *DynamicLibrary::HandleSet::DLSym(void *Handle, const char *Symbol) {
     }
   }
   return nullptr;
+#endif
 }
 
 // Stack probing routines are in the support library (e.g. libgcc), but we don't

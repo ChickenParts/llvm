@@ -7,7 +7,9 @@
 //===----------------------------------------------------------------------===//
 
 #include "llvm/Support/ExponentialBackoff.h"
-#if !defined(LLVM_ON_DOS)
+#if defined(_WIN32) && !LLVM_ENABLE_THREADS
+#include "llvm/Support/Windows/WindowsSupport.h"
+#elif !defined(LLVM_ON_DOS)
 #include <thread>
 #endif
 
@@ -19,10 +21,9 @@ bool ExponentialBackoff::waitForNextAttempt() {
     return false;
 
   duration CurMaxWait = std::min(MinWait * CurrentMultiplier, MaxWait);
-#if defined(LLVM_ON_DOS)
-  // Native DOS is single-threaded and has no configured random_device
-  // backend. Preserve exponential retry spacing without pretending to have
-  // random entropy or a thread sleep primitive.
+#if defined(LLVM_ON_DOS) || defined(LLVM_ENABLE_LEGACY_WIN32)
+  // These bootstrap runtimes have no random_device backend. Keep the
+  // exponential retry spacing without randomized jitter.
   duration WaitDuration = std::min(CurMaxWait, EndTime - Now);
 #else
   std::uniform_int_distribution<uint64_t> Dist(MinWait.count(),
@@ -39,6 +40,11 @@ bool ExponentialBackoff::waitForNextAttempt() {
   const auto WaitEnd = std::chrono::steady_clock::now() + WaitDuration;
   while (std::chrono::steady_clock::now() < WaitEnd) {
   }
+#elif defined(_WIN32) && !LLVM_ENABLE_THREADS
+  using Milliseconds = std::chrono::milliseconds;
+  const auto WaitMS = std::chrono::ceil<Milliseconds>(WaitDuration).count();
+  constexpr Milliseconds::rep MaxSleep = INFINITE - 1;
+  ::Sleep(static_cast<DWORD>(std::min(WaitMS, MaxSleep)));
 #else
   std::this_thread::sleep_for(WaitDuration);
 #endif

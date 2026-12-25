@@ -9,7 +9,7 @@ set(LLVM_LINK_COMPONENTS
   WindowsDriver
   )
 
-if(WIN32)
+if(WIN32 AND NOT LLVM_ENABLE_LEGACY_WIN32)
   # MSVCToolChain.cpp uses version.dll.
   set(system_libs version)
 endif()

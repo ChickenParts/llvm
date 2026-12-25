@@ -270,8 +270,13 @@ void LLVMResetFatalErrorHandler() {
 #define WIN32_NO_STATUS
 #include "llvm/Support/Windows/WindowsSupport.h"
 #undef WIN32_NO_STATUS
+#ifndef LLVM_LEGACY_WIN32
 #include <ntstatus.h>
+#endif
 #include <winerror.h>
+#ifdef LLVM_LEGACY_WIN32
+#include <winsock2.h>
+#endif
 
 // This is equivalent to NtCurrentTeb()->LastStatusValue, but the public
 // _TEB definition does not expose the LastStatusValue field directly.
@@ -285,13 +290,16 @@ void LLVMResetFatalErrorHandler() {
 // For more information, see:
 // https://www.geoffchappell.com/studies/windows/km/ntoskrnl/inc/api/pebteb/teb/index.htm
 // https://github.com/llvm/llvm-project/issues/89137
+#ifndef LLVM_LEGACY_WIN32
 extern "C" NTSYSAPI NTSTATUS NTAPI RtlGetLastNtStatus();
+#endif
 
 // This function obtains the last error code and maps it. It may call
 // RtlGetLastNtStatus, which is a lower level API that can return a
 // more specific error code than GetLastError.
 std::error_code llvm::mapLastWindowsError() {
   unsigned EV = ::GetLastError();
+#ifndef LLVM_LEGACY_WIN32
   // The mapping of NTSTATUS to Win32 error loses some information; special
   // case the generic ERROR_ACCESS_DENIED code to check the underlying
   // NTSTATUS and potentially return a more accurate error code.
@@ -301,6 +309,7 @@ std::error_code llvm::mapLastWindowsError() {
                           : errc::permission_denied;
     return make_error_code(code);
   }
+#endif
   return mapWindowsError(EV);
 }
 

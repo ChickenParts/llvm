@@ -69,7 +69,9 @@ RandomNumberGenerator::result_type RandomNumberGenerator::operator()() {
 
 // Get random vector of specified size
 std::error_code llvm::getRandomBytes(void *Buffer, size_t Size) {
-#ifdef _WIN32
+#if defined(LLVM_ON_DOS) || defined(LLVM_LEGACY_WIN32)
+  return std::make_error_code(std::errc::operation_not_supported);
+#elif defined(_WIN32)
   HCRYPTPROV hProvider;
   if (CryptAcquireContext(&hProvider, 0, 0, PROV_RSA_FULL,
                            CRYPT_VERIFYCONTEXT | CRYPT_SILENT)) {
@@ -78,8 +80,6 @@ std::error_code llvm::getRandomBytes(void *Buffer, size_t Size) {
       return std::error_code();
   }
   return std::error_code(GetLastError(), std::system_category());
-#elif defined(LLVM_ON_DOS)
-  return std::make_error_code(std::errc::operation_not_supported);
 #else
   int Fd = open("/dev/urandom", O_RDONLY);
   if (Fd != -1) {

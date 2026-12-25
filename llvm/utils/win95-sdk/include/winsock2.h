@@ -72,6 +72,8 @@ typedef void(CALLBACK *LPWSAOVERLAPPED_COMPLETION_ROUTINE)(DWORD, DWORD,
                                                            LPWSAOVERLAPPED,
                                                            DWORD);
 #define WSAEINTR 10004
+#define WSAEBADF 10009
+#define WSAENAMETOOLONG 10063
 #define WSAEACCES 10013
 #define WSAEFAULT 10014
 #define WSAEINVAL 10022

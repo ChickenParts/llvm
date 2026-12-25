@@ -141,6 +141,7 @@ struct JobHandleTraits : CommonHandleTraits {
   }
 };
 
+#ifndef LLVM_ENABLE_LEGACY_WIN32
 struct CryptContextTraits : CommonHandleTraits {
   typedef HCRYPTPROV handle_type;
 
@@ -156,6 +157,7 @@ struct CryptContextTraits : CommonHandleTraits {
     return h != GetInvalid();
   }
 };
+#endif
 
 struct RegTraits : CommonHandleTraits {
   typedef HKEY handle_type;
@@ -183,7 +185,9 @@ struct FileHandleTraits : CommonHandleTraits {};
 
 typedef ScopedHandle<CommonHandleTraits> ScopedCommonHandle;
 typedef ScopedHandle<FileHandleTraits>   ScopedFileHandle;
+#ifndef LLVM_ENABLE_LEGACY_WIN32
 typedef ScopedHandle<CryptContextTraits> ScopedCryptContext;
+#endif
 typedef ScopedHandle<RegTraits>          ScopedRegHandle;
 typedef ScopedHandle<FindHandleTraits>   ScopedFindHandle;
 typedef ScopedHandle<JobHandleTraits>    ScopedJobHandle;

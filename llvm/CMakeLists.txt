@@ -642,6 +642,7 @@ else()
 endif()
 
 option(LLVM_ENABLE_THREADS "Use threads if available." ${LLVM_ENABLE_THREADS_DEFAULT})
+option(LLVM_ENABLE_LEGACY_WIN32 "Use the legacy Win32 host API subset" OFF)
 option(LLVM_ENABLE_DOS_THREADS
   "Enable the opt-in DOS32 cooperative threading runtime." OFF)
 

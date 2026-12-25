@@ -43,6 +43,13 @@ set(TARGET_LIBC_ENTRYPOINTS
     libc.src.wchar.wcstoull
 )
 set(TARGET_LIBM_ENTRYPOINTS
+    libc.src.math.rint
+    libc.src.math.round
+    libc.src.math.exp2
+    libc.src.math.lround
+    libc.src.math.log1p
+    libc.src.math.logb
+    libc.src.math.log2f
     libc.src.math.ceilf
     libc.src.math.atan2f
     libc.src.math.atan2l

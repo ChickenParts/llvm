@@ -63,6 +63,7 @@ EXPORTS
     SetCurrentDirectoryA@4
     GetCurrentProcess@0
     GetCurrentProcessId@0
+    GetProcessTimes@20
     DuplicateHandle@28
     SetHandleInformation@12
     CreatePipe@16
@@ -127,6 +128,11 @@ EXPORTS
     LocalAlloc@8
     VirtualAlloc@16
     VirtualFree@12
+    VirtualProtect@16
+    VirtualQuery@12
+    FlushInstructionCache@12
+    FlushViewOfFile@8
+    LCMapStringA@24
     GlobalMemoryStatus@4
     CreateToolhelp32Snapshot@8
     Process32First@8

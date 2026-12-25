@@ -58,16 +58,31 @@
 #define MEM_RESERVE 0x2000UL
 #define MEM_RELEASE 0x8000UL
 #define PAGE_READWRITE 4UL
+#define PAGE_NOACCESS 1UL
+#define PAGE_WRITECOPY 8UL
+#define PAGE_EXECUTE 0x10UL
+#define PAGE_EXECUTE_READ 0x20UL
+#define PAGE_EXECUTE_READWRITE 0x40UL
+#define MEM_LARGE_PAGES 0x20000000UL
 #define LMEM_FIXED 0
 #define CREATE_SUSPENDED 4UL
 #define CREATE_UNICODE_ENVIRONMENT 0x400UL
 #define CREATE_NO_WINDOW 0x08000000UL
 #define FILE_FLAG_RANDOM_ACCESS 0x10000000UL
 #define PROCESS_TERMINATE 1UL
+#define SEM_NOGPFAULTERRORBOX 2UL
+#define SEM_FAILCRITICALERRORS 1UL
+#define SEM_NOOPENFILEERRORBOX 0x8000UL
+#define FORMAT_MESSAGE_MAX_WIDTH_MASK 0xffUL
 #define DETACHED_PROCESS 8UL
 #define VER_PLATFORM_WIN32s 0UL
 #define PAGE_READONLY 2UL
 #define FILE_MAP_READ 4UL
+#define FILE_MAP_COPY 1UL
+#define FILE_MAP_WRITE 2UL
+#define LOCALE_USER_DEFAULT 0x0400UL
+#define LCMAP_LOWERCASE 0x00000100UL
+#define PROCESS_QUERY_INFORMATION 0x0400UL
 #define FOREGROUND_BLUE 1
 #define FOREGROUND_GREEN 2
 #define FOREGROUND_RED 4
@@ -341,6 +356,16 @@ typedef union _ULARGE_INTEGER {
   unsigned long long QuadPart;
 } ULARGE_INTEGER;
 
+typedef struct _MEMORY_BASIC_INFORMATION {
+  PVOID BaseAddress;
+  PVOID AllocationBase;
+  DWORD AllocationProtect;
+  SIZE_T RegionSize;
+  DWORD State;
+  DWORD Protect;
+  DWORD Type;
+} MEMORY_BASIC_INFORMATION, *PMEMORY_BASIC_INFORMATION;
+
 typedef PVOID CONDITION_VARIABLE, *PCONDITION_VARIABLE;
 #define RTL_CONDITION_VARIABLE_INIT {0}
 typedef union _INIT_ONCE { PVOID Ptr; } INIT_ONCE, *PINIT_ONCE;
@@ -565,6 +590,11 @@ __declspec(dllimport) BOOL WINAPI IsDBCSLeadByteEx(UINT codePage, BYTE test);
 __declspec(dllimport) HANDLE WINAPI LocalAlloc(UINT flags, SIZE_T size);
 __declspec(dllimport) LPVOID WINAPI VirtualAlloc(LPVOID address, SIZE_T size, DWORD type, DWORD protect);
 __declspec(dllimport) BOOL WINAPI VirtualFree(LPVOID address, SIZE_T size, DWORD type);
+__declspec(dllimport) BOOL WINAPI VirtualProtect(LPVOID address, SIZE_T size, DWORD protection, LPDWORD oldProtection);
+__declspec(dllimport) SIZE_T WINAPI VirtualQuery(LPCVOID address, PMEMORY_BASIC_INFORMATION information, SIZE_T size);
+__declspec(dllimport) BOOL WINAPI FlushInstructionCache(HANDLE process, LPCVOID address, SIZE_T size);
+__declspec(dllimport) BOOL WINAPI FlushViewOfFile(LPCVOID address, SIZE_T size);
+__declspec(dllimport) int WINAPI LCMapStringA(LCID locale, DWORD flags, LPCSTR source, int sourceLength, LPSTR destination, int destinationLength);
 __declspec(dllimport) VOID WINAPI GlobalMemoryStatus(LPMEMORYSTATUS status);
 __declspec(dllimport) BOOL WINAPI GetHandleInformation(HANDLE handle, LPDWORD flags);
 __declspec(dllimport) int WINAPI lstrcmpiA(LPCSTR left, LPCSTR right);
@@ -599,6 +629,9 @@ BOOL WINAPI SetCurrentDirectoryW(LPCWSTR path);
 BOOL WINAPI SetFileAttributesW(LPCWSTR path, DWORD attributes);
 BOOL WINAPI CreateDirectoryW(LPCWSTR path, LPSECURITY_ATTRIBUTES security);
 BOOL WINAPI GetVersionExW(LPOSVERSIONINFOW info);
+UINT WINAPI GetSystemDirectoryW(LPWSTR buffer, UINT size);
+DWORD WINAPI SearchPathW(LPCWSTR path, LPCWSTR file, LPCWSTR extension, DWORD size, LPWSTR buffer, LPWSTR *filePart);
+__declspec(dllimport) BOOL WINAPI GetProcessTimes(HANDLE process, LPFILETIME creation, LPFILETIME exit, LPFILETIME kernel, LPFILETIME user);
 HMODULE WINAPI GetModuleHandleW(LPCWSTR name);
 HMODULE WINAPI LoadLibraryW(LPCWSTR path);
 HANDLE WINAPI CreateEventW(LPSECURITY_ATTRIBUTES security, BOOL manual, BOOL initial, LPCWSTR name);

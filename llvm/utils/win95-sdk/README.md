@@ -213,6 +213,35 @@ no-op rebuild, and a rebuild of only the changed input. The success marker
 is `WIN95_NATIVE_NINJA_OK 37`, with process exit code 37. The test creates
 and deletes temporary files in its own directory; use a disposable directory.
 
+## Hosted compiler and binary tools
+
+Use an existing LLVM compiler, the installed standalone SDK, and matching
+native TableGen tools to configure the i386 Windows host build:
+
+```sh
+cmake -G Ninja -S llvm -B "$BUILD_ROOT/Win95HostedTools" \
+  -C llvm/utils/win95-sdk/cmake/Win95HostedTools.cmake \
+  -DCMAKE_TOOLCHAIN_FILE="$PREFIX/share/win95-sdk/Win95Consumer.cmake" \
+  -DLLVM_NATIVE_TOOL_DIR="$LLVM_BIN" \
+  -DCMAKE_AR="$LLVM_BIN/llvm-ar" \
+  -DCMAKE_RANLIB="$LLVM_BIN/llvm-ranlib" \
+  -DCMAKE_LINKER="$LLVM_BIN/ld.lld"
+ninja -C "$BUILD_ROOT/Win95HostedTools" clang lld llvm-ar llvm-rc llvm-objcopy
+```
+
+The initial host profile uses the X86 backend, including IA16, the ordinary
+Clang frontend, and the native COFF, ELF, Mach-O and WebAssembly linker drivers.
+The compiler executes jobs sequentially. Optional ClangIR, host-side UNIX
+domain sockets, modern MSVC installation discovery, and DbgHelp stack tracing
+are outside the Windows 95 bootstrap profile. Clang's target runtime and the
+host C++ runtime are independently selected through the SDK configuration.
+
+The `check-win95-sdk-host-functions` target builds a probe for the i386 CRT
+nonlocal-jump ABI, file search, memory protection, math and process launch.
+The `check-win95-sdk-native-tools` probe exercises archive creation and
+extraction, ELF binary conversion and resource compilation using the native
+tools and matching reference output files.
+
 ## CMake cross-compilation toolchain
 
 The installed `share/win95-sdk/Win95Consumer.cmake` selects the Win95 Clang

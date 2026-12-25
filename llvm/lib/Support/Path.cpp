@@ -1323,8 +1323,8 @@ Error TempFile::discard() {
   return errorCodeToError(RemoveEC);
 }
 
-#ifdef LLVM_ON_DOS
-static Error publishDOSFile(StringRef From, const Twine &To, bool &Published) {
+#if defined(LLVM_ON_DOS) || defined(LLVM_LEGACY_WIN32)
+static Error publishLegacyFile(StringRef From, const Twine &To, bool &Published) {
   std::error_code EC = fs::rename(From, To);
   if (!EC) {
     Published = true;
@@ -1339,8 +1339,8 @@ static Error publishDOSFile(StringRef From, const Twine &To, bool &Published) {
   if (!is_regular_file(Status))
     return errorCodeToError(EC);
 
-  // DOS cannot rename over an existing file. Keep the original on disk until
-  // the replacement is in place so a failed update leaves the data recoverable.
+  // Some legacy hosts cannot rename over an existing file. Keep the original
+  // on disk until the replacement is in place so a failed update is recoverable.
   SmallString<128> Backup;
   if (std::error_code NameEC =
           fs::getPotentiallyUniqueFileName(To + ".%%%%%%%%.bak", Backup))
@@ -1368,7 +1368,7 @@ Error TempFile::keep(const Twine &Name) {
 std::error_code TempFile::keepWithErrorCode(const Twine &Name) {
   assert(!Done);
   Done = true;
-#ifdef LLVM_ON_DOS
+#if defined(LLVM_ON_DOS) || defined(LLVM_LEGACY_WIN32)
   // DOS can rename an open file without committing its size or preserving
   // the open handle. Close the temporary file before publishing it.
   if (close(FD) == -1) {
@@ -1379,7 +1379,7 @@ std::error_code TempFile::keepWithErrorCode(const Twine &Name) {
   }
   FD = -1;
   bool Published = false;
-  Error PublishError = publishDOSFile(TmpName, Name, Published);
+  Error PublishError = publishLegacyFile(TmpName, Name, Published);
   if (!Published) {
     std::error_code EC = errorToErrorCode(std::move(PublishError));
     consumeError(discard());
@@ -1442,7 +1442,7 @@ Error TempFile::keep() {
   assert(!Done);
   Done = true;
 
-#ifdef _WIN32
+#if defined(_WIN32) && !defined(LLVM_LEGACY_WIN32)
   auto H = reinterpret_cast<HANDLE>(_get_osfhandle(FD));
   if (std::error_code EC = setDeleteDisposition(H, false))
     return errorCodeToError(EC);
@@ -1471,12 +1471,19 @@ ErrorOr<TempFile> TempFile::createWithErrorCode(const Twine &Model,
                                                 OpenFlags ExtraFlags) {
   int FD;
   SmallString<128> ResultPath;
+#ifdef LLVM_LEGACY_WIN32
+  if (std::error_code EC = createUniqueFile(Model, FD, ResultPath, ExtraFlags, Mode))
+#else
   if (std::error_code EC =
           createUniqueFile(Model, FD, ResultPath, OF_Delete | ExtraFlags, Mode))
+#endif
     return EC;
 
   TempFile Ret(ResultPath, FD);
-#ifdef _WIN32
+#ifdef LLVM_LEGACY_WIN32
+  Ret.RemoveOnClose = true;
+  bool SetSignalHandler = true;
+#elif defined(_WIN32)
   auto H = reinterpret_cast<HANDLE>(_get_osfhandle(FD));
   bool SetSignalHandler = false;
   if (std::error_code EC = setDeleteDisposition(H, true)) {

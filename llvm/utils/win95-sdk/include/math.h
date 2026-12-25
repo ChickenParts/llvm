@@ -35,6 +35,13 @@ extern "C" {
 __declspec(dllimport) double __cdecl acos(double value);
 __declspec(dllimport) double __cdecl asin(double value);
 __declspec(dllimport) double __cdecl atan(double value);
+double __cdecl rint(double value);
+double __cdecl round(double value);
+double __cdecl exp2(double value);
+long __cdecl lround(double value);
+double __cdecl log1p(double value);
+double __cdecl logb(double value);
+float __cdecl log2f(float value);
 float __cdecl ceilf(float value);
 __declspec(dllimport) double __cdecl ceil(double value);
 __declspec(dllimport) double __cdecl cos(double value);

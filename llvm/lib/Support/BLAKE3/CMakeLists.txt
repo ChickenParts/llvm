@@ -1,3 +1,7 @@
+if(LLVM_ENABLE_LEGACY_WIN32)
+  add_compile_definitions(BLAKE3_FORCE_PORTABLE)
+endif()
+
 set(LLVM_BLAKE3_FILES
   blake3.c
   blake3_dispatch.c

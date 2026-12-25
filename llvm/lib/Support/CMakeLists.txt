@@ -42,7 +42,14 @@ if(LLVM_ENABLE_LZMA)
   list(APPEND imported_libs LibLZMA::LibLZMA)
 endif()
 
-if( WIN32 )
+if(LLVM_ENABLE_LEGACY_WIN32 AND
+   (NOT MINGW OR NOT LLVM_HOST_TRIPLE MATCHES "^i[3-6]86-" OR LLVM_ENABLE_THREADS))
+  message(FATAL_ERROR "LLVM_ENABLE_LEGACY_WIN32 requires a threadless i386 GNU Windows host")
+endif()
+
+if(LLVM_ENABLE_LEGACY_WIN32)
+  list(APPEND system_libs advapi32)
+elseif( WIN32 )
   # libuuid required for FOLDERID_Profile usage in lib/Support/Windows/Path.inc.
   # advapi32 required for CryptAcquireContextW in lib/Support/Windows/Path.inc.
   # ntdll required for RtlGetLastNtStatus in lib/Support/ErrorHandling.cpp.
@@ -165,7 +172,7 @@ endif()
 
 add_subdirectory(BLAKE3)
 
-if(LLVM_ON_DOS)
+if(LLVM_ON_DOS OR LLVM_ENABLE_LEGACY_WIN32)
   list(APPEND LLVM_OPTIONAL_SOURCES raw_socket_stream.cpp)
 else()
   set(socket_stream_source raw_socket_stream.cpp)
@@ -457,6 +464,10 @@ if(LLVM_WITH_Z3)
     PRIVATE
     ${Z3_INCLUDE_DIR}
     )
+endif()
+
+if(LLVM_ENABLE_LEGACY_WIN32)
+  target_compile_definitions(LLVMSupport PRIVATE LLVM_LEGACY_WIN32)
 endif()
 
 target_include_directories(LLVMSupport

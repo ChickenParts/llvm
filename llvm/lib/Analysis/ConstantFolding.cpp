@@ -3353,7 +3353,8 @@ static Constant *ConstantFoldScalarCall1(StringRef Name,
       break;
     case LibFunc_logl:
       return nullptr;
-#if !defined(LLVM_ON_DOS) || defined(LLVM_HAVE_HOST_ERF)
+#if !defined(LLVM_ENABLE_LEGACY_WIN32) && \
+    (!defined(LLVM_ON_DOS) || defined(LLVM_HAVE_HOST_ERF))
     case LibFunc_erf:
     case LibFunc_erff:
       if (TLI->has(Func))

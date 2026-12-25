@@ -59,6 +59,9 @@
 
 #cmakedefine LLVM_ON_DOS ${LLVM_ON_DOS}
 
+/* Define for the legacy Win32 bootstrap host profile. */
+#cmakedefine LLVM_ENABLE_LEGACY_WIN32
+
 /* Whether the host C++ library provides std::wstring and std::wstring_view. */
 #cmakedefine01 LLVM_HAVE_WIDE_CHARACTERS
 

@@ -49,6 +49,7 @@
 
 #ifdef _WIN32
 #include "llvm/Support/Windows/WindowsSupport.h"
+#include "llvm/Support/WindowsError.h"
 #endif
 
 using namespace llvm;
@@ -577,8 +578,26 @@ static bool comparePaths(StringRef Path1, StringRef Path2) {
   failIfError(sys::windows::UTF8ToUTF16(normalizePath(Path1), WPath1));
   failIfError(sys::windows::UTF8ToUTF16(normalizePath(Path2), WPath2));
 
+#ifdef LLVM_ENABLE_LEGACY_WIN32
+  auto folded = [](ArrayRef<wchar_t> Path) {
+    SmallVector<char, 128> ANSI;
+    failIfError(sys::windows::UTF16ToCurCP(Path.data(), Path.size(), ANSI));
+    SmallVector<char, 128> Lower;
+    int Size = ::LCMapStringA(LOCALE_USER_DEFAULT, LCMAP_LOWERCASE,
+                              ANSI.data(), ANSI.size(), nullptr, 0);
+    if (!Size)
+      failIfError(mapWindowsError(::GetLastError()));
+    Lower.resize_for_overwrite(Size);
+    if (!::LCMapStringA(LOCALE_USER_DEFAULT, LCMAP_LOWERCASE, ANSI.data(),
+                        ANSI.size(), Lower.data(), Size))
+      failIfError(mapWindowsError(::GetLastError()));
+    return Lower;
+  };
+  return folded(WPath1) == folded(WPath2);
+#else
   return CompareStringOrdinal(WPath1.data(), WPath1.size(), WPath2.data(),
                               WPath2.size(), true) == CSTR_EQUAL;
+#endif
 #else
   return normalizePath(Path1) == normalizePath(Path2);
 #endif

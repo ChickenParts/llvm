@@ -4,6 +4,10 @@ LIBRARY MSVCRT40.dll
 EXPORTS
     __getmainargs
     _assert
+    _heapwalk
+    _setjmp
+    _setjmp3
+    longjmp
     _errno
     __doserrno
     _sys_nerr DATA

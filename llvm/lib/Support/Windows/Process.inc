@@ -24,8 +24,12 @@
 
 #include <direct.h>
 #include <io.h>
+#ifndef LLVM_LEGACY_WIN32
 #include <psapi.h>
+#endif
+#ifndef LLVM_LEGACY_WIN32
 #include <shellapi.h>
+#endif
 
 #if !defined(__MINGW32__)
 #pragma comment(lib, "psapi.lib")
@@ -54,7 +58,11 @@ static unsigned computePageSize() {
   // GetNativeSystemInfo() provides the physical page size which may differ
   // from GetSystemInfo() in 32-bit applications running under WOW64.
   SYSTEM_INFO info;
+#ifdef LLVM_LEGACY_WIN32
+  GetSystemInfo(&info);
+#else
   GetNativeSystemInfo(&info);
+#endif
   // FIXME: FileOffset in MapViewOfFile() should be aligned to not dwPageSize,
   // but dwAllocationGranularity.
   return static_cast<unsigned>(info.dwPageSize);
@@ -124,6 +132,32 @@ std::optional<std::string> Process::GetEnv(StringRef Name) {
   if (windows::UTF8ToUTF16(Name, NameUTF16))
     return std::nullopt;
 
+#ifdef LLVM_LEGACY_WIN32
+  SmallVector<char, 128> NameACP;
+  if (windows::UTF16ToCurCP(NameUTF16.data(), NameUTF16.size(), NameACP))
+    return std::nullopt;
+  SmallVector<wchar_t, 128> RoundTrip;
+  if (windows::CurCPToUTF16(StringRef(NameACP.data(), NameACP.size()), RoundTrip) ||
+      ArrayRef<wchar_t>(RoundTrip) != ArrayRef<wchar_t>(NameUTF16))
+    return std::nullopt;
+
+  SmallVector<char, MAX_PATH> Buffer;
+  DWORD Size = MAX_PATH;
+  do {
+    Buffer.resize_for_overwrite(Size);
+    ::SetLastError(NO_ERROR);
+    Size = ::GetEnvironmentVariableA(NameACP.data(), Buffer.data(),
+                                      Buffer.size());
+    if (!Size && ::GetLastError() != NO_ERROR)
+      return std::nullopt;
+  } while (Size >= Buffer.size());
+  SmallVector<wchar_t, MAX_PATH> Wide;
+  SmallVector<char, MAX_PATH> UTF8;
+  if (windows::CurCPToUTF16(StringRef(Buffer.data(), Size), Wide) ||
+      windows::UTF16ToUTF8(Wide.data(), Wide.size(), UTF8))
+    return std::nullopt;
+  return std::string(UTF8.data(), UTF8.size());
+#else
   // Environment variable can be encoded in non-UTF8 encoding, and there's no
   // way to know what the encoding is. The only reliable way to look up
   // multibyte environment variable is to use GetEnvironmentVariableW().
@@ -145,6 +179,7 @@ std::optional<std::string> Process::GetEnv(StringRef Name) {
   if (windows::UTF16ToUTF8(Buf.data(), Size, Res))
     return std::nullopt;
   return std::string(Res.data());
+#endif
 }
 
 /// Perform wildcard expansion of Arg, or just push it into Args if it doesn't
@@ -175,9 +210,13 @@ static std::error_code WildcardExpand(StringRef Arg,
   // directory portion of the file path.  For example, it doesn't handle
   // "*\foo.c" nor "s?c\bar.cpp".
   WIN32_FIND_DATAW FileData;
+#ifdef LLVM_LEGACY_WIN32
+  HANDLE FindHandle = ::FindFirstFileW(ArgW.data(), &FileData);
+#else
   HANDLE FindHandle = ::FindFirstFileExW(ArgW.data(), FindExInfoBasic,
                                          &FileData, FindExSearchNameMatch, NULL,
                                          FIND_FIRST_EX_LARGE_FETCH);
+#endif
   if (FindHandle == INVALID_HANDLE_VALUE) {
     Args.push_back(Arg.data());
     return EC;
@@ -206,6 +245,14 @@ static std::error_code WildcardExpand(StringRef Arg,
 }
 
 static std::error_code GetExecutableName(SmallVectorImpl<char> &Filename) {
+#ifdef LLVM_LEGACY_WIN32
+  std::string Path = sys::fs::getMainExecutable(nullptr, nullptr);
+  if (Path.empty())
+    return mapWindowsError(::GetLastError());
+  StringRef Base = sys::path::filename(Path);
+  Filename.assign(Base.begin(), Base.end());
+  return {};
+#else
   // The first argument may contain just the name of the executable (e.g.,
   // "clang") rather than the full path, so swap it with the full path.
   wchar_t ModuleName[MAX_PATH];
@@ -235,13 +282,24 @@ static std::error_code GetExecutableName(SmallVectorImpl<char> &Filename) {
   std::string Base = sys::path::filename(Filename.data()).str();
   Filename.assign(Base.begin(), Base.end());
   return std::error_code();
+#endif
 }
 
 std::error_code
 windows::GetCommandLineArguments(SmallVectorImpl<const char *> &Args,
                                  BumpPtrAllocator &Alloc) {
+#ifdef LLVM_LEGACY_WIN32
+  SmallVector<wchar_t, MAX_PATH> WideCommandLine;
+  const char *CmdA = ::GetCommandLineA();
+  if (!CmdA)
+    return mapWindowsError(::GetLastError());
+  if (auto EC = windows::CurCPToUTF16(CmdA, WideCommandLine))
+    return EC;
+  const wchar_t *CmdW = WideCommandLine.data();
+#else
   const wchar_t *CmdW = GetCommandLineW();
   assert(CmdW);
+#endif
   std::error_code EC;
   SmallString<MAX_PATH> Cmd;
   EC = windows::UTF16ToUTF8(CmdW, wcslen(CmdW), Cmd);
@@ -462,6 +520,7 @@ static unsigned GetPseudoRandomNumber() {
 }
 
 unsigned Process::GetRandomNumber() {
+#ifndef LLVM_LEGACY_WIN32
   // Try to use CryptGenRandom.
   HCRYPTPROV HCPC;
   if (::CryptAcquireContextW(&HCPC, NULL, NULL, PROV_RSA_FULL,
@@ -473,15 +532,33 @@ unsigned Process::GetRandomNumber() {
       return Ret;
   }
 
-  // If that fails, fall back to pseudo-random numbers.
+#endif
+  // This API permits a process-local pseudo-random generator.
   return GetPseudoRandomNumber();
 }
 
+#ifdef LLVM_LEGACY_WIN32
+using HostVersionInfo = OSVERSIONINFOW;
+#else
+using HostVersionInfo = RTL_OSVERSIONINFOEXW;
 typedef NTSTATUS(WINAPI *RtlGetVersionPtr)(PRTL_OSVERSIONINFOW);
 #define STATUS_SUCCESS ((NTSTATUS)0x00000000L)
+#endif
 
-static RTL_OSVERSIONINFOEXW GetWindowsVer() {
-  auto getVer = []() -> RTL_OSVERSIONINFOEXW {
+static HostVersionInfo GetWindowsVer() {
+  auto getVer = []() -> HostVersionInfo {
+#ifdef LLVM_LEGACY_WIN32
+    OSVERSIONINFOA Legacy{};
+    Legacy.dwOSVersionInfoSize = sizeof(Legacy);
+    HostVersionInfo Info{};
+    if (::GetVersionExA(&Legacy)) {
+      Info.dwMajorVersion = Legacy.dwMajorVersion;
+      Info.dwMinorVersion = Legacy.dwMinorVersion;
+      Info.dwBuildNumber = Legacy.dwBuildNumber;
+      Info.dwPlatformId = Legacy.dwPlatformId;
+    }
+    return Info;
+#else
     HMODULE hMod = ::GetModuleHandleW(L"ntdll.dll");
     assert(hMod);
 
@@ -489,20 +566,21 @@ static RTL_OSVERSIONINFOEXW GetWindowsVer() {
         (RtlGetVersionPtr)(void *)::GetProcAddress(hMod, "RtlGetVersion");
     assert(getVer);
 
-    RTL_OSVERSIONINFOEXW info{};
+    HostVersionInfo info{};
     info.dwOSVersionInfoSize = sizeof(info);
     NTSTATUS r = getVer((PRTL_OSVERSIONINFOW)&info);
     (void)r;
     assert(r == STATUS_SUCCESS);
 
     return info;
+#endif
   };
-  static RTL_OSVERSIONINFOEXW info = getVer();
+  static HostVersionInfo info = getVer();
   return info;
 }
 
 llvm::VersionTuple llvm::GetWindowsOSVersion() {
-  RTL_OSVERSIONINFOEXW info = GetWindowsVer();
+  HostVersionInfo info = GetWindowsVer();
   return llvm::VersionTuple(info.dwMajorVersion, info.dwMinorVersion, 0,
                             info.dwBuildNumber);
 }
@@ -513,13 +591,15 @@ bool llvm::RunningWindows8OrGreater() {
 }
 
 bool llvm::RunningWindows11OrGreater() {
-  RTL_OSVERSIONINFOEXW info = GetWindowsVer();
+  HostVersionInfo info = GetWindowsVer();
   auto ver = llvm::VersionTuple(info.dwMajorVersion, info.dwMinorVersion, 0,
                                 info.dwBuildNumber);
 
   // Windows Server 2022
+#ifndef LLVM_LEGACY_WIN32
   if (info.wProductType == VER_NT_SERVER)
     return ver >= llvm::VersionTuple(10, 0, 0, 20348);
+#endif
 
   // Windows 11
   return ver >= llvm::VersionTuple(10, 0, 0, 22000);

@@ -61,6 +61,9 @@ static size_t getAllocationGranularity() {
 // Also large pages need to be manually enabled on your OS. If all this is
 // sucessfull, we return the minimal large memory page size.
 static size_t enableProcessLargePages() {
+#ifdef LLVM_LEGACY_WIN32
+  return 0;
+#else
   HANDLE Token = 0;
   size_t LargePageMin = GetLargePageMinimum();
   if (LargePageMin)
@@ -86,6 +89,7 @@ static size_t enableProcessLargePages() {
   if (E == ERROR_SUCCESS)
     return LargePageMin;
   return 0;
+#endif
 }
 
 namespace llvm {

@@ -113,8 +113,19 @@ static std::error_code getHostID(SmallVectorImpl<char> &HostID) {
 #elif defined(_WIN32)
   wchar_t HostName[256];
   DWORD Size = static_cast<DWORD>(std::size(HostName));
-  if (!::GetComputerNameExW(ComputerNamePhysicalDnsHostname, HostName, &Size))
-    return mapWindowsError(::GetLastError());
+#ifdef LLVM_LEGACY_WIN32
+    char Name[256];
+    if (!::GetComputerNameA(Name, &Size))
+      return mapWindowsError(::GetLastError());
+    int Converted = ::MultiByteToWideChar(CP_ACP, 0, Name, Size, HostName,
+                                           std::size(HostName));
+    if (!Converted)
+      return mapWindowsError(::GetLastError());
+    Size = Converted;
+#else
+    if (!::GetComputerNameExW(ComputerNamePhysicalDnsHostname, HostName, &Size))
+      return mapWindowsError(::GetLastError());
+#endif
   std::string HostNameUTF8;
   if (!convertWideToUTF8(std::wstring_view(HostName, Size), HostNameUTF8))
     return std::make_error_code(std::errc::illegal_byte_sequence);
@@ -148,7 +159,12 @@ bool LockFileManager::processStillExecuting(StringRef HostID, int PID) {
   // unrelated process that started after the owner exited. Treating the lock
   // as owned in that case only costs a wait for the lock to time out.
   HANDLE Process =
-      ::OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION,
+      ::OpenProcess(
+#ifdef LLVM_LEGACY_WIN32
+                    PROCESS_QUERY_INFORMATION,
+#else
+                    PROCESS_QUERY_LIMITED_INFORMATION,
+#endif
                     /*bInheritHandle=*/FALSE, static_cast<DWORD>(PID));
   // ERROR_INVALID_PARAMETER means that there is no process with this ID. Any
   // other error, such as ERROR_ACCESS_DENIED, means that the process exists.

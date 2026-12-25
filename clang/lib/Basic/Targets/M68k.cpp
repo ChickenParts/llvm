@@ -17,7 +17,6 @@
 #include "llvm/ADT/StringRef.h"
 #include "llvm/ADT/StringSwitch.h"
 #include "llvm/TargetParser/M68kTargetParser.h"
-#include "llvm/TargetParser/TargetParser.h"
 
 #include <cstdint>
 #include <limits>

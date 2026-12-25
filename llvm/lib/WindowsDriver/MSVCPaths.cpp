@@ -7,6 +7,7 @@
 //===----------------------------------------------------------------------===//
 
 #include "llvm/WindowsDriver/MSVCPaths.h"
+#include "llvm/Config/llvm-config.h"
 #include "llvm/ADT/SmallString.h"
 #include "llvm/ADT/SmallVector.h"
 #include "llvm/ADT/StringExtras.h"
@@ -22,11 +23,11 @@
 #include <optional>
 #include <string>
 
-#ifdef _WIN32
+#if defined(_WIN32) && !defined(LLVM_ENABLE_LEGACY_WIN32)
 #include "llvm/Support/ConvertUTF.h"
 #endif
 
-#ifdef _WIN32
+#if defined(_WIN32) && !defined(LLVM_ENABLE_LEGACY_WIN32)
 #ifndef WIN32_LEAN_AND_MEAN
 #define WIN32_LEAN_AND_MEAN
 #endif
@@ -145,7 +146,7 @@ static bool getWindowsSDKDirViaCommandLine(
   return false;
 }
 
-#ifdef _WIN32
+#if defined(_WIN32) && !defined(LLVM_ENABLE_LEGACY_WIN32)
 static bool readFullStringValue(HKEY hkey, const char *valueName,
                                 std::string &value) {
   std::wstring WideValueName;
@@ -189,7 +190,7 @@ static bool readFullStringValue(HKEY hkey, const char *valueName,
 /// characters are compared.  This function only searches HKLM.
 static bool getSystemRegistryString(const char *keyPath, const char *valueName,
                                     std::string &value, std::string *phValue) {
-#ifndef _WIN32
+#if !defined(_WIN32) || defined(LLVM_ENABLE_LEGACY_WIN32)
   return false;
 #else
   HKEY hRootKey = HKEY_LOCAL_MACHINE;
@@ -649,7 +650,7 @@ bool llvm::findVCToolChainViaEnvironment(vfs::FileSystem &VFS,
 bool llvm::findVCToolChainViaSetupConfig(
     vfs::FileSystem &VFS, std::optional<StringRef> VCToolsVersion,
     std::string &Path, ToolsetLayout &VSLayout) {
-#ifndef _WIN32
+#if !defined(_WIN32) || defined(LLVM_ENABLE_LEGACY_WIN32)
   return false;
 #else
   // FIXME: This really should be done once in the top-level program's main
