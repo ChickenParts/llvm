@@ -13,6 +13,9 @@ set(WIN95_SDK_BUILTINS "" CACHE FILEPATH
 set(WIN95_SDK_CXX_BUILD "" CACHE PATH "Source-built Win95 C++ runtimes build directory")
 set(WIN95_SDK_LIBC "" CACHE FILEPATH "Source-built Win95 LLVM libc overlay archive")
 set(WIN95_AR "" CACHE FILEPATH "LLVM archive tool for the optional C++ runtime")
+set(WIN95_HOSTED_BUILD "" CACHE PATH "Configured native Windows LLVM tools build")
+set(WIN95_HOSTED_PACKAGE "" CACHE PATH "Destination for the native Windows LLVM package")
+set(WIN95_HOSTED_STRIP "" CACHE FILEPATH "Host LLVM strip used to package PE32 tools")
 
 foreach(_tool IN ITEMS WIN95_CLANG WIN95_DLLTOOL WIN95_LLD_LINK WIN95_READOBJ)
   if("${${_tool}}" STREQUAL "")
@@ -483,3 +486,20 @@ install(FILES win95-sdk.version DESTINATION i386-pc-windows-gnu)
 
 install(FILES cmake/Win95Consumer.cmake cmake/Win95HostedTools.cmake
   DESTINATION share/win95-sdk)
+
+if(WIN95_HOSTED_BUILD)
+  if(NOT WIN95_HOSTED_PACKAGE OR NOT EXISTS "${WIN95_HOSTED_STRIP}" OR
+     NOT WIN95_SDK_CXX_BUILD OR NOT WIN95_SDK_LIBC)
+    message(FATAL_ERROR "Hosted packaging needs its destination, host llvm-strip and full SDK runtimes")
+  endif()
+  add_custom_target(package-win95-hosted
+    COMMAND "${CMAKE_COMMAND}"
+      "-DHOSTED_BUILD=${WIN95_HOSTED_BUILD}"
+      "-DSDK_BUILD=${CMAKE_CURRENT_BINARY_DIR}"
+      "-DPACKAGE=${WIN95_HOSTED_PACKAGE}"
+      "-DSTRIP=${WIN95_HOSTED_STRIP}"
+      "-DREADOBJ=${WIN95_READOBJ}"
+      -P "${CMAKE_CURRENT_SOURCE_DIR}/cmake/PackageWin95Hosted.cmake"
+    DEPENDS win95-sdk
+    VERBATIM)
+endif()

@@ -223,12 +223,24 @@ cmake -G Ninja -S llvm -B "$BUILD_ROOT/Win95HostedTools" \
   -C llvm/utils/win95-sdk/cmake/Win95HostedTools.cmake \
   -DCMAKE_TOOLCHAIN_FILE="$PREFIX/share/win95-sdk/Win95Consumer.cmake" \
   -DLLVM_NATIVE_TOOL_DIR="$LLVM_BIN" \
+  -DLLVM_FORCE_VC_REPOSITORY=https://github.com/ChickenParts/llvm \
   -DCROSS_TOOLCHAIN_FLAGS_NATIVE="-DCMAKE_C_COMPILER=$LLVM_BIN/clang;-DCMAKE_CXX_COMPILER=$LLVM_BIN/clang++" \
   -DCMAKE_AR="$LLVM_BIN/llvm-ar" \
   -DCMAKE_RANLIB="$LLVM_BIN/llvm-ranlib" \
   -DCMAKE_LINKER="$LLVM_BIN/ld.lld"
 ninja -C "$BUILD_ROOT/Win95HostedTools" clang lld llvm-ar llvm-rc llvm-objcopy
+ninja -C "$BUILD_ROOT/Win95HostedTools" clang-resource-headers
+cmake -S llvm/utils/win95-sdk -B "$BUILD_ROOT/win95-sdk" \
+  -DWIN95_HOSTED_BUILD="$BUILD_ROOT/Win95HostedTools" \
+  -DWIN95_HOSTED_PACKAGE="$BUILD_ROOT/win95-hosted-package" \
+  -DWIN95_HOSTED_STRIP="$LLVM_BIN/llvm-strip"
+ninja -C "$BUILD_ROOT/win95-sdk" package-win95-hosted
 ```
+
+The package contains the SDK, stripped native PE32 tools with their driver
+aliases, matching Clang resource headers, license notices, a source revision
+and import inventory, and a SHA-256 manifest. The unstripped compiler and
+linker remain in the native tools build directory.
 
 The initial host profile uses the X86 backend, including IA16, the ordinary
 Clang frontend, and the native COFF, ELF, Mach-O and WebAssembly linker drivers.

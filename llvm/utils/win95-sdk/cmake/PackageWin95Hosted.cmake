@@ -1,0 +1,93 @@
+# Part of the LLVM Project, under the Apache License v2.0 with LLVM Exceptions.
+# SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+
+cmake_minimum_required(VERSION 3.20)
+
+foreach(var IN ITEMS HOSTED_BUILD SDK_BUILD PACKAGE STRIP READOBJ)
+  if(NOT DEFINED ${var} OR "${${var}}" STREQUAL "")
+    message(FATAL_ERROR "Missing ${var} for the native Win95 package")
+  endif()
+endforeach()
+
+file(GLOB resources "${HOSTED_BUILD}/lib/clang/*/include/stddef.h")
+list(LENGTH resources resource_count)
+if(NOT resource_count EQUAL 1)
+  message(FATAL_ERROR "Expected exactly one native Clang resource-header directory")
+endif()
+get_filename_component(resource_include "${resources}" DIRECTORY)
+get_filename_component(resource_root "${resource_include}" DIRECTORY)
+get_filename_component(resource_version "${resource_root}" NAME)
+
+execute_process(COMMAND "${CMAKE_COMMAND}" --install "${SDK_BUILD}" --prefix "${PACKAGE}"
+  COMMAND_ERROR_IS_FATAL ANY)
+file(COPY "${resource_include}" DESTINATION "${PACKAGE}/lib/clang/${resource_version}")
+file(MAKE_DIRECTORY "${PACKAGE}/bin" "${PACKAGE}/licenses")
+
+# Keep the unstripped executables in the build directory for debugging.
+set(tools clang lld llvm-ar llvm-objcopy llvm-rc)
+set(import_inventory "")
+foreach(tool IN LISTS tools)
+  set(output "${PACKAGE}/bin/${tool}.exe")
+  execute_process(COMMAND "${STRIP}" --strip-all -o "${output}.new"
+    "${HOSTED_BUILD}/bin/${tool}.exe" COMMAND_ERROR_IS_FATAL ANY)
+  file(RENAME "${output}.new" "${output}")
+  execute_process(COMMAND "${READOBJ}" --file-headers --coff-imports "${output}"
+    OUTPUT_VARIABLE imports COMMAND_ERROR_IS_FATAL ANY)
+  if(NOT imports MATCHES "Machine: IMAGE_FILE_MACHINE_I386")
+    message(FATAL_ERROR "${tool} is not an i386 PE executable")
+  endif()
+  string(REGEX MATCHALL "Name: [^\r\n]+\\.[dD][lL][lL]" dlls "${imports}")
+  if(NOT dlls)
+    message(FATAL_ERROR "No native tool imports found for ${tool}")
+  endif()
+  list(REMOVE_DUPLICATES dlls)
+  foreach(dll IN LISTS dlls)
+    string(TOLOWER "${dll}" dll_lower)
+    if(NOT dll_lower MATCHES "^name: (kernel32|msvcrt40)\\.dll$")
+      message(FATAL_ERROR "Unexpected native tool import: ${tool}: ${dll}")
+    endif()
+  endforeach()
+  string(APPEND import_inventory "${tool}.exe: ${dlls}\n")
+endforeach()
+
+function(aliases tool)
+  foreach(alias IN LISTS ARGN)
+    set(destination "${PACKAGE}/bin/${alias}.exe")
+    file(REMOVE "${destination}")
+    file(CREATE_LINK "${PACKAGE}/bin/${tool}.exe" "${destination}" COPY_ON_ERROR)
+  endforeach()
+endfunction()
+aliases(clang clang++ clang-cl clang-cpp clang-dxc)
+aliases(lld ld.lld lld-link ld64.lld wasm-ld)
+aliases(llvm-ar llvm-ranlib llvm-dlltool llvm-lib)
+aliases(llvm-objcopy llvm-strip)
+aliases(llvm-rc llvm-windres)
+
+get_filename_component(source "${CMAKE_CURRENT_LIST_DIR}/../../../.." ABSOLUTE)
+foreach(component IN ITEMS llvm clang lld compiler-rt libc libcxx libcxxabi libunwind)
+  configure_file("${source}/${component}/LICENSE.TXT" "${PACKAGE}/licenses/${component}.txt" COPYONLY)
+endforeach()
+configure_file("${source}/llvm/lib/Support/BLAKE3/LICENSE" "${PACKAGE}/licenses/blake3.txt" COPYONLY)
+file(READ "${source}/llvm/lib/Support/xxhash.cpp" xxhash)
+string(FIND "${xxhash}" "*/" notice_end)
+math(EXPR notice_length "${notice_end} + 2")
+string(SUBSTRING "${xxhash}" 0 ${notice_length} notice)
+file(WRITE "${PACKAGE}/licenses/xxhash.txt" "${notice}\n")
+
+file(STRINGS "${HOSTED_BUILD}/include/llvm/Support/VCSRevision.h" revision_line REGEX "^#define LLVM_REVISION ")
+string(REGEX REPLACE "^.*\\(([0-9a-f]+)\\).*$" "\\1" revision "${revision_line}")
+if(NOT revision MATCHES "^[0-9a-f]+$")
+  message(FATAL_ERROR "No hosted LLVM source revision found")
+endif()
+file(WRITE "${PACKAGE}/BUILD-INFO.txt"
+  "LLVM revision: ${revision}\nHost: i386-pc-windows-gnu\nTargets: X86 (including IA16); COFF, ELF, Mach-O, Wasm\n${import_inventory}")
+
+file(GLOB_RECURSE files RELATIVE "${PACKAGE}" "${PACKAGE}/bin/*" "${PACKAGE}/lib/*"
+  "${PACKAGE}/i386-pc-windows-gnu/*" "${PACKAGE}/share/*" "${PACKAGE}/licenses/*")
+list(APPEND files BUILD-INFO.txt)
+list(SORT files)
+file(WRITE "${PACKAGE}/SHA256SUMS" "")
+foreach(file IN LISTS files)
+  file(SHA256 "${PACKAGE}/${file}" sum)
+  file(APPEND "${PACKAGE}/SHA256SUMS" "${sum}  ${file}\n")
+endforeach()
