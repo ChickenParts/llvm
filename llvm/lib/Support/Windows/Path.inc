@@ -19,6 +19,7 @@
 #include "llvm/Support/ConvertUTF.h"
 #include "llvm/Support/IOSandbox.h"
 #include "llvm/Support/WindowsError.h"
+#include "llvm/Support/xxhash.h"
 #include <fcntl.h>
 #include <mutex>
 #include <optional>
@@ -1388,7 +1389,13 @@ static std::error_code legacyPathHash(const Twine &Path, uint64_t &Hash) {
   if (auto EC = legacyAbsolutePath(Path, Canonical, /*FoldCase=*/true))
     return EC;
   sys::path::native(Canonical, sys::path::Style::windows_backslash);
-  Hash = hash_value(Canonical.str().lower());
+  // Win95 GetFullPathNameA can retain repeated separators. Normalize those
+  // and dot components before using the name as a file identity.
+  sys::path::remove_dots(Canonical, true, sys::path::Style::windows_backslash);
+  // The file identity is 64 bits even on the i386 host.
+  std::string Folded = Canonical.str().lower();
+  Hash = xxh3_64bits(reinterpret_cast<const uint8_t *>(Folded.data()),
+                     Folded.size());
   return {};
 }
 #endif

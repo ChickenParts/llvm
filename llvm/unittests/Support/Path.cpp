@@ -799,6 +799,16 @@ TEST_F(FileSystemTest, Unique) {
   ASSERT_NO_ERROR(fs::getUniqueID(Twine(TempPath), F2));
   ASSERT_EQ(F1, F2);
 
+#ifdef _WIN32
+  // Legacy Win32 can return a full path with redundant separators left in
+  // place. Its named-file identity must agree for both spellings.
+  SmallString<128> AliasPath(path::parent_path(TempPath));
+  AliasPath += "\\\\.\\";
+  AliasPath += path::filename(TempPath);
+  ASSERT_NO_ERROR(fs::getUniqueID(AliasPath, F2));
+  ASSERT_EQ(F1, F2);
+#endif
+
   fs::file_status S1;
   ASSERT_NO_ERROR(fs::status(FileDescriptor, S1));
   ASSERT_EQ(F1, S1.getUniqueID());
