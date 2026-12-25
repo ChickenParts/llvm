@@ -464,7 +464,7 @@ def err_x86_exact_alloca_builtin_context : Error<
 def err_ia16_exact_alloca_private_stack : Error<
   "exact stack allocation is not supported in an IA-16 private-stack handler">;
 def err_ia16_interrupt_context : Error<
-  "saved interrupt registers are only available in an IA16 interrupt handler">;
+  "IA16 interrupt builtins are only available in an IA16 interrupt handler">;
 def err_ia16_interrupt_registers32_cpu : Error<
   "IA16 interrupt service helper requires a function target of 80386 or later">;
 def err_ia16_interrupt_registers32_x87 : Error<

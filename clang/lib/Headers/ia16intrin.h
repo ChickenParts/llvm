@@ -526,12 +526,15 @@ _Static_assert(__builtin_offsetof(ia16_context_t, flags) == 26,
       (unsigned long)(ia16_realmode_regs32_t                                   \
                           __attribute__((address_space(3))) *)(regs))
 
-/* Terminal saved-vector chain, only in an IA16 private-stack interrupt.
+/* Terminal saved-vector chain, only in an IA16 interrupt handler.
  * address is evaluated once and names a valid, non-null packed segment:offset.
- * Restore edited registers and the original hardware-frame address, then JMP
- * far to the old handler; it returns directly to the interrupted caller via
- * IRET. Live FLAGS come from entry, with IF and TF disabled. The old
+ * Restore edited registers and the original hardware-frame address, then
+ * transfer to the old handler; it returns directly to the interrupted caller
+ * via IRET. Live FLAGS come from entry, with IF and TF disabled. The old
  * handler must preserve SS:SP. This operation never resumes the C handler.
+ * Ordinary handlers use only their per-invocation saved frame on the
+ * interrupted stack, so this form is suitable for small BIOS-hook stacks.
+ * Private-stack handlers retain their private transition implementation.
  */
 #define __ia16_iret_tailchain(address) \
   __builtin_ia16_iret_tailchain((address))

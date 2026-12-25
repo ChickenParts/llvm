@@ -3168,7 +3168,8 @@ void X86FrameLowering::emitPrologue(MachineFunction &MF,
     while (MBBI != MBB.end() && MBBI->getFlag(MachineInstr::FrameSetup)) {
       unsigned Opc = MBBI->getOpcode();
       if (Opc != X86::PUSHDS16 && Opc != X86::PUSHES16 &&
-          Opc != X86::PUSHCS16 && Opc != X86::POPDS16)
+          Opc != X86::PUSHCS16 && Opc != X86::POPDS16 &&
+          !(isIA16OrdinaryIretTailchain(Fn) && Opc == X86::PUSHF16))
         break;
       ++MBBI;
     }
@@ -3820,6 +3821,38 @@ void X86FrameLowering::emitEpilogue(MachineFunction &MF,
     }
     MBB.erase(Terminator);
     return;
+  }
+
+  if (STI.isIA16() && isIA16OrdinaryIretTailchain(MF.getFunction()) &&
+      Terminator != MBB.end()) {
+    if (Terminator->getOpcode() == X86::IA16_PRIVATE_INTR_TAILCHAIN) {
+      Terminator->setFlag(MachineInstr::FrameDestroy);
+      return;
+    }
+    if (Terminator->getOpcode() == X86::IRET) {
+      // BP anchors the ordinary X86_INTR image: saved BP at BP+0, hardware
+      // IP:CS:FLAGS at BP+2, and ES/DS/GPRs at BP-16..BP-2. The entry-FLAGS
+      // snapshot is at BP-18 and is skipped on a normal IRET.
+      BuildMI(MBB, Terminator, DL, TII.get(X86::LEA16r), X86::SP)
+          .addReg(X86::BP)
+          .addImm(1)
+          .addReg(X86::NoRegister)
+          .addImm(-16)
+          .addReg(X86::NoRegister)
+          .setMIFlag(MachineInstr::FrameDestroy);
+      BuildMI(MBB, Terminator, DL, TII.get(X86::POPES16))
+          .setMIFlag(MachineInstr::FrameDestroy);
+      BuildMI(MBB, Terminator, DL, TII.get(X86::POPDS16))
+          .setMIFlag(MachineInstr::FrameDestroy);
+      for (Register Reg : {X86::AX, X86::CX, X86::DX, X86::BX, X86::SI,
+                           X86::DI, X86::BP})
+        BuildMI(MBB, Terminator, DL, TII.get(X86::POP16r), Reg)
+            .setMIFlag(MachineInstr::FrameDestroy);
+      BuildMI(MBB, Terminator, DL, TII.get(X86::IRET16))
+          .setMIFlag(MachineInstr::FrameDestroy);
+      MBB.erase(Terminator);
+      return;
+    }
   }
 
   // standard x86_64 uses 64-bit frame/stack pointers, x32 - 32-bit.
@@ -4575,6 +4608,14 @@ bool X86FrameLowering::assignCalleeSavedSpillSlots(
       CalleeSavedFrameSize += SlotSize;
       MFI.CreateFixedSpillStackObject(SlotSize, SpillSlotOffset);
     }
+    if (isIA16OrdinaryIretTailchain(MF.getFunction())) {
+      // The chain target is reached with the FLAGS live at interrupt entry,
+      // not any FLAGS value produced by the handler. Keep this per-call
+      // snapshot below the ordinary GPR/segment image.
+      SpillSlotOffset -= SlotSize;
+      CalleeSavedFrameSize += SlotSize;
+      MFI.CreateFixedSpillStackObject(SlotSize, SpillSlotOffset);
+    }
   } else if (STI.isIA16() && preserveIA16AuxES(MF.getFunction())) {
     SpillSlotOffset -= SlotSize;
     CalleeSavedFrameSize += SlotSize;
@@ -4727,6 +4768,15 @@ bool X86FrameLowering::spillCalleeSavedRegisters(
             .setMIFlag(MachineInstr::FrameSetup);
       }
     }
+    if (isIA16OrdinaryIretTailchain(MF.getFunction())) {
+      // PUSHF16 names EFLAGS and DF as machine operands; both values are
+      // architecturally live at an interrupt entry even though the ordinary
+      // X86_INTR register-save list contains only GPRs and segments.
+      MBB.addLiveIn(X86::EFLAGS);
+      MBB.addLiveIn(X86::DF);
+      BuildMI(MBB, MI, DL, TII.get(X86::PUSHF16))
+          .setMIFlag(MachineInstr::FrameSetup);
+    }
   }
 
   if (X86FI->getRestoreBasePointer()) {
@@ -4793,6 +4843,9 @@ bool X86FrameLowering::restoreCalleeSavedRegisters(
   // change happens to produce an empty CSI list for a leaf body.
   if (STI.isIA16() &&
       isIA16PrivateStackEntry(MBB.getParent()->getFunction()))
+    return true;
+  if (STI.isIA16() &&
+      isIA16OrdinaryIretTailchain(MBB.getParent()->getFunction()))
     return true;
 
   if (CSI.empty())
@@ -5701,6 +5754,8 @@ bool X86FrameLowering::enableShrinkWrapping(const MachineFunction &MF) const {
   // the complete prologue/epilogue at the function entry and return blocks;
   // shrink wrapping would otherwise place the stack switch in a later block.
   if (STI.isIA16() && isIA16PrivateStackEntry(MF.getFunction()))
+    return false;
+  if (STI.isIA16() && isIA16OrdinaryIretTailchain(MF.getFunction()))
     return false;
 
   // If we may need to emit frameless compact unwind information, give

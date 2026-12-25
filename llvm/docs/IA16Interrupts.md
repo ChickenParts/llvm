@@ -152,12 +152,20 @@ or enter this interface during either stack transition.
 
 ### Terminal transfer to a saved vector
 
-`__ia16_iret_tailchain(packed_address)` is valid only in a private-stack
-interrupt handler. The packed 32-bit value contains offset in the low word
-and segment in the high word; its expression is evaluated once. The operation
-never returns. It restores the edited register image and the original SS:SP,
-then jumps far to the saved vector with the original hardware frame in place.
-The old handler returns directly to the interrupted caller with IRET.
+`__ia16_iret_tailchain(packed_address)` is valid in an IA16 interrupt handler.
+The packed 32-bit value contains offset in the low word and segment in the
+high word; its expression is evaluated once. The operation never returns. It
+restores the edited register image and transfers to the saved vector with the
+original hardware frame in place. The old handler returns directly to the
+interrupted caller with IRET.
+
+For an ordinary handler, the compiler keeps the incoming FLAGS snapshot and
+the target far pointer in that invocation's saved register area on the
+interrupted stack. It restores the ordinary register image and uses RETF to
+consume the staged pointer, leaving SS:SP at the original hardware frame.
+This path needs no resident private stack or shared nesting state. The
+private-stack form retains its separate transition implementation. In both
+forms the old handler must preserve SS:SP until its IRET.
 
 The target sees the live incoming FLAGS, including arithmetic flags and DF,
 with IF and TF cleared.

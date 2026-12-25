@@ -1307,10 +1307,8 @@ bool SemaX86::CheckBuiltinFunctionCall(const TargetInfo &TI, unsigned BuiltinID,
 
   if (BuiltinID == X86::BI__builtin_ia16_iret_tailchain) {
     const auto *FD = SemaRef.getCurFunctionDecl();
-    if (!FD || !FD->hasAttr<AnyX86InterruptAttr>() ||
-        !FD->hasAttr<IA16PrivateStackAttr>())
-      return Diag(TheCall->getBeginLoc(), diag::err_ia16_private_tailchain_context)
-             << "terminal tailchain";
+    if (!FD || !FD->hasAttr<AnyX86InterruptAttr>())
+      return Diag(TheCall->getBeginLoc(), diag::err_ia16_interrupt_context);
   }
   if (BuiltinID == X86::BI__builtin_ia16_interrupted_stack) {
     const auto *FD = SemaRef.getCurFunctionDecl();

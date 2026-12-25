@@ -29372,10 +29372,13 @@ static SDValue LowerINTRINSIC_W_CHAIN(SDValue Op, const X86Subtarget &Subtarget,
       // make the generic integer legalizer try to expand an i32 operand on an
       // IA-16 INTRINSIC_VOID node.
       const Function &F = DAG.getMachineFunction().getFunction();
-      if (!Subtarget.isIA16() || !isIA16PrivateStackInterrupt(F))
+      const bool IsPrivateInterrupt = isIA16PrivateStackInterrupt(F);
+      const bool IsOrdinaryInterrupt = isIA16OrdinaryIretTailchain(F);
+      if (!Subtarget.isIA16() ||
+          (!IsPrivateInterrupt && !IsOrdinaryInterrupt))
         report_fatal_error(
-            "llvm.x86.ia16.iret.tailchain requires an IA16 private-stack "
-            "interrupt handler");
+            "llvm.x86.ia16.iret.tailchain requires an IA16 interrupt "
+            "handler");
 
       SDLoc DL(Op);
       SDValue Offset = Op.getOperand(2);

@@ -3,8 +3,8 @@
 typedef struct { unsigned short ip, cs, flags; } frame_t;
 typedef frame_t __attribute__((address_space(2))) *frame_ptr_t;
 void ordinary(void) {
-  __builtin_ia16_iret_tailchain(0xf0001234UL); // expected-error {{requires an IA16 private-stack interrupt handler}}
+  __builtin_ia16_iret_tailchain(0xf0001234UL); // expected-error {{only available in an IA16 interrupt handler}}
 }
 [[gnu::interrupt]] void nonprivate(frame_ptr_t frame) {
-  __builtin_ia16_iret_tailchain(0xf0001234UL); // expected-error {{requires an IA16 private-stack interrupt handler}}
+  __builtin_ia16_iret_tailchain(0xf0001234UL);
 }

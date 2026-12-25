@@ -83,6 +83,15 @@ inline bool isIA16PrivateStackEntry(const Function &F) {
          F.hasFnAttribute("ia16-private-stack");
 }
 
+/// Return whether F uses the IA-16 ordinary interrupt terminal tailchain.
+/// The ordinary ABI keeps the hardware IRET frame on the interrupted stack;
+/// only the private-stack form needs the resident transition scratch.
+inline bool isIA16OrdinaryIretTailchain(const Function &F) {
+  return isIA16SavedRegisterFunction(F) &&
+         F.hasFnAttribute("ia16-iret-tailchain") &&
+         !isIA16PrivateStackEntry(F);
+}
+
 /// Return whether F owns the compiler-managed 386+ real-mode interrupt
 /// service boundary. The type-level calling convention distinguishes this
 /// near helper from an ordinary function; the string marker is retained so

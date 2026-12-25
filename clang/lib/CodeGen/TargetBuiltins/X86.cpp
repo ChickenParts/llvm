@@ -4084,6 +4084,7 @@ Value *CodeGenFunction::EmitX86BuiltinExpr(unsigned BuiltinID,
     return Builder.CreateTrunc(Ops[0], Int16Ty);
 
   case X86::BI__builtin_ia16_iret_tailchain: {
+    Builder.GetInsertBlock()->getParent()->addFnAttr("ia16-iret-tailchain");
     // Keep the source expression single-evaluation while passing legal IA16
     // word operands to the target intrinsic before DAG type legalization.
     Value *Offset = Builder.CreateTrunc(Ops[0], Int16Ty);

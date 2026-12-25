@@ -689,12 +689,85 @@ bool X86ExpandPseudoImpl::expandMI(MachineBasicBlock &MBB,
   case X86::IA16_PRIVATE_INTR_FRAME_COPY:
   case X86::IA16_PRIVATE_INTR_EXIT:
   case X86::IA16_PRIVATE_INTR_TAILCHAIN: {
+    const bool IsTailchain = Opcode == X86::IA16_PRIVATE_INTR_TAILCHAIN;
+    if (IsTailchain &&
+        isIA16OrdinaryIretTailchain(MBB.getParent()->getFunction())) {
+      if (!STI->isIA16() || MBBI->getNumExplicitOperands() < 2 ||
+          !MBBI->getOperand(0).isReg() || !MBBI->getOperand(1).isReg())
+        report_fatal_error("malformed IA16 ordinary tailchain target");
+
+      MachineFunction &MF = *MBB.getParent();
+      const Register TargetOffset = MBBI->getOperand(0).getReg();
+      const Register TargetSegment = MBBI->getOperand(1).getReg();
+      // X86ISelLowering pins these to AX and DX.  This lets the tail sequence
+      // save old DI and BP without destroying either target word.
+      if (TargetOffset != X86::AX || TargetSegment != X86::DX)
+        report_fatal_error("IA16 ordinary tailchain lost its fixed target registers");
+      auto AddFrameAddress = [&](MachineInstrBuilder &MIB, int64_t Offset) {
+        MIB.addReg(X86::BP)
+            .addImm(1)
+            .addReg(X86::NoRegister)
+            .addImm(Offset)
+            .addReg(X86::SS);
+      };
+      auto AddVolatileWord = [&](MachineInstrBuilder &MIB,
+                                 MachineMemOperand::Flags Flags) {
+        MIB.addMemOperand(MF.getMachineMemOperand(
+            MachinePointerInfo(), Flags | MachineMemOperand::MOVolatile, 2,
+            Align(1)));
+      };
+      auto LoadFrameWord = [&](int64_t Offset, Register Dst) {
+        MachineInstrBuilder Load =
+            BuildMI(MBB, MBBI, DL, TII->get(X86::MOV16rm), Dst);
+        AddFrameAddress(Load, Offset);
+        AddVolatileWord(Load, MachineMemOperand::MOLoad);
+      };
+      auto StoreFrameWord = [&](int64_t Offset, Register Src) {
+        MachineInstrBuilder Store =
+            BuildMI(MBB, MBBI, DL, TII->get(X86::MOV16mr));
+        AddFrameAddress(Store, Offset);
+        Store.addReg(Src, RegState::Kill);
+        AddVolatileWord(Store, MachineMemOperand::MOStore);
+      };
+
+      // Preserve incoming DI before its save slot becomes the target offset.
+      // Then preserve old BP in AX, stage target CS over the old BP slot, and
+      // move SP to the remaining register image before replacing BP. The
+      // following seven pops restore ES, DS, AX, CX, DX, BX, and SI. LRET
+      // consumes only the staged pointer and leaves SP at the untouched
+      // hardware IRET frame.
+      LoadFrameWord(-2, X86::DI);
+      StoreFrameWord(-2, TargetOffset);
+      LoadFrameWord(0, X86::AX);
+      StoreFrameWord(0, TargetSegment);
+      LoadFrameWord(-18, X86::SI);
+      BuildMI(MBB, MBBI, DL, TII->get(X86::AND16ri), X86::SI)
+          .addReg(X86::SI)
+          .addImm(0xfcff);
+      BuildMI(MBB, MBBI, DL, TII->get(X86::PUSH16r)).addReg(X86::SI);
+      BuildMI(MBB, MBBI, DL, TII->get(X86::POPF16));
+      BuildMI(MBB, MBBI, DL, TII->get(X86::LEA16r), X86::SP)
+          .addReg(X86::BP)
+          .addImm(1)
+          .addReg(X86::NoRegister)
+          .addImm(-16)
+          .addReg(X86::NoRegister);
+      BuildMI(MBB, MBBI, DL, TII->get(X86::MOV16rr), X86::BP)
+          .addReg(X86::AX);
+      BuildMI(MBB, MBBI, DL, TII->get(X86::POPES16));
+      BuildMI(MBB, MBBI, DL, TII->get(X86::POPDS16));
+      for (Register Reg : {X86::AX, X86::CX, X86::DX, X86::BX, X86::SI})
+        BuildMI(MBB, MBBI, DL, TII->get(X86::POP16r), Reg);
+      BuildMI(MBB, MBBI, DL, TII->get(X86::LRET16));
+      MBB.erase(MBBI);
+      return true;
+    }
+
     // The operands are the validated linker declarations in the order
     // bottom, top, scratch, except the terminal tailchain, which prefixes
     // the two already-materialized target words. Keep them as GlobalValues
     // until expansion so each CS-relative field can carry an ordinary
     // near-symbol addend.
-    const bool IsTailchain = Opcode == X86::IA16_PRIVATE_INTR_TAILCHAIN;
     const bool IsCallback = isIA16FarCallback(MBB.getParent()->getFunction());
     const unsigned SymbolBase = IsTailchain ? 2 : 0;
     const unsigned RequiredOperands = IsTailchain ? 5 : 3;
