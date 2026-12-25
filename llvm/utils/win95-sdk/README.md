@@ -267,6 +267,9 @@ The package contains the SDK, stripped native PE32 tools with their driver
 aliases, matching Clang resource headers, license notices, a source revision
 and import inventory, and a SHA-256 manifest. The unstripped compiler and
 linker remain in the native tools build directory.
+For a verified incremental relink whose version objects retain their previous
+embedded revision, set `WIN95_HOSTED_SOURCE_REVISION` to the full Git revision
+of the relinked source. Both revisions are then recorded in `BUILD-INFO.txt`.
 
 The initial host profile uses the X86 backend, including IA16, the ordinary
 Clang frontend, and the native COFF, ELF, Mach-O and WebAssembly linker drivers.
@@ -284,6 +287,24 @@ using the native tools and matching reference output files. The
 the installed Clang driver for C23 and C++23, links with LLD, and checks
 the exit status of both generated executables. Stage the installed SDK and
 host tools together in `CMROOT` beside the probe.
+
+`check-win95-sdk-native-vxd` builds `VXDPROBE.EXE` and a `native-vxd-input`
+directory containing source fixtures and reference images. Stage the contents
+of that directory in `CMROOT` and the native `clang.exe`, `ld.lld.exe`, and
+`lld-link.exe` in `CMROOT/bin` on a disposable Chicago guest. Execute the
+launcher from the root of drive C. It compiles i386 ELF and IA16/8086 objects,
+links their flat binary images, and compares the output against the host
+references. It then compiles and links a Win95 LE VxD, compares the image,
+dynamically loads it, and verifies a `DeviceIoControl` response that depends
+on the driver's initialization. The success marker is `WIN95_NATIVE_VXD_OK 37`.
+
+The same target builds `LEPROBE.EXE` for a fixed-address ELF-to-LE kernel
+link. Provide the consumer's linker script as `CMROOT/KERNEL.LD`, its ordered
+object list as `CMROOT/OBJECTS.RSP` with paths relative to drive C's root,
+the host-linked LE and ELF images as `CMROOT/KERNEL.REF` and
+`CMROOT/ELF.REF`, and native `ld.lld.exe` in `CMROOT/bin`. Run the launcher
+from the root of drive C. It checks the complete native link outputs against
+those references and reports `WIN95_NATIVE_FIXED_LE_OK 37`.
 
 ## CMake cross-compilation toolchain
 

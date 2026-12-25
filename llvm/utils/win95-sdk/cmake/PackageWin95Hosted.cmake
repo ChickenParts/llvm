@@ -9,6 +9,14 @@ foreach(var IN ITEMS HOSTED_BUILD SDK_BUILD PACKAGE STRIP READOBJ)
   endif()
 endforeach()
 
+if(SOURCE_REVISION)
+  string(LENGTH "${SOURCE_REVISION}" source_revision_length)
+  if(NOT source_revision_length EQUAL 40 OR
+     NOT SOURCE_REVISION MATCHES "^[0-9a-f]+$")
+    message(FATAL_ERROR "Expected a full Git source revision for the hosted relink")
+  endif()
+endif()
+
 file(GLOB resources "${HOSTED_BUILD}/lib/clang/*/include/stddef.h")
 list(LENGTH resources resource_count)
 if(NOT resource_count EQUAL 1)
@@ -81,6 +89,9 @@ if(NOT revision MATCHES "^[0-9a-f]+$")
 endif()
 file(WRITE "${PACKAGE}/BUILD-INFO.txt"
   "LLVM revision: ${revision}\nHost: i386-pc-windows-gnu\nTargets: X86 (including IA16); COFF, ELF, Mach-O, Wasm\n${import_inventory}")
+if(SOURCE_REVISION)
+  file(APPEND "${PACKAGE}/BUILD-INFO.txt" "Source revision: ${SOURCE_REVISION}\n")
+endif()
 
 file(GLOB_RECURSE files RELATIVE "${PACKAGE}" "${PACKAGE}/bin/*" "${PACKAGE}/lib/*"
   "${PACKAGE}/i386-pc-windows-gnu/*" "${PACKAGE}/share/*" "${PACKAGE}/licenses/*")

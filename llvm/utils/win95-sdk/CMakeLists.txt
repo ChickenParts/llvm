@@ -18,6 +18,8 @@ set(WIN95_AR "" CACHE FILEPATH "LLVM archive tool for the optional C++ runtime")
 set(WIN95_HOSTED_BUILD "" CACHE PATH "Configured native Windows LLVM tools build")
 set(WIN95_HOSTED_PACKAGE "" CACHE PATH "Destination for the native Windows LLVM package")
 set(WIN95_HOSTED_STRIP "" CACHE FILEPATH "Host LLVM strip used to package PE32 tools")
+set(WIN95_HOSTED_SOURCE_REVISION "" CACHE STRING
+  "Source revision of verified incremental hosted relinks, if different from the embedded version")
 
 foreach(_tool IN ITEMS WIN95_CLANG WIN95_DLLTOOL WIN95_LLD_LINK WIN95_READOBJ)
   if("${${_tool}}" STREQUAL "")
@@ -479,6 +481,59 @@ if(WIN95_SDK_CXX_BUILD OR WIN95_SDK_LIBC)
     DEPENDS check-win95-sdk-install
     BYPRODUCTS "${_sdk_build_dir}/COMPPROBE.EXE"
     VERBATIM)
+  set(_vxd_input "${_sdk_build_dir}/native-vxd-input")
+  get_filename_component(_lld_dir "${WIN95_LLD_LINK}" DIRECTORY)
+  get_filename_component(_lld_ext "${WIN95_LLD_LINK}" EXT)
+  set(_elf_link "${_lld_dir}/ld.lld${_lld_ext}")
+  set(_vxd_elf_flags -fintegrated-cc1 -ffreestanding -nostdinc
+    -fno-stack-protector -fno-unwind-tables -fno-asynchronous-unwind-tables
+    -Oz -x c -c)
+  add_custom_target(check-win95-sdk-native-vxd
+    COMMAND "${CMAKE_COMMAND}" -E make_directory "${_vxd_input}"
+    COMMAND "${CMAKE_COMMAND}" -E copy_if_different
+      "${CMAKE_CURRENT_SOURCE_DIR}/tests/native-elf.c" "${_vxd_input}/ELF.C"
+    COMMAND "${CMAKE_COMMAND}" -E copy_if_different
+      "${CMAKE_CURRENT_SOURCE_DIR}/tests/native-vxd-driver.c" "${_vxd_input}/DRIVER.C"
+    COMMAND "${CMAKE_COMMAND}" -E copy_if_different
+      "${CMAKE_CURRENT_SOURCE_DIR}/tests/native-vxd-control.s" "${_vxd_input}/CONTROL.S"
+    COMMAND "${CMAKE_COMMAND}" -E copy_if_different
+      "${CMAKE_CURRENT_SOURCE_DIR}/tests/native-vxd.def" "${_vxd_input}/DRIVER.DEF"
+    COMMAND "${WIN95_CLANG}" --target=i386-none-elf -march=i386 ${_vxd_elf_flags}
+      "${_vxd_input}/ELF.C" -o "${_sdk_build_dir}/ELF32.O"
+    COMMAND "${_elf_link}" -m elf_i386 -e probe -Ttext=0x100 --image-base=0
+      --oformat=binary -o "${_vxd_input}/ELF32.REF" "${_sdk_build_dir}/ELF32.O"
+    COMMAND "${WIN95_CLANG}" --target=ia16-none-elf -march=8086 ${_vxd_elf_flags}
+      "${_vxd_input}/ELF.C" -o "${_sdk_build_dir}/ELF16.O"
+    COMMAND "${_elf_link}" -m elf_ia16 -e probe -Ttext=0x100 --image-base=0
+      --oformat=binary -o "${_vxd_input}/ELF16.REF" "${_sdk_build_dir}/ELF16.O"
+    COMMAND "${WIN95_CLANG}" --target=i386-pc-windows-gnu -march=i386
+      -fintegrated-cc1 -ffreestanding -nostdinc -fno-builtin -fno-stack-protector
+      -fno-addrsig -Oz -x c -c "${_vxd_input}/DRIVER.C"
+      -o "${_sdk_build_dir}/DRIVER.OBJ"
+    COMMAND "${WIN95_CLANG}" --target=i386-pc-windows-gnu -march=i386
+      -fintegrated-cc1 -x assembler -c "${_vxd_input}/CONTROL.S"
+      -o "${_sdk_build_dir}/CONTROL.OBJ"
+    COMMAND "${WIN95_LLD_LINK}" /machine:x86 /vxd /nodefaultlib
+      "/def:${_vxd_input}/DRIVER.DEF" "/out:${_vxd_input}/DRIVER.REF"
+      "${_sdk_build_dir}/DRIVER.OBJ" "${_sdk_build_dir}/CONTROL.OBJ"
+    COMMAND "${WIN95_CLANG}" --target=i386-pc-windows-gnu
+      "${_driver_config}" -std=c23 -O2 -Werror
+      "${CMAKE_CURRENT_SOURCE_DIR}/tests/native-vxd.c"
+      -o "${_sdk_build_dir}/VXDPROBE.EXE"
+    COMMAND "${WIN95_CLANG}" --target=i386-pc-windows-gnu
+      "${_driver_config}" -std=c23 -O2 -Werror -DWIN95_NATIVE_FIXED_LE
+      "${CMAKE_CURRENT_SOURCE_DIR}/tests/native-vxd.c"
+      -o "${_sdk_build_dir}/LEPROBE.EXE"
+    DEPENDS check-win95-sdk-install
+    BYPRODUCTS "${_sdk_build_dir}/VXDPROBE.EXE"
+      "${_sdk_build_dir}/LEPROBE.EXE"
+      "${_sdk_build_dir}/ELF32.O" "${_sdk_build_dir}/ELF16.O"
+      "${_sdk_build_dir}/DRIVER.OBJ" "${_sdk_build_dir}/CONTROL.OBJ"
+      "${_vxd_input}/ELF.C" "${_vxd_input}/DRIVER.C"
+      "${_vxd_input}/CONTROL.S" "${_vxd_input}/DRIVER.DEF"
+      "${_vxd_input}/ELF32.REF" "${_vxd_input}/ELF16.REF"
+      "${_vxd_input}/DRIVER.REF"
+    VERBATIM)
   add_custom_target(check-win95-sdk-native-ninja
     COMMAND "${WIN95_CLANG}" --target=i386-pc-windows-gnu
       "${_driver_config}" -std=c23 -O2 -Werror
@@ -514,6 +569,7 @@ if(WIN95_HOSTED_BUILD)
       "-DPACKAGE=${WIN95_HOSTED_PACKAGE}"
       "-DSTRIP=${WIN95_HOSTED_STRIP}"
       "-DREADOBJ=${WIN95_READOBJ}"
+      "-DSOURCE_REVISION=${WIN95_HOSTED_SOURCE_REVISION}"
       -P "${CMAKE_CURRENT_SOURCE_DIR}/cmake/PackageWin95Hosted.cmake"
     DEPENDS win95-sdk
     VERBATIM)
