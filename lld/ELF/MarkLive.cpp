@@ -96,7 +96,7 @@ private:
 } // namespace
 
 static void markPiece(MergeInputSection &ms, uint64_t offset) {
-  auto &word = utils::atomicRef(*(&ms.getSectionPiece(offset).inputOff + 1));
+  auto &&word = utils::atomicRef(*(&ms.getSectionPiece(offset).inputOff + 1));
   constexpr uint32_t liveBit = sys::IsBigEndianHost ? (1U << 31) : 1U;
   word.fetch_or(liveBit, std::memory_order_relaxed);
 }
@@ -270,7 +270,7 @@ template <bool TrackWhyLive>
 void MarkLive<TrackWhyLive>::markSection(
     InputSection *sec, Symbol *sym, LiveReason reason,
     SmallVector<InputSection *, 0> &stack) {
-  auto &part = utils::atomicRef(sec->partition);
+  auto &&part = utils::atomicRef(sec->partition);
   // Optimistic load-then-exchange avoids expensive atomic RMW on
   // already-visited sections.
   if (part.load(std::memory_order_relaxed) != 0 ||

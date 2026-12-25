@@ -36,6 +36,9 @@
 #define YOLK_OBJC_FEATURE_POOLS UINT32_C(64)
 #define YOLK_OBJC_EXTENSION_CONFORMANCES UINT32_C(0x100)
 
+// The cross-compiler needs the descriptor constants independently of its own
+// pointer size. Native runtime consumers retain the full layout checks below.
+#ifndef YOLK_OBJC_ABI_CONSTANTS_ONLY
 #if !defined(UINTPTR_MAX) || UINTPTR_MAX != UINT64_MAX
 #error "Yolk Objective-C ABI v1 requires a 64-bit pointer target"
 #endif
@@ -320,4 +323,5 @@ YOLK_OBJC_ABI_STATIC_ASSERT(sizeof(yolk_objc_block_byref_v1) == 24,
 
 #undef YOLK_OBJC_ABI_STATIC_ASSERT
 
+#endif // YOLK_OBJC_ABI_CONSTANTS_ONLY
 #endif // LLVM_CLANG_BASIC_YOLKOBJCABI_H

@@ -453,6 +453,14 @@ if(WIN95_SDK_CXX_BUILD OR WIN95_SDK_LIBC)
     DEPENDS check-win95-sdk-install
     BYPRODUCTS "${_sdk_build_dir}/TOOLPROBE.EXE"
     VERBATIM)
+  add_custom_target(check-win95-sdk-native-compiler
+    COMMAND "${WIN95_CLANG}" --target=i386-pc-windows-gnu
+      "${_driver_config}" -std=c23 -O2 -Werror
+      "${CMAKE_CURRENT_SOURCE_DIR}/tests/native-compiler.c"
+      -o "${_sdk_build_dir}/COMPPROBE.EXE"
+    DEPENDS check-win95-sdk-install
+    BYPRODUCTS "${_sdk_build_dir}/COMPPROBE.EXE"
+    VERBATIM)
   add_custom_target(check-win95-sdk-native-ninja
     COMMAND "${WIN95_CLANG}" --target=i386-pc-windows-gnu
       "${_driver_config}" -std=c23 -O2 -Werror

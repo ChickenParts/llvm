@@ -23,7 +23,9 @@
 #include "CodeGenTypes.h"
 #include "clang/AST/ASTContext.h"
 #include "clang/AST/DeclObjC.h"
+#define YOLK_OBJC_ABI_CONSTANTS_ONLY
 #include "clang/Basic/YolkObjCABI.h"
+#undef YOLK_OBJC_ABI_CONSTANTS_ONLY
 #include "llvm/ADT/SmallVector.h"
 #include "llvm/IR/Constants.h"
 #include "llvm/IR/GlobalVariable.h"

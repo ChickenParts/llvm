@@ -13,6 +13,7 @@
 #define LLD_UTILS_H
 
 #include "llvm/ADT/StringRef.h"
+#include "llvm/Config/llvm-config.h"
 
 #include <atomic>
 
@@ -31,6 +32,32 @@ llvm::StringRef getRootSymbol(llvm::StringRef Name);
 /// this while others access `x` the same way, but every access to `x` that can
 /// overlap one of those must go through it as well. Technically UB but safe in
 /// practice. There's no other real option for emulating atomic_ref in C++17.
+#if !LLVM_ENABLE_THREADS
+// The threadless linker has no overlapping accesses to these values. Keep
+// their native storage rather than treating it as a possibly locking atomic.
+template <typename T> class ThreadlessAtomicRef {
+  T &Value;
+
+public:
+  explicit ThreadlessAtomicRef(T &V) : Value(V) {}
+  T load(std::memory_order) const { return Value; }
+  void store(T New, std::memory_order) { Value = New; }
+  T exchange(T New, std::memory_order) {
+    T Old = Value;
+    Value = New;
+    return Old;
+  }
+  T fetch_or(T Mask, std::memory_order) {
+    T Old = Value;
+    Value |= Mask;
+    return Old;
+  }
+};
+
+template <typename T> ThreadlessAtomicRef<T> atomicRef(T &x) {
+  return ThreadlessAtomicRef<T>(x);
+}
+#else
 template <typename T> std::atomic<T> &atomicRef(T &x) {
   static_assert(sizeof(std::atomic<T>) == sizeof(T) &&
                     alignof(std::atomic<T>) == alignof(T) &&
@@ -42,6 +69,7 @@ template <typename T> std::atomic<T> &atomicRef(T &x) {
 template <typename T> const std::atomic<T> &atomicRef(const T &x) {
   return atomicRef(const_cast<T &>(x));
 }
+#endif
 } // namespace utils
 } // namespace lld
 

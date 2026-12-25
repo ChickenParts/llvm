@@ -223,6 +223,7 @@ cmake -G Ninja -S llvm -B "$BUILD_ROOT/Win95HostedTools" \
   -C llvm/utils/win95-sdk/cmake/Win95HostedTools.cmake \
   -DCMAKE_TOOLCHAIN_FILE="$PREFIX/share/win95-sdk/Win95Consumer.cmake" \
   -DLLVM_NATIVE_TOOL_DIR="$LLVM_BIN" \
+  -DCROSS_TOOLCHAIN_FLAGS_NATIVE="-DCMAKE_C_COMPILER=$LLVM_BIN/clang;-DCMAKE_CXX_COMPILER=$LLVM_BIN/clang++" \
   -DCMAKE_AR="$LLVM_BIN/llvm-ar" \
   -DCMAKE_RANLIB="$LLVM_BIN/llvm-ranlib" \
   -DCMAKE_LINKER="$LLVM_BIN/ld.lld"

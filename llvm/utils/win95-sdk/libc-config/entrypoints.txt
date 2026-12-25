@@ -49,6 +49,7 @@ set(TARGET_LIBM_ENTRYPOINTS
     libc.src.math.lround
     libc.src.math.log1p
     libc.src.math.logb
+    libc.src.math.log2
     libc.src.math.log2f
     libc.src.math.ceilf
     libc.src.math.atan2f

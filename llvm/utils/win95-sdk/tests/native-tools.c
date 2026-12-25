@@ -59,6 +59,7 @@ int main(void) {
   if (_chdir(directory))
     return 2;
   if (!run("LLVM-AR", "rc PROBE.A CMROOT\\PROBE.O") ||
+      !run("LLVM-AR", "r PROBE.A CMROOT\\PROBE.O") ||
       !run("LLVM-AR", "x PROBE.A") ||
       !equal_files("PROBE.O", "CMROOT\\PROBE.O"))
     return 3;

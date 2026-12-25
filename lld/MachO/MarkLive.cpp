@@ -61,7 +61,7 @@ protected:
 
 // Sets `flag` and returns true if no other thread set it first.
 static bool tryClaim(bool &flag) {
-  std::atomic<bool> &atomicFlag = utils::atomicRef(flag);
+  auto &&atomicFlag = utils::atomicRef(flag);
   // Most claims find the flag already set, and the load lets those skip the
   // more expensive atomic exchange.
   return !atomicFlag.load(std::memory_order_relaxed) &&

@@ -209,12 +209,12 @@ struct StringPiece {
   // Thread-safe iff `hash` is not modified concurrently.
   bool isLive() const {
     // &inSecOff + 1 points to the `live` bitfield.
-    auto &word = utils::atomicRef(*(&inSecOff + 1));
+    auto &&word = utils::atomicRef(*(&inSecOff + 1));
     return word.load(std::memory_order_relaxed) & liveBit;
   }
 
   void markLive() {
-    auto &word = utils::atomicRef(*(&inSecOff + 1));
+    auto &&word = utils::atomicRef(*(&inSecOff + 1));
     uint32_t w = word.load(std::memory_order_relaxed);
     // No atomic OR is needed: while markLive runs, `hash` does not change and
     // `live` only goes from false to true, so threads racing here all store the
