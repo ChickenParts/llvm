@@ -123,6 +123,15 @@ add_custom_command(
   COMMENT "Building the USER32 import library from the Win95 export names"
   VERBATIM)
 
+set(_advapi32_import "${_sdk_build_dir}/lib/libadvapi32.a")
+add_custom_command(
+  OUTPUT "${_advapi32_import}"
+  COMMAND "${WIN95_DLLTOOL}" -m i386 -k -D ADVAPI32.dll
+          -d "${CMAKE_CURRENT_SOURCE_DIR}/exports/advapi32.def"
+          -l "${_advapi32_import}"
+  DEPENDS exports/advapi32.def
+  VERBATIM)
+
 set(_msvcrt_import "${_sdk_build_dir}/lib/libmsvcrt40.a")
 add_custom_command(
   OUTPUT "${_msvcrt_import}"
@@ -135,7 +144,7 @@ add_custom_command(
 
 add_custom_target(win95-sdk ALL
   DEPENDS "${_crt_object}" "${_crt_gui_object}" "${_dll_crt_object}"
-          "${_kernel32_import}" "${_msvcrt_import}" "${_user32_import}")
+          "${_kernel32_import}" "${_msvcrt_import}" "${_user32_import}" "${_advapi32_import}")
 
 set(_smoke_source "${CMAKE_CURRENT_SOURCE_DIR}/tests/sdk-smoke.c")
 set(_smoke_object "${_sdk_build_dir}/sdk-smoke.obj")
@@ -358,6 +367,7 @@ if(WIN95_SDK_CXX_BUILD OR WIN95_SDK_LIBC)
     "${CMAKE_CURRENT_SOURCE_DIR}/src/crt_thread.c"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/crt_locale.c"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/crt_stream.c"
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/win32_compat.c"
     "${CMAKE_CURRENT_SOURCE_DIR}/../../../compiler-rt/lib/builtins/emutls.c")
   set(_extra_objects)
   foreach(_source IN LISTS _extra_sources)
@@ -369,8 +379,10 @@ if(WIN95_SDK_CXX_BUILD OR WIN95_SDK_LIBC)
         -fno-stack-protector -Wno-atomic-alignment -nostdinc
         -isystem "${WIN95_CLANG_RESOURCE_DIR}/include"
         -I "${CMAKE_CURRENT_SOURCE_DIR}/include"
-        -DCOMPILER_RT_EMUTLS_WIN95=1 -c "${_source}" -o "${_object}"
+        -DCOMPILER_RT_EMUTLS_WIN95=1 -MMD -MF "${_object}.d"
+        -c "${_source}" -o "${_object}"
       DEPENDS "${_source}" ${_crt_headers} include/wchar.h include/malloc.h
+      DEPFILE "${_object}.d"
       VERBATIM)
     list(APPEND _extra_objects "${_object}")
   endforeach()
@@ -409,6 +421,22 @@ if(WIN95_SDK_CXX_BUILD OR WIN95_SDK_LIBC)
     BYPRODUCTS "${_sdk_build_dir}/CXXRUN.EXE" "${_sdk_build_dir}/SJLJ.EXE"
       "${_sdk_build_dir}/CXXDLL.DLL" "${_sdk_build_dir}/CXXLOAD.EXE"
     VERBATIM)
+  add_custom_target(check-win95-sdk-compat
+    COMMAND "${WIN95_CLANG}" --target=i386-pc-windows-gnu
+      "${_driver_config}" -std=c23 -O2 -Werror
+      "${CMAKE_CURRENT_SOURCE_DIR}/tests/compat.c" -ladvapi32
+      -o "${_sdk_build_dir}/COMPAT.EXE"
+    DEPENDS check-win95-sdk-install
+    BYPRODUCTS "${_sdk_build_dir}/COMPAT.EXE"
+    VERBATIM)
+  add_custom_target(check-win95-sdk-native-cmake
+    COMMAND "${WIN95_CLANG}" --target=i386-pc-windows-gnu
+      "${_driver_config}" -std=c23 -O2 -Werror
+      "${CMAKE_CURRENT_SOURCE_DIR}/tests/native-cmake.c"
+      -o "${_sdk_build_dir}/CMAKEPROBE.EXE"
+    DEPENDS check-win95-sdk-install
+    BYPRODUCTS "${_sdk_build_dir}/CMAKEPROBE.EXE"
+    VERBATIM)
   add_custom_target(check-win95-sdk-native-ninja
     COMMAND "${WIN95_CLANG}" --target=i386-pc-windows-gnu
       "${_driver_config}" -std=c23 -O2 -Werror
@@ -420,7 +448,7 @@ if(WIN95_SDK_CXX_BUILD OR WIN95_SDK_LIBC)
 endif()
 
 install(FILES "${_crt_object}" "${_crt_gui_object}" "${_dll_crt_object}"
-  "${_kernel32_import}" "${_user32_import}" "${_msvcrt_import}"
+  "${_kernel32_import}" "${_user32_import}" "${_msvcrt_import}" "${_advapi32_import}"
   "${WIN95_SDK_BUILTINS}"
   DESTINATION i386-pc-windows-gnu/lib)
 install(DIRECTORY include/
@@ -428,3 +456,5 @@ install(DIRECTORY include/
 install(FILES "${CMAKE_CURRENT_SOURCE_DIR}/../../../clang/config/win95-i386.cfg"
   DESTINATION bin)
 install(FILES win95-sdk.version DESTINATION i386-pc-windows-gnu)
+
+install(FILES cmake/Win95Consumer.cmake DESTINATION share/win95-sdk)

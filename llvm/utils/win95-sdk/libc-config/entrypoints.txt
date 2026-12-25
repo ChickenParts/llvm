@@ -1,5 +1,6 @@
 # Source-owned C99 runtime functions missing from MSVCRT40.
 set(TARGET_LIBC_ENTRYPOINTS
+    libc.src.string.strnlen
     libc.src.errno.errno
     libc.src.stdio.snprintf
     libc.src.stdio.vsnprintf

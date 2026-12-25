@@ -3,6 +3,7 @@
 #include <errno.h>
 #include <limits.h>
 #include <stdio.h>
+#include <time.h>
 
 int _fseeki64(FILE *stream, long long offset, int origin) {
   if (offset < LONG_MIN || offset > LONG_MAX) {
@@ -13,3 +14,34 @@ int _fseeki64(FILE *stream, long long offset, int origin) {
 }
 
 long long _ftelli64(FILE *stream) { return ftell(stream); }
+
+int __cdecl gmtime_s(struct tm *result, const time_t *timer) {
+  if (!result || !timer)
+    return EINVAL;
+  struct tm *value = gmtime(timer);
+  if (!value) {
+    *result = (struct tm){-1, -1, -1, -1, -1, -1, -1, -1, -1};
+    return EINVAL;
+  }
+  *result = *value;
+  return 0;
+}
+
+int __cdecl localtime_s(struct tm *result, const time_t *timer) {
+  if (!result || !timer)
+    return EINVAL;
+  struct tm *value = localtime(timer);
+  if (!value) {
+    *result = (struct tm){-1, -1, -1, -1, -1, -1, -1, -1, -1};
+    return EINVAL;
+  }
+  *result = *value;
+  return 0;
+}
+
+int __cdecl rand_s(unsigned int *result) {
+  if (!result)
+    return EINVAL;
+  *result = 0;
+  return ENOSYS;
+}

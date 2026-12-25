@@ -212,3 +212,32 @@ errno and `_stat` ABI, aligned allocation/free, two child build actions,
 no-op rebuild, and a rebuild of only the changed input. The success marker
 is `WIN95_NATIVE_NINJA_OK 37`, with process exit code 37. The test creates
 and deletes temporary files in its own directory; use a disposable directory.
+
+## CMake cross-compilation toolchain
+
+The installed `share/win95-sdk/Win95Consumer.cmake` selects the Win95 Clang
+profile for CMake consumers and propagates the SDK selection to `try_compile`.
+The SDK owns the default runtime and import libraries. Additional system
+imports can be requested via `WIN95_SDK_SYSTEM_LIBRARIES` (for example
+`-ladvapi32` for registry clients).
+
+The compatibility archive includes ANSI-backed wide file/process APIs,
+caller-owned calendar conversion, and synchronous InitOnce and exclusive
+file-lock operations. The wide paths reject lossy code-page conversion.
+The baseline does not implement the NT extended-path namespace, shared or
+asynchronous file locks, arbitrary Unicode environment blocks, or a secure
+entropy provider. `rand_s` reports `ENOSYS` and does not synthesize random data.
+The socket and newer Win32 record declarations provide ABI types for offline
+consumers; they do not require or install Winsock 2 or post-Win95 system DLLs.
+
+`check-win95-sdk-compat` builds the registry, process, wide-path and once
+runtime probe. Stage `COMPAT.EXE` in a disposable directory as
+`SDKHELLO.EXE` and execute it; the success marker is `WIN95_COMPAT_OK 37`.
+
+`check-win95-sdk-native-cmake` builds a separate CMake execution probe.
+Stage `CMAKEPROBE.EXE` as `SDKHELLO.EXE` beside a `CMROOT` directory containing
+`bin/CMAKE.EXE`, `bin/NINJA.EXE` and the CMake installation's matching
+`share/cmake-<version>` tree. Run the probe in a disposable directory. It
+checks version reporting, configuration of a language-free Ninja project,
+the initial build, a no-op rebuild and an incremental rebuild after changing
+an input. Success is `WIN95_NATIVE_CMAKE_OK 37` and process exit code 37.

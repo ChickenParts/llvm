@@ -9,10 +9,28 @@
 #include <windef.h>
 #include <winerror.h>
 #include <winuser.h>
+#include <winnt.h>
+#include <winreg.h>
 
 #ifndef UNICODE
+#define TEXT(s) s
+#define OSVERSIONINFO OSVERSIONINFOA
+#define GetVersionEx GetVersionExA
+#define LoadLibrary LoadLibraryA
+#define CreateSemaphore CreateSemaphoreA
+#define CreateEvent CreateEventA
+#define CreateFileMapping CreateFileMappingA
 #define WriteConsoleOutput WriteConsoleOutputA
+#else
+#define TEXT(s) L##s
+#define OSVERSIONINFO OSVERSIONINFOW
+#define GetVersionEx GetVersionExW
+#define LoadLibrary LoadLibraryW
+#define CreateSemaphore CreateSemaphoreW
+#define CreateEvent CreateEventW
+#define CreateFileMapping CreateFileMappingW
 #endif
+#define ZeroMemory(destination, size) __builtin_memset(destination, 0, size)
 
 #if defined(__cplusplus)
 #define WIN95_SDK_STATIC_ASSERT(condition, message)                            \

@@ -5,6 +5,7 @@ EXPORTS
     __getmainargs
     _assert
     _errno
+    __doserrno
     _sys_nerr DATA
     _fileno
     _fdopen
@@ -158,3 +159,60 @@ EXPORTS
     strchr
     strpbrk
     strstr
+    strcpy
+    strcat
+    strncat
+    strrchr
+    strtok
+    strncmp
+    strspn
+    strcspn
+    qsort
+    bsearch
+    wcstombs
+    mbstowcs
+    wctomb
+    rand
+    srand
+    system
+    sprintf
+    vsprintf
+    perror
+    _lseeki64
+    _access
+    _chmod
+    _commit
+    _open_osfhandle
+    _waccess
+    _wunlink
+    _wopen
+    _beginthreadex
+    _endthreadex
+    _getpid
+    _wstat
+    _umask
+    _snprintf
+    _vsnprintf
+    wcscpy
+    wcsncpy
+    wcscat
+    wcsncat
+    _wcsdup
+    _wcsicmp
+    _wcsnicmp
+    _wfsopen
+    signal
+    raise
+    _utime
+    _wutime
+    _tzset
+    _timezone DATA
+    atof
+    _wrmdir
+    _wmkdir
+    _wsopen
+    _wrename
+    _wremove
+    _wfreopen
+    _fmode DATA
+    fscanf

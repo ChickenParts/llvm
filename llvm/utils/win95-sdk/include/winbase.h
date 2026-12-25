@@ -9,6 +9,76 @@
 
 #define MAX_PATH 260
 
+#define DELETE 0x00010000UL
+#define FILE_ATTRIBUTE_HIDDEN 2UL
+#define FILE_ATTRIBUTE_SYSTEM 4UL
+#define FILE_ATTRIBUTE_ARCHIVE 0x20UL
+#define FILE_ATTRIBUTE_TEMPORARY 0x100UL
+#define FILE_ATTRIBUTE_SPARSE_FILE 0x200UL
+#define FILE_ATTRIBUTE_REPARSE_POINT 0x400UL
+#define FILE_FLAG_DELETE_ON_CLOSE 0x04000000UL
+#define FILE_FLAG_BACKUP_SEMANTICS 0x02000000UL
+#define FILE_FLAG_OPEN_REPARSE_POINT 0x00200000UL
+#define FILE_FLAG_WRITE_THROUGH 0x80000000UL
+#define FILE_FLAG_OVERLAPPED 0x40000000UL
+#define FILE_BEGIN 0UL
+#define FILE_CURRENT 1UL
+#define FILE_END 2UL
+#define INVALID_SET_FILE_POINTER 0xffffffffUL
+#define FILE_TYPE_UNKNOWN 0UL
+#define FILE_TYPE_DISK 1UL
+#define FILE_TYPE_CHAR 2UL
+#define FILE_TYPE_PIPE 3UL
+#define PROCESS_QUERY_INFORMATION 0x0400UL
+#define MB_PRECOMPOSED 1UL
+#define LANG_NEUTRAL 0
+#define SUBLANG_NEUTRAL 0
+#define LOAD_WITH_ALTERED_SEARCH_PATH 8UL
+#define LOAD_LIBRARY_SEARCH_SYSTEM32 0x0800UL
+#define VER_PLATFORM_WIN32_WINDOWS 1UL
+#define VER_PLATFORM_WIN32_NT 2UL
+#define MOVEFILE_REPLACE_EXISTING 1UL
+#define MOVEFILE_COPY_ALLOWED 2UL
+#define MOVEFILE_WRITE_THROUGH 8UL
+#define MAXDWORD 0xffffffffUL
+#define MAX_COMPUTERNAME_LENGTH 15
+#define STILL_ACTIVE 259UL
+#define FILE_READ_ATTRIBUTES 0x0080UL
+#define FILE_WRITE_ATTRIBUTES 0x0100UL
+#define FILE_ATTRIBUTE_OFFLINE 0x1000UL
+#define FILE_ATTRIBUTE_NOT_CONTENT_INDEXED 0x2000UL
+#define DRIVE_UNKNOWN 0
+#define DRIVE_NO_ROOT_DIR 1
+#define DRIVE_REMOVABLE 2
+#define DRIVE_FIXED 3
+#define DRIVE_REMOTE 4
+#define DRIVE_CDROM 5
+#define DRIVE_RAMDISK 6
+#define MEM_COMMIT 0x1000UL
+#define MEM_RESERVE 0x2000UL
+#define MEM_RELEASE 0x8000UL
+#define PAGE_READWRITE 4UL
+#define LMEM_FIXED 0
+#define CREATE_SUSPENDED 4UL
+#define CREATE_UNICODE_ENVIRONMENT 0x400UL
+#define CREATE_NO_WINDOW 0x08000000UL
+#define FILE_FLAG_RANDOM_ACCESS 0x10000000UL
+#define PROCESS_TERMINATE 1UL
+#define DETACHED_PROCESS 8UL
+#define VER_PLATFORM_WIN32s 0UL
+#define PAGE_READONLY 2UL
+#define FILE_MAP_READ 4UL
+#define FOREGROUND_BLUE 1
+#define FOREGROUND_GREEN 2
+#define FOREGROUND_RED 4
+#define FOREGROUND_INTENSITY 8
+#define BACKGROUND_BLUE 16
+#define BACKGROUND_GREEN 32
+#define BACKGROUND_RED 64
+#define BACKGROUND_INTENSITY 128
+#define ENABLE_LINE_INPUT 2UL
+#define LOCKFILE_FAIL_IMMEDIATELY 1UL
+#define LOCKFILE_EXCLUSIVE_LOCK 2UL
 #define STARTF_USESTDHANDLES 0x00000100UL
 #define GENERIC_READ 0x80000000UL
 #define GENERIC_WRITE 0x40000000UL
@@ -71,8 +141,13 @@ typedef struct _SECURITY_ATTRIBUTES {
   DWORD nLength;
   LPVOID lpSecurityDescriptor;
   BOOL bInheritHandle;
-} SECURITY_ATTRIBUTES, *LPSECURITY_ATTRIBUTES;
+} SECURITY_ATTRIBUTES, *LPSECURITY_ATTRIBUTES, *PSECURITY_ATTRIBUTES;
 
+typedef struct _CPINFO {
+  UINT MaxCharSize;
+  BYTE DefaultChar[2];
+  BYTE LeadByte[12];
+} CPINFO, *LPCPINFO;
 typedef struct _STARTUPINFOA {
   DWORD cb;
   LPSTR lpReserved;
@@ -114,6 +189,90 @@ typedef struct _WIN32_FIND_DATAA {
   CHAR cAlternateFileName[14];
 } WIN32_FIND_DATAA, *LPWIN32_FIND_DATAA;
 
+typedef struct _WIN32_FIND_DATAW {
+  DWORD dwFileAttributes;
+  FILETIME ftCreationTime, ftLastAccessTime, ftLastWriteTime;
+  DWORD nFileSizeHigh, nFileSizeLow, dwReserved0, dwReserved1;
+  WCHAR cFileName[MAX_PATH];
+  WCHAR cAlternateFileName[14];
+} WIN32_FIND_DATAW, *LPWIN32_FIND_DATAW;
+
+typedef struct _WIN32_FILE_ATTRIBUTE_DATA {
+  DWORD dwFileAttributes;
+  FILETIME ftCreationTime, ftLastAccessTime, ftLastWriteTime;
+  DWORD nFileSizeHigh, nFileSizeLow;
+} WIN32_FILE_ATTRIBUTE_DATA, *LPWIN32_FILE_ATTRIBUTE_DATA;
+
+typedef enum _LOGICAL_PROCESSOR_RELATIONSHIP {
+  RelationProcessorCore, RelationNumaNode, RelationCache, RelationProcessorPackage,
+  RelationGroup = 4, RelationAll = 0xffff
+} LOGICAL_PROCESSOR_RELATIONSHIP;
+typedef enum _PROCESSOR_CACHE_TYPE { CacheUnified, CacheInstruction, CacheData, CacheTrace } PROCESSOR_CACHE_TYPE;
+typedef struct _CACHE_DESCRIPTOR {
+  BYTE Level, Associativity;
+  WORD LineSize;
+  DWORD Size;
+  PROCESSOR_CACHE_TYPE Type;
+} CACHE_DESCRIPTOR;
+typedef struct _SYSTEM_LOGICAL_PROCESSOR_INFORMATION {
+  ULONG_PTR ProcessorMask;
+  LOGICAL_PROCESSOR_RELATIONSHIP Relationship;
+  union {
+    struct { BYTE Flags; } ProcessorCore;
+    struct { DWORD NodeNumber; } NumaNode;
+    CACHE_DESCRIPTOR Cache;
+    ULONGLONG Reserved[2];
+  };
+} SYSTEM_LOGICAL_PROCESSOR_INFORMATION, *PSYSTEM_LOGICAL_PROCESSOR_INFORMATION;
+
+typedef struct _BY_HANDLE_FILE_INFORMATION {
+  DWORD dwFileAttributes;
+  FILETIME ftCreationTime, ftLastAccessTime, ftLastWriteTime;
+  DWORD dwVolumeSerialNumber, nFileSizeHigh, nFileSizeLow;
+  DWORD nNumberOfLinks, nFileIndexHigh, nFileIndexLow;
+} BY_HANDLE_FILE_INFORMATION, *LPBY_HANDLE_FILE_INFORMATION;
+
+typedef struct _SYSTEMTIME {
+  WORD wYear, wMonth, wDayOfWeek, wDay, wHour, wMinute, wSecond, wMilliseconds;
+} SYSTEMTIME, *LPSYSTEMTIME;
+
+typedef struct _OSVERSIONINFOA {
+  DWORD dwOSVersionInfoSize, dwMajorVersion, dwMinorVersion, dwBuildNumber, dwPlatformId;
+  CHAR szCSDVersion[128];
+} OSVERSIONINFOA, *LPOSVERSIONINFOA;
+
+typedef struct _OSVERSIONINFOEXA {
+  DWORD dwOSVersionInfoSize, dwMajorVersion, dwMinorVersion, dwBuildNumber, dwPlatformId;
+  CHAR szCSDVersion[128];
+  WORD wServicePackMajor, wServicePackMinor, wSuiteMask;
+  BYTE wProductType, wReserved;
+} OSVERSIONINFOEXA, *LPOSVERSIONINFOEXA;
+typedef struct _OSVERSIONINFOW {
+  DWORD dwOSVersionInfoSize, dwMajorVersion, dwMinorVersion, dwBuildNumber, dwPlatformId;
+  WCHAR szCSDVersion[128];
+} OSVERSIONINFOW, *LPOSVERSIONINFOW;
+typedef OSVERSIONINFOW RTL_OSVERSIONINFOW, *PRTL_OSVERSIONINFOW;
+typedef struct _MEMORYSTATUS {
+  DWORD dwLength, dwMemoryLoad;
+  SIZE_T dwTotalPhys, dwAvailPhys, dwTotalPageFile, dwAvailPageFile, dwTotalVirtual, dwAvailVirtual;
+} MEMORYSTATUS, *LPMEMORYSTATUS;
+typedef struct _MEMORYSTATUSEX {
+  DWORD dwLength, dwMemoryLoad;
+  DWORDLONG ullTotalPhys, ullAvailPhys, ullTotalPageFile, ullAvailPageFile;
+  DWORDLONG ullTotalVirtual, ullAvailVirtual, ullAvailExtendedVirtual;
+} MEMORYSTATUSEX, *LPMEMORYSTATUSEX;
+typedef struct _FILE_ID_128 { BYTE Identifier[16]; } FILE_ID_128;
+
+typedef struct _STARTUPINFOW {
+  DWORD cb;
+  LPWSTR lpReserved, lpDesktop, lpTitle;
+  DWORD dwX, dwY, dwXSize, dwYSize, dwXCountChars, dwYCountChars;
+  DWORD dwFillAttribute, dwFlags;
+  WORD wShowWindow, cbReserved2;
+  BYTE *lpReserved2;
+  HANDLE hStdInput, hStdOutput, hStdError;
+} STARTUPINFOW, *LPSTARTUPINFOW;
+
 typedef struct _OVERLAPPED {
   ULONG_PTR Internal, InternalHigh;
   union {
@@ -131,6 +290,12 @@ typedef struct _COORD {
 typedef struct _SMALL_RECT {
   SHORT Left, Top, Right, Bottom;
 } SMALL_RECT;
+typedef struct _KEY_EVENT_RECORD { BOOL bKeyDown; WORD wRepeatCount, wVirtualKeyCode, wVirtualScanCode; union { WCHAR UnicodeChar; CHAR AsciiChar; } uChar; DWORD dwControlKeyState; } KEY_EVENT_RECORD;
+typedef struct _MOUSE_EVENT_RECORD { COORD dwMousePosition; DWORD dwButtonState, dwControlKeyState, dwEventFlags; } MOUSE_EVENT_RECORD;
+typedef struct _WINDOW_BUFFER_SIZE_RECORD { COORD dwSize; } WINDOW_BUFFER_SIZE_RECORD;
+typedef struct _MENU_EVENT_RECORD { UINT dwCommandId; } MENU_EVENT_RECORD;
+typedef struct _FOCUS_EVENT_RECORD { BOOL bSetFocus; } FOCUS_EVENT_RECORD;
+typedef struct _INPUT_RECORD { WORD EventType; union { KEY_EVENT_RECORD KeyEvent; MOUSE_EVENT_RECORD MouseEvent; WINDOW_BUFFER_SIZE_RECORD WindowBufferSizeEvent; MENU_EVENT_RECORD MenuEvent; FOCUS_EVENT_RECORD FocusEvent; } Event; } INPUT_RECORD;
 typedef struct _CONSOLE_SCREEN_BUFFER_INFO {
   COORD dwSize, dwCursorPosition;
   WORD wAttributes;
@@ -144,6 +309,16 @@ typedef struct _CHAR_INFO {
   } Char;
   WORD Attributes;
 } CHAR_INFO, *PCHAR_INFO;
+typedef struct _RTL_CRITICAL_SECTION_DEBUG *PRTL_CRITICAL_SECTION_DEBUG;
+typedef struct _RTL_CRITICAL_SECTION {
+  PRTL_CRITICAL_SECTION_DEBUG DebugInfo;
+  LONG LockCount;
+  LONG RecursionCount;
+  HANDLE OwningThread;
+  HANDLE LockSemaphore;
+  ULONG_PTR SpinCount;
+} CRITICAL_SECTION, *LPCRITICAL_SECTION;
+
 typedef struct _EXCEPTION_RECORD EXCEPTION_RECORD;
 typedef struct _CONTEXT CONTEXT;
 typedef struct _EXCEPTION_POINTERS {
@@ -160,6 +335,17 @@ typedef union _LARGE_INTEGER {
   };
   long long QuadPart;
 } LARGE_INTEGER;
+
+typedef union _ULARGE_INTEGER {
+  struct { DWORD LowPart, HighPart; };
+  unsigned long long QuadPart;
+} ULARGE_INTEGER;
+
+typedef PVOID CONDITION_VARIABLE, *PCONDITION_VARIABLE;
+#define RTL_CONDITION_VARIABLE_INIT {0}
+typedef union _INIT_ONCE { PVOID Ptr; } INIT_ONCE, *PINIT_ONCE;
+#define INIT_ONCE_STATIC_INIT {0}
+typedef BOOL (WINAPI *PINIT_ONCE_FN)(PINIT_ONCE once, PVOID parameter, PVOID *context);
 
 typedef struct _SYSTEM_INFO {
   union {
@@ -335,8 +521,103 @@ __declspec(dllimport) UINT WINAPI GetACP(void);
 __declspec(dllimport) UINT WINAPI GetOEMCP(void);
 __declspec(dllimport) UINT WINAPI GetConsoleOutputCP(void);
 
+__declspec(dllimport) VOID WINAPI InitializeCriticalSection(LPCRITICAL_SECTION section);
+__declspec(dllimport) VOID WINAPI DeleteCriticalSection(LPCRITICAL_SECTION section);
+__declspec(dllimport) VOID WINAPI EnterCriticalSection(LPCRITICAL_SECTION section);
+__declspec(dllimport) VOID WINAPI LeaveCriticalSection(LPCRITICAL_SECTION section);
+__declspec(dllimport) BOOL WINAPI ResetEvent(HANDLE event);
+__declspec(dllimport) BOOL WINAPI IsValidCodePage(UINT codePage);
+__declspec(dllimport) DWORD WINAPI GetVersion(void);
+__declspec(dllimport) BOOL WINAPI GetVersionExA(LPOSVERSIONINFOA info);
+__declspec(dllimport) HMODULE WINAPI LoadLibraryExA(LPCSTR path, HANDLE file, DWORD flags);
+__declspec(dllimport) HANDLE WINAPI OpenProcess(DWORD access, BOOL inherit, DWORD id);
+__declspec(dllimport) DWORD WINAPI SearchPathA(LPCSTR path, LPCSTR file, LPCSTR extension, DWORD size, LPSTR buffer, LPSTR *filePart);
+__declspec(dllimport) DWORD WINAPI GetTempPathA(DWORD size, LPSTR buffer);
+__declspec(dllimport) DWORD WINAPI SetFilePointer(HANDLE file, LONG offset, LONG *high, DWORD method);
+__declspec(dllimport) BOOL WINAPI GetFileInformationByHandle(HANDLE file, LPBY_HANDLE_FILE_INFORMATION info);
+__declspec(dllimport) DWORD WINAPI GetFileType(HANDLE file);
+__declspec(dllimport) BOOL WINAPI GetFileTime(HANDLE file, LPFILETIME creation, LPFILETIME access, LPFILETIME write);
+__declspec(dllimport) BOOL WINAPI SetFileTime(HANDLE file, const FILETIME *creation, const FILETIME *access, const FILETIME *write);
+__declspec(dllimport) BOOL WINAPI SetEndOfFile(HANDLE file);
+__declspec(dllimport) BOOL WINAPI FlushFileBuffers(HANDLE file);
+__declspec(dllimport) BOOL WINAPI DeviceIoControl(HANDLE device, DWORD code, LPVOID in, DWORD inSize, LPVOID out, DWORD outSize, LPDWORD returned, LPOVERLAPPED overlapped);
+__declspec(dllimport) BOOL WINAPI FileTimeToSystemTime(const FILETIME *time, LPSYSTEMTIME system);
+__declspec(dllimport) BOOL WINAPI SystemTimeToFileTime(const SYSTEMTIME *system, LPFILETIME time);
+__declspec(dllimport) BOOL WINAPI FileTimeToLocalFileTime(const FILETIME *time, LPFILETIME local);
+__declspec(dllimport) BOOL WINAPI LocalFileTimeToFileTime(const FILETIME *local, LPFILETIME time);
+__declspec(dllimport) LONG WINAPI CompareFileTime(const FILETIME *a, const FILETIME *b);
+__declspec(dllimport) VOID WINAPI GetSystemTime(LPSYSTEMTIME system);
+__declspec(dllimport) BOOL WINAPI CopyFileA(LPCSTR source, LPCSTR destination, BOOL failIfExists);
+__declspec(dllimport) BOOL WINAPI MoveFileExA(LPCSTR source, LPCSTR destination, DWORD flags);
+__declspec(dllimport) DWORD WINAPI GetEnvironmentVariableA(LPCSTR name, LPSTR buffer, DWORD size);
+__declspec(dllimport) BOOL WINAPI SetEnvironmentVariableA(LPCSTR name, LPCSTR value);
+__declspec(dllimport) DWORD WINAPI ExpandEnvironmentStringsA(LPCSTR source, LPSTR buffer, DWORD size);
+__declspec(dllimport) LPSTR WINAPI GetEnvironmentStringsA(void);
+__declspec(dllimport) BOOL WINAPI FreeEnvironmentStringsA(LPSTR block);
+__declspec(dllimport) BOOL WINAPI GetDiskFreeSpaceA(LPCSTR path, LPDWORD sectors, LPDWORD bytes, LPDWORD freeClusters, LPDWORD totalClusters);
+__declspec(dllimport) UINT WINAPI GetDriveTypeA(LPCSTR path);
+__declspec(dllimport) DWORD WINAPI GetProcessVersion(DWORD process);
+__declspec(dllimport) UINT WINAPI SetErrorMode(UINT mode);
+
+__declspec(dllimport) DWORD WINAPI ResumeThread(HANDLE thread);
+__declspec(dllimport) BOOL WINAPI GetComputerNameA(LPSTR buffer, LPDWORD size);
+__declspec(dllimport) BOOL WINAPI IsDBCSLeadByteEx(UINT codePage, BYTE test);
+__declspec(dllimport) HANDLE WINAPI LocalAlloc(UINT flags, SIZE_T size);
+__declspec(dllimport) LPVOID WINAPI VirtualAlloc(LPVOID address, SIZE_T size, DWORD type, DWORD protect);
+__declspec(dllimport) BOOL WINAPI VirtualFree(LPVOID address, SIZE_T size, DWORD type);
+__declspec(dllimport) VOID WINAPI GlobalMemoryStatus(LPMEMORYSTATUS status);
+__declspec(dllimport) BOOL WINAPI GetHandleInformation(HANDLE handle, LPDWORD flags);
+__declspec(dllimport) int WINAPI lstrcmpiA(LPCSTR left, LPCSTR right);
+__declspec(dllimport) BOOL WINAPI GetProcessAffinityMask(HANDLE process, DWORD_PTR *process_mask, DWORD_PTR *system_mask);
+__declspec(dllimport) UINT WINAPI GetWindowsDirectoryA(LPSTR buffer, UINT size);
+__declspec(dllimport) UINT WINAPI GetSystemDirectoryA(LPSTR buffer, UINT size);
+__declspec(dllimport) VOID WINAPI DebugBreak(void);
+__declspec(dllimport) DWORD WINAPI GetShortPathNameA(LPCSTR long_path, LPSTR short_path, DWORD capacity);
+__declspec(dllimport) UINT WINAPI GetConsoleCP(void);
+__declspec(dllimport) BOOL WINAPI GetCPInfo(UINT codepage, LPCPINFO info);
+__declspec(dllimport) BOOL WINAPI SetStdHandle(DWORD which, HANDLE handle);
+__declspec(dllimport) BOOL WINAPI SetConsoleTextAttribute(HANDLE console, WORD attributes);
+__declspec(dllimport) BOOL WINAPI ReadConsoleA(HANDLE console, LPVOID buffer, DWORD count, LPDWORD read, LPVOID reserved);
+__declspec(dllimport) BOOL WINAPI WriteConsoleA(HANDLE console, LPCVOID buffer, DWORD count, LPDWORD written, LPVOID reserved);
+__declspec(dllimport) BOOL WINAPI LockFile(HANDLE file, DWORD low, DWORD high, DWORD length_low, DWORD length_high);
+__declspec(dllimport) BOOL WINAPI UnlockFile(HANDLE file, DWORD low, DWORD high, DWORD length_low, DWORD length_high);
+__declspec(dllimport) HANDLE WINAPI CreateFileMappingA(HANDLE file, LPSECURITY_ATTRIBUTES security, DWORD protect, DWORD size_high, DWORD size_low, LPCSTR name);
+__declspec(dllimport) LPVOID WINAPI MapViewOfFile(HANDLE mapping, DWORD access, DWORD high, DWORD low, SIZE_T size);
+__declspec(dllimport) BOOL WINAPI UnmapViewOfFile(LPCVOID address);
+// SDK-owned legacy implementations where the system wide API may be a stub.
+BOOL WINAPI ReadConsoleW(HANDLE console, LPVOID buffer, DWORD count, LPDWORD read, LPVOID reserved);
+BOOL WINAPI LockFileEx(HANDLE file, DWORD flags, DWORD reserved, DWORD length_low, DWORD length_high, LPOVERLAPPED overlapped);
+BOOL WINAPI UnlockFileEx(HANDLE file, DWORD reserved, DWORD length_low, DWORD length_high, LPOVERLAPPED overlapped);
+HANDLE WINAPI CreateFileMappingW(HANDLE file, LPSECURITY_ATTRIBUTES security, DWORD protect, DWORD size_high, DWORD size_low, LPCWSTR name);
+__declspec(dllimport) UINT WINAPI GetTempFileNameA(LPCSTR path, LPCSTR prefix, UINT unique, LPSTR result);
+DWORD WINAPI GetLongPathNameW(LPCWSTR short_path, LPWSTR long_path, DWORD capacity);
+LPWSTR WINAPI GetEnvironmentStringsW(void);
+BOOL WINAPI FreeEnvironmentStringsW(LPWSTR block);
+DWORD WINAPI GetShortPathNameW(LPCWSTR long_path, LPWSTR short_path, DWORD capacity);
+DWORD WINAPI GetCurrentDirectoryW(DWORD capacity, LPWSTR buffer);
+BOOL WINAPI SetCurrentDirectoryW(LPCWSTR path);
+BOOL WINAPI SetFileAttributesW(LPCWSTR path, DWORD attributes);
+BOOL WINAPI CreateDirectoryW(LPCWSTR path, LPSECURITY_ATTRIBUTES security);
+BOOL WINAPI GetVersionExW(LPOSVERSIONINFOW info);
+HMODULE WINAPI GetModuleHandleW(LPCWSTR name);
+HMODULE WINAPI LoadLibraryW(LPCWSTR path);
+HANDLE WINAPI CreateEventW(LPSECURITY_ATTRIBUTES security, BOOL manual, BOOL initial, LPCWSTR name);
+HANDLE WINAPI CreateSemaphoreW(LPSECURITY_ATTRIBUTES security, LONG initial, LONG maximum, LPCWSTR name);
+BOOL WINAPI GlobalMemoryStatusEx(LPMEMORYSTATUSEX status);
+DWORD WINAPI FormatMessageW(DWORD flags, LPCVOID source, DWORD message, DWORD language, LPWSTR buffer, DWORD size, va_list *args);
+BOOL WINAPI CreateProcessW(LPCWSTR application, LPWSTR command, LPSECURITY_ATTRIBUTES process_security, LPSECURITY_ATTRIBUTES thread_security, BOOL inherit, DWORD flags, LPVOID environment, LPCWSTR directory, LPSTARTUPINFOW startup, LPPROCESS_INFORMATION process);
+BOOLEAN WINAPI CreateSymbolicLinkW(LPCWSTR name, LPCWSTR target, DWORD flags);
+DWORD WINAPI GetFullPathNameW(LPCWSTR path, DWORD size, LPWSTR buffer, LPWSTR *filePart);
+DWORD WINAPI GetTempPathW(DWORD size, LPWSTR buffer);
+DWORD WINAPI GetFileAttributesW(LPCWSTR path);
+HANDLE WINAPI CreateFileW(LPCWSTR name, DWORD access, DWORD share, LPSECURITY_ATTRIBUTES security, DWORD disposition, DWORD flags, HANDLE templateFile);
+HANDLE WINAPI FindFirstFileW(LPCWSTR pattern, LPWIN32_FIND_DATAW data);
+BOOL WINAPI FindNextFileW(HANDLE find, LPWIN32_FIND_DATAW data);
+HMODULE WINAPI LoadLibraryExW(LPCWSTR path, HANDLE file, DWORD flags);
+BOOL WINAPI InitOnceExecuteOnce(PINIT_ONCE once, PINIT_ONCE_FN callback, PVOID parameter, PVOID *context);
+
 __declspec(dllimport) BOOL WINAPI GetConsoleMode(HANDLE handle, LPDWORD mode);
-__declspec(dllimport) BOOL WINAPI WriteConsoleW(HANDLE handle, LPCVOID buffer,
+BOOL WINAPI WriteConsoleW(HANDLE handle, LPCVOID buffer,
                                                 DWORD count, LPDWORD written,
                                                 LPVOID reserved);
 

@@ -46,7 +46,6 @@ EXPORTS
     TlsSetValue@8
     WaitForSingleObject@8
     WideCharToMultiByte@32
-    WriteConsoleW@20
     CreateFileA@28
     ReadFile@20
     WriteFile@20
@@ -85,3 +84,70 @@ EXPORTS
     GetOEMCP@0
     GetConsoleOutputCP@0
     SetFileAttributesA@8
+    InitializeCriticalSection@4
+    DeleteCriticalSection@4
+    EnterCriticalSection@4
+    LeaveCriticalSection@4
+    ResetEvent@4
+    IsValidCodePage@4
+    GetVersion@0
+    GetVersionExA@4
+    LoadLibraryExA@12
+    OpenProcess@12
+    SearchPathA@24
+    GetTempPathA@8
+    SetFilePointer@16
+    GetFileInformationByHandle@8
+    GetFileType@4
+    GetFileTime@16
+    SetFileTime@16
+    SetEndOfFile@4
+    FlushFileBuffers@4
+    DeviceIoControl@32
+    FileTimeToSystemTime@8
+    SystemTimeToFileTime@8
+    FileTimeToLocalFileTime@8
+    LocalFileTimeToFileTime@8
+    CompareFileTime@8
+    GetSystemTime@4
+    CopyFileA@12
+    MoveFileExA@12
+    GetEnvironmentVariableA@12
+    SetEnvironmentVariableA@8
+    ExpandEnvironmentStringsA@12
+    GetEnvironmentStringsA@0
+    FreeEnvironmentStringsA@4
+    GetDiskFreeSpaceA@20
+    GetDriveTypeA@4
+    GetProcessVersion@4
+    SetErrorMode@4
+    ResumeThread@4
+    GetComputerNameA@8
+    IsDBCSLeadByteEx@8
+    LocalAlloc@8
+    VirtualAlloc@16
+    VirtualFree@12
+    GlobalMemoryStatus@4
+    CreateToolhelp32Snapshot@8
+    Process32First@8
+    Process32Next@8
+    GetHandleInformation@8
+    lstrcmpiA@8
+    GetProcessAffinityMask@12
+    GetWindowsDirectoryA@8
+    GetSystemDirectoryA@8
+    DebugBreak@0
+    GetShortPathNameA@12
+    GetConsoleCP@0
+    GetCPInfo@8
+    SetStdHandle@8
+    SetConsoleTextAttribute@8
+    ReadConsoleA@20
+    WriteConsoleA@20
+    LockFile@20
+    UnlockFile@20
+    CreateFileMappingA@24
+    MapViewOfFile@20
+    UnmapViewOfFile@4
+    GetTempFileNameA@16
+    WriteConsoleW@20

@@ -44,6 +44,13 @@ __declspec(dllimport) size_t __cdecl strftime(char *buffer, size_t capacity,
                                             const char *format,
                                             const struct tm *calendar);
 
+extern __declspec(dllimport) long _timezone;
+__declspec(dllimport) void __cdecl _tzset(void);
+#ifndef tzset
+static inline void tzset(void) { _tzset(); }
+#endif
+int __cdecl gmtime_s(struct tm *result, const time_t *timer);
+int __cdecl localtime_s(struct tm *result, const time_t *timer);
 #ifdef __cplusplus
 }
 #endif

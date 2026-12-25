@@ -63,6 +63,14 @@ __declspec(dllimport) size_t __cdecl wcsxfrm(wchar_t *destination, const wchar_t
 size_t mbsnrtowcs(wchar_t *, const char **, size_t, size_t, mbstate_t *);
 size_t wcsnrtombs(char *, const wchar_t **, size_t, size_t, mbstate_t *);
 
+__declspec(dllimport) wchar_t *__cdecl wcscpy(wchar_t *destination, const wchar_t *source);
+__declspec(dllimport) wchar_t *__cdecl wcsncpy(wchar_t *destination, const wchar_t *source, size_t count);
+__declspec(dllimport) wchar_t *__cdecl wcscat(wchar_t *destination, const wchar_t *source);
+__declspec(dllimport) wchar_t *__cdecl wcsncat(wchar_t *destination, const wchar_t *source, size_t count);
+__declspec(dllimport) wchar_t *__cdecl _wcsdup(const wchar_t *source);
+__declspec(dllimport) int __cdecl _wcsicmp(const wchar_t *left, const wchar_t *right);
+__declspec(dllimport) int __cdecl _wcsnicmp(const wchar_t *left, const wchar_t *right, size_t count);
+__declspec(dllimport) FILE *__cdecl _wfsopen(const wchar_t *path, const wchar_t *mode, int share);
 #ifdef __cplusplus
 }
 #endif

@@ -45,7 +45,7 @@ size_t __declspec(dllimport) __cdecl fwrite(const void *buffer, size_t size,
                                            size_t count, FILE *stream);
 size_t __declspec(dllimport) __cdecl fread(void *buffer, size_t size,
                                           size_t count, FILE *stream);
-FILE *__declspec(dllimport) __cdecl fopen(const char *path, const char *mode);
+__declspec(dllimport) FILE * __cdecl fopen(const char *path, const char *mode);
 int __declspec(dllimport) __cdecl fclose(FILE *stream);
 int __declspec(dllimport) __cdecl feof(FILE *stream);
 int __declspec(dllimport) __cdecl ferror(FILE *stream);
@@ -53,7 +53,7 @@ int __declspec(dllimport) __cdecl fputc(int character, FILE *stream);
 int __declspec(dllimport) __cdecl fgetc(FILE *stream);
 int __declspec(dllimport) __cdecl getc(FILE *stream);
 int __declspec(dllimport) __cdecl putc(int character, FILE *stream);
-char *__declspec(dllimport) __cdecl fgets(char *buffer, int size, FILE *stream);
+__declspec(dllimport) char * __cdecl fgets(char *buffer, int size, FILE *stream);
 int __declspec(dllimport) __cdecl ungetc(int character, FILE *stream);
 void __declspec(dllimport) __cdecl clearerr(FILE *stream);
 void __declspec(dllimport) __cdecl rewind(FILE *stream);
@@ -61,15 +61,25 @@ int __declspec(dllimport) __cdecl fgetpos(FILE *stream, fpos_t *position);
 int __declspec(dllimport) __cdecl fsetpos(FILE *stream, const fpos_t *position);
 void __declspec(dllimport) __cdecl setbuf(FILE *stream, char *buffer);
 int __declspec(dllimport) __cdecl setvbuf(FILE *stream, char *buffer, int mode, size_t size);
-FILE *__declspec(dllimport) __cdecl freopen(const char *path, const char *mode, FILE *stream);
-FILE *__declspec(dllimport) __cdecl tmpfile(void);
-FILE *__declspec(dllimport) __cdecl _fdopen(int descriptor, const char *mode);
+__declspec(dllimport) FILE * __cdecl freopen(const char *path, const char *mode, FILE *stream);
+__declspec(dllimport) FILE * __cdecl tmpfile(void);
+__declspec(dllimport) FILE * __cdecl _fdopen(int descriptor, const char *mode);
+__declspec(dllimport) int __cdecl _fileno(FILE *stream);
+#ifndef __WIN95_SDK_FILENO_DEFINED
+#define __WIN95_SDK_FILENO_DEFINED
+#ifndef fileno
+static inline int fileno(FILE *stream) { return _fileno(stream); }
+#endif
+#endif
+#ifndef fdopen
 static inline FILE *fdopen(int descriptor, const char *mode) { return _fdopen(descriptor, mode); }
-char *__declspec(dllimport) __cdecl tmpnam(char *buffer);
+#endif
+__declspec(dllimport) char * __cdecl tmpnam(char *buffer);
 int __cdecl _fseeki64(FILE *stream, long long offset, int origin);
 long long __cdecl _ftelli64(FILE *stream);
 int asprintf(char **result, const char *format, ...);
 int vasprintf(char **result, const char *format, va_list args);
+__declspec(dllimport) int __cdecl fscanf(FILE *stream, const char *format, ...);
 int sscanf(const char *source, const char *format, ...);
 int vsscanf(const char *source, const char *format, va_list args);
 int __declspec(dllimport) __cdecl fseek(FILE *stream, long offset, int origin);
@@ -77,6 +87,16 @@ long __declspec(dllimport) __cdecl ftell(FILE *stream);
 int __declspec(dllimport) __cdecl remove(const char *path);
 int __declspec(dllimport) __cdecl rename(const char *oldPath, const char *newPath);
 
+__declspec(dllimport) int __cdecl sprintf(char *buffer, const char *format, ...);
+__declspec(dllimport) int __cdecl vsprintf(char *buffer, const char *format, va_list args);
+__declspec(dllimport) void __cdecl perror(const char *message);
+
+__declspec(dllimport) int __cdecl _snprintf(char *buffer, size_t capacity, const char *format, ...);
+__declspec(dllimport) int __cdecl _vsnprintf(char *buffer, size_t capacity, const char *format, va_list args);
+__declspec(dllimport) FILE *__cdecl _wfsopen(const wchar_t *path, const wchar_t *mode, int share);
+__declspec(dllimport) int __cdecl _wrename(const wchar_t *old_path, const wchar_t *new_path);
+__declspec(dllimport) int __cdecl _wremove(const wchar_t *path);
+__declspec(dllimport) FILE *__cdecl _wfreopen(const wchar_t *path, const wchar_t *mode, FILE *stream);
 #ifdef __cplusplus
 }
 #endif

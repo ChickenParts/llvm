@@ -8,12 +8,14 @@
 extern "C" {
 #endif
 __declspec(dllimport) int *__cdecl _errno(void);
+__declspec(dllimport) unsigned long *__cdecl __doserrno(void);
 extern __declspec(dllimport) int _sys_nerr;
 #ifdef __cplusplus
 }
 #endif
 
 #define errno (*_errno())
+#define _doserrno (*__doserrno())
 // These are the original Win32 CRT errno values. Defining the actual ABI
 // values prevents libc++ from synthesizing its own fallback error numbers.
 #define EPERM 1
@@ -55,6 +57,9 @@ extern __declspec(dllimport) int _sys_nerr;
 #define ENOTEMPTY 41
 #define EILSEQ 42
 // The Win95 runtime uses the later Win32 CRT value for this SDK-owned result.
+#define ELOOP 114
+#define ENOTSUP 129
+#define EOVERFLOW 132
 #define ETIMEDOUT 138
 
 #endif
