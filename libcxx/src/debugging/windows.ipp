@@ -17,7 +17,15 @@ _LIBCPP_BEGIN_NAMESPACE_STD
 
 _LIBCPP_BEGIN_EXPLICIT_ABI_ANNOTATIONS
 
-[[gnu::weak]] bool is_debugger_present() noexcept { return ::IsDebuggerPresent(); }
+[[gnu::weak]] bool is_debugger_present() noexcept {
+#if defined(_LIBCPP_WIN95_RUNTIME)
+  using query = BOOL(WINAPI*)();
+  auto function = reinterpret_cast<query>(GetProcAddress(GetModuleHandleA("KERNEL32.DLL"), "IsDebuggerPresent"));
+  return function && function();
+#else
+  return ::IsDebuggerPresent();
+#endif
+}
 
 _LIBCPP_END_EXPLICIT_ABI_ANNOTATIONS
 

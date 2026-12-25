@@ -25,8 +25,33 @@ struct exit_handler {
 };
 
 static struct exit_handler *handlers;
+static volatile LONG handlers_lock;
 static bool initialized;
 static bool terminated;
+
+// This is the original Win95 export, not the intrinsic with the same name.
+__declspec(dllimport) LONG WINAPI crt_interlocked_exchange(volatile LONG *, LONG)
+    __asm__("_InterlockedExchange@8");
+
+static void lock_handlers(void) {
+  while (crt_interlocked_exchange(&handlers_lock, 1))
+    Sleep(1);
+}
+
+static void unlock_handlers(void) {
+  crt_interlocked_exchange(&handlers_lock, 0);
+}
+
+// Each independently linked executable or DLL owns its destructor handle.
+void *__dso_handle = &__dso_handle;
+__attribute__((weak)) void __llvm_win95_run_thread_dtors(void) {}
+__attribute__((weak)) void __llvm_win95_emutls_thread_cleanup(void) {}
+__attribute__((weak)) void __llvm_win95_eh_thread_cleanup(void) {}
+__attribute__((weak)) void __llvm_win95_libcpp_module_cleanup(void) {}
+__attribute__((weak)) void __llvm_win95_libcpp_thread_cleanup(void) {}
+__attribute__((weak)) void __llvm_win95_tls_module_cleanup(void) {}
+__attribute__((weak)) void __llvm_win95_emutls_module_cleanup(void) {}
+__attribute__((weak)) void __llvm_win95_atomic_module_cleanup(void) {}
 
 static_assert(sizeof(FILE) == 32, "expected Chicago's legacy MSVCRT FILE");
 static_assert(offsetof(FILE, _file) == 16,
@@ -63,34 +88,61 @@ void __cdecl _aligned_free(void *ptr) {
     free(((void **)ptr)[-1]);
 }
 
+lldiv_t __cdecl lldiv(long long numerator, long long denominator) {
+  return (lldiv_t){numerator / denominator, numerator % denominator};
+}
+
 int __cdecl atexit(initializer run) {
   struct exit_handler *handler = malloc(sizeof(*handler));
   if (handler == NULL)
     return -1;
   handler->run = run;
+  lock_handlers();
   handler->next = handlers;
   handlers = handler;
+  unlock_handlers();
   return 0;
+}
+
+static struct exit_handler *pop_handler(void) {
+  lock_handlers();
+  struct exit_handler *handler = handlers;
+  if (handler)
+    handlers = handler->next;
+  unlock_handlers();
+  return handler;
+}
+
+static void run_registered_handlers(void) {
+  struct exit_handler *handler;
+  while ((handler = pop_handler()) != NULL) {
+    initializer run = handler->run;
+    free(handler);
+    run();
+  }
 }
 
 static void run_termination_handlers(void) {
   if (terminated)
     return;
   terminated = true;
+  __llvm_win95_run_thread_dtors();
+  __llvm_win95_libcpp_thread_cleanup();
 
-  while (handlers != NULL) {
-    struct exit_handler *handler = handlers;
-    initializer run = handler->run;
-    handlers = handler->next;
-    free(handler);
-    run();
-  }
+  run_registered_handlers();
 
   if (initialized) {
     for (initializer *dtor = __DTOR_LIST__ + 1; *dtor != NULL; ++dtor)
       (*dtor)();
     initialized = false;
   }
+  run_registered_handlers();
+  __llvm_win95_eh_thread_cleanup();
+  __llvm_win95_emutls_thread_cleanup();
+  __llvm_win95_libcpp_module_cleanup();
+  __llvm_win95_tls_module_cleanup();
+  __llvm_win95_emutls_module_cleanup();
+  __llvm_win95_atomic_module_cleanup();
 }
 
 _Noreturn void __cdecl exit(int status) {

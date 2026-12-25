@@ -19,10 +19,12 @@
 #  define WIN32_LEAN_AND_MEAN
 #  define NOMINMAX
 #  include <io.h>
+#  if !defined(_LIBCPP_WIN95_RUNTIME)
 #  include <versionhelpers.h>
-#  include <windows.h>
 #  include <winioctl.h>
 #  include <winternl.h>
+#  endif
+#  include <windows.h>
 #elif __has_include(<unistd.h>)
 #  include <unistd.h>
 #  if defined(_NEWLIB_VERSION)
@@ -40,6 +42,7 @@ _LIBCPP_BEGIN_EXPLICIT_ABI_ANNOTATIONS
 
 #ifdef _WIN32
 
+#  if !defined(_LIBCPP_WIN95_RUNTIME)
 using NtQueryVolumeInformationFileType = NTSTATUS
     NTAPI(HANDLE handle, PIO_STATUS_BLOCK ioStatus, PVOID information, ULONG length, ULONG informationClass);
 
@@ -70,6 +73,7 @@ static bool __is_handle_terminal_win8_or_greater(NtQueryVolumeInformationFileTyp
       __fp(reinterpret_cast<void*>(__handle), &__iosb, &__info, sizeof(__info), FileFsDeviceInformation);
   return NT_SUCCESS(__status) && (__info.DeviceType == FILE_DEVICE_CONSOLE);
 }
+#  endif
 
 static bool __is_handle_terminal(intptr_t __handle) {
   // Note the Standard does this in one call, but it's unclear whether
@@ -84,8 +88,12 @@ _LIBCPP_EXPORTED_FROM_ABI bool __is_windows_terminal(FILE* __stream) {
   intptr_t __handle = _get_osfhandle(fileno(__stream));
   if (__handle == -1)
     return false;
+#  if defined(_LIBCPP_WIN95_RUNTIME)
+  return __is_handle_terminal(__handle);
+#  else
   static auto __fp = __get_NtQVIF_win8_or_greater();
   return __fp ? __is_handle_terminal_win8_or_greater(__fp, __handle) : __is_handle_terminal(__handle);
+#  endif
 }
 
 #  if _LIBCPP_HAS_WIDE_CHARACTERS

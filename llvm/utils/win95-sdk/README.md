@@ -147,3 +147,42 @@ is installed alongside Clang, `--config=win95-i386.cfg` also works. `-mwindows`
 selects GUI startup and `-shared` selects DLL startup. The maintained probes
 cover this small ABI slice; complete C23 library and C++ runtime support have
 separate workstream acceptance criteria.
+
+## Source-built C++ runtime
+
+After installing the base SDK above, configure the C99 overlay and C++
+archives using the same Clang and LLVM archive tools. Both builds use the
+installed SDK headers and target i386 COFF, with no external GNU runtime.
+
+```sh
+for runtime in Win95LibcOverlay Win95CxxRuntime; do
+  cmake -G Ninja -S runtimes -B "$BUILD_ROOT/$runtime" \
+    -DWIN95_SDK_ROOT="$PREFIX/i386-pc-windows-gnu" \
+    -C "llvm/utils/win95-sdk/cmake/$runtime.cmake" \
+    -DCMAKE_C_COMPILER="$LLVM_BIN/clang" \
+    -DCMAKE_CXX_COMPILER="$LLVM_BIN/clang++" \
+    -DCMAKE_ASM_COMPILER="$LLVM_BIN/clang" \
+    -DCMAKE_AR="$LLVM_BIN/llvm-ar" \
+    -DCMAKE_RANLIB="$LLVM_BIN/llvm-ranlib"
+done
+ninja -C "$BUILD_ROOT/Win95LibcOverlay" libc/lib/libllvmlibc.a
+ninja -C "$BUILD_ROOT/Win95CxxRuntime" cxx_static cxxabi_static unwind_static
+cmake -S llvm/utils/win95-sdk -B "$BUILD_ROOT/win95-sdk" \
+  -DWIN95_AR="$LLVM_BIN/llvm-ar" \
+  -DWIN95_SDK_CXX_BUILD="$BUILD_ROOT/Win95CxxRuntime" \
+  -DWIN95_SDK_LIBC="$BUILD_ROOT/Win95LibcOverlay/libc/lib/libllvmlibc.a"
+ninja -C "$BUILD_ROOT/win95-sdk" install
+ninja -C "$BUILD_ROOT/win95-sdk" check-win95-sdk-cxx
+"$LLVM_BIN/clang++" --target=i386-pc-windows-gnu \
+  --config="$PREFIX/bin/win95-i386.cfg" -std=c++23 app.cpp -o app.exe
+```
+
+The installed C++ marker enables libc++, libc++abi, SJLJ unwind and emulated
+TLS by default. The static libraries support C-locale streams, exceptions,
+RTTI, containers, threads, mutexes, condition variables, futures, and TLS
+cleanup. Module teardown requires all module-owned worker threads to have
+stopped before unloading. Each PE image owns its static runtime; use C ABI
+boundaries between independently linked DLLs. Filesystem, random_device,
+additional named locales and a shared cross-DLL C++ ABI are outside this
+initial profile. The check target builds executable, concurrent SJLJ, and
+80-cycle DLL unload probes; execute them on the target for behavioral tests.

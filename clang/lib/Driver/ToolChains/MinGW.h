@@ -101,11 +101,16 @@ public:
 
   void printVerboseInfo(raw_ostream &OS) const override;
   RuntimeLibType GetDefaultRuntimeLibType() const override;
+  CXXStdlibType GetDefaultCXXStdlibType() const override;
+  llvm::opt::DerivedArgList *TranslateArgs(
+      const llvm::opt::DerivedArgList &Args, BoundArch BA,
+      Action::OffloadKind DeviceOffloadKind) const override;
 
   /// True when an explicit sysroot has the standalone i386 Win95 SDK layout.
   /// This profile has its own crt2.o, compiler-rt builtins, and import libs;
   /// it does not use the MinGW GCC startup or support libraries.
   bool isStandaloneWin95SDK() const { return StandaloneWin95SDK; }
+  bool hasStandaloneWin95CXX() const { return StandaloneWin95CXX; }
   std::string getStandaloneSDKFilePath(StringRef Name) const;
 
   std::string getCompilerRT(const llvm::opt::ArgList &Args,
@@ -130,6 +135,7 @@ private:
   std::string SubdirName;
   std::string TripleDirName;
   bool StandaloneWin95SDK = false;
+  bool StandaloneWin95CXX = false;
   mutable std::unique_ptr<tools::gcc::Preprocessor> Preprocessor;
   mutable std::unique_ptr<tools::gcc::Compiler> Compiler;
   mutable std::unique_ptr<tools::ARM64XObjcopy> Objcopy;

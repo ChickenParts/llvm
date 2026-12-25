@@ -1,0 +1,62 @@
+# Source-owned C99 runtime functions missing from MSVCRT40.
+set(TARGET_LIBC_ENTRYPOINTS
+    libc.src.errno.errno
+    libc.src.stdio.snprintf
+    libc.src.stdio.vsnprintf
+    libc.src.stdlib.strtof
+    libc.src.stdlib.strtold
+    libc.src.stdlib.strtoll
+    libc.src.stdlib.strtoull
+    libc.src.stdlib.malloc
+    libc.src.stdlib.realloc
+    libc.src.stdlib.free
+    libc.src.stdio.asprintf
+    libc.src.stdio.vasprintf
+    libc.src.stdio.sscanf
+    libc.src.stdio.vsscanf
+    libc.src.ctype.isblank
+    libc.src.wctype.iswalnum
+    libc.src.wctype.iswalpha
+    libc.src.wctype.iswblank
+    libc.src.wctype.iswcntrl
+    libc.src.wctype.iswdigit
+    libc.src.wctype.iswgraph
+    libc.src.wctype.iswlower
+    libc.src.wctype.iswprint
+    libc.src.wctype.iswpunct
+    libc.src.wctype.iswspace
+    libc.src.wctype.iswupper
+    libc.src.wctype.iswxdigit
+    libc.src.wctype.iswctype
+    libc.src.wctype.wctype
+    libc.src.wctype.towlower
+    libc.src.wctype.towupper
+    libc.src.wchar.wmemchr
+    libc.src.wchar.wmemcmp
+    libc.src.wchar.wmemcpy
+    libc.src.wchar.wmemmove
+    libc.src.wchar.wmemset
+    libc.src.wchar.wcstof
+    libc.src.wchar.wcstold
+    libc.src.wchar.wcstoll
+    libc.src.wchar.wcstoull
+)
+set(TARGET_LIBM_ENTRYPOINTS
+    libc.src.math.atan2f
+    libc.src.math.atan2l
+    libc.src.fenv.feclearexcept
+    libc.src.fenv.fetestexcept
+    libc.src.fenv.fegetround
+    libc.src.fenv.fesetround
+    libc.src.fenv.fegetenv
+    libc.src.fenv.fesetenv
+    libc.src.fenv.fegetexceptflag
+    libc.src.fenv.fesetexceptflag
+    libc.src.fenv.feraiseexcept
+    libc.src.fenv.feholdexcept
+    libc.src.fenv.feupdateenv
+)
+set(TARGET_LLVMLIBC_ENTRYPOINTS
+    ${TARGET_LIBC_ENTRYPOINTS}
+    ${TARGET_LIBM_ENTRYPOINTS}
+)

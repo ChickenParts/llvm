@@ -91,6 +91,8 @@ extern CHICAGO_DLLIMPORT ChicagoDword CHICAGO_STDCALL
 WaitForSingleObject(ChicagoHandle object, ChicagoDword milliseconds);
 extern CHICAGO_DLLIMPORT ChicagoBool CHICAGO_STDCALL
 ReleaseMutex(ChicagoHandle mutex);
+extern CHICAGO_DLLIMPORT ChicagoBool CHICAGO_STDCALL
+CloseHandle(ChicagoHandle object);
 extern CHICAGO_DLLIMPORT __attribute__((noreturn)) void CHICAGO_STDCALL
 ExitProcess(ChicagoDword exit_code);
 extern CHICAGO_DLLIMPORT void CHICAGO_STDCALL Sleep(ChicagoDword milliseconds);
@@ -135,6 +137,14 @@ __inline static void unlock(Lock *l) {
 }
 
 static Lock locks[SPINLOCK_COUNT];
+
+// A Win95 SDK module owns this static runtime instance. Its CRT invokes this
+// after all users of the atomic library in that image have finished.
+void __llvm_win95_atomic_module_cleanup(void) {
+  if (locks[0].handle && !CloseHandle(locks[0].handle))
+    ExitProcess(0xE0000002u);
+  locks[0].handle = 0;
+}
 
 #elif defined(_LIBATOMIC_USE_PTHREAD)
 #include <pthread.h>

@@ -48,6 +48,13 @@ option(LIBUNWIND_ENABLE_STATIC "Build libunwind as a static library." ON)
 option(LIBUNWIND_ENABLE_CROSS_UNWINDING "Enable cross-platform unwinding support." OFF)
 option(LIBUNWIND_ENABLE_ARM_WMMX "Enable unwinding support for ARM WMMX registers." OFF)
 option(LIBUNWIND_ENABLE_THREADS "Build libunwind with threading support." ON)
+option(LIBUNWIND_ENABLE_WIN95_TLS
+  "Use Win32 TLS keys for the i386 Windows 95 SJLJ runtime." OFF)
+if(LIBUNWIND_ENABLE_WIN95_TLS AND
+   (NOT MINGW OR NOT CMAKE_SIZEOF_VOID_P EQUAL 4 OR
+    NOT LIBUNWIND_ENABLE_THREADS OR LIBUNWIND_ENABLE_SHARED))
+  message(FATAL_ERROR "Win95 TLS requires a static threaded i386 Windows GNU runtime")
+endif()
 option(LIBUNWIND_WEAK_PTHREAD_LIB "Use weak references to refer to pthread functions." OFF)
 option(LIBUNWIND_USE_COMPILER_RT "Use compiler-rt instead of libgcc" OFF)
 option(LIBUNWIND_INCLUDE_DOCS "Build the libunwind documentation." ${LLVM_INCLUDE_DOCS})

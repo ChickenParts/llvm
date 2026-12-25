@@ -8,6 +8,11 @@
 
 #define EXIT_SUCCESS 0
 #define EXIT_FAILURE 1
+#define MB_CUR_MAX 1
+
+typedef struct { int quot; int rem; } div_t;
+typedef struct { long quot; long rem; } ldiv_t;
+typedef struct { long long quot; long long rem; } lldiv_t;
 
 #ifdef __cplusplus
 extern "C" {
@@ -20,6 +25,20 @@ void *__declspec(dllimport) __cdecl realloc(void *ptr, size_t size);
 void *__cdecl _aligned_malloc(size_t size, size_t alignment);
 void __cdecl _aligned_free(void *ptr);
 __declspec(dllimport) __declspec(noreturn) void __cdecl abort(void);
+int __declspec(dllimport) __cdecl abs(int value);
+long __declspec(dllimport) __cdecl labs(long value);
+div_t __declspec(dllimport) __cdecl div(int numerator, int denominator);
+ldiv_t __declspec(dllimport) __cdecl ldiv(long numerator, long denominator);
+lldiv_t __cdecl lldiv(long long numerator, long long denominator);
+char *__declspec(dllimport) __cdecl getenv(const char *name);
+double __declspec(dllimport) __cdecl strtod(const char *string, char **end);
+long __declspec(dllimport) __cdecl strtol(const char *string, char **end, int base);
+unsigned long __declspec(dllimport) __cdecl strtoul(const char *string, char **end, int base);
+float __cdecl strtof(const char *string, char **end);
+long double __cdecl strtold(const char *string, char **end);
+long long __cdecl strtoll(const char *string, char **end, int base);
+unsigned long long __cdecl strtoull(const char *string, char **end, int base);
+int __declspec(dllimport) __cdecl mbtowc(wchar_t *result, const char *source, size_t count);
 int __cdecl atexit(void (*function)(void));
 __declspec(noreturn) void __cdecl exit(int status);
 

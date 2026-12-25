@@ -140,6 +140,8 @@
 #    include <__locale_dir/support/netbsd.h>
 #  elif defined(__OpenBSD__)
 #    include <__locale_dir/support/openbsd.h>
+#  elif defined(_LIBCPP_WIN95_RUNTIME)
+#    include <__locale_dir/support/llvm_libc.h>
 #  elif defined(_WIN32)
 #    include <__locale_dir/support/windows.h>
 #  elif defined(__Fuchsia__)

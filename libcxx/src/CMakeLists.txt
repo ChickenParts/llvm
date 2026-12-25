@@ -104,14 +104,17 @@ endif()
 if(WIN32)
   list(APPEND LIBCXX_SOURCES
     support/win32/compiler_rt_shims.cpp
-    support/win32/locale_win32.cpp
-    support/win32/support.cpp
     )
+  if (NOT LIBCXX_ENABLE_WIN95_RUNTIME)
+    list(APPEND LIBCXX_SOURCES support/win32/support.cpp support/win32/locale_win32.cpp)
+  endif()
 
   if (NOT LIBCXX_HAS_PTHREAD_API)
-    list(APPEND LIBCXX_SOURCES
-      support/win32/thread_win32.cpp
-      )
+    if (LIBCXX_ENABLE_WIN95_RUNTIME)
+      list(APPEND LIBCXX_SOURCES support/win32/thread_win95.cpp)
+    else()
+      list(APPEND LIBCXX_SOURCES support/win32/thread_win32.cpp)
+    endif()
   endif()
 elseif(ZOS)
   list(APPEND LIBCXX_SOURCES

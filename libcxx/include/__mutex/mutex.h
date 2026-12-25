@@ -33,7 +33,7 @@ _LIBCPP_BEGIN_EXPLICIT_ABI_ANNOTATIONS
 // clang-format off
 #  if (_LIBCPP_HAS_THREAD_API_PTHREAD && (defined(__GLIBC__) || defined(__BIONIC__))) ||                                \
       (_LIBCPP_HAS_THREAD_API_C11 && defined(__Fuchsia__)) ||                                                          \
-       _LIBCPP_HAS_THREAD_API_WIN32
+      (_LIBCPP_HAS_THREAD_API_WIN32 && !defined(_LIBCPP_WIN95_RUNTIME))
 // clang-format on
 #    define _LIBCPP_HAS_TRIVIAL_MUTEX_DESTRUCTION 1
 #  else

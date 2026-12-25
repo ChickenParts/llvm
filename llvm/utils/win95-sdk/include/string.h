@@ -22,6 +22,12 @@ __declspec(dllimport) size_t strlen(const char *string) __attribute__((cdecl));
 __declspec(dllimport) int strcmp(const char *left, const char *right)
     __attribute__((cdecl));
 __declspec(dllimport) char *strerror(int error) __attribute__((cdecl));
+__declspec(dllimport) void *memchr(const void *buffer, int value, size_t count)
+    __attribute__((cdecl));
+__declspec(dllimport) int strcoll(const char *left, const char *right)
+    __attribute__((cdecl));
+__declspec(dllimport) size_t strxfrm(char *destination, const char *source, size_t count)
+    __attribute__((cdecl));
 
 #ifdef __cplusplus
 } /* extern "C" */

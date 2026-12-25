@@ -72,3 +72,10 @@ int main(void) { return 37; }
 // RELOCATED-SAME: "[[ROOT]]/bin/../i386-pc-windows-gnu/lib/libclang_rt.builtins-i386.a"
 // RELOCATED-SAME: "-lmsvcrt40" "-luser32" "-lkernel32"
 // RELOCATED-QUERY: [[ROOT]]/i386-pc-windows-gnu/lib/libclang_rt.builtins-i386.a
+
+// RUN: touch %t/relocated/i386-pc-windows-gnu/win95-sdk-cxx.version
+// RUN: %clangxx --target=i386-pc-windows-gnu --config=%t/relocated/bin/win95-i386.cfg -x c++ -### %s -o %t/HELLO.EXE 2>&1 | FileCheck %s --check-prefix=CXXSDK --implicit-check-not=-lgcc --implicit-check-not=-lmingw32 --implicit-check-not=-lmingwex --implicit-check-not=-lstdc++
+// CXXSDK: "-cc1"
+// CXXSDK-SAME: "-femulated-tls"
+// CXXSDK-SAME: "-exception-model=sjlj"
+// CXXSDK: "-lc++" "-lc++abi" "-lwin95crt" "-lllvmlibc" "-lunwind"

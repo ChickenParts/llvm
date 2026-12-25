@@ -5,13 +5,16 @@ EXPORTS
 ; The @N suffixes are i386 stdcall link spellings. The SDK's llvm-dlltool
 ; invocation uses -k so imports resolve to the undecorated Win95 export names.
     CloseHandle@4
+    AreFileApisANSI@0
     CreateEventA@16
     CreateMutexA@12
     CreateProcessA@40
     CreateThread@24
     ExitProcess@4
     FreeLibrary@4
+    FormatMessageA@28
     GetCommandLineA@0
+    GetConsoleMode@8
     GetExitCodeProcess@8
     GetExitCodeThread@8
     GetCurrentThreadId@0
@@ -21,11 +24,18 @@ EXPORTS
     GetProcAddress@8
     GetProcessHeap@0
     GetStartupInfoA@4
+    GetSystemInfo@4
+    GetSystemTimeAsFileTime@4
+    GetTickCount@0
     HeapAlloc@12
     HeapFree@12
     InterlockedExchange@8
     LoadLibraryA@4
+    LocalFree@4
+    MultiByteToWideChar@24
     OutputDebugStringA@4
+    QueryPerformanceCounter@4
+    QueryPerformanceFrequency@4
     ReleaseMutex@4
     SetEvent@4
     SetLastError@4
@@ -35,3 +45,5 @@ EXPORTS
     TlsGetValue@4
     TlsSetValue@8
     WaitForSingleObject@8
+    WideCharToMultiByte@32
+    WriteConsoleW@20

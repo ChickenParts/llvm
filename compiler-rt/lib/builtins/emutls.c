@@ -45,7 +45,85 @@ typedef struct emutls_address_array {
 
 static void emutls_shutdown(emutls_address_array *array);
 
-#ifndef _WIN32
+#if defined(COMPILER_RT_EMUTLS_WIN95)
+
+#include <windows.h>
+
+typedef uintptr_t gcc_word;
+typedef void *gcc_pointer;
+
+static HANDLE emutls_mutex;
+static DWORD emutls_tls_index = TLS_OUT_OF_INDEXES;
+static unsigned emutls_initialized;
+
+static __inline void *emutls_memalign_alloc(size_t align, size_t size) {
+  void *result = _aligned_malloc(size, align);
+  if (!result)
+    abort();
+  return result;
+}
+
+static __inline void emutls_memalign_free(void *base) { _aligned_free(base); }
+
+static __inline void emutls_init_once(void) {
+  unsigned expected = 0;
+  if (__atomic_compare_exchange_n(&emutls_initialized, &expected, 1, 0,
+                                  __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE)) {
+    emutls_mutex = CreateMutexA(NULL, FALSE, NULL);
+    emutls_tls_index = TlsAlloc();
+    if (!emutls_mutex || emutls_tls_index == TLS_OUT_OF_INDEXES)
+      abort();
+    __atomic_store_n(&emutls_initialized, 2, __ATOMIC_RELEASE);
+  } else {
+    while (__atomic_load_n(&emutls_initialized, __ATOMIC_ACQUIRE) != 2)
+      Sleep(1);
+  }
+}
+
+static __inline void emutls_lock(void) {
+  if (WaitForSingleObject(emutls_mutex, INFINITE) != WAIT_OBJECT_0)
+    abort();
+}
+
+static __inline void emutls_unlock(void) {
+  if (!ReleaseMutex(emutls_mutex))
+    abort();
+}
+
+static __inline void emutls_setspecific(emutls_address_array *value) {
+  if (!TlsSetValue(emutls_tls_index, value))
+    abort();
+}
+
+static __inline emutls_address_array *emutls_getspecific(void) {
+  return (emutls_address_array *)TlsGetValue(emutls_tls_index);
+}
+
+// The SDK calls this only after the current thread's C++ destructors have
+// run. The index and the shared mutex remain published for other threads.
+void __llvm_win95_emutls_thread_cleanup(void) {
+  if (__atomic_load_n(&emutls_initialized, __ATOMIC_ACQUIRE) != 2)
+    return;
+  emutls_address_array *array = emutls_getspecific();
+  if (array) {
+    emutls_setspecific(NULL);
+    emutls_shutdown(array);
+    free(array);
+  }
+}
+
+void __llvm_win95_emutls_module_cleanup(void) {
+  if (__atomic_load_n(&emutls_initialized, __ATOMIC_ACQUIRE) != 2)
+    return;
+  __llvm_win95_emutls_thread_cleanup();
+  if (!TlsFree(emutls_tls_index) || !CloseHandle(emutls_mutex))
+    abort();
+  emutls_tls_index = TLS_OUT_OF_INDEXES;
+  emutls_mutex = NULL;
+  __atomic_store_n(&emutls_initialized, 0, __ATOMIC_RELEASE);
+}
+
+#elif !defined(_WIN32)
 
 #include <pthread.h>
 
@@ -395,10 +473,16 @@ emutls_get_address_array(uintptr_t index) {
 __attribute__((visibility("default"), weak))
 #endif
 void *__emutls_get_address(__emutls_control *control) {
+#if defined(COMPILER_RT_EMUTLS_WIN95)
+  DWORD saved_error = GetLastError();
+#endif
   uintptr_t index = emutls_get_index(control);
   emutls_address_array *array = emutls_get_address_array(index--);
   if (array->data[index] == NULL)
     array->data[index] = emutls_allocate_object(control);
+#if defined(COMPILER_RT_EMUTLS_WIN95)
+  SetLastError(saved_error);
+#endif
   return array->data[index];
 }
 

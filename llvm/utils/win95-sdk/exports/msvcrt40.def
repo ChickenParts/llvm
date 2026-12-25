@@ -5,19 +5,29 @@ EXPORTS
     __getmainargs
     _assert
     _errno
+    _sys_nerr DATA
+    _fileno
+    _fdopen
+    _get_osfhandle
+    _isatty
     _iob DATA
     abort
     calloc
     fclose
+    feof
+    ferror
     fflush
     fopen
     fprintf
+    fputc
     fputs
     fread
     free
     fseek
     ftell
     fwrite
+    getc
+    getwc
     malloc
     memcmp
     memcpy
@@ -25,8 +35,96 @@ EXPORTS
     memset
     printf
     puts
+    putc
+    putwc
     realloc
     strcmp
     strerror
     strlen
     vfprintf
+    abs
+    asctime
+    clock
+    ctime
+    difftime
+    div
+    getenv
+    gmtime
+    labs
+    ldiv
+    localtime
+    memchr
+    mktime
+    remove
+    rename
+    strftime
+    time
+    wcschr
+    wcscmp
+    wcslen
+    wcsncmp
+    wcspbrk
+    wcsrchr
+    wcsstr
+    wcstod
+    wcstol
+    wcstoul
+    isalnum
+    isalpha
+    iscntrl
+    isdigit
+    isgraph
+    islower
+    isprint
+    ispunct
+    isspace
+    isupper
+    isxdigit
+    strtod
+    strtol
+    strtoul
+    tolower
+    toupper
+    acos
+    asin
+    atan
+    atan2
+    ceil
+    cos
+    cosh
+    exp
+    fabs
+    floor
+    fmod
+    frexp
+    ldexp
+    log
+    log10
+    modf
+    pow
+    sin
+    sinh
+    sqrt
+    tan
+    tanh
+    _wfopen
+    clearerr
+    fgetc
+    fgetpos
+    fgets
+    fgetwc
+    fputwc
+    freopen
+    fsetpos
+    mbtowc
+    rewind
+    setbuf
+    setvbuf
+    strcoll
+    strxfrm
+    tmpfile
+    tmpnam
+    ungetc
+    ungetwc
+    wcscoll
+    wcsxfrm

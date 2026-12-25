@@ -20,6 +20,11 @@ set(LIBCXXABI_SOURCES
   private_typeinfo.cpp
 )
 
+if(LIBCXXABI_ENABLE_WIN95_TLS)
+  set_source_files_properties(cxa_exception_storage.cpp PROPERTIES
+    COMPILE_DEFINITIONS _LIBCXXABI_WIN95_TLS)
+endif()
+
 if (LIBCXXABI_ENABLE_NEW_DELETE_DEFINITIONS)
   list(APPEND LIBCXXABI_SOURCES
     stdlib_new_delete.cpp

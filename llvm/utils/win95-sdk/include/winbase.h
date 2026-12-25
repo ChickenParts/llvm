@@ -5,6 +5,7 @@
 #define __WIN95_SDK_WINBASE_H
 
 #include <windef.h>
+#include <stdarg.h>
 
 #define MAX_PATH 260
 
@@ -22,6 +23,12 @@
 #define INFINITE 0xFFFFFFFFUL
 #define HEAP_ZERO_MEMORY 0x00000008UL
 #define TLS_OUT_OF_INDEXES 0xFFFFFFFFUL
+#define FORMAT_MESSAGE_ALLOCATE_BUFFER 0x00000100UL
+#define FORMAT_MESSAGE_IGNORE_INSERTS 0x00000200UL
+#define FORMAT_MESSAGE_FROM_SYSTEM 0x00001000UL
+#define CP_ACP 0
+#define CP_OEMCP 1
+#define MB_ERR_INVALID_CHARS 0x00000008UL
 
 #pragma pack(push, 4)
 
@@ -58,6 +65,32 @@ typedef struct _PROCESS_INFORMATION {
   DWORD dwProcessId;
   DWORD dwThreadId;
 } PROCESS_INFORMATION, *LPPROCESS_INFORMATION;
+
+typedef struct _FILETIME {
+  DWORD dwLowDateTime;
+  DWORD dwHighDateTime;
+} FILETIME, *LPFILETIME;
+
+typedef union _LARGE_INTEGER {
+  struct { DWORD LowPart; LONG HighPart; };
+  long long QuadPart;
+} LARGE_INTEGER;
+
+typedef struct _SYSTEM_INFO {
+  union {
+    DWORD dwOemId;
+    struct { WORD wProcessorArchitecture; WORD wReserved; };
+  };
+  DWORD dwPageSize;
+  LPVOID lpMinimumApplicationAddress;
+  LPVOID lpMaximumApplicationAddress;
+  DWORD_PTR dwActiveProcessorMask;
+  DWORD dwNumberOfProcessors;
+  DWORD dwProcessorType;
+  DWORD dwAllocationGranularity;
+  WORD wProcessorLevel;
+  WORD wProcessorRevision;
+} SYSTEM_INFO, *LPSYSTEM_INFO;
 
 typedef INT_PTR (WINAPI *FARPROC)(void);
 typedef DWORD (WINAPI *LPTHREAD_START_ROUTINE)(LPVOID);
@@ -109,6 +142,24 @@ __declspec(dllimport) BOOL WINAPI TlsFree(DWORD index);
 __declspec(dllimport) LPVOID WINAPI TlsGetValue(DWORD index);
 __declspec(dllimport) BOOL WINAPI TlsSetValue(DWORD index, LPVOID value);
 __declspec(dllimport) VOID WINAPI SetLastError(DWORD error);
+__declspec(dllimport) VOID WINAPI GetSystemInfo(LPSYSTEM_INFO info);
+__declspec(dllimport) VOID WINAPI GetSystemTimeAsFileTime(LPFILETIME time);
+__declspec(dllimport) BOOL WINAPI QueryPerformanceFrequency(LARGE_INTEGER *frequency);
+__declspec(dllimport) BOOL WINAPI QueryPerformanceCounter(LARGE_INTEGER *counter);
+__declspec(dllimport) DWORD WINAPI GetTickCount(void);
+__declspec(dllimport) DWORD WINAPI FormatMessageA(DWORD flags, LPCVOID source,
+    DWORD messageId, DWORD languageId, LPSTR buffer, DWORD size,
+    va_list *arguments);
+__declspec(dllimport) HANDLE WINAPI LocalFree(HANDLE memory);
+__declspec(dllimport) BOOL WINAPI AreFileApisANSI(void);
+__declspec(dllimport) int WINAPI MultiByteToWideChar(UINT codePage, DWORD flags,
+    LPCSTR source, int sourceLength, LPWSTR destination, int destinationLength);
+__declspec(dllimport) int WINAPI WideCharToMultiByte(UINT codePage, DWORD flags,
+    LPCWSTR source, int sourceLength, LPSTR destination, int destinationLength,
+    LPCSTR defaultCharacter, BOOL *usedDefault);
+__declspec(dllimport) BOOL WINAPI GetConsoleMode(HANDLE handle, LPDWORD mode);
+__declspec(dllimport) BOOL WINAPI WriteConsoleW(HANDLE handle, LPCVOID buffer,
+    DWORD count, LPDWORD written, LPVOID reserved);
 
 __declspec(dllimport) BOOL WINAPI CreateProcessA(
     LPCSTR lpApplicationName, LPSTR lpCommandLine,

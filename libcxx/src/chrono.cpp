@@ -15,6 +15,11 @@
 #include <__system_error/throw_system_error.h>
 #include <cerrno> // errno
 #include <chrono>
+#if defined(_LIBCPP_WIN95_RUNTIME)
+#  include <atomic>
+#  include <cstdint>
+#  include <cstdlib>
+#endif
 
 #if defined(__MVS__)
 #  include <__support/ibm/gettod_zos.h> // gettimeofdayMonotonic
@@ -45,7 +50,7 @@
 #  define WIN32_LEAN_AND_MEAN
 #  define VC_EXTRA_LEAN
 #  include <windows.h>
-#  if _WIN32_WINNT >= _WIN32_WINNT_WIN8
+#  if !defined(_LIBCPP_WIN95_RUNTIME) && _WIN32_WINNT >= _WIN32_WINNT_WIN8
 #    include <winapifamily.h>
 #  endif
 #endif // _WIN32
@@ -73,7 +78,7 @@ namespace chrono {
 
 #ifdef _WIN32
 
-#  if _WIN32_WINNT < _WIN32_WINNT_WIN8
+#  if !defined(_LIBCPP_WIN95_RUNTIME) && _WIN32_WINNT < _WIN32_WINNT_WIN8
 
 namespace {
 
@@ -100,13 +105,15 @@ public:
 static system_clock::time_point __libcpp_system_clock_now() {
   // FILETIME is in 100ns units
   using filetime_duration =
-      std::chrono::duration<__int64, std::ratio_multiply<std::ratio<100, 1>, nanoseconds::period>>;
+      std::chrono::duration<long long, std::ratio_multiply<std::ratio<100, 1>, nanoseconds::period>>;
 
   // The Windows epoch is Jan 1 1601, the Unix epoch Jan 1 1970.
   static constexpr const seconds nt_to_unix_epoch{11644473600};
 
   FILETIME ft;
-#  if (_WIN32_WINNT >= _WIN32_WINNT_WIN8 && WINAPI_FAMILY_PARTITION(WINAPI_PARTITION_DESKTOP)) ||                      \
+#  if defined(_LIBCPP_WIN95_RUNTIME)
+  GetSystemTimeAsFileTime(&ft);
+#  elif (_WIN32_WINNT >= _WIN32_WINNT_WIN8 && WINAPI_FAMILY_PARTITION(WINAPI_PARTITION_DESKTOP)) ||                      \
       (_WIN32_WINNT >= _WIN32_WINNT_WIN10)
   GetSystemTimePreciseAsFileTime(&ft);
 #  elif !WINAPI_FAMILY_PARTITION(WINAPI_PARTITION_DESKTOP)
@@ -115,7 +122,7 @@ static system_clock::time_point __libcpp_system_clock_now() {
   GetSystemTimeAsFileTimeFunc.fp(&ft);
 #  endif
 
-  filetime_duration d{(static_cast<__int64>(ft.dwHighDateTime) << 32) | static_cast<__int64>(ft.dwLowDateTime)};
+  filetime_duration d{(static_cast<long long>(ft.dwHighDateTime) << 32) | static_cast<long long>(ft.dwLowDateTime)};
   return system_clock::time_point(duration_cast<system_clock::duration>(d - nt_to_unix_epoch));
 }
 
@@ -192,16 +199,45 @@ static steady_clock::time_point __libcpp_steady_clock_now() {
 //      and will thus never return zero.
 
 static LARGE_INTEGER __QueryPerformanceFrequency() {
-  LARGE_INTEGER val;
+  LARGE_INTEGER val{};
   (void)QueryPerformanceFrequency(&val);
   return val;
 }
+
+#if defined(_LIBCPP_WIN95_RUNTIME)
+// Original Win95 can report no performance counter. Extend its millisecond
+// tick counter across wrap and avoid going backwards when two callers race.
+static steady_clock::time_point __win95_tick_clock_now() {
+  static atomic<uint64_t> last{UINT64_MAX};
+  uint64_t previous = last.load(memory_order_relaxed);
+  while (true) {
+    uint32_t sample = GetTickCount();
+    uint64_t next = sample;
+    if (previous != UINT64_MAX) {
+      uint32_t elapsed = sample - static_cast<uint32_t>(previous);
+      if (elapsed > UINT32_MAX / 2)
+        next = previous;
+      else
+        next = previous + elapsed;
+    }
+    if (last.compare_exchange_weak(previous, next, memory_order_relaxed))
+      return steady_clock::time_point(duration_cast<steady_clock::duration>(milliseconds(next)));
+  }
+}
+#endif
 
 static steady_clock::time_point __libcpp_steady_clock_now() {
   static const LARGE_INTEGER freq = __QueryPerformanceFrequency();
 
   LARGE_INTEGER counter;
+#if defined(_LIBCPP_WIN95_RUNTIME)
+  if (freq.QuadPart <= 0)
+    return __win95_tick_clock_now();
+  if (!QueryPerformanceCounter(&counter))
+    std::abort();
+#else
   (void)QueryPerformanceCounter(&counter);
+#endif
   auto seconds   = counter.QuadPart / freq.QuadPart;
   auto fractions = counter.QuadPart % freq.QuadPart;
   auto dur       = seconds * nano::den + fractions * nano::den / freq.QuadPart;

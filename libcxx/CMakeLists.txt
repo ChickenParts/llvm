@@ -310,6 +310,13 @@ endif()
 option(LIBCXX_HAS_MUSL_LIBC "Build libc++ with support for the Musl C library" OFF)
 option(LIBCXX_HAS_PTHREAD_API "Ignore auto-detection and force use of pthread API" OFF)
 option(LIBCXX_HAS_WIN32_THREAD_API "Ignore auto-detection and force use of win32 thread API" OFF)
+option(LIBCXX_ENABLE_WIN95_RUNTIME "Use the original i386 Windows 95 SDK runtime interfaces" OFF)
+if(LIBCXX_ENABLE_WIN95_RUNTIME AND
+   (NOT MINGW OR NOT CMAKE_SIZEOF_VOID_P EQUAL 4 OR
+    NOT LIBCXX_HAS_WIN32_THREAD_API OR NOT LIBCXX_ENABLE_THREADS OR
+    LIBCXX_ENABLE_SHARED OR NOT LIBCXXABI_ENABLE_WIN95_TLS))
+  message(FATAL_ERROR "Win95 runtime requires static i386 Windows GNU libc++ and Win95 exception TLS")
+endif()
 option(LIBCXX_HAS_EXTERNAL_THREAD_API
   "Build libc++ with an externalized threading API.
    This option may only be set to ON when LIBCXX_ENABLE_THREADS=ON." OFF)
@@ -758,6 +765,7 @@ config_define(${LIBCXX_ENABLE_RANDOM_DEVICE} _LIBCPP_HAS_RANDOM_DEVICE)
 config_define(${LIBCXX_ENABLE_LOCALIZATION} _LIBCPP_HAS_LOCALIZATION)
 config_define(${LIBCXX_ENABLE_UNICODE} _LIBCPP_HAS_UNICODE)
 config_define(${LIBCXX_ENABLE_WIDE_CHARACTERS} _LIBCPP_HAS_WIDE_CHARACTERS)
+config_define(${LIBCXX_ENABLE_WIN95_RUNTIME} _LIBCPP_WIN95_RUNTIME)
 config_define(${LIBCXX_ENABLE_TIME_ZONE_DATABASE} _LIBCPP_HAS_TIME_ZONE_DATABASE)
 config_define(${LIBCXX_ENABLE_VENDOR_AVAILABILITY_ANNOTATIONS} _LIBCPP_HAS_VENDOR_AVAILABILITY_ANNOTATIONS)
 

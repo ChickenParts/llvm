@@ -25,7 +25,7 @@
 #if LIBC_HAS_VECTOR_TYPE
 #include "src/string/memory_utils/generic/inline_strlen.h"
 #endif
-#if defined(LIBC_TARGET_ARCH_IS_X86)
+#if defined(LIBC_TARGET_ARCH_IS_X86) && defined(__SSE2__)
 #include "src/string/memory_utils/x86_64/inline_strlen.h"
 #elif defined(LIBC_TARGET_ARCH_IS_AARCH64) &&                                  \
     (defined(LIBC_TARGET_CPU_HAS_SVE) || defined(__ARM_NEON))

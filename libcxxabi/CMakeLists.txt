@@ -69,6 +69,8 @@ endif()
 option(LIBCXXABI_ENABLE_STATIC_UNWINDER "Statically link the LLVM unwinder." OFF)
 option(LIBCXXABI_USE_COMPILER_RT "Use compiler-rt instead of libgcc" OFF)
 option(LIBCXXABI_ENABLE_THREADS "Build with threads enabled" ON)
+option(LIBCXXABI_ENABLE_WIN95_TLS
+  "Use Win32 TLS keys supplied by the i386 Windows 95 SJLJ runtime." OFF)
 option(LIBCXXABI_HAS_PTHREAD_API "Ignore auto-detection and force use of pthread API" OFF)
 option(LIBCXXABI_HAS_WIN32_THREAD_API "Ignore auto-detection and force use of win32 thread API" OFF)
 option(LIBCXXABI_HAS_EXTERNAL_THREAD_API
@@ -135,6 +137,12 @@ usual symlinks pointing to that.")
 # is that libc++ will prefer a dynamic libc++abi from the system over a static
 # libc++abi from the output directory.
 option(LIBCXXABI_ENABLE_SHARED "Build libc++abi as a shared library." ON)
+if(LIBCXXABI_ENABLE_WIN95_TLS AND
+   (NOT MINGW OR NOT CMAKE_SIZEOF_VOID_P EQUAL 4 OR
+    NOT LIBCXXABI_ENABLE_THREADS OR LIBCXXABI_ENABLE_SHARED OR
+    NOT LIBUNWIND_ENABLE_WIN95_TLS))
+  message(FATAL_ERROR "Win95 exception TLS requires the static threaded Win95 unwinder")
+endif()
 option(LIBCXXABI_ENABLE_STATIC "Build libc++abi as a static library." ON)
 
 cmake_dependent_option(LIBCXXABI_INSTALL_STATIC_LIBRARY

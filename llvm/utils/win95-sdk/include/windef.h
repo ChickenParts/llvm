@@ -13,7 +13,11 @@ typedef int BOOL;
 typedef long LONG;
 typedef unsigned long DWORD;
 typedef unsigned long ULONG;
+#ifdef __cplusplus
+typedef wchar_t WCHAR;
+#else
 typedef unsigned short WCHAR;
+#endif
 typedef char CHAR;
 typedef void VOID;
 

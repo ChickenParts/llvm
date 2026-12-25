@@ -18,6 +18,11 @@ set(LIBUNWIND_C_SOURCES
     Unwind-sjlj.c
     Unwind-wasm.c
     )
+if(LIBUNWIND_ENABLE_WIN95_TLS)
+  list(APPEND LIBUNWIND_C_SOURCES Win95TLS.c)
+  set_source_files_properties(Unwind-sjlj.c PROPERTIES
+    COMPILE_DEFINITIONS _LIBUNWIND_WIN95_TLS)
+endif()
 set_source_files_properties(${LIBUNWIND_C_SOURCES}
                             PROPERTIES
                               # We need to set `-fexceptions` here so that key

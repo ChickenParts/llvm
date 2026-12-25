@@ -10,6 +10,9 @@ set(WIN95_LLD_LINK "" CACHE FILEPATH "lld-link used by the SDK smoke target")
 set(WIN95_READOBJ "" CACHE FILEPATH "llvm-readobj used by the SDK smoke target")
 set(WIN95_SDK_BUILTINS "" CACHE FILEPATH
   "Source-built i386 Windows compiler-rt builtins archive to install")
+set(WIN95_SDK_CXX_BUILD "" CACHE PATH "Source-built Win95 C++ runtimes build directory")
+set(WIN95_SDK_LIBC "" CACHE FILEPATH "Source-built Win95 LLVM libc overlay archive")
+set(WIN95_AR "" CACHE FILEPATH "LLVM archive tool for the optional C++ runtime")
 
 foreach(_tool IN ITEMS WIN95_CLANG WIN95_DLLTOOL WIN95_LLD_LINK WIN95_READOBJ)
   if("${${_tool}}" STREQUAL "")
@@ -327,6 +330,86 @@ add_custom_target(check-win95-sdk-gui
   DEPENDS "${_gui_dll}" "${_gui_dll_import}" "${_gui_fail_dll}"
           "${_gui_default_dll}" "${_gui_image}" "${_gui_launcher}")
 add_dependencies(check-win95-sdk-gui check-win95-sdk-install)
+
+if(WIN95_SDK_CXX_BUILD OR WIN95_SDK_LIBC)
+  set(_cxx_runtime_archives
+    "${WIN95_SDK_CXX_BUILD}/lib/libc++.a"
+    "${WIN95_SDK_CXX_BUILD}/lib/libc++abi.a"
+    "${WIN95_SDK_CXX_BUILD}/lib/libunwind.a"
+    "${WIN95_SDK_LIBC}")
+  foreach(_archive IN LISTS _cxx_runtime_archives)
+    if(NOT EXISTS "${_archive}")
+      message(FATAL_ERROR "Missing source-built Win95 runtime archive: ${_archive}")
+    endif()
+    execute_process(COMMAND "${WIN95_READOBJ}" --file-headers "${_archive}"
+      RESULT_VARIABLE _status OUTPUT_VARIABLE _headers)
+    string(REGEX MATCHALL "Format: [A-Za-z0-9_-]+" _formats "${_headers}")
+    list(REMOVE_DUPLICATES _formats)
+    if(NOT _status EQUAL 0 OR NOT _formats STREQUAL "Format: COFF-i386")
+      message(FATAL_ERROR "Invalid Win95 runtime archive: ${_archive}")
+    endif()
+  endforeach()
+  if(NOT EXISTS "${WIN95_AR}" OR
+     NOT EXISTS "${WIN95_SDK_CXX_BUILD}/include/c++/v1/__config_site")
+    message(FATAL_ERROR "Win95 C++ runtime requires LLVM ar and configured libc++ headers")
+  endif()
+  set(_extra_sources
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/crt_multibyte.c"
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/crt_thread.c"
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/crt_locale.c"
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/crt_stream.c"
+    "${CMAKE_CURRENT_SOURCE_DIR}/../../../compiler-rt/lib/builtins/emutls.c")
+  set(_extra_objects)
+  foreach(_source IN LISTS _extra_sources)
+    get_filename_component(_name "${_source}" NAME_WE)
+    set(_object "${_sdk_build_dir}/lib/${_name}.obj")
+    add_custom_command(OUTPUT "${_object}"
+      COMMAND "${WIN95_CLANG}" --target=i386-w64-windows-gnu -march=i386
+        -mno-sse -mno-sse2 -std=c23 -O2 -ffreestanding -fno-builtin
+        -fno-stack-protector -Wno-atomic-alignment -nostdinc
+        -isystem "${WIN95_CLANG_RESOURCE_DIR}/include"
+        -I "${CMAKE_CURRENT_SOURCE_DIR}/include"
+        -DCOMPILER_RT_EMUTLS_WIN95=1 -c "${_source}" -o "${_object}"
+      DEPENDS "${_source}" ${_crt_headers} include/wchar.h include/malloc.h
+      VERBATIM)
+    list(APPEND _extra_objects "${_object}")
+  endforeach()
+  set(_extra_archive "${_sdk_build_dir}/lib/libwin95crt.a")
+  add_custom_command(OUTPUT "${_extra_archive}"
+    COMMAND "${WIN95_AR}" rcs "${_extra_archive}" ${_extra_objects}
+    DEPENDS ${_extra_objects}
+    VERBATIM)
+  add_custom_target(win95-sdk-cxx ALL DEPENDS "${_extra_archive}")
+  add_dependencies(win95-sdk win95-sdk-cxx)
+  install(FILES ${_cxx_runtime_archives} "${_extra_archive}"
+    DESTINATION i386-pc-windows-gnu/lib)
+  install(DIRECTORY "${WIN95_SDK_CXX_BUILD}/include/c++/v1/"
+    DESTINATION i386-pc-windows-gnu/include/c++/v1)
+  install(DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/../../../libunwind/include/"
+    DESTINATION i386-pc-windows-gnu/include
+    FILES_MATCHING PATTERN "*.h")
+  file(WRITE "${_sdk_build_dir}/win95-sdk-cxx.version" "1\n")
+  install(FILES "${_sdk_build_dir}/win95-sdk-cxx.version"
+    DESTINATION i386-pc-windows-gnu)
+  add_custom_target(check-win95-sdk-cxx
+    COMMAND "${WIN95_CLANG}" --driver-mode=g++ --target=i386-pc-windows-gnu
+      "${_driver_config}" -std=c++23 -O2 -Werror -Wno-atomic-alignment
+      "${CMAKE_CURRENT_SOURCE_DIR}/tests/cxx-runtime.cpp"
+      -o "${_sdk_build_dir}/CXXRUN.EXE"
+    COMMAND "${WIN95_CLANG}" --target=i386-pc-windows-gnu
+      "${_driver_config}" -std=c23 -fsjlj-exceptions -O2 -Werror -Wno-atomic-alignment
+      "${CMAKE_CURRENT_SOURCE_DIR}/tests/sjlj.c" -o "${_sdk_build_dir}/SJLJ.EXE"
+    COMMAND "${WIN95_CLANG}" --driver-mode=g++ --target=i386-pc-windows-gnu
+      "${_driver_config}" -std=c++23 -O2 -Werror -Wno-atomic-alignment -shared
+      "${CMAKE_CURRENT_SOURCE_DIR}/tests/cxx-dll.cpp" -o "${_sdk_build_dir}/CXXDLL.DLL"
+    COMMAND "${WIN95_CLANG}" --target=i386-pc-windows-gnu
+      "${_driver_config}" -std=c23 -O2 -Werror
+      "${CMAKE_CURRENT_SOURCE_DIR}/tests/cxx-dll-loader.c" -o "${_sdk_build_dir}/CXXLOAD.EXE"
+    DEPENDS check-win95-sdk-install
+    BYPRODUCTS "${_sdk_build_dir}/CXXRUN.EXE" "${_sdk_build_dir}/SJLJ.EXE"
+      "${_sdk_build_dir}/CXXDLL.DLL" "${_sdk_build_dir}/CXXLOAD.EXE"
+    VERBATIM)
+endif()
 
 install(FILES "${_crt_object}" "${_crt_gui_object}" "${_dll_crt_object}"
   "${_kernel32_import}" "${_user32_import}" "${_msvcrt_import}"

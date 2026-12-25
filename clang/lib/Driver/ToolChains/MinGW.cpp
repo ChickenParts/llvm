@@ -69,6 +69,11 @@ void tools::MinGW::Linker::AddLibGCC(const ArgList &Args,
   // Make use of compiler-rt if --rtlib option is used
   ToolChain::RuntimeLibType RLT = getToolChain().GetRuntimeLibType(Args);
   if (TC.isStandaloneWin95SDK()) {
+    if (TC.hasStandaloneWin95CXX() && !NoLibc) {
+      CmdArgs.push_back("-lwin95crt");
+      CmdArgs.push_back("-lllvmlibc");
+      CmdArgs.push_back("-lunwind");
+    }
     if (RLT == ToolChain::RLT_CompilerRT)
       AddRunTimeLibs(TC, TC.getDriver(), CmdArgs, Args);
     if (!NoLibc)
@@ -127,10 +132,21 @@ void tools::MinGW::Linker::ConstructJob(Compilation &C, const JobAction &JA,
       SubsysArg && SubsysArg->getOption().matches(options::OPT_mwindows);
 
   if (StandaloneWin95SDK) {
-    if (D.CCCIsCXX())
+    const auto &Win95TC = static_cast<const toolchains::MinGW &>(TC);
+    if (TC.ShouldLinkCXXStdlib(Args) &&
+        (!Win95TC.hasStandaloneWin95CXX() ||
+         TC.GetCXXStdlibType(Args) != ToolChain::CST_Libcxx))
       D.Diag(diag::err_drv_unsupported_opt_for_target)
           << "-stdlib"
           << "i386-pc-windows-gnu (Win95 standalone SDK)";
+    if (TC.ShouldLinkCXXStdlib(Args) && Win95TC.hasStandaloneWin95CXX()) {
+      if (Args.hasArg(options::OPT_fdwarf_exceptions, options::OPT_fseh_exceptions))
+        D.Diag(diag::err_drv_unsupported_opt_for_target)
+            << "non-SJLJ exceptions" << "i386-pc-windows-gnu (Win95 standalone SDK)";
+      if (Args.hasArg(options::OPT_fno_emulated_tls))
+        D.Diag(diag::err_drv_unsupported_opt_for_target)
+            << "-fno-emulated-tls" << "i386-pc-windows-gnu (Win95 standalone SDK)";
+    }
     if (Args.hasArg(options::OPT_municode))
       D.Diag(diag::err_drv_unsupported_opt_for_target)
           << "-municode" << "i386-pc-windows-gnu (Win95 standalone SDK)";
@@ -322,6 +338,8 @@ void tools::MinGW::Linker::ConstructJob(Compilation &C, const JobAction &JA,
     if (OnlyLibstdcxxStatic)
       CmdArgs.push_back("-Bstatic");
     TC.AddCXXStdlibLibArgs(Args, CmdArgs);
+    if (StandaloneWin95SDK)
+      CmdArgs.push_back("-lc++abi");
     if (OnlyLibstdcxxStatic)
       CmdArgs.push_back("-Bdynamic");
   }
@@ -619,6 +637,9 @@ toolchains::MinGW::MinGW(const Driver &D, const llvm::Triple &Triple,
     llvm::sys::path::append(SDKLib, "lib");
     getFilePaths().push_back(std::string(SDKLib));
     getLibraryPaths().push_back(std::string(SDKLib));
+    SmallString<256> CXXMarker(Base);
+    llvm::sys::path::append(CXXMarker, "win95-sdk-cxx.version");
+    StandaloneWin95CXX = D.getVFS().exists(CXXMarker);
     NativeLLVMSupport =
         Args.getLastArgValue(options::OPT_fuse_ld_EQ, D.getPreferredLinker())
             .equals_insensitive("lld");
@@ -685,6 +706,25 @@ toolchains::MinGW::GetDefaultRuntimeLibType() const {
   return ToolChain::GetDefaultRuntimeLibType();
 }
 
+ToolChain::CXXStdlibType toolchains::MinGW::GetDefaultCXXStdlibType() const {
+  if (StandaloneWin95CXX)
+    return ToolChain::CST_Libcxx;
+  return ToolChain::GetDefaultCXXStdlibType();
+}
+
+DerivedArgList *toolchains::MinGW::TranslateArgs(const DerivedArgList &Args,
+                                               BoundArch BA,
+                                               Action::OffloadKind Kind) const {
+  if (!StandaloneWin95CXX || Args.hasArg(options::OPT_femulated_tls,
+                                        options::OPT_fno_emulated_tls))
+    return ToolChain::TranslateArgs(Args, BA, Kind);
+  auto *DAL = new DerivedArgList(Args.getBaseArgs());
+  for (auto *A : Args)
+    DAL->append(A);
+  DAL->AddFlagArg(nullptr, getDriver().getOpts().getOption(options::OPT_femulated_tls));
+  return DAL;
+}
+
 Tool *toolchains::MinGW::getTool(Action::ActionClass AC) const {
   switch (AC) {
   case Action::PreprocessJobClass:
@@ -744,6 +784,8 @@ bool toolchains::MinGW::isPICDefaultForced() const { return true; }
 
 llvm::ExceptionHandling
 toolchains::MinGW::GetExceptionModel(const ArgList &Args) const {
+  if (StandaloneWin95CXX)
+    return llvm::ExceptionHandling::SjLj;
   if (getArch() == llvm::Triple::x86_64 || getArch() == llvm::Triple::aarch64 ||
       getArch() == llvm::Triple::arm || getArch() == llvm::Triple::thumb)
     return llvm::ExceptionHandling::WinEH;
