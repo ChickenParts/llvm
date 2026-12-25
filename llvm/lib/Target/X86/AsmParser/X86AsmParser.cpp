@@ -4841,16 +4841,14 @@ bool X86AsmParser::matchAndEmitIntelInstruction(
   FeatureBitset MissingFeatures;
   StringRef Base = (static_cast<X86Operand &>(*Operands[0])).getToken();
 
-  // If unsized push has immediate operand we should default the default pointer
-  // size for the size.
+  // An unsized immediate push defaults to the mode's operand size, including
+  // symbolic immediates whose final value is determined by relaxation.
   if (Mnemonic == "push" && Operands.size() == 2) {
     auto *X86Op = static_cast<X86Operand *>(Operands[1].get());
     if (X86Op->isImm()) {
-      // If it's not a constant fall through and let remainder take care of it.
       const auto *CE = dyn_cast<MCConstantExpr>(X86Op->getImm());
       unsigned Size = getPointerWidth();
-      if (CE &&
-          (isIntN(Size, CE->getValue()) || isUIntN(Size, CE->getValue()))) {
+      if (!CE || isIntN(Size, CE->getValue()) || isUIntN(Size, CE->getValue())) {
         SmallString<16> Tmp;
         Tmp += Base;
         Tmp += (is64BitMode())
