@@ -25,6 +25,9 @@
 #define SW_HIDE 0
 #define SW_SHOWMINNOACTIVE 7
 #define SW_SHOWDEFAULT 10
+#define CW_USEDEFAULT ((INT)0x80000000UL)
+#define MB_OK 0x00000000UL
+#define MB_ICONEXCLAMATION 0x00000030UL
 
 #pragma pack(push, 4)
 
@@ -54,12 +57,27 @@ typedef struct tagMSG {
   POINT pt;
 } MSG, *LPMSG;
 
+typedef struct _ICONINFO {
+  BOOL fIcon;
+  DWORD xHotspot;
+  DWORD yHotspot;
+  HBITMAP hbmMask;
+  HBITMAP hbmColor;
+} ICONINFO, *PICONINFO;
+
 #ifdef __cplusplus
 extern "C" {
 #endif
 
 __declspec(dllimport) INT WINAPI wvsprintfA(LPSTR buffer, LPCSTR format,
                                             va_list arguments);
+__declspec(dllimport) INT WINAPIV wsprintfA(LPSTR buffer, LPCSTR format, ...);
+__declspec(dllimport) HDC WINAPI GetDC(HWND window);
+__declspec(dllimport) INT WINAPI ReleaseDC(HWND window, HDC dc);
+__declspec(dllimport) BOOL WINAPI GetWindowRect(HWND window, LPRECT rect);
+__declspec(dllimport) BOOL WINAPI GetIconInfo(HICON icon, PICONINFO info);
+__declspec(dllimport) BOOL WINAPI DestroyIcon(HICON icon);
+__declspec(dllimport) INT WINAPI MessageBoxA(HWND, LPCSTR, LPCSTR, UINT);
 __declspec(dllimport) INT WINAPI FillRect(HDC, const RECT *, HBRUSH);
 __declspec(dllimport) INT WINAPI FrameRect(HDC, const RECT *, HBRUSH);
 __declspec(dllimport) INT WINAPI DrawTextA(HDC, LPCSTR, INT, LPRECT, UINT);

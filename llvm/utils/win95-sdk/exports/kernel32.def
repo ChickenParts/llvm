@@ -159,3 +159,7 @@ EXPORTS
     WriteConsoleW@20
     lstrlenA@4
     InterlockedIncrement@4
+    lstrcpyA@8
+    lstrcatA@8
+    lstrcpynA@12
+    GetPrivateProfileStringA@24

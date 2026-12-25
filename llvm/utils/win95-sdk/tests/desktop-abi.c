@@ -27,10 +27,9 @@ static int format(char *buffer, const char *pattern, ...) {
 int main(int argc, char **argv) {
   LONG counter = 0;
   char buffer[32];
-  HBITMAP bitmap = 0;
   HDC dc = CreateCompatibleDC(0);
-  if (dc)
-    DeleteDC(dc);
+  if (!dc || !DeleteDC(dc))
+    return 1;
   OPENFILENAMEA dialog = {0};
   dialog.lStructSize = sizeof(dialog);
   if (argc > 1)
@@ -40,6 +39,11 @@ int main(int argc, char **argv) {
     OleUninitialize();
   if (argc > 2)
     ShellExecuteA(0, "open", argv[1], 0, 0, SW_SHOWMINNOACTIVE);
-  return format(buffer, "%d", InterlockedIncrement(&counter)) +
-         (int)timeGetTime() + (bitmap != 0);
+  if (format(buffer, "%d", InterlockedIncrement(&counter)) != 2 ||
+      buffer[0] != '1' || buffer[1] != '\0')
+    return 2;
+  if (wsprintfA(buffer, "%s", "SDK") != 3 || lstrlenA(buffer) != 3)
+    return 3;
+  (void)timeGetTime();
+  return 37;
 }

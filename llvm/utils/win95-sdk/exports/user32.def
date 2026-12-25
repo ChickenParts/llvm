@@ -19,3 +19,10 @@ EXPORTS
     FillRect@12
     FrameRect@12
     DrawTextA@20
+    wsprintfA
+    GetDC@4
+    ReleaseDC@8
+    GetWindowRect@8
+    GetIconInfo@8
+    DestroyIcon@4
+    MessageBoxA@16

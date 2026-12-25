@@ -664,6 +664,13 @@ __declspec(dllimport) BOOL WINAPI GetExitCodeProcess(HANDLE hProcess,
                                                      LPDWORD lpExitCode);
 __declspec(dllimport) DWORD WINAPI GetLastError(void);
 __declspec(dllimport) INT WINAPI lstrlenA(LPCSTR string);
+__declspec(dllimport) LPSTR WINAPI lstrcpyA(LPSTR destination, LPCSTR source);
+__declspec(dllimport) LPSTR WINAPI lstrcatA(LPSTR destination, LPCSTR source);
+__declspec(dllimport) LPSTR WINAPI lstrcpynA(LPSTR destination, LPCSTR source,
+                                             INT capacity);
+__declspec(dllimport) DWORD WINAPI GetPrivateProfileStringA(
+    LPCSTR section, LPCSTR key, LPCSTR default_value, LPSTR buffer,
+    DWORD capacity, LPCSTR filename);
 __declspec(dllimport) LONG WINAPI InterlockedIncrement(volatile LONG *target);
 __declspec(dllimport) VOID WINAPI OutputDebugStringA(LPCSTR lpOutputString);
 
