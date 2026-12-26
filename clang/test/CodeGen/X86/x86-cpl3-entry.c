@@ -37,7 +37,7 @@ void user_interrupt(x86_owned_cpl3_interrupt32_state_t *state) {
   state->eflags ^= 1;
 }
 
-// IR: define dso_local zeroext i16 @task_registers(i16 noundef zeroext %selector)
+// IR: define dso_local i16 @task_registers(i16 noundef %selector)
 // IR: call void @llvm.x86.ltr(i16
 // IR: call i16 @llvm.x86.str()
 // IR: attributes #[[ATTR]] = {{.*noipa.*noinline.*"disable-tail-calls"="true".*"x86-owned-cpl3-interrupt32-data-selector"="32".*"x86-owned-cpl3-interrupt32-extra-selector"="40".*}}
