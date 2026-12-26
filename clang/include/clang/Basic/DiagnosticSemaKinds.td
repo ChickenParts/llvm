@@ -632,6 +632,8 @@ def err_x86_owned_interrupt32_selector : Error<
   "x86 owned interrupt entry %0 selector must be a nonzero 16-bit ring-0 GDT selector constant">;
 def err_x86_owned_interrupt32_redecl : Error<
   "x86 owned interrupt entry redeclaration does not match its previous entry declaration">;
+def err_x86_owned_v86_other_handler : Error<
+  "x86 owned V86 shared entry requires a named nonreturning C calling convention function with signature void (unsigned int, unsigned int)">;
 def err_x86_cpl3_interrupt_thunk_decl : Error<
   "CPL3 interrupt thunk requires a non-inline void function with no parameters and no other entry attributes">;
 def err_x86_cpl3_interrupt_thunk_target : Error<

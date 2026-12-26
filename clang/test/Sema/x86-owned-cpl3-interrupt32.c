@@ -67,3 +67,18 @@ void v86_shared(x86_owned_v86_shared32_state_t *, unsigned, unsigned); // expect
 
 [[clang::x86_owned_v86_shared32(32, 40, &v86_top)]] // expected-error {{requires a void function}}
 void v86_wrong_signature(x86_owned_v86_shared32_state_t *, unsigned);
+
+[[noreturn]] void other(unsigned, unsigned);
+[[noreturn]] void different_other(unsigned, unsigned);
+void returns(unsigned, unsigned);
+[[noreturn]] void wrong_other(unsigned);
+
+[[clang::x86_owned_v86_shared32(32, 40, &v86_top, other)]]
+void v86_with_other(x86_owned_v86_shared32_state_t *, unsigned, unsigned);
+[[clang::x86_owned_v86_shared32(32, 40, &v86_top, different_other)]]
+void v86_with_other(x86_owned_v86_shared32_state_t *, unsigned, unsigned); // expected-error {{redeclaration does not match}}
+
+[[clang::x86_owned_v86_shared32(32, 40, &v86_top, returns)]] // expected-error {{requires a named nonreturning C calling convention function}}
+void v86_returns(x86_owned_v86_shared32_state_t *, unsigned, unsigned);
+[[clang::x86_owned_v86_shared32(32, 40, &v86_top, wrong_other)]] // expected-error {{requires a named nonreturning C calling convention function}}
+void v86_wrong_other(x86_owned_v86_shared32_state_t *, unsigned, unsigned);

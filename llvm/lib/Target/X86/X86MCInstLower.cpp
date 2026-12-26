@@ -802,6 +802,7 @@ class X86OwnedCPL3Interrupt32Emitter {
   std::optional<unsigned> DebugPolicy;
   bool V86Frame;
   const MCExpr *MixedFrameStackTop;
+  const MCExpr *V86OtherHandler;
 
   void op(unsigned Opcode) { Emit(MCInstBuilder(Opcode)); }
   void reg(unsigned Opcode, MCRegister Reg) {
@@ -858,6 +859,7 @@ class X86OwnedCPL3Interrupt32Emitter {
     MCSymbol *Error = Ctx.createTempSymbol();
     MCSymbol *Halt = Ctx.createTempSymbol();
     MCSymbol *Ready = Ctx.createTempSymbol();
+    MCSymbol *NoVM = V86OtherHandler ? Ctx.createTempSymbol() : Halt;
 
     // Inspect untouched ESP without clobbering any client GPR or reading
     // unclassified hardware words. The caller supplied a fixed TSS ESP0.
@@ -873,6 +875,28 @@ class X86OwnedCPL3Interrupt32Emitter {
     branchIfEqual(NoError);
     CompareESP(V86Frame ? 40 : 24);
     branchIfEqual(Error);
+    if (V86OtherHandler) {
+      MCSymbol *Report = Ctx.createTempSymbol();
+      // An unexpected depth does not identify a safe location for EFLAGS.
+      Emit(MCInstBuilder(X86::MOV32ri).addReg(X86::ECX).addImm(2));
+      jump(Report);
+      OS.emitLabel(NoVM);
+      Emit(MCInstBuilder(X86::MOV32ri).addReg(X86::ECX).addImm(0));
+      OS.emitLabel(Report);
+      // Keep the raw hardware frame intact. The interrupted provider stack
+      // is usable with the configured data selector and has C stack space.
+      regs(X86::MOV32rr, X86::EDX, X86::ESP);
+      Emit(MCInstBuilder(X86::MOV32ri).addReg(X86::EAX).addImm(DataSelector));
+      regs(X86::MOV16sr, X86::DS, X86::AX);
+      Emit(MCInstBuilder(X86::MOV32ri).addReg(X86::EAX).addImm(ExtraSelector));
+      regs(X86::MOV16sr, X86::ES, X86::AX);
+      op(X86::CLD);
+      imm(X86::AND32ri, X86::ESP, X86::ESP, -16);
+      imm(X86::SUB32ri8, X86::ESP, X86::ESP, 8);
+      reg(X86::PUSH32r, X86::ECX);
+      reg(X86::PUSH32r, X86::EDX);
+      Emit(MCInstBuilder(X86::CALLpcrel32).addExpr(V86OtherHandler));
+    }
     OS.emitLabel(Halt);
     op(X86::HLT);
     jump(Halt);
@@ -883,7 +907,7 @@ class X86OwnedCPL3Interrupt32Emitter {
     if (V86Frame) {
       Emit(mem(MCInstBuilder(X86::TEST32mi), X86::ESP, 8, X86::SS)
                .addImm(0x20000));
-      branchIfEqual(Halt);
+      branchIfEqual(NoVM);
     }
     Emit(MCInstBuilder(X86::PUSH32i8).addImm(0));
     Emit(MCInstBuilder(X86::PUSH32i8).addImm(0));
@@ -892,7 +916,7 @@ class X86OwnedCPL3Interrupt32Emitter {
     if (V86Frame) {
       Emit(mem(MCInstBuilder(X86::TEST32mi), X86::ESP, 12, X86::SS)
                .addImm(0x20000));
-      branchIfEqual(Halt);
+      branchIfEqual(NoVM);
     }
     Emit(MCInstBuilder(X86::PUSH32i8).addImm(1));
     OS.emitLabel(Ready);
@@ -906,12 +930,14 @@ public:
                                  unsigned ReturnStack, bool HasErrorCode,
                                  bool VectorTable, bool V86Frame,
                                  std::optional<unsigned> DebugPolicy,
-                                 const MCExpr *MixedFrameStackTop)
+                                 const MCExpr *MixedFrameStackTop,
+                                 const MCExpr *V86OtherHandler)
       : Emit(Emit), OS(OS), Ctx(OS.getContext()), Body(Body),
         DataSelector(DataSelector), ExtraSelector(ExtraSelector),
         ReturnStack(ReturnStack), HasErrorCode(HasErrorCode),
-        VectorTable(VectorTable), V86Frame(V86Frame),
-        DebugPolicy(DebugPolicy), MixedFrameStackTop(MixedFrameStackTop) {}
+        VectorTable(VectorTable), DebugPolicy(DebugPolicy), V86Frame(V86Frame),
+        MixedFrameStackTop(MixedFrameStackTop),
+        V86OtherHandler(V86OtherHandler) {}
 
   void emit() {
     if (VectorTable) {
@@ -2105,6 +2131,7 @@ void X86AsmPrinter::emitOwnedCPL3Interrupt32Entry() {
       F.getFnAttribute("x86-owned-cpl3-mixed-frame32-stack-top");
   bool MixedFrame = MixedStackTopAttr.isValid();
   bool V86Frame = F.hasFnAttribute("x86-owned-v86-frame32");
+  const MDNode *OtherHandlerMD = F.getMetadata("x86.v86.other.handler");
   StringRef EntryName = MixedFrame ? "x86-owned-cpl3-mixed-frame32"
                         : HasErrorCode ? "x86-owned-cpl3-exception32"
                                        : "x86-owned-cpl3-interrupt32";
@@ -2141,6 +2168,24 @@ void X86AsmPrinter::emitOwnedCPL3Interrupt32Entry() {
        MixedStackTopAttr.getValueAsString().empty())) {
     fail("requires a fixed stack-top symbol and a return-stack alias");
     return;
+  }
+  const Function *OtherHandler = nullptr;
+  if (OtherHandlerMD) {
+    if (OtherHandlerMD->getNumOperands() == 1)
+      OtherHandler = mdconst::dyn_extract_or_null<Function>(
+          OtherHandlerMD->getOperand(0));
+    if (!MixedFrame || !V86Frame || !OtherHandler ||
+        OtherHandler->getCallingConv() != CallingConv::C ||
+        !OtherHandler->doesNotReturn() || OtherHandler->isVarArg() ||
+        !OtherHandler->getReturnType()->isVoidTy() ||
+        OtherHandler->arg_size() != 2 ||
+        !OtherHandler->getArg(0)->getType()->isIntegerTy(32) ||
+        !OtherHandler->getArg(1)->getType()->isIntegerTy(32) ||
+        OtherHandler->hasParamAttribute(0, Attribute::InReg) ||
+        OtherHandler->hasParamAttribute(1, Attribute::InReg)) {
+      fail("requires a nonreturning C ABI V86 diagnostic callback");
+      return;
+    }
   }
   std::optional<unsigned> DebugPolicy;
   if (Attribute Policy = F.getFnAttribute("x86-owned-mixed-debug32");
@@ -2244,7 +2289,9 @@ void X86AsmPrinter::emitOwnedCPL3Interrupt32Entry() {
                        OutContext.getOrCreateSymbol(
                            MixedStackTopAttr.getValueAsString()),
                        OutContext)
-                 : nullptr);
+                 : nullptr,
+      OtherHandler ? MCSymbolRefExpr::create(getSymbol(OtherHandler), OutContext)
+                   : nullptr);
   Emitter.emit();
   OutStreamer->emitLabel(Body);
 }

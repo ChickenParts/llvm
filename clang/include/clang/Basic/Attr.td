@@ -4404,7 +4404,7 @@ def X86OwnedV86Interrupt32 : InheritableAttr,
                    Clang<"x86_owned_v86_exception32">,
                    Clang<"x86_owned_v86_shared32">];
   let Args = [ExprArgument<"DataSelector">, ExprArgument<"ExtraSelector">,
-              ExprArgument<"StackTop", 1>];
+              ExprArgument<"StackTop", 1>, ExprArgument<"OtherHandler", 1>];
   let Subjects = SubjectList<[HasFunctionProto], ErrorDiag>;
   let HasCustomParsing = 1;
   let Documentation = [Undocumented];

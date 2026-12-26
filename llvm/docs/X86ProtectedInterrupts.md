@@ -622,3 +622,25 @@ Unexpected depth or a missing VM flag stops at a masked HLT loop. Install
 separate provider-origin gates while running on the provider stack. The
 usual GPR and arithmetic-flag edits apply to both frame shapes. Only an
 error-code entry may change the low return IP. Both return through IRETD.
+
+An optional fourth operand names a nonreturning diagnostic function:
+
+```c
+[[noreturn]] void monitor_fault(unsigned entry_esp, unsigned saved_vm);
+[[clang::x86_owned_v86_shared32(ds, es, &stack_top, monitor_fault)]]
+void shared_gate(x86_owned_v86_shared32_state_t *, unsigned, unsigned);
+```
+
+The callback uses the ordinary C ABI. Before invoking it, the entry masks
+interrupts, establishes the specified DS and ES, clears DF, and aligns the
+interrupted provider stack. The raw hardware frame at `entry_esp` is left
+intact. A classified frame with a clear VM flag passes
+`X86_OWNED_V86_OTHER_VM_CLEAR`; an unexpected depth passes
+`X86_OWNED_V86_OTHER_VM_UNKNOWN` because the entry cannot safely read a saved
+EFLAGS word at an unclassified stack location. The handler can interpret
+the raw frame using its own knowledge of the vector and report CR2 for #PF.
+It must never return. The current 32-bit provider SS must have the same base
+as DS and sufficient mapped writable space below the frame for the C call.
+Provider-origin entries must not masquerade as V86 frames at the two fixed
+ESP0 depths. No client entry state or IRETD frame is synthesized on this path.
+The three-operand form continues to halt on unrecognized entries.

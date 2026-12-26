@@ -6,6 +6,9 @@
 #ifndef SHARED_V86
 #define SHARED_V86 0
 #endif
+#ifndef MONITOR_FAULT
+#define MONITOR_FAULT 0
+#endif
 
 typedef unsigned char u8;
 typedef unsigned short u16;
@@ -128,7 +131,25 @@ static void handle_gp(x86_owned_v86_exception32_state_t *s, unsigned error) {
 }
 
 #if SHARED_V86
-[[clang::x86_owned_v86_shared32(Data, Data, &v86_stack_top)]]
+[[noreturn]] static void report_monitor_fault(unsigned esp, unsigned vm) {
+  const volatile u32 *frame = (const volatile u32 *)esp;
+  if (!MONITOR_FAULT || vm != X86_OWNED_V86_OTHER_VM_UNKNOWN ||
+      esp < (u32)table_stack || esp + 16 > (u32)(table_stack + 512) ||
+      frame[2] != Code || (frame[3] & VM) ||
+      x86_read_ds() != Data || x86_read_es() != Data || x86_read_ss() != Data ||
+      (__builtin_ia32_readeflags_u32() & (IF | (1 << 10))))
+    finish(17);
+  if (MONITOR_FAULT == 1) {
+    if (frame[0] != 0 || x86_read_cr2() != Missing || page_faults != 1)
+      finish(18);
+  } else if (frame[0] != 0xfff8) {
+    finish(19);
+  }
+  finish(0);
+}
+
+[[clang::x86_owned_v86_shared32(Data, Data, &v86_stack_top,
+                              report_monitor_fault)]]
 void shared_gp(x86_owned_v86_shared32_state_t *s, unsigned has_error,
                unsigned error) {
   if (has_error)
@@ -139,7 +160,8 @@ void shared_gp(x86_owned_v86_shared32_state_t *s, unsigned has_error,
     finish(15);
 }
 
-[[clang::x86_owned_v86_shared32(Data, Data, &v86_stack_top)]]
+[[clang::x86_owned_v86_shared32(Data, Data, &v86_stack_top,
+                              report_monitor_fault)]]
 void shared_pf(x86_owned_v86_shared32_state_t *s, unsigned has_error,
                unsigned error) {
   check_v86(s);
@@ -225,6 +247,15 @@ static void set_gate(unsigned vector, u32 address) {
   refresh((void *)0x34000);
   set_gate(GeneralProtection, (u32)shared_gp);
   set_gate(PageFault, (u32)shared_pf);
+#if MONITOR_FAULT == 1
+  translations[Missing >> 12] = 0;
+  refresh((void *)Missing);
+  (void)*(volatile u32 *)Missing;
+  finish(20);
+#elif MONITOR_FAULT == 2
+  x86_store_es8(0xfff8, 0, 0);
+  finish(21);
+#endif
 #endif
   // Initialize the PIC and unmask only IRQ0.
   x86_outb(0x20, 0x11); x86_outb(0xa0, 0x11);

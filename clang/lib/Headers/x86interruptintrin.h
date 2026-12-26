@@ -70,6 +70,11 @@ typedef x86_owned_v86_interrupt32_state_t x86_owned_v86_exception32_state_t;
  * error-code presence tag, and the error code (zero for an IRQ). Its third
  * attribute operand is the fixed TSS ESP0 linker symbol address. */
 typedef x86_owned_v86_interrupt32_state_t x86_owned_v86_shared32_state_t;
+/* Optional diagnostic callback arguments: the raw entry ESP (SS-relative)
+ * and one of these saved VM statuses. Unknown means no classified frame
+ * exists, and the callback must interpret its own hardware frame. */
+#define X86_OWNED_V86_OTHER_VM_CLEAR 0u
+#define X86_OWNED_V86_OTHER_VM_UNKNOWN 2u
 
 /* SS:ESP identify the interrupted stack for either saved CS privilege. */
 typedef x86_owned_interrupt32_state_t x86_owned_mixed_debug32_state_t;

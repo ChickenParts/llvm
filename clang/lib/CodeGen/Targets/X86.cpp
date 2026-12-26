@@ -1358,6 +1358,17 @@ void X86_32TargetCodeGenInfo::setTargetAttributes(
                       getX86OwnedInterrupt32OperandName(CGM,
                                                        Address->getSubExpr()));
       }
+      if (const Expr *Other = V86 ? V86->getOtherHandler() : nullptr) {
+        const auto *Handler = cast<FunctionDecl>(
+            cast<DeclRefExpr>(Other->IgnoreParenImpCasts())->getDecl());
+        auto *Callback = cast<llvm::Function>(
+            CGM.GetAddrOfFunction(GlobalDecl(Handler))->stripPointerCasts());
+        CGM.addUsedGlobal(Callback, /*ReferencedFromTargetCode=*/true);
+        Callback->addFnAttr(llvm::Attribute::NoIPA);
+        Fn->setMetadata("x86.v86.other.handler",
+                        llvm::MDNode::get(CGM.getLLVMContext(),
+                                          llvm::ValueAsMetadata::get(Callback)));
+      }
       if (StringRef(V86 ? V86->getSpelling() : CPL3->getSpelling())
               .contains("_exception32"))
         Fn->addFnAttr("x86-owned-cpl3-exception32");

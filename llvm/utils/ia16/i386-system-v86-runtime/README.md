@@ -25,3 +25,9 @@ For the shared V86 gate test, use the QEMU paging lane with
 Set `SHARED_V86=1` when running the guest. It leaves the PIC at 08h,
 delivers a physical UART IRQ5 to the general-protection vector, and
 retries a real V86 page fault on the next shared vector.
+
+Add `-DMONITOR_FAULT=1` or `-DMONITOR_FAULT=2` to the shared paging lane's
+`options` to test an actual monitor-origin page fault or general-protection
+fault, respectively. The same shared gate invokes its nonreturning callback
+on the current provider stack. The callback checks the raw error/frame words,
+the provider selectors, IF/DF and (for #PF) CR2 before reporting success.

@@ -1,5 +1,6 @@
 // REQUIRES: x86-registered-target
 // RUN: %clang --target=i386-unknown-none-elf -march=i386 -ffreestanding -fno-unwind-tables -fno-asynchronous-unwind-tables -mgeneral-regs-only -O2 -S -mllvm -verify-machineinstrs %s -o - | FileCheck %s
+// RUN: %clang --target=i386-unknown-none-elf -march=i386 -ffreestanding -fno-unwind-tables -fno-asynchronous-unwind-tables -mgeneral-regs-only -O2 -emit-llvm -S %s -o - | FileCheck %s --check-prefix=IR
 
 #include <x86contextintrin.h>
 #include <x86interruptintrin.h>
@@ -30,6 +31,42 @@ void irq(x86_owned_v86_interrupt32_state_t *state) {
 // CHECK-NEXT: iretl
 
 extern unsigned char v86_top[];
+[[noreturn]] static void monitor_fault(unsigned esp, unsigned vm) {
+  captured = esp ^ vm;
+  for (;;)
+    ;
+}
+// IR: @llvm.used = {{.*}}ptr @monitor_fault
+// IR-DAG: define internal void @monitor_fault(
+// IR-DAG: define{{.*}} void @shared_with_other({{.*}} !x86.v86.other.handler ![[HANDLER:[0-9]+]]
+// IR: ![[HANDLER]] = !{ptr @monitor_fault}
+
+[[clang::x86_owned_v86_shared32(16, 16, &v86_top, monitor_fault)]]
+void shared_with_other(x86_owned_v86_shared32_state_t *state,
+                       unsigned has_error, unsigned error) {
+  captured = error;
+  if (has_error)
+    ++state->eip;
+}
+// CHECK-LABEL: shared_with_other:
+// CHECK: cmpl $v86_top-36, %esp
+// CHECK: cmpl $v86_top-40, %esp
+// CHECK: movl $2, %ecx
+// CHECK: movl $0, %ecx
+// CHECK: movl %esp, %edx
+// CHECK: movw %ax, %ds
+// CHECK: movw %ax, %es
+// CHECK: cld
+// CHECK: andl $-16, %esp
+// CHECK: subl $8, %esp
+// CHECK: pushl %ecx
+// CHECK: pushl %edx
+// CHECK: calll monitor_fault
+// CHECK: hlt
+// CHECK: testl $131072, %ss:8(%esp)
+// CHECK: testl $131072, %ss:12(%esp)
+// CHECK: iretl
+
 [[clang::x86_owned_v86_shared32(16, 16, &v86_top)]]
 void shared(x86_owned_v86_shared32_state_t *state, unsigned has_error,
             unsigned error) {
