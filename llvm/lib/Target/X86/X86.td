@@ -980,6 +980,7 @@ include "X86RegisterBanks.td"
 
 include "X86Schedule.td"
 include "X86InstrInfo.td"
+include "X86InstrIA16Dword.td"
 include "X86SchedPredicates.td"
 
 defm : RemapAllTargetPseudoPointerOperands<x86_ptr_rc>;

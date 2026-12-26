@@ -1799,18 +1799,23 @@ bool X86ExpandPseudoImpl::expandMI(MachineBasicBlock &MBB,
   case X86::FAR_LOAD16:
   case X86::FAR_LOAD8:
   case X86::FAR_LOAD16_DISP:
-  case X86::FAR_LOAD8_DISP: {
+  case X86::FAR_LOAD8_DISP:
+  case X86::ZZZ_IA16_FAR_LOAD32: {
     // Expand to: MOV ES, seg; MOV dst, ES:[off]
     // Peephole: if seg and off come from adjacent MOV16rm loads (a far pointer
     // load from memory), use LES16rm instead to combine them.
     bool IsLoad8 = Opcode == X86::FAR_LOAD8 ||
                    Opcode == X86::FAR_LOAD8_DISP;
+    bool IsLoad32 = Opcode == X86::ZZZ_IA16_FAR_LOAD32;
     bool HasDisp = Opcode == X86::FAR_LOAD16_DISP ||
                    Opcode == X86::FAR_LOAD8_DISP;
     Register Dst = MBBI->getOperand(0).getReg();
     Register Seg = MBBI->getOperand(1).getReg();
     Register Off = MBBI->getOperand(2).getReg();
     int64_t Disp = HasDisp ? MBBI->getOperand(3).getImm() : 0;
+    unsigned MemOpc = IsLoad8    ? X86::MOV8rm
+                      : IsLoad32 ? X86::MOV32rm
+                                 : X86::MOV16rm;
 
     MachineInstr *OffMI = findDefiningMOV16rm(MBB, MBBI, Off, TRI);
     MachineInstr *SegMI = findDefiningMOV16rm(MBB, MBBI, Seg, TRI);
@@ -1826,35 +1831,77 @@ bool X86ExpandPseudoImpl::expandMI(MachineBasicBlock &MBB,
           .addReg(OffMI->getOperand(5).getReg())     // segment
           .cloneMergedMemRefs({OffMI, SegMI});
       // Now do the actual far memory access using ES:[Off].
-      BuildMI(MBB, MBBI, DL,
-              TII->get(IsLoad8 ? X86::MOV8rm : X86::MOV16rm), Dst)
-          .addReg(Off).addImm(1).addReg(0).addImm(Disp).addReg(X86::ES);
+      BuildMI(MBB, MBBI, DL, TII->get(MemOpc), Dst)
+          .addReg(Off)
+          .addImm(1)
+          .addReg(0)
+          .addImm(Disp)
+          .addReg(X86::ES)
+          .cloneMemRefs(*MBBI);
       // Erase the original MOV16rm instructions for seg and off.
       SegMI->eraseFromParent();
       OffMI->eraseFromParent();
+    } else if (Seg == X86::SS || Seg == X86::CS) {
+      // A fixed SS/CS segment is already the required address context. Do not
+      // route it through ES, which would change segment state and could alter
+      // the meaning of an overlapping or aliased segment descriptor.
+      BuildMI(MBB, MBBI, DL, TII->get(MemOpc), Dst)
+          .addReg(Off)
+          .addImm(1)
+          .addReg(0)
+          .addImm(Disp)
+          .addReg(Seg)
+          .cloneMemRefs(*MBBI);
     } else {
       // Default expansion: MOV ES, seg; MOV dst, ES:[off]
       if (!isESLoadedFrom(MBB, MBBI, Seg, TRI))
         BuildMI(MBB, MBBI, DL, TII->get(X86::MOV16sr), X86::ES).addReg(Seg);
-      BuildMI(MBB, MBBI, DL,
-              TII->get(IsLoad8 ? X86::MOV8rm : X86::MOV16rm), Dst)
-          .addReg(Off).addImm(1).addReg(0).addImm(Disp).addReg(X86::ES);
+      BuildMI(MBB, MBBI, DL, TII->get(MemOpc), Dst)
+          .addReg(Off)
+          .addImm(1)
+          .addReg(0)
+          .addImm(Disp)
+          .addReg(X86::ES)
+          .cloneMemRefs(*MBBI);
     }
+    MBB.erase(MBBI);
+    return true;
+  }
+  case X86::ZZZ_IA16_SS_LOAD32:
+  case X86::ZZZ_IA16_CS_LOAD32:
+  case X86::ZZZ_IA16_NEAR_LOAD32: {
+    Register Dst = MBBI->getOperand(0).getReg();
+    Register Off = MBBI->getOperand(1).getReg();
+    Register Seg = Opcode == X86::ZZZ_IA16_SS_LOAD32   ? X86::SS
+                   : Opcode == X86::ZZZ_IA16_CS_LOAD32 ? X86::CS
+                                                       : X86::DS;
+    BuildMI(MBB, MBBI, DL, TII->get(X86::MOV32rm), Dst)
+        .addReg(Off)
+        .addImm(1)
+        .addReg(0)
+        .addImm(0)
+        .addReg(Seg)
+        .cloneMemRefs(*MBBI);
     MBB.erase(MBBI);
     return true;
   }
   case X86::FAR_STORE16:
   case X86::FAR_STORE8:
   case X86::FAR_STORE16_DISP:
-  case X86::FAR_STORE8_DISP: {
+  case X86::FAR_STORE8_DISP:
+  case X86::ZZZ_IA16_FAR_STORE32: {
     bool IsStore8 = Opcode == X86::FAR_STORE8 ||
                     Opcode == X86::FAR_STORE8_DISP;
+    bool IsStore32 = Opcode == X86::ZZZ_IA16_FAR_STORE32;
     bool HasDisp = Opcode == X86::FAR_STORE16_DISP ||
                    Opcode == X86::FAR_STORE8_DISP;
     Register Seg = MBBI->getOperand(0).getReg();
     Register Off = MBBI->getOperand(1).getReg();
     Register Val = MBBI->getOperand(2).getReg();
     int64_t Disp = HasDisp ? MBBI->getOperand(3).getImm() : 0;
+    unsigned MemOpc = IsStore8    ? X86::MOV8mr
+                      : IsStore32 ? X86::MOV32mr
+                                  : X86::MOV16mr;
 
     MachineInstr *OffMI = findDefiningMOV16rm(MBB, MBBI, Off, TRI);
     MachineInstr *SegMI = findDefiningMOV16rm(MBB, MBBI, Seg, TRI);
@@ -1870,21 +1917,57 @@ bool X86ExpandPseudoImpl::expandMI(MachineBasicBlock &MBB,
           .addImm(OffMI->getOperand(4).getImm())
           .addReg(OffMI->getOperand(5).getReg())
           .cloneMergedMemRefs({OffMI, SegMI});
-      BuildMI(MBB, MBBI, DL,
-              TII->get(IsStore8 ? X86::MOV8mr : X86::MOV16mr))
-          .addReg(Off).addImm(1).addReg(0).addImm(Disp).addReg(X86::ES)
-          .addReg(Val);
+      BuildMI(MBB, MBBI, DL, TII->get(MemOpc))
+          .addReg(Off)
+          .addImm(1)
+          .addReg(0)
+          .addImm(Disp)
+          .addReg(X86::ES)
+          .addReg(Val)
+          .cloneMemRefs(*MBBI);
       SegMI->eraseFromParent();
       OffMI->eraseFromParent();
+    } else if (Seg == X86::SS || Seg == X86::CS) {
+      BuildMI(MBB, MBBI, DL, TII->get(MemOpc))
+          .addReg(Off)
+          .addImm(1)
+          .addReg(0)
+          .addImm(Disp)
+          .addReg(Seg)
+          .addReg(Val)
+          .cloneMemRefs(*MBBI);
     } else {
       // Default expansion: MOV ES, seg; MOV val, ES:[off]
       if (!isESLoadedFrom(MBB, MBBI, Seg, TRI))
         BuildMI(MBB, MBBI, DL, TII->get(X86::MOV16sr), X86::ES).addReg(Seg);
-      BuildMI(MBB, MBBI, DL,
-              TII->get(IsStore8 ? X86::MOV8mr : X86::MOV16mr))
-          .addReg(Off).addImm(1).addReg(0).addImm(Disp).addReg(X86::ES)
-          .addReg(Val);
+      BuildMI(MBB, MBBI, DL, TII->get(MemOpc))
+          .addReg(Off)
+          .addImm(1)
+          .addReg(0)
+          .addImm(Disp)
+          .addReg(X86::ES)
+          .addReg(Val)
+          .cloneMemRefs(*MBBI);
     }
+    MBB.erase(MBBI);
+    return true;
+  }
+  case X86::ZZZ_IA16_SS_STORE32:
+  case X86::ZZZ_IA16_CS_STORE32:
+  case X86::ZZZ_IA16_NEAR_STORE32: {
+    Register Off = MBBI->getOperand(0).getReg();
+    Register Val = MBBI->getOperand(1).getReg();
+    Register Seg = Opcode == X86::ZZZ_IA16_SS_STORE32   ? X86::SS
+                   : Opcode == X86::ZZZ_IA16_CS_STORE32 ? X86::CS
+                                                        : X86::DS;
+    BuildMI(MBB, MBBI, DL, TII->get(X86::MOV32mr))
+        .addReg(Off)
+        .addImm(1)
+        .addReg(0)
+        .addImm(0)
+        .addReg(Seg)
+        .addReg(Val)
+        .cloneMemRefs(*MBBI);
     MBB.erase(MBBI);
     return true;
   }

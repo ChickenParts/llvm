@@ -267,8 +267,11 @@ MVT X86TargetLowering::getRegisterTypeForCallingConv(LLVMContext &Context,
                                                      EVT VT) const {
   // These IA16 conventions assign whole groups of 16-bit registers to
   // multiword arguments, independent of the legalization of integer types.
-  if (Subtarget.isIA16() && (CC == CallingConv::X86_WatCall ||
-                            CC == CallingConv::Fast) &&
+  if (Subtarget.isIA16() && CC == CallingConv::X86_IA16_InternalFast386 &&
+      VT == MVT::i64)
+    return MVT::i32;
+  if (Subtarget.isIA16() && CC != CallingConv::X86_IA16_InternalFast386 &&
+      (CC == CallingConv::X86_WatCall || CC == CallingConv::Fast) &&
       VT.isScalarInteger() && VT.bitsGE(MVT::i32))
     return MVT::i16;
 
@@ -308,8 +311,11 @@ MVT X86TargetLowering::getRegisterTypeForCallingConv(LLVMContext &Context,
 unsigned X86TargetLowering::getNumRegistersForCallingConv(LLVMContext &Context,
                                                           CallingConv::ID CC,
                                                           EVT VT) const {
-  if (Subtarget.isIA16() && (CC == CallingConv::X86_WatCall ||
-                            CC == CallingConv::Fast) &&
+  if (Subtarget.isIA16() && CC == CallingConv::X86_IA16_InternalFast386 &&
+      VT == MVT::i64)
+    return 2;
+  if (Subtarget.isIA16() && CC != CallingConv::X86_IA16_InternalFast386 &&
+      (CC == CallingConv::X86_WatCall || CC == CallingConv::Fast) &&
       VT.isScalarInteger() && VT.bitsGE(MVT::i32))
     return divideCeil(VT.getFixedSizeInBits(), 16);
 
@@ -416,10 +422,14 @@ bool X86TargetLowering::functionArgumentNeedsConsecutiveRegisters(
   // IA-16 maps the __far data-pointer qualifier to address space 3.
   bool IsFarDataPointer =
       Ty->isPointerTy() && cast<PointerType>(Ty)->getAddressSpace() == 3;
-  if (Subtarget.isIA16() &&
+  bool UsesIA16PairedRegisters =
       (CallConv == CallingConv::X86_WatCall || CallConv == CallingConv::Fast) &&
       !isVarArg &&
-      (Ty->isIntegerTy(32) || Ty->isIntegerTy(64) || IsFarDataPointer))
+      (Ty->isIntegerTy(32) || Ty->isIntegerTy(64) || IsFarDataPointer);
+  bool UsesIA16Fast386Pair =
+      CallConv == CallingConv::X86_IA16_InternalFast386 && !isVarArg &&
+      Ty->isIntegerTy(64);
+  if (Subtarget.isIA16() && (UsesIA16PairedRegisters || UsesIA16Fast386Pair))
     return true;
 
   // On x86-64 i128 is split into two i64s and needs to be allocated to two
@@ -560,18 +570,18 @@ bool X86TargetLowering::isMemoryAccessFast(EVT VT, Align Alignment) const {
 }
 
 static bool requiresSplitIA16StackAccess(const X86Subtarget &ST, EVT VT,
-                                         unsigned AS, Align Alignment,
-                                         MachineMemOperand::Flags Flags) {
-  // Explicit SS offsets may wrap inside the 16-bit segment. A word access
-  // at fffe and a second at zero are not one contiguous dword access.
+                                         unsigned AS, Align Alignment) {
+  // Explicit SS offsets may wrap inside the 16-bit segment. A word-aligned
+  // access at fffe and a second at zero are not one contiguous dword access;
+  // four-byte alignment rules that boundary out, including for volatile ops.
   return ST.useIA16DwordRegisters() && AS == 2 && VT == MVT::i32 &&
-         (Alignment < Align(4) || (Flags & MachineMemOperand::MOVolatile));
+         Alignment < Align(4);
 }
 
 bool X86TargetLowering::allowsMisalignedMemoryAccesses(
     EVT VT, unsigned AS, Align Alignment, MachineMemOperand::Flags Flags,
     unsigned *Fast) const {
-  if (requiresSplitIA16StackAccess(Subtarget, VT, AS, Alignment, Flags)) {
+  if (requiresSplitIA16StackAccess(Subtarget, VT, AS, Alignment)) {
     if (Fast)
       *Fast = 0;
     return false;
@@ -597,7 +607,7 @@ bool X86TargetLowering::allowsMemoryAccess(LLVMContext &Context,
                                            unsigned AddrSpace, Align Alignment,
                                            MachineMemOperand::Flags Flags,
                                            unsigned *Fast) const {
-  if (requiresSplitIA16StackAccess(Subtarget, VT, AddrSpace, Alignment, Flags)) {
+  if (requiresSplitIA16StackAccess(Subtarget, VT, AddrSpace, Alignment)) {
     if (Fast)
       *Fast = 0;
     return false;
@@ -935,12 +945,17 @@ bool X86TargetLowering::CanLowerReturn(
   const SmallVectorImpl<ISD::OutputArg> *OutsPtr = &Outs;
   if (Subtarget.isIA16()) {
     for (const ISD::OutputArg &Out : Outs) {
-      unsigned Parts = Out.VT == MVT::i64 ? 4 : Out.VT == MVT::i32 ? 2 : 1;
+      bool IsInternalFast386 =
+          CallConv == CallingConv::X86_IA16_InternalFast386;
+      unsigned Parts = IsInternalFast386 ? (Out.VT == MVT::i64 ? 2 : 1)
+                                         : (Out.VT == MVT::i64   ? 4
+                                            : Out.VT == MVT::i32 ? 2
+                                                                 : 1);
       for (unsigned I = 0; I != Parts; ++I) {
         ISD::OutputArg Part = Out;
         if (Parts != 1) {
-          Part.VT = MVT::i16;
-          Part.ArgVT = EVT(MVT::i16);
+          Part.VT = IsInternalFast386 ? MVT::i32 : MVT::i16;
+          Part.ArgVT = EVT(Part.VT);
         }
         SplitOuts.push_back(Part);
       }
@@ -1031,7 +1046,9 @@ X86TargetLowering::LowerReturn(SDValue Chain, CallingConv::ID CallConv,
   // For example, when they are used as return registers (preserve_* and X86's
   // regcall) or for argument passing (X86's regcall).
   bool ShouldDisableCalleeSavedRegister =
-      Subtarget.isIA16() || shouldDisableRetRegFromCSR(CallConv) ||
+      (Subtarget.isIA16() &&
+       CallConv != CallingConv::X86_IA16_InternalFast386) ||
+      shouldDisableRetRegFromCSR(CallConv) ||
       MF.getFunction().hasFnAttribute("no_caller_saved_registers");
 
   if (CallConv == CallingConv::X86_INTR && !Outs.empty())
@@ -1056,11 +1073,14 @@ X86TargetLowering::LowerReturn(SDValue Chain, CallingConv::ID CallConv,
                          MF.getFunction().hasFnAttribute("watcom_value_regs")))
     report_fatal_error("conflicting IA16 aux result register contracts");
   SDValue CarryResult;
+  const bool IsInternalFast386 =
+      CallConv == CallingConv::X86_IA16_InternalFast386;
   if (Subtarget.isIA16()) {
     for (unsigned I = 0, E = Outs.size(); I != E; ++I) {
-      unsigned Parts = Outs[I].VT == MVT::i64 ? 4
-                       : Outs[I].VT == MVT::i32 ? 2
-                                                : 1;
+      unsigned Parts = IsInternalFast386 ? (Outs[I].VT == MVT::i64 ? 2 : 1)
+                                         : (Outs[I].VT == MVT::i64   ? 4
+                                            : Outs[I].VT == MVT::i32 ? 2
+                                                                     : 1);
       if (Parts == 1) {
         SplitOuts.push_back(Outs[I]);
         SplitOutVals.push_back(OutVals[I]);
@@ -1068,12 +1088,17 @@ X86TargetLowering::LowerReturn(SDValue Chain, CallingConv::ID CallConv,
       }
 
       ISD::OutputArg PartArg = Outs[I];
-      PartArg.VT = MVT::i16;
-      PartArg.ArgVT = EVT(MVT::i16);
+      PartArg.VT = IsInternalFast386 ? MVT::i32 : MVT::i16;
+      PartArg.ArgVT = EVT(PartArg.VT);
       for (unsigned Part = 0; Part != Parts; ++Part)
         SplitOuts.push_back(PartArg);
 
-      if (Parts == 2) {
+      if (IsInternalFast386) {
+        SDValue Lo, Hi;
+        std::tie(Lo, Hi) = DAG.SplitScalar(OutVals[I], dl, MVT::i32, MVT::i32);
+        SplitOutVals.push_back(Lo);
+        SplitOutVals.push_back(Hi);
+      } else if (Parts == 2) {
         SDValue Lo, Hi;
         std::tie(Lo, Hi) =
             DAG.SplitScalar(OutVals[I], dl, MVT::i16, MVT::i16);
@@ -1559,15 +1584,20 @@ SDValue X86TargetLowering::LowerCallResult(
   SmallVector<ISD::InputArg, 8> SplitIns;
   SmallVector<unsigned, 8> IA16PartCounts;
   const SmallVectorImpl<ISD::InputArg> *InsPtr = &Ins;
+  const bool IsInternalFast386 =
+      CallConv == CallingConv::X86_IA16_InternalFast386;
   if (Subtarget.isIA16()) {
     for (const ISD::InputArg &In : Ins) {
-      unsigned Parts = In.VT == MVT::i64 ? 4 : In.VT == MVT::i32 ? 2 : 1;
+      unsigned Parts = IsInternalFast386 ? (In.VT == MVT::i64 ? 2 : 1)
+                                         : (In.VT == MVT::i64   ? 4
+                                            : In.VT == MVT::i32 ? 2
+                                                                : 1);
       IA16PartCounts.push_back(Parts);
       for (unsigned I = 0; I != Parts; ++I) {
         ISD::InputArg Part = In;
         if (Parts != 1) {
-          Part.VT = MVT::i16;
-          Part.ArgVT = EVT(MVT::i16);
+          Part.VT = IsInternalFast386 ? MVT::i32 : MVT::i16;
+          Part.ArgVT = EVT(Part.VT);
         }
         SplitIns.push_back(Part);
       }
@@ -1707,6 +1737,14 @@ SDValue X86TargetLowering::LowerCallResult(
       InVals.push_back(ResultParts[PartIndex++]);
       continue;
     }
+    if (IsInternalFast386) {
+      assert(Parts == 2 && "unexpected internal 386 return part count");
+      InVals.push_back(DAG.getNode(ISD::BUILD_PAIR, dl, MVT::i64,
+                                   ResultParts[PartIndex],
+                                   ResultParts[PartIndex + 1]));
+      PartIndex += 2;
+      continue;
+    }
     SDValue Lo32 = DAG.getNode(ISD::BUILD_PAIR, dl, MVT::i32,
                                 ResultParts[PartIndex],
                                 ResultParts[PartIndex + 1]);
@@ -1771,9 +1809,11 @@ static SDValue CreateCopyOfByValArgument(SDValue Src, SDValue Dst,
 
 /// Return true if the calling convention is one that we can guarantee TCO for.
 static bool canGuaranteeTCO(CallingConv::ID CC) {
-  return (CC == CallingConv::Fast || CC == CallingConv::GHC ||
-          CC == CallingConv::X86_RegCall || CC == CallingConv::HiPE ||
-          CC == CallingConv::Tail || CC == CallingConv::SwiftTail);
+  return (CC == CallingConv::Fast ||
+          CC == CallingConv::X86_IA16_InternalFast386 ||
+          CC == CallingConv::GHC || CC == CallingConv::X86_RegCall ||
+          CC == CallingConv::HiPE || CC == CallingConv::Tail ||
+          CC == CallingConv::SwiftTail);
 }
 
 /// Return true if we might ever do TCO for calls with this calling convention.
@@ -1806,6 +1846,7 @@ static bool shouldGuaranteeTCO(CallingConv::ID CC, bool GuaranteedTailCallOpt) {
 
 static bool isIA16SiblingCallCC(CallingConv::ID CC) {
   return CC == CallingConv::C || CC == CallingConv::Fast ||
+         CC == CallingConv::X86_IA16_InternalFast386 ||
          CC == CallingConv::X86_WatCall || CC == CallingConv::X86_StdCall16 ||
          CC == CallingConv::X86_Pascal16;
 }
@@ -4182,6 +4223,8 @@ bool X86::isCalleePop(CallingConv::ID CallingConv, bool is64Bit, bool IsIA16,
   case CallingConv::X86_WatCall:
     return true;
   case CallingConv::Fast:
+    return IsIA16 && !IsVarArg;
+  case CallingConv::X86_IA16_InternalFast386:
     return IsIA16 && !IsVarArg;
   }
 }

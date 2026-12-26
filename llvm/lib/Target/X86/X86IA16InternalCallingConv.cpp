@@ -23,9 +23,15 @@ using namespace llvm;
 
 static cl::opt<bool> EnableIA16InternalCallingConv(
     "x86-ia16-internal-call-conv",
-    cl::desc("Use the private IA-16 calling convention for proven internal "
+    cl::desc("Use narrower register clobbers for proven internal IA-16 "
              "calls"),
     cl::init(false), cl::Hidden);
+
+static cl::opt<bool> EnableIA16InternalFast386CallingConv(
+    "x86-ia16-internal-fast386-call-conv",
+    cl::desc("Use the private 386 calling convention for proven internal "
+             "IA-16 fastcc calls"),
+    cl::init(true), cl::Hidden);
 
 namespace {
 
@@ -54,6 +60,72 @@ ModulePass *llvm::createX86IA16InternalCallingConvLegacyPass() {
 
 static bool hasSupportedInternalCallingConv(CallingConv::ID CC) {
   return CC == CallingConv::Fast || CC == CallingConv::X86_WatCall;
+}
+
+static bool usesIA16DwordRegisters(const Function &F) {
+  Attribute Features = F.getFnAttribute("target-features");
+  if (!Features.isValid())
+    return false;
+
+  bool Has16BitMode = false;
+  bool Has386 = false;
+  StringRef FeatureList = Features.getValueAsString();
+  while (!FeatureList.empty()) {
+    auto [Feature, Rest] = FeatureList.split(',');
+    if (Feature == "+16bit-mode")
+      Has16BitMode = true;
+    else if (Feature == "-16bit-mode")
+      Has16BitMode = false;
+    else if (Feature == "+isa-386")
+      Has386 = true;
+    else if (Feature == "-isa-386")
+      Has386 = false;
+    FeatureList = Rest;
+  }
+  return Has16BitMode && Has386;
+}
+
+static bool isSupportedInternalFast386Type(Type *Ty, const DataLayout &DL,
+                                           bool IsReturn) {
+  if (IsReturn && Ty->isVoidTy())
+    return true;
+  if (Ty->isPointerTy()) {
+    unsigned PointerBits =
+        DL.getPointerSizeInBits(Ty->getPointerAddressSpace());
+    return PointerBits == 16 || PointerBits == 32;
+  }
+  return Ty->isIntegerTy() && Ty->getIntegerBitWidth() <= 64;
+}
+
+static bool hasSupportedInternalFast386Signature(const Function &F) {
+  const DataLayout &DL = F.getParent()->getDataLayout();
+  if (!isSupportedInternalFast386Type(F.getReturnType(), DL,
+                                      /*IsReturn=*/true))
+    return false;
+
+  for (unsigned I = 0; I != F.arg_size(); ++I) {
+    if (!isSupportedInternalFast386Type(F.getFunctionType()->getParamType(I),
+                                        DL, /*IsReturn=*/false))
+      return false;
+    AttributeSet Attrs = F.getAttributes().getParamAttrs(I);
+    if (Attrs.hasAttribute(Attribute::ByVal) ||
+        Attrs.hasAttribute(Attribute::StructRet) ||
+        Attrs.hasAttribute(Attribute::InAlloca) ||
+        Attrs.hasAttribute(Attribute::Preallocated) ||
+        Attrs.hasAttribute(Attribute::SwiftSelf) ||
+        Attrs.hasAttribute(Attribute::SwiftError))
+      return false;
+  }
+  return true;
+}
+
+static bool hasOnlyIA16DwordCallers(const Function &F) {
+  for (const Use &U : F.uses()) {
+    const auto *CB = cast<CallBase>(U.getUser());
+    if (!usesIA16DwordRegisters(*CB->getFunction()))
+      return false;
+  }
+  return true;
 }
 
 static bool hasUnmodeledABIAttribute(const AttributeList &Attrs) {
@@ -157,12 +229,28 @@ static bool hasOnlyMatchingDirectCalls(const Function &F) {
         CB->getFunctionType() != F.getFunctionType() ||
         CB->getCallingConv() != F.getCallingConv() || CB->isMustTailCall() ||
         hasUnmodeledABIAttribute(CB->getAttributes()) ||
-        CB->arg_size() != F.arg_size() ||
-        CB->getAttributes().getRetAttrs() != F.getAttributes().getRetAttrs())
+        CB->arg_size() != F.arg_size())
+      return false;
+
+    // Attributes such as noundef and nonnull describe the call's value
+    // contract, not its register/stack layout. Require only the attributes
+    // that can change the machine ABI to match at every direct call.
+    auto MatchingABIAttrs = [](AttributeSet A, AttributeSet B) {
+      for (Attribute::AttrKind Kind :
+           {Attribute::InReg, Attribute::SExt, Attribute::ZExt, Attribute::Nest,
+            Attribute::ByVal, Attribute::StructRet, Attribute::InAlloca,
+            Attribute::Preallocated, Attribute::SwiftSelf,
+            Attribute::SwiftError})
+        if (A.hasAttribute(Kind) != B.hasAttribute(Kind))
+          return false;
+      return true;
+    };
+    if (!MatchingABIAttrs(CB->getAttributes().getRetAttrs(),
+                          F.getAttributes().getRetAttrs()))
       return false;
     for (unsigned I = 0; I != F.arg_size(); ++I)
-      if (CB->getAttributes().getParamAttrs(I) !=
-          F.getAttributes().getParamAttrs(I))
+      if (!MatchingABIAttrs(CB->getAttributes().getParamAttrs(I),
+                            F.getAttributes().getParamAttrs(I)))
         return false;
   }
   return true;
@@ -183,7 +271,8 @@ static bool containsMustTailCall(const Function &F) {
 }
 
 bool X86IA16InternalCallingConv::runOnModule(Module &M) {
-  if (!EnableIA16InternalCallingConv ||
+  if ((!EnableIA16InternalCallingConv &&
+       !EnableIA16InternalFast386CallingConv) ||
       Triple(M.getTargetTriple()).getArch() != Triple::ia16)
     return false;
 
@@ -210,11 +299,31 @@ bool X86IA16InternalCallingConv::runOnModule(Module &M) {
     Candidates.push_back(&F);
   }
 
+  bool Changed = false;
   for (Function *F : Candidates) {
+    // An IA-16 FastCC edge can use the native i386 register and stack layout
+    // only if every caller and the callee require 386-class instructions. A
+    // single 8086 caller keeps the entire local function on the old word ABI.
+    if (EnableIA16InternalFast386CallingConv &&
+        F->getCallingConv() == CallingConv::Fast &&
+        usesIA16DwordRegisters(*F) && hasOnlyIA16DwordCallers(*F) &&
+        hasSupportedInternalFast386Signature(*F)) {
+      F->setCallingConv(CallingConv::X86_IA16_InternalFast386);
+      for (Use &U : F->uses())
+        cast<CallBase>(U.getUser())
+            ->setCallingConv(CallingConv::X86_IA16_InternalFast386);
+      Changed = true;
+      continue;
+    }
+
+    if (!EnableIA16InternalCallingConv)
+      continue;
+
     F->addFnAttr("x86-ia16-internal-call");
     for (Use &U : F->uses())
       cast<CallBase>(U.getUser())
           ->addFnAttr(Attribute::get(M.getContext(), "x86-ia16-internal-call"));
+    Changed = true;
   }
-  return !Candidates.empty();
+  return Changed;
 }

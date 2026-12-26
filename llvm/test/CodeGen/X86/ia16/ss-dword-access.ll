@@ -1,4 +1,5 @@
 ; RUN: llc -mtriple=ia16-pc-msdos -mcpu=i386 -verify-machineinstrs < %s | FileCheck %s
+; RUN: llc -mtriple=ia16-pc-msdos -mcpu=i386 -O2 -verify-machineinstrs < %s | FileCheck %s
 
 ; Compiler-owned frame objects are contained in the active stack segment,
 ; even when the ABI aligns them only to a word.

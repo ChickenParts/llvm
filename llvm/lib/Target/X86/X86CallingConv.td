@@ -525,6 +525,14 @@ def RetCC_X86 : CallingConv<[
   // All IA-16 CCs return in AX / DX:AX.
   CCIfCC<"CallingConv::X86_IA16_FarCallback", CCDelegateTo<RetCC_IA16>>,
   CCIfCC<"CallingConv::X86_IA16_InterruptService32", CCDelegateTo<RetCC_IA16>>,
+  // The private internal 386 convention uses the ordinary i386 FastCC
+  // register and return layout. The pass only assigns it to proven IA-16
+  // local fastcc edges whose caller and callee both require a 386.
+  CCIfCC<"CallingConv::X86_IA16_InternalFast386",
+    CCIfSubtarget<"useIA16DwordRegisters()",
+      CCDelegateTo<RetCC_X86_32_Fast>>>,
+  CCIfCC<"CallingConv::X86_IA16_InternalFast386",
+    CCIfSubtarget<"isIA16()", CCDelegateTo<RetCC_IA16>>>,
   CCIfCC<"CallingConv::X86_Pascal16", CCDelegateTo<RetCC_IA16>>,
   CCIfCC<"CallingConv::X86_StdCall16", CCDelegateTo<RetCC_IA16>>,
   CCIfCC<"CallingConv::X86_WatCall", CCDelegateTo<RetCC_IA16>>,
@@ -992,6 +1000,20 @@ def CC_X86_32_FastCC : CallingConv<[
   CCDelegateTo<CC_X86_32_Common>
 ]>;
 
+// Private IA-16 386 fastcc. It uses i386 fastcc's ECX/EDX integer registers,
+// but all memory slots follow the target's two-byte stack alignment and
+// 16-bit stack pointer. It is selected only for local integer/pointer call
+// graphs whose caller and callee require the 386 ISA.
+def CC_IA16_InternalFast386 : CallingConv<[
+  CCIfByVal<CCPassByVal<2, 2>>,
+  CCIfPreallocated<CCPassByVal<2, 2>>,
+  CCIfType<[i1, i8, i16, v1i1], CCPromoteToType<i32>>,
+  CCIfNest<CCAssignToReg<[EAX]>>,
+  CCIfType<[i32], CCAssignToReg<[ECX, EDX]>>,
+  CCIfType<[i32], CCAssignToStack<4, 2>>,
+  CCIfType<[i64], CCAssignToStack<8, 2>>
+]>;
+
 def CC_X86_Win32_CFGuard_Check : CallingConv<[
   // The CFGuard check call takes exactly one integer argument
   // (i.e. the target function address), which is passed in ECX.
@@ -1203,6 +1225,11 @@ def CC_X86 : CallingConv<[
   CCIfCC<"CallingConv::X86_Pascal16", CCDelegateTo<CC_IA16_Pascal>>,
   CCIfCC<"CallingConv::X86_StdCall16", CCDelegateTo<CC_IA16_StdCall>>,
   CCIfCC<"CallingConv::X86_WatCall", CCDelegateTo<CC_IA16_WatCall>>,
+  CCIfCC<"CallingConv::X86_IA16_InternalFast386",
+    CCIfSubtarget<"useIA16DwordRegisters()",
+      CCDelegateTo<CC_IA16_InternalFast386>>>,
+  CCIfCC<"CallingConv::X86_IA16_InternalFast386",
+    CCIfSubtarget<"isIA16()", CCDelegateTo<CC_IA16_WatCall>>>,
   // Internal fastcc uses the same IA-16 register arguments and stack suffix
   // as WatCall. Its IA-16 return values continue to use RetCC_IA16 above.
   CCIfCC<"CallingConv::Fast",

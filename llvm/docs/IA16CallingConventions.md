@@ -57,6 +57,18 @@ SelectionDAG so calls use that dynamic register mask. FastCC remains an LLVM
 internal convention; use the explicit WatCall convention for interfaces that
 must match Watcom code or other translation units.
 
+By default, a local `fastcc` function and all its direct callers use the
+private 386 fast convention when every function has both `+16bit-mode` and
+`+isa-386`, the signature contains only integer values up to 64 bits, and all
+calls match the function type and ABI attributes. This uses native 32-bit
+register arguments and results internally while retaining 16-bit code and
+near calls. The pass leaves the ordinary calling convention in place if the
+function's address escapes or any caller has a different CPU floor. It can be
+disabled with `-mllvm -x86-ia16-internal-fast386-call-conv=false`. Public and
+external functions keep the IA-16 boundary convention, including DX:AX
+results and word-pair arguments. This promotion is independent of the private
+call-clobber option below.
+
 ## Opt-in private call clobbers
 
 `-mllvm -x86-ia16-internal-call-conv` enables a late IA-16 proof pass that can
@@ -90,8 +102,8 @@ finalized callee-saved list. For unmarked FastCC and WatCall functions, IPRA
 uses the per-function ABI save list, including return-register exclusions;
 interrupt-reachable functions therefore keep their established contract.
 
-Both options remain opt-in and should be measured on the target program. In one
-unchanged ChickenDOS acceptance build, baseline CORE/MZ sizes were 46,064 and
+The call-clobber option and IPRA remain opt-in and should be measured on the
+target program. In one unchanged ChickenDOS acceptance build, baseline CORE/MZ sizes were 46,064 and
 104,907 bytes; IPRA alone produced 46,030 and 104,839 bytes; enabling both
 produced 46,134 and 104,814 bytes. The combined mode reduced the MZ image while
 increasing the CORE image, so this result does not justify enabling either

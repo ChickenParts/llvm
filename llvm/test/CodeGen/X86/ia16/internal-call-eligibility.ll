@@ -1,4 +1,4 @@
-; RUN: llc -mtriple=ia16-pc-msdos -mcpu=8086 -target-abi=small -O1 -x86-ia16-internal-call-conv -verify-machineinstrs < %s | FileCheck %s
+; RUN: llc -mtriple=ia16-pc-msdos -mcpu=8086 -target-abi=small -O1 -verify-machineinstrs < %s | FileCheck %s
 
 module asm "# asm_visible"
 
@@ -131,9 +131,10 @@ define x86_intrcc void @interrupt_root() {
   ret void
 }
 
-; The ordinary helper is eligible. Descendants of the alias call, descendants
-; of the address-taken target discovered through the interrupt's indirect
-; call, and the module-assembly-visible function keep the old FastCC saves.
+; The ordinary helper is eligible. A value-only noundef mismatch does not
+; change the machine ABI. Descendants of the alias call, descendants of the
+; address-taken target discovered through the interrupt's indirect call, and
+; the module-assembly-visible function keep the old FastCC saves.
 ; CHECK-LABEL: safe_helper:
 ; CHECK-NOT:   pushw %bx
 ; CHECK-NOT:   pushw %cx
@@ -160,10 +161,9 @@ define x86_intrcc void @interrupt_root() {
 ; CHECK-NOT:   movw %bx, %si
 ; CHECK:       addw %bx, %ax
 ; CHECK-LABEL: attribute_live:
-; CHECK-NOT:   movw %bx, %si
+; CHECK:       movw %bx, %si
 ; CHECK:       callw attribute_mismatch
-; CHECK-NOT:   movw %bx, %si
-; CHECK:       addw %bx, %ax
+; CHECK:       addw %si, %ax
 ; CHECK-LABEL: callingconv_live:
 ; CHECK-NOT:   movw %bx, %si
 ; CHECK:       callw callingconv_mismatch

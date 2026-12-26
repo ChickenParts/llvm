@@ -304,6 +304,10 @@ X86RegisterInfo::getCalleeSavedRegs(const MachineFunction *MF) const {
   if (MF->getFunction().hasFnAttribute("no_callee_saved_registers"))
     return CSR_NoRegs_SaveList;
 
+  if (IsIA16 && CC == CallingConv::X86_IA16_InternalFast386 &&
+      Subtarget.useIA16DwordRegisters())
+    return CSR_32_SaveList;
+
   if (IsIA16 && F.hasFnAttribute("x86-ia16-internal-call") &&
       (CC == CallingConv::Fast || CC == CallingConv::X86_WatCall))
     return CSR_16_Internal_SaveList;
@@ -456,7 +460,9 @@ const MCPhysReg *
 X86RegisterInfo::getIPRACSRegs(const MachineFunction *MF) const {
   if (IsIA16 && MF &&
       (MF->getFunction().getCallingConv() == CallingConv::Fast ||
-       MF->getFunction().getCallingConv() == CallingConv::X86_WatCall))
+       MF->getFunction().getCallingConv() == CallingConv::X86_WatCall ||
+       MF->getFunction().getCallingConv() ==
+           CallingConv::X86_IA16_InternalFast386))
     return MF->getRegInfo().getCalleeSavedRegs();
   if (IsIA16)
     return CSR_16_SaveList;
@@ -605,6 +611,10 @@ X86RegisterInfo::getCallPreservedMask(const MachineFunction &MF,
   }
 
   if (IsIA16) {
+    if (MF.getFunction().getCallingConv() ==
+            CallingConv::X86_IA16_InternalFast386 &&
+        MF.getSubtarget<X86Subtarget>().useIA16DwordRegisters())
+      return CSR_32_RegMask;
     if (CC == CallingConv::X86_Pascal16 ||
         ((CC == CallingConv::C || CC == CallingConv::X86_Far16) &&
          Subtarget.isOSWindows()))
@@ -837,7 +847,12 @@ bool X86RegisterInfo::isArgumentRegister(const MachineFunction &MF,
   CallingConv::ID CC = MF.getFunction().getCallingConv();
   if (ST.isIA16()) {
     // Normal IA-16 conventions pass arguments on the stack. WatCall and
-    // internal fastcc use AX, DX, BX, CX in that order.
+    // 16-bit fastcc use AX, DX, BX, CX in that order. The private 386 fast
+    // convention uses the low-level i386 FastCC argument registers.
+    if (CC == CallingConv::X86_IA16_InternalFast386)
+      return llvm::any_of(
+          SmallVector<MCRegister>{X86::EAX, X86::ECX, X86::EDX},
+          [&](MCRegister &RegA) { return IsSubReg(RegA, Reg); });
     if (CC != CallingConv::X86_WatCall && CC != CallingConv::Fast)
       return false;
     return llvm::any_of(

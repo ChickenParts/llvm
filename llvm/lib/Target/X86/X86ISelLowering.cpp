@@ -57002,6 +57002,44 @@ static SDValue combineAtomicLoad(SDNode *N, SelectionDAG &DAG,
   return DAG.getMergeValues({Cast, IntLoad.getValue(1)}, DL);
 }
 
+static bool isSafeIA16DwordSegmentAccess(unsigned AS, SDValue Segment,
+                                         SDValue Offset, Align Alignment,
+                                         SelectionDAG &DAG) {
+  KnownBits KnownOffset = DAG.computeKnownBits(Offset);
+  uint64_t MaxOffset = KnownOffset.getMaxValue().getZExtValue();
+  if (Alignment >= Align(4))
+    MaxOffset &= ~uint64_t(3);
+  // AS0 is near DS in small/medium models and packed far data in
+  // compact/large models; AS1 is model-dependent program space, AS3 is
+  // explicit far data, and AS6 is explicit far code. These accesses must not
+  // cross a 16-bit offset boundary. Near AS2/AS7 use the same offset proof
+  // with ordinary segment-qualified memory operands.
+  if (AS == 0 || AS == 1 || AS == 2 || AS == 3 || AS == 6 || AS == 7)
+    return MaxOffset <= 0xfffc;
+
+  if (AS == 4) {
+    KnownBits KnownSegment = DAG.computeKnownBits(Segment);
+    uint64_t MaxSegment = KnownSegment.getMaxValue().getZExtValue();
+    // Huge pointers carry every 16 bytes and wrap at 20 bits. One native
+    // dword is safe only when neither its 16-bit offset nor its physical
+    // address crosses those boundaries. Keep the byte/word path otherwise.
+    return MaxOffset <= 0xfffc && (MaxSegment << 4) + MaxOffset + 3 <= 0xfffff;
+  }
+
+  return false;
+}
+
+static bool isIA16StackMemoryAccess(const MachineMemOperand &MMO) {
+  if (const PseudoSourceValue *PSV = MMO.getPseudoValue())
+    if (PSV->isStack() || PSV->kind() == PseudoSourceValue::FixedStack)
+      return true;
+
+  if (const Value *V = MMO.getValue())
+    if (const auto *AI = dyn_cast<AllocaInst>(getUnderlyingObject(V)))
+      return AI->getAddressSpace() == 2;
+  return false;
+}
+
 static SDValue combineLoad(SDNode *N, SelectionDAG &DAG,
                            TargetLowering::DAGCombinerInfo &DCI,
                            const X86Subtarget &Subtarget) {
@@ -57019,6 +57057,136 @@ static SDValue combineLoad(SDNode *N, SelectionDAG &DAG,
   if (Subtarget.isIA16() && DCI.isBeforeLegalizeOps()) {
     unsigned AS = Ld->getAddressSpace();
     SDValue Ptr = Ld->getBasePtr();
+    // SS and CS pointers are already 16-bit offsets. Lower an aligned i64
+    // load as an ordered pair of i32 loads before type legalization can split
+    // it into four words (and later reload the high words separately). Each
+    // chunk uses the normal segment-qualified MOV32 form, and the 16-bit
+    // pointer addition deliberately wraps between chunks.
+    if ((AS == 2 || AS == 7) && Ptr.getValueType() == MVT::i16 &&
+        Subtarget.useIA16DwordRegisters() &&
+        (MemVT.getStoreSize() == 4 || MemVT.getStoreSize() == 8)) {
+      unsigned LoadBytes = MemVT.getStoreSize();
+      SmallVector<SDValue, 2> Addresses;
+      bool Safe = true;
+      for (unsigned Offset = 0; Offset < LoadBytes; Offset += 4) {
+        SDValue Address =
+            DAG.getMemBasePlusOffset(Ptr, TypeSize::getFixed(Offset), dl);
+        if (!isSafeIA16DwordSegmentAccess(AS, SDValue(), Address,
+                                          Ld->getAlign(), DAG)) {
+          Safe = false;
+          break;
+        }
+        Addresses.push_back(Address);
+      }
+      if (Safe) {
+        EVT BitsVT =
+            EVT::getIntegerVT(*DAG.getContext(), MemVT.getSizeInBits());
+        SDValue Chain = Ld->getChain();
+        SmallVector<SDValue, 2> Dwords;
+        unsigned IntrinsicID = AS == 2 ? Intrinsic::x86_zz_ia16_ss_load_i32
+                                       : Intrinsic::x86_zz_ia16_cs_load_i32;
+        for (unsigned I = 0; I < Addresses.size(); ++I) {
+          SmallVector<SDValue, 4> Operands{
+              Chain, DAG.getTargetConstant(IntrinsicID, dl, MVT::i32),
+              Addresses[I]};
+          SDValue Value =
+              DAG.getNode(ISD::INTRINSIC_W_CHAIN, dl,
+                          DAG.getVTList(MVT::i32, MVT::Other), Operands);
+          Dwords.push_back(Value);
+          Chain = Value.getValue(1);
+        }
+        SDValue Result = Dwords[0];
+        if (Dwords.size() == 2)
+          Result =
+              DAG.getNode(ISD::BUILD_PAIR, dl, BitsVT, Dwords[0], Dwords[1]);
+        if (MemVT != BitsVT)
+          Result = DAG.getBitcast(MemVT, Result);
+        switch (Ld->getExtensionType()) {
+        case ISD::NON_EXTLOAD:
+          break;
+        case ISD::ZEXTLOAD:
+          Result = DAG.getNode(ISD::ZERO_EXTEND, dl, RegVT, Result);
+          break;
+        case ISD::SEXTLOAD:
+          Result = DAG.getNode(ISD::SIGN_EXTEND, dl, RegVT, Result);
+          break;
+        case ISD::EXTLOAD:
+          if (MemVT.isFloatingPoint())
+            Result = DAG.getNode(ISD::FP_EXTEND, dl, RegVT, Result);
+          else
+            Result = DAG.getNode(ISD::ANY_EXTEND, dl, RegVT, Result);
+          break;
+        }
+        DAG.ReplaceAllUsesOfValueWith(SDValue(N, 0), Result);
+        DAG.ReplaceAllUsesOfValueWith(SDValue(N, 1), Chain);
+        return SDValue(N, 0);
+      }
+    }
+    // Small/medium-model default data pointers are near DS offsets. Generic
+    // i32 loads are custom-lowered before instruction selection, so preserve
+    // the native 386 memory operation explicitly when every dword chunk is
+    // aligned and contained in the 64KB segment. The 8086 path and any access
+    // that can wrap inside a dword keep the existing word lowering below.
+    if (AS == 0 && DAG.getDataLayout().getPointerSizeInBits(AS) == 16 &&
+        Ptr.getValueType() == MVT::i16 && Subtarget.useIA16DwordRegisters() &&
+        !isIA16StackMemoryAccess(*Ld->getMemOperand())) {
+      unsigned LoadBytes = MemVT.getStoreSize();
+      if (LoadBytes == 4 || LoadBytes == 8) {
+        SmallVector<SDValue, 2> Addresses;
+        bool Safe = true;
+        for (unsigned Offset = 0; Offset < LoadBytes; Offset += 4) {
+          SDValue Address =
+              DAG.getMemBasePlusOffset(Ptr, TypeSize::getFixed(Offset), dl);
+          if (!isSafeIA16DwordSegmentAccess(AS, SDValue(), Address,
+                                            Ld->getAlign(), DAG)) {
+            Safe = false;
+            break;
+          }
+          Addresses.push_back(Address);
+        }
+        if (Safe) {
+          EVT BitsVT =
+              EVT::getIntegerVT(*DAG.getContext(), MemVT.getSizeInBits());
+          SDValue Chain = Ld->getChain();
+          SmallVector<SDValue, 2> Dwords;
+          for (SDValue Address : Addresses) {
+            SDValue Value = DAG.getNode(
+                ISD::INTRINSIC_W_CHAIN, dl, DAG.getVTList(MVT::i32, MVT::Other),
+                {Chain,
+                 DAG.getTargetConstant(Intrinsic::x86_zz_ia16_near_load_i32, dl,
+                                       MVT::i32),
+                 Address});
+            Dwords.push_back(Value);
+            Chain = Value.getValue(1);
+          }
+          SDValue Result = Dwords[0];
+          if (Dwords.size() == 2)
+            Result =
+                DAG.getNode(ISD::BUILD_PAIR, dl, BitsVT, Dwords[0], Dwords[1]);
+          if (MemVT != BitsVT)
+            Result = DAG.getBitcast(MemVT, Result);
+          switch (Ld->getExtensionType()) {
+          case ISD::NON_EXTLOAD:
+            break;
+          case ISD::ZEXTLOAD:
+            Result = DAG.getNode(ISD::ZERO_EXTEND, dl, RegVT, Result);
+            break;
+          case ISD::SEXTLOAD:
+            Result = DAG.getNode(ISD::SIGN_EXTEND, dl, RegVT, Result);
+            break;
+          case ISD::EXTLOAD:
+            if (MemVT.isFloatingPoint())
+              Result = DAG.getNode(ISD::FP_EXTEND, dl, RegVT, Result);
+            else
+              Result = DAG.getNode(ISD::ANY_EXTEND, dl, RegVT, Result);
+            break;
+          }
+          DAG.ReplaceAllUsesOfValueWith(SDValue(N, 0), Result);
+          DAG.ReplaceAllUsesOfValueWith(SDValue(N, 1), Chain);
+          return SDValue(N, 0);
+        }
+      }
+    }
     // Stack accesses can carry default-AS pointer metadata even in far-data
     // models. Their actual DAG address remains a near, 16-bit SS offset.
     if (DAG.getDataLayout().getPointerSizeInBits(AS) == 32 &&
@@ -57030,7 +57198,10 @@ static SDValue combineLoad(SDNode *N, SelectionDAG &DAG,
       // from an explicit packed-integer add while preventing a byte split
       // from advancing the selector.
       uint16_t FarDisp = 0;
-      if (AS == 3) {
+      bool IsFarPointer = AS == 3 || AS == 6 ||
+                          ((AS == 0 || AS == 1) &&
+                           DAG.getDataLayout().getPointerSizeInBits(AS) == 32);
+      if (IsFarPointer) {
         int64_t MemoryOffset = Ld->getPointerInfo().Offset;
         FarDisp = static_cast<uint16_t>(MemoryOffset);
         if (MemoryOffset)
@@ -57045,7 +57216,7 @@ static SDValue combineLoad(SDNode *N, SelectionDAG &DAG,
       SDValue Seg = DAG.getNode(ISD::EXTRACT_ELEMENT, dl, MVT::i16, Ptr,
                                 DAG.getIntPtrConstant(1, dl));
       auto getFarAddress = [&](unsigned ByteOffset) {
-        if (AS == 3) {
+        if (IsFarPointer) {
           uint16_t Disp = FarDisp + ByteOffset;
           SDValue CurOff = Off;
           if (Disp)
@@ -57104,6 +57275,48 @@ static SDValue combineLoad(SDNode *N, SelectionDAG &DAG,
         }
         llvm_unreachable("Unknown load extension");
       };
+
+      // On a 386, issue one native dword access for each aligned 32-bit
+      // chunk. The segment/offset proof is per chunk so far offsets may wrap
+      // at ffff and huge addresses may wrap at the one-megabyte boundary.
+      if (Subtarget.useIA16DwordRegisters() &&
+          (LoadBytes == 4 || LoadBytes == 8)) {
+        SmallVector<std::pair<SDValue, SDValue>, 2> Addresses;
+        bool Safe = true;
+        for (unsigned Offset = 0; Offset < LoadBytes; Offset += 4) {
+          auto Address = getFarAddress(Offset);
+          if (!isSafeIA16DwordSegmentAccess(AS, Address.first, Address.second,
+                                            Ld->getAlign(), DAG)) {
+            Safe = false;
+            break;
+          }
+          Addresses.push_back(Address);
+        }
+
+        if (Safe) {
+          SmallVector<SDValue, 2> Dwords;
+          SDValue Chain = Ld->getChain();
+          for (unsigned I = 0; I < Addresses.size(); ++I) {
+            auto [Segment, Offset] = Addresses[I];
+            SDValue Value = DAG.getNode(
+                ISD::INTRINSIC_W_CHAIN, dl, DAG.getVTList(MVT::i32, MVT::Other),
+                {Chain,
+                 DAG.getTargetConstant(Intrinsic::x86_zz_ia16_far_load_i32, dl,
+                                       MVT::i32),
+                 Segment, Offset});
+            Dwords.push_back(Value);
+            Chain = Value.getValue(1);
+          }
+
+          SDValue Result = Dwords[0];
+          if (Dwords.size() == 2)
+            Result =
+                DAG.getNode(ISD::BUILD_PAIR, dl, BitsVT, Dwords[0], Dwords[1]);
+          DAG.ReplaceAllUsesOfValueWith(SDValue(N, 0), Extend(Result));
+          DAG.ReplaceAllUsesOfValueWith(SDValue(N, 1), Chain);
+          return SDValue(N, 0);
+        }
+      }
 
       if (LoadBytes <= 2) {
         // i8 or i16: single far load.
@@ -57821,6 +58034,101 @@ static SDValue combineStore(SDNode *N, SelectionDAG &DAG,
   if (Subtarget.isIA16() && DCI.isBeforeLegalizeOps()) {
     unsigned AS = St->getAddressSpace();
     SDValue Ptr = St->getBasePtr();
+    // SS/CS pointers are 16-bit offsets but use fixed segment registers.
+    // Model an aligned native dword as an intrinsic so type legalization
+    // cannot fold the operation into overlapping word stores. Chained dword
+    // accesses preserve volatile ordering for an i64 split into two halves.
+    if ((AS == 2 || AS == 7) && Ptr.getValueType() == MVT::i16 &&
+        Subtarget.useIA16DwordRegisters() &&
+        (StVT.getStoreSize() == 4 || StVT.getStoreSize() == 8)) {
+      unsigned StoreBytes = StVT.getStoreSize();
+      SmallVector<SDValue, 2> Addresses;
+      bool Safe = true;
+      for (unsigned Offset = 0; Offset < StoreBytes; Offset += 4) {
+        SDValue Address =
+            DAG.getMemBasePlusOffset(Ptr, TypeSize::getFixed(Offset), dl);
+        if (!isSafeIA16DwordSegmentAccess(AS, SDValue(), Address,
+                                          St->getAlign(), DAG)) {
+          Safe = false;
+          break;
+        }
+        Addresses.push_back(Address);
+      }
+      if (Safe) {
+        if (St->isTruncatingStore()) {
+          if (StVT.isFloatingPoint())
+            StoredVal = DAG.getNode(ISD::FP_ROUND, dl, StVT, StoredVal,
+                                    DAG.getIntPtrConstant(0, dl));
+          else
+            StoredVal = DAG.getNode(ISD::TRUNCATE, dl, StVT, StoredVal);
+        }
+        EVT BitsVT = EVT::getIntegerVT(*DAG.getContext(), StVT.getSizeInBits());
+        SDValue DwordValue = DAG.getBitcast(BitsVT, StoredVal);
+        SDValue Chain = St->getChain();
+        unsigned IntrinsicID = AS == 2 ? Intrinsic::x86_zz_ia16_ss_store_i32
+                                       : Intrinsic::x86_zz_ia16_cs_store_i32;
+        for (unsigned I = 0; I < Addresses.size(); ++I) {
+          SDValue Dword = DwordValue;
+          if (StoreBytes == 8)
+            Dword = DAG.getNode(ISD::EXTRACT_ELEMENT, dl, MVT::i32, DwordValue,
+                                DAG.getIntPtrConstant(I, dl));
+          SmallVector<SDValue, 5> Operands{
+              Chain, DAG.getTargetConstant(IntrinsicID, dl, MVT::i32),
+              Addresses[I], Dword};
+          Chain = DAG.getNode(ISD::INTRINSIC_VOID, dl, MVT::Other, Operands);
+        }
+        return Chain;
+      }
+    }
+    // Small/medium-model default data pointers are near DS offsets. Preserve
+    // native dword stores only when each aligned chunk stays within the
+    // segment; use the original word sequence for uncertain wrap cases and
+    // on the 8086 floor.
+    if (AS == 0 && DAG.getDataLayout().getPointerSizeInBits(AS) == 16 &&
+        Ptr.getValueType() == MVT::i16 && Subtarget.useIA16DwordRegisters() &&
+        !isIA16StackMemoryAccess(*St->getMemOperand())) {
+      if (St->isTruncatingStore()) {
+        if (StVT.isFloatingPoint())
+          StoredVal = DAG.getNode(ISD::FP_ROUND, dl, StVT, StoredVal,
+                                  DAG.getIntPtrConstant(0, dl));
+        else
+          StoredVal = DAG.getNode(ISD::TRUNCATE, dl, StVT, StoredVal);
+      }
+      unsigned StoreBytes = StVT.getStoreSize();
+      if (StoreBytes == 4 || StoreBytes == 8) {
+        SmallVector<SDValue, 2> Addresses;
+        bool Safe = true;
+        for (unsigned Offset = 0; Offset < StoreBytes; Offset += 4) {
+          SDValue Address =
+              DAG.getMemBasePlusOffset(Ptr, TypeSize::getFixed(Offset), dl);
+          if (!isSafeIA16DwordSegmentAccess(AS, SDValue(), Address,
+                                            St->getAlign(), DAG)) {
+            Safe = false;
+            break;
+          }
+          Addresses.push_back(Address);
+        }
+        if (Safe) {
+          EVT BitsVT =
+              EVT::getIntegerVT(*DAG.getContext(), StVT.getSizeInBits());
+          SDValue DwordValue = DAG.getBitcast(BitsVT, StoredVal);
+          SDValue Chain = St->getChain();
+          for (unsigned I = 0; I < Addresses.size(); ++I) {
+            SDValue Dword = DwordValue;
+            if (StoreBytes == 8)
+              Dword = DAG.getNode(ISD::EXTRACT_ELEMENT, dl, MVT::i32,
+                                  DwordValue, DAG.getIntPtrConstant(I, dl));
+            Chain = DAG.getNode(
+                ISD::INTRINSIC_VOID, dl, MVT::Other,
+                {Chain,
+                 DAG.getTargetConstant(Intrinsic::x86_zz_ia16_near_store_i32,
+                                       dl, MVT::i32),
+                 Addresses[I], Dword});
+          }
+          return Chain;
+        }
+      }
+    }
     // Stack accesses can carry default-AS pointer metadata even in far-data
     // models. Their actual DAG address remains a near, 16-bit SS offset.
     if (DAG.getDataLayout().getPointerSizeInBits(AS) == 32 &&
@@ -57828,7 +58136,10 @@ static SDValue combineStore(SDNode *N, SelectionDAG &DAG,
       // See the load path above: a nonzero MachinePointerInfo offset is a
       // memory split performed by the DAG, not user packed-pointer arithmetic.
       uint16_t FarDisp = 0;
-      if (AS == 3) {
+      bool IsFarPointer = AS == 3 || AS == 6 ||
+                          ((AS == 0 || AS == 1) &&
+                           DAG.getDataLayout().getPointerSizeInBits(AS) == 32);
+      if (IsFarPointer) {
         int64_t MemoryOffset = St->getPointerInfo().Offset;
         FarDisp = static_cast<uint16_t>(MemoryOffset);
         if (MemoryOffset)
@@ -57842,7 +58153,7 @@ static SDValue combineStore(SDNode *N, SelectionDAG &DAG,
       SDValue Seg = DAG.getNode(ISD::EXTRACT_ELEMENT, dl, MVT::i16, Ptr,
                                 DAG.getIntPtrConstant(1, dl));
       auto getFarAddress = [&](unsigned ByteOffset) {
-        if (AS == 3) {
+        if (IsFarPointer) {
           uint16_t Disp = FarDisp + ByteOffset;
           SDValue CurOff = Off;
           if (Disp)
@@ -57892,6 +58203,38 @@ static SDValue combineStore(SDNode *N, SelectionDAG &DAG,
       VT = EVT::getIntegerVT(*DAG.getContext(), StVT.getSizeInBits());
       StoredVal = DAG.getBitcast(VT, StoredVal);
       unsigned StoreBytes = StVT.getStoreSize();
+
+      if (Subtarget.useIA16DwordRegisters() &&
+          (StoreBytes == 4 || StoreBytes == 8)) {
+        SmallVector<std::pair<SDValue, SDValue>, 2> Addresses;
+        bool Safe = true;
+        for (unsigned Offset = 0; Offset < StoreBytes; Offset += 4) {
+          auto Address = getFarAddress(Offset);
+          if (!isSafeIA16DwordSegmentAccess(AS, Address.first, Address.second,
+                                            St->getAlign(), DAG)) {
+            Safe = false;
+            break;
+          }
+          Addresses.push_back(Address);
+        }
+
+        if (Safe) {
+          SDValue Chain = St->getChain();
+          for (unsigned I = 0; I < Addresses.size(); ++I) {
+            SDValue Dword = StoredVal;
+            if (StoreBytes == 8)
+              Dword = DAG.getNode(ISD::EXTRACT_ELEMENT, dl, MVT::i32, StoredVal,
+                                  DAG.getIntPtrConstant(I, dl));
+            Chain = DAG.getNode(
+                ISD::INTRINSIC_VOID, dl, MVT::Other,
+                {Chain,
+                 DAG.getTargetConstant(Intrinsic::x86_zz_ia16_far_store_i32, dl,
+                                       MVT::i32),
+                 Addresses[I].first, Addresses[I].second, Dword});
+          }
+          return Chain;
+        }
+      }
 
       if (StoreBytes <= 2) {
         // i8 or i16: single far store.

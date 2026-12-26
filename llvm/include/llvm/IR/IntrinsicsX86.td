@@ -8288,3 +8288,25 @@ let TargetPrefix = "x86" in {
                                     [llvm_v32i16_ty, llvm_v32i16_ty],
                                     [IntrNoMem]>;
 }
+
+// IA-16 dword memory pseudos use private target intrinsics because the
+// ordinary legalization path has to preserve segment-offset wrap semantics.
+// The `zz_ia16` prefix sorts them after the existing X86 intrinsic IDs.
+let TargetPrefix = "x86" in {
+  def int_x86_zz_ia16_far_load_i32 : Intrinsic<[llvm_i32_ty],
+      [llvm_i16_ty, llvm_i16_ty], [IntrReadMem]>;
+  def int_x86_zz_ia16_far_store_i32 : Intrinsic<[],
+      [llvm_i16_ty, llvm_i16_ty, llvm_i32_ty], [IntrWriteMem]>;
+  def int_x86_zz_ia16_near_load_i32 : Intrinsic<[llvm_i32_ty],
+      [llvm_i16_ty], [IntrReadMem]>;
+  def int_x86_zz_ia16_near_store_i32 : Intrinsic<[],
+      [llvm_i16_ty, llvm_i32_ty], [IntrWriteMem]>;
+  def int_x86_zz_ia16_ss_load_i32 : Intrinsic<[llvm_i32_ty],
+      [llvm_i16_ty], [IntrReadMem]>;
+  def int_x86_zz_ia16_ss_store_i32 : Intrinsic<[],
+      [llvm_i16_ty, llvm_i32_ty], [IntrWriteMem]>;
+  def int_x86_zz_ia16_cs_load_i32 : Intrinsic<[llvm_i32_ty],
+      [llvm_i16_ty], [IntrReadMem]>;
+  def int_x86_zz_ia16_cs_store_i32 : Intrinsic<[],
+      [llvm_i16_ty, llvm_i32_ty], [IntrWriteMem]>;
+}

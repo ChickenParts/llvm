@@ -326,6 +326,10 @@ namespace CallingConv {
     /// Used for PISA kernel functions.
     PISA_KERNEL = 134,
 
+    /// Private IA-16 fast convention selected only for proven internal
+    /// fastcc calls where caller and callee both require the 80386 ISA.
+    X86_IA16_InternalFast386 = 135,
+
     /// The highest possible ID. Must be some 2^k - 1.
     MaxID = 1023
   };
