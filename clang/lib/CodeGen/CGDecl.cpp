@@ -2798,6 +2798,13 @@ void CodeGenFunction::EmitParmDecl(const VarDecl &D, ParamValue Arg,
     ABIArgInfo ArgInfo = CurFnInfo->arguments()[ArgNo - 1].info;
     if (ArgInfo.isIndirect())
       UseIndirectDebugAddress = !ArgInfo.getIndirectByVal();
+    // A byval aggregate parameter denotes its stack-resident parameter copy.
+    // In IA-16 SS-not-DS mode, keep its address in AS2 just like an alloca.
+    bool IsIA16StackByValAggregate =
+        getTarget().getTriple().getArch() == llvm::Triple::ia16 &&
+        getTarget().getTargetOpts().IA16SSNotDS && Ty->isAggregateType() &&
+        ArgInfo.isIndirect() && ArgInfo.getIndirectByVal() &&
+        DeclPtr.getAddressSpace() == 2;
     if (UseIndirectDebugAddress) {
       auto PtrTy = getContext().getPointerType(Ty);
       AllocaPtr = CreateMemTempWithoutCast(
@@ -2808,7 +2815,8 @@ void CodeGenFunction::EmitParmDecl(const VarDecl &D, ParamValue Arg,
 
     LangAS DestLangAS = Ty.getAddressSpace();
     unsigned DestAS = getContext().getTargetAddressSpace(DestLangAS);
-    if (DeclPtr.getAddressSpace() != DestAS) {
+    if (DeclPtr.getAddressSpace() != DestAS &&
+        !IsIA16StackByValAggregate) {
       auto *T = llvm::PointerType::get(getLLVMContext(), DestAS);
       DeclPtr = DeclPtr.withPointer(performAddrSpaceCast(V, T),
                                     DeclPtr.isKnownNonNull());

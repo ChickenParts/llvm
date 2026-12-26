@@ -31,6 +31,14 @@ void update_local(void) {
 }
 ```
 
+An aggregate parameter passed by value has a stack-resident parameter copy.
+Its field accesses and aggregate copies stay in AS2, including when the
+address is held in a register. Taking its address follows the same rules as
+taking the address of an automatic object: use `__seg_ss` to keep an SS-relative
+near pointer, or convert to an existing far-pointer type when the segment must
+travel with the offset. Passing the address as an ordinary near pointer is
+diagnosed.
+
 The preexisting `__near` qualifier also names AS2. A conversion from an
 SS-relative pointer to an ordinary 16-bit near pointer is diagnosed, including
 implicit conversions such as passing `&local` to a generic near-pointer
