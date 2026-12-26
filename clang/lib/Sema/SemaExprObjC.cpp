@@ -211,6 +211,31 @@ ClassKindFromLiteralKind(SemaObjC::ObjCLiteralKind LiteralKind) {
   llvm_unreachable("LiteralKind can't be converted into a ClassKind");
 }
 
+/// Returns the class name used for an Objective-C literal in the selected
+/// runtime. Yolk keeps the established literal factory selectors, but uses its
+/// own classes rather than relying on Foundation class aliases.
+static IdentifierInfo *getObjCLiteralClassId(Sema &S,
+                                             SemaObjC::ObjCLiteralKind Kind) {
+  ASTContext &Context = S.Context;
+  if (S.getLangOpts().ObjCRuntime.getKind() == ObjCRuntime::Yolk) {
+    switch (Kind) {
+    case SemaObjC::LK_Array:
+      return &Context.Idents.get("YolkArray");
+    case SemaObjC::LK_Dictionary:
+      return &Context.Idents.get("YolkDictionary");
+    case SemaObjC::LK_Numeric:
+      return &Context.Idents.get("YolkNumber");
+    case SemaObjC::LK_String:
+    case SemaObjC::LK_Boxed:
+    case SemaObjC::LK_Block:
+    case SemaObjC::LK_None:
+      break;
+    }
+  }
+
+  return S.ObjC().NSAPIObj->getNSClassId(ClassKindFromLiteralKind(Kind));
+}
+
 /// Validates ObjCInterfaceDecl availability.
 /// ObjCInterfaceDecl, used to create ObjC literals, should be defined
 /// if clang not in a debugger mode.
@@ -219,8 +244,7 @@ ValidateObjCLiteralInterfaceDecl(Sema &S, ObjCInterfaceDecl *Decl,
                                  SourceLocation Loc,
                                  SemaObjC::ObjCLiteralKind LiteralKind) {
   if (!Decl) {
-    NSAPI::NSClassIdKindKind Kind = ClassKindFromLiteralKind(LiteralKind);
-    IdentifierInfo *II = S.ObjC().NSAPIObj->getNSClassId(Kind);
+    IdentifierInfo *II = getObjCLiteralClassId(S, LiteralKind);
     S.Diag(Loc, diag::err_undeclared_objc_literal_class)
       << II->getName() << LiteralKind;
     return false;
@@ -240,8 +264,7 @@ ValidateObjCLiteralInterfaceDecl(Sema &S, ObjCInterfaceDecl *Decl,
 static ObjCInterfaceDecl *
 LookupObjCInterfaceDeclForLiteral(Sema &S, SourceLocation Loc,
                                   SemaObjC::ObjCLiteralKind LiteralKind) {
-  NSAPI::NSClassIdKindKind ClassKind = ClassKindFromLiteralKind(LiteralKind);
-  IdentifierInfo *II = S.ObjC().NSAPIObj->getNSClassId(ClassKind);
+  IdentifierInfo *II = getObjCLiteralClassId(S, LiteralKind);
   NamedDecl *IF = S.LookupSingleName(S.TUScope, II, Loc,
                                      Sema::LookupOrdinaryName);
   ObjCInterfaceDecl *ID = dyn_cast_or_null<ObjCInterfaceDecl>(IF);
@@ -1170,7 +1193,12 @@ ExprResult SemaObjC::BuildObjCDictionaryLiteral(
         !Context.hasSameUnqualifiedType(PtrKey->getPointeeType(),
                                         IdT)) {
       bool err = true;
-      if (PtrKey) {
+      const bool IsYolk =
+          getLangOpts().ObjCRuntime.getKind() == ObjCRuntime::Yolk;
+      // Yolk's dictionary factory takes ordinary id keys and does not depend
+      // on Foundation's NSCopying protocol. This branch is only reached when
+      // the method's key type is not that ordinary id pointer type.
+      if (PtrKey && !IsYolk) {
         if (QIDNSCopying.isNull()) {
           // key argument of selector is id<NSCopying>?
           if (ObjCProtocolDecl *NSCopyingPDecl =
