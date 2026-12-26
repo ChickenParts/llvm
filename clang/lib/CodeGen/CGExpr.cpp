@@ -2575,6 +2575,16 @@ CodeGenFunction::tryEmitAsConstant(const DeclRefExpr *RefExpr) {
   if (result.HasSideEffects)
     return ConstantEmission();
 
+  // A based pointer-to-integer conversion is represented by an LValue APValue,
+  // but APValue does not retain the pointer's address space.  Re-emitting that
+  // value here can therefore drop an IA16 far-pointer segment conversion.  The
+  // initializer itself is emitted from its AST and keeps the conversion; load
+  // the resulting const object instead of reconstructing it from this APValue.
+  if (!resultIsReference &&
+      getTarget().getTriple().getArch() == llvm::Triple::ia16 &&
+      resultType->isIntegerType() && result.Val.isLValue())
+    return ConstantEmission();
+
   // In CUDA/HIP device compilation, a lambda may capture a reference variable
   // referencing a global host variable by copy. In this case the lambda should
   // make a copy of the value of the global host variable. The DRE of the
