@@ -415,9 +415,12 @@ void service(x86_owned_interrupt32_state_t *state) {
 
 Install the symbol as a same-privilege ring-0 32-bit interrupt gate with no
 error-code word. The client must have a writable 32-bit stack with 52 bytes of
-scratch below the hardware interrupt frame. The stack selector must also be
-valid for loading into a data segment register. The entry bridge captures the
-client state before accessing provider data or invoking C.
+scratch below the hardware interrupt frame. Its visible stack selector must be
+valid for loading into a data segment register, because the bridge loads it
+into FS to retain the original stack base while it runs C on the provider
+stack. It must remain valid through return: the bridge reloads it into SS
+before restoring the interrupted ESP and executing IRETD. The entry bridge
+captures the client state before accessing provider data or invoking C.
 
 The second and third attribute arguments are nonzero ring-0 GDT selector
 constants. The second sets both DS and ES, and the third sets SS. Their
@@ -434,6 +437,10 @@ Normal return applies edits to the seven GPRs and the CF, PF, AF, ZF, SF and
 OF flags. It restores the original selectors, stack, EIP and other flags and
 resumes the client with IRETD. A terminal service can instead call
 `x86_context_transfer32` to resume a provider continuation on another stack.
+The original data selectors must remain valid for the bridge's selector
+reloads; IRETD also needs the original code selector. This returning entry
+does not accept cached SS state whose visible selector was invalidated by a
+GDT switch.
 
 An execute-breakpoint handler can opt in to setting EFLAGS.RF by adding
 `[[clang::x86_owned_interrupt32_resume_flag]]` to this no-error entry. With
@@ -478,9 +485,11 @@ code using the ordinary i386 C stack-argument ABI.
 
 Install the symbol as a same-CPL ring-0 32-bit interrupt gate for an exception
 that pushes an error code. The client must enter with SS.B=1 and a valid
-writable 32-bit stack. The processor frame is error code, EIP, CS and EFLAGS;
-the captured `state->esp` points at that error word. In addition to the
-16-byte exception frame, the compiler uses 52 writable scratch bytes below
+writable 32-bit stack. Its visible stack selector must be valid for loading
+into FS and must remain valid through return, when it is reloaded into SS
+before IRETD. The processor frame is error code, EIP, CS and EFLAGS; the
+captured `state->esp` points at that error word. In addition to the 16-byte
+exception frame, the compiler uses 52 writable scratch bytes below
 exception-entry ESP, for 68 writable bytes below the interrupted ESP total.
 Client DS and SS may have distinct bases, and both may differ from the
 provider's.
@@ -496,6 +505,9 @@ error word exactly once and executes IRETD. A handler may instead call
 `x86_context_transfer32` for a terminal transfer to a provider continuation.
 To retry the faulting instruction, leave EIP unchanged after repairing the
 fault cause.
+The restored data selectors must remain valid, and IRETD must be able to load
+the original code and stack selectors. A cached SS descriptor with an
+invalidated visible selector is insufficient for this returning entry.
 
 The entry clears DF, sets FS and GS to null before C, and expects IF to remain
 clear until normal return or terminal transfer. Build the handler and its

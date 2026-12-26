@@ -632,6 +632,8 @@ public:
       regs(X86::MOVZX32rr16, X86::EBX, X86::SP);
     else
       regs(X86::MOV32rr, X86::EBX, X86::ESP);
+    // This returning gate needs the original SS selector to be loadable in
+    // the active GDT so FS can retain the client stack base during C work.
     loadWordZeroExtend(X86::EBP, X86::EBX, 0, X86::SS);
     regs(X86::MOV16sr, X86::FS, X86::BP);
 
@@ -724,7 +726,9 @@ public:
 
     // Restore the client selectors only from the guarded original scratch.
     // FS remains the client SS base until it is restored last. MOV SS and
-    // MOV ESP are adjacent; skip the five selector words before POPAD.
+    // MOV ESP are adjacent; skip the five selector words before POPAD. These
+    // selector loads and the final IRETD require the saved selectors to be
+    // valid in the active descriptor tables at return.
     loadAndSetSelector(X86::EBX, 16, X86::FS, X86::DS);
     loadAndSetSelector(X86::EBX, 12, X86::FS, X86::ES);
     loadAndSetSelector(X86::EBX, 4, X86::FS, X86::GS);
@@ -1142,8 +1146,9 @@ public:
 };
 
 /// Emit a same-CPL protected far-JMP entry with no interrupt or CALL frame.
-/// The only incoming memory writes are the 60-byte save below client ESP. The
-/// const state copy and synthetic C argument frame live on the provider stack.
+/// The only incoming memory writes are the 60-byte save below client ESP. Copy
+/// that image to the provider stack while the incoming SS cache is still live;
+/// the saved visible selector may not be loadable in the active GDT.
 class X86OwnedFarJump32Emitter {
   function_ref<void(const MCInst &)> Emit;
   const MCExpr *StackTop;
@@ -1176,12 +1181,6 @@ class X86OwnedFarJump32Emitter {
   void load16(MCRegister Dst, MCRegister Base, int Offset,
               MCRegister Segment) {
     Emit(mem(MCInstBuilder(X86::MOV16rm).addReg(Dst), Base, Offset, Segment));
-  }
-
-  void loadWordZeroExtend(MCRegister Dst, MCRegister Base, int Offset,
-                          MCRegister Segment) {
-    Emit(mem(MCInstBuilder(X86::MOVZX32rm16).addReg(Dst), Base, Offset,
-             Segment));
   }
 
   void load32(MCRegister Dst, MCRegister Base, int Offset,
@@ -1227,46 +1226,48 @@ public:
     saveSelector(X86::CS);
     regs(X86::MOV32rr, X86::EBX, X86::ESP);
 
-    // Preserve access to the old client stack through FS before replacing the
-    // provider data and stack selectors.
-    loadWordZeroExtend(X86::EAX, X86::EBX, 4, X86::SS);
-    regs(X86::MOV16sr, X86::FS, X86::AX);
+    // Install provider data selectors while retaining the incoming SS cache.
+    // A frame-free far jump can arrive with a visible SS selector from the
+    // server's old GDT, so never reload that selector into another segment.
     Emit(MCInstBuilder(X86::MOV32ri).addReg(X86::EAX).addImm(DataSelector));
     regs(X86::MOV16sr, X86::DS, X86::AX);
     regs(X86::MOV16sr, X86::ES, X86::AX);
 
-    // Load the new ESP before MOV SS so the architectural shadow covers its
-    // immediately following stack update. The provider's DS and SS bases are
-    // required to match so this record is readable through the C pointer ABI.
+    // Copy the saved state through the cached incoming SS before switching to
+    // the provider stack. The snapshot occupies [stack_top-52, stack_top-4),
+    // and the data/stack descriptors share a base for the C pointer ABI.
     Emit(MCInstBuilder(X86::MOV32ri).addReg(X86::EDI).addExpr(StackTop));
-    Emit(MCInstBuilder(X86::MOV32ri).addReg(X86::EAX).addImm(StackSelector));
-    regs(X86::MOV16sr, X86::SS, X86::AX);
-    regs(X86::MOV32rr, X86::ESP, X86::EDI);
-
-    // Keep the 48-byte state above the active C stack. The conventional
-    // 16-byte argument area begins at stack_top-68, with the state pointer in
-    // its first argument slot and the fake return word never used.
-    imm(X86::SUB32ri8, X86::ESP, X86::ESP, 68);
-    regs(X86::MOV32rr, X86::EDI, X86::ESP);
-    imm(X86::ADD32ri8, X86::EDI, X86::EDI, 16);
+    imm(X86::SUB32ri8, X86::EDI, X86::EDI, 52);
+    // Keep the destination in EDI and the scratch-image base in EBX. ESP is
+    // still the incoming stack here, so explicitly use SS for every source.
     for (auto [SourceOffset, DestOffset] :
          {std::pair{52, 0}, std::pair{40, 4}, std::pair{48, 8},
           std::pair{44, 12}, std::pair{28, 16}, std::pair{24, 20},
           std::pair{32, 24}}) {
-      load32(X86::EAX, X86::EBX, SourceOffset, X86::FS);
+      load32(X86::EAX, X86::EBX, SourceOffset, X86::SS);
       store32(X86::EDI, DestOffset, X86::EAX, X86::DS);
     }
-    load32(X86::EAX, X86::EBX, 36, X86::FS);
+    load32(X86::EAX, X86::EBX, 36, X86::SS);
     imm(X86::ADD32ri8, X86::EAX, X86::EAX, 4);
     store32(X86::EDI, 28, X86::EAX, X86::DS);
     for (auto [SourceOffset, DestOffset] :
          {std::pair{20, 32}, std::pair{16, 34}, std::pair{12, 36},
           std::pair{8, 38}, std::pair{4, 40}, std::pair{0, 42}}) {
-      load16(X86::AX, X86::EBX, SourceOffset, X86::FS);
+      load16(X86::AX, X86::EBX, SourceOffset, X86::SS);
       store16(X86::EDI, DestOffset, X86::AX, X86::DS);
     }
-    load32(X86::EAX, X86::EBX, 56, X86::FS);
+    load32(X86::EAX, X86::EBX, 56, X86::SS);
     store32(X86::EDI, 44, X86::EAX, X86::DS);
+
+    // Switch only after the final read from the old cached SS descriptor. The
+    // 16-byte C argument area begins at stack_top-68 and the state pointer is
+    // its second dword. Keep EDI as the state pointer; MOV SS and MOV ESP are
+    // adjacent.
+    regs(X86::MOV32rr, X86::EDX, X86::EDI);
+    imm(X86::SUB32ri8, X86::EDX, X86::EDX, 16);
+    Emit(MCInstBuilder(X86::MOV32ri).addReg(X86::EAX).addImm(StackSelector));
+    regs(X86::MOV16sr, X86::SS, X86::AX);
+    regs(X86::MOV32rr, X86::ESP, X86::EDX);
 
     // ESP points at the synthetic near C return slot; the state remains above
     // the initial stack pointer, where ordinary C stack growth cannot clobber.
@@ -1455,6 +1456,8 @@ public:
     load32(X86::EAX, X86::EDI, 56, X86::DS);
     Emit(MCInstBuilder(X86::TEST32ri).addReg(X86::EAX).addImm(0x200));
 
+    // This returning far-CALL contract restores the caller's segment
+    // selectors. They must still be loadable in the active descriptor tables.
     load16(X86::AX, X86::ESP, 0, X86::SS);
     regs(X86::MOV16sr, X86::DS, X86::AX);
     load16(X86::AX, X86::ESP, 2, X86::SS);

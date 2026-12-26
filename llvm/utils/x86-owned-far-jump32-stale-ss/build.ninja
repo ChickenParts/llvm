@@ -1,0 +1,47 @@
+compiler_root = /mnt/build/llvm-chickenparts
+output_root = /mnt/build/llvm/issue480/replay-private
+builddir = $output_root/ninja
+resource_headers = /mnt/build/llvm-chickenparts/lib/clang/24/include
+linker = /mnt/build/llvm/powerpc/bin/ld.lld
+qemu = qemu-system-i386
+cpu = 486
+
+rule prepare_output
+  command = ruby -rfileutils -e 'p=ARGV.fetch(0); FileUtils.mkdir_p(File.dirname(p)); File.write(p, "")' $out
+  description = PREPARE $out
+
+rule compile_c
+  command = $compiler_root/bin/clang-24 --target=i386-unknown-none-elf -march=i386 -std=c23 -Oz -mgeneral-regs-only -ffreestanding -fno-builtin -fno-stack-protector -fno-pic -fno-pie -fno-unwind-tables -fno-asynchronous-unwind-tables -I $resource_headers -c $in -o $out
+  description = CLANG $out
+
+rule assemble_elf
+  command = nasm -f elf32 $in -o $out
+  description = NASM $out
+
+rule assemble_boot
+  command = nasm -f bin -DPAYLOAD_SECTORS=16 $in -o $out
+  description = NASM $out
+
+rule link_payload
+  command = $linker -m elf_i386 --oformat=binary -T link.ld -o $out $in
+  description = LLD $out
+
+rule package_guest
+  command = ruby package.rb $in $out
+  description = PACKAGE $out
+
+rule run_guest
+  command = ruby run.rb $in $cpu $qemu
+  description = QEMU cached-SS witness
+  pool = console
+
+build $output_root/.ready: prepare_output
+build $output_root/entry.o: compile_c entry.c | $output_root/.ready
+build $output_root/payload_start.o: assemble_elf payload_start.asm | $output_root/.ready
+build $output_root/witness_exit.o: assemble_elf witness_exit.asm | $output_root/.ready
+build $output_root/payload.bin: link_payload $output_root/entry.o $output_root/payload_start.o $output_root/witness_exit.o | $output_root/.ready
+build $output_root/boot.bin: assemble_boot boot.asm | $output_root/.ready
+build $output_root/guest.img: package_guest $output_root/boot.bin $output_root/payload.bin | $output_root/.ready
+build witness: run_guest $output_root/guest.img | run.rb
+
+default witness

@@ -27,18 +27,23 @@ volatile unsigned int far_jump_observed;
 // ASM: movw %ds, %ax
 // ASM: movzwl %ax, %eax
 // ASM: pushl %eax
-// ASM: movw %ss, %ax
-// ASM: movw %ax, %fs
+// ASM: movl %esp, %ebx
+// ASM-NOT: movw {{.*}}, %fs
 // ASM: movl $32, %eax
 // ASM: movw %ax, %ds
 // ASM: movw %ax, %es
 // ASM: movl $far_jump_stack_top, %edi
+// ASM-NEXT: subl $52, %edi
+// ASM-COUNT-8: movl %ss:
+// ASM-COUNT-6: movw %ss:
+// ASM: movl %ss:56(%ebx), %eax
+// ASM-NOT: movw {{.*}}, %fs
+// ASM-NOT: movl %fs:
+// ASM: movl %edi, %edx
+// ASM-NEXT: subl $16, %edx
 // ASM: movl $40, %eax
 // ASM: movw %ax, %ss
-// ASM-NEXT: movl %edi, %esp
-// ASM: subl $68, %esp
-// ASM: movl %esp, %edi
-// ASM: addl $16, %edi
+// ASM-NEXT: movl %edx, %esp
 // ASM: cld
 // ASM-NOT: iret
 // ASM-NOT: ret

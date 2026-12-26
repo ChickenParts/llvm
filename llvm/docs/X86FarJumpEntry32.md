@@ -44,10 +44,33 @@ The bridge writes exactly 60 bytes in `[ESP-60, ESP)`: four bytes for EFLAGS,
 32 bytes for `PUSHAD`, then six zero-extended selector dwords. That range must
 be writable, physically disjoint from live data, and must not wrap the
 incoming SS limit: incoming `ESP` must be at least 60 and `ESP-60` through
-`ESP-1` must be valid within that segment. The incoming stack must use
-`SS.B=1`; 16-bit stack offsets, wrap behavior, and their exception handling
-are separate work tracked by issue #382. The bridge does not read any word
-below or above incoming ESP as a return frame.
+`ESP-1` must be valid within that segment. The provider snapshot range must
+not overlap this scratch image. The incoming stack must use `SS.B=1`; 16-bit
+stack offsets, wrap behavior, and their exception handling are separate work
+tracked by issue #382. The bridge does not read any word below or above
+incoming ESP as a return frame.
+
+The visible incoming segment selectors are recorded as values but are not
+loaded again. In particular, a VCPI server can leave an SS selector visible
+whose descriptor came from the server GDT; after the client GDT is installed,
+that selector may be invalid even though the processor's cached SS descriptor
+still permits stack access. The bridge keeps that cached descriptor active
+while it copies the scratch image to provider DS with explicit SS source
+overrides. Only after the last source read does it load provider SS and ESP.
+Incoming DS, ES, FS and GS likewise need not be loadable in the active GDT,
+because this terminal entry never reloads them.
+
+This exception is specific to the terminal far-JMP entry. The returning
+`x86_owned_far_entry32` and `x86_owned_far_entry32_cs_relative` entries also
+capture their far-CALL state through cached SS and SS overrides, but their
+epilogues restore the caller's data selectors and SS before `LRET`. Those
+selectors must be loadable when the epilogue restores them, and the caller's
+CS must be valid for `LRET`. The owned interrupt and exception entries have
+similar selector requirements for their reloads and `IRETD` return. A
+returning entry can therefore use a cached descriptor while capturing, but it
+must restore a descriptor table in which the saved selectors are valid before
+resuming the caller. A terminal far-JMP has no such requirement because it
+never restores the incoming selectors.
 
 The snapshot occupies provider offsets `[provider_stack_top-52,
 provider_stack_top-4)`. The synthetic near C frame starts at
