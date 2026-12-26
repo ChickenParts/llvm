@@ -20602,6 +20602,19 @@ bool IntExprEvaluator::VisitCastExpr(const CastExpr *E) {
         << diag::ConstexprInvalidCastKind::ThisConversionOrReinterpret
         << Info.Ctx.getLangOpts().CPlusPlus << E->getSourceRange();
 
+    // APValue's LValue representation does not retain the source pointer's
+    // address space.  In particular, accepting a based pointer-to-integer
+    // conversion here lets a later constant read of an automatic const
+    // integer re-emit the pointer in its original address space, dropping any
+    // address-space conversion that supplies part of the pointer value (such
+    // as the segment of an IA16 far pointer).  Leave such conversions for
+    // CodeGen, which can preserve the address-space cast in the emitted
+    // expression or keep the initialized object in memory.
+    if (SrcType.hasAddressSpace() ||
+        (SrcType->isPointerType() &&
+         SrcType->getPointeeType().hasAddressSpace()))
+      return false;
+
     LValue LV;
     if (!EvaluatePointer(SubExpr, LV, Info))
       return false;
