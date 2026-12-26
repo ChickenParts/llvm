@@ -8,6 +8,7 @@
 #include "hdr/types/FILE.h"
 #include "hdr/types/ssize_t.h"
 #include "src/__support/CPP/new.h"
+#include "src/__support/File/file_impl.h"
 #include "src/__support/OSUtil/dos/io.h"
 #include "src/__support/alloc-checker.h"
 #include "src/__support/common.h"
@@ -46,7 +47,7 @@ LLVM_LIBC_VARIABLE(FILE *, stdin) = reinterpret_cast<FILE *>(&stdin_file);
 LLVM_LIBC_VARIABLE(FILE *, stdout) = reinterpret_cast<FILE *>(&stdout_file);
 LLVM_LIBC_VARIABLE(FILE *, stderr) = reinterpret_cast<FILE *>(&stderr_file);
 
-FileIOResult dos_file_write(File *f, const void *data, size_t size) {
+FileIOResult FilePlatform::write(File *f, const void *data, size_t size) {
   auto *dos_file = reinterpret_cast<DOSFile *>(f);
   if (dos_file->is_standard_stream() && dos_file->get_fd() != 0) {
     __llvm_libc_stdio_cookie cookie{static_cast<unsigned>(dos_file->get_fd())};
@@ -68,7 +69,7 @@ FileIOResult dos_file_write(File *f, const void *data, size_t size) {
   return static_cast<size_t>(result);
 }
 
-FileIOResult dos_file_read(File *f, void *buffer, size_t size) {
+FileIOResult FilePlatform::read(File *f, void *buffer, size_t size) {
   auto *dos_file = reinterpret_cast<DOSFile *>(f);
   if (dos_file->is_standard_stream()) {
     __llvm_libc_stdio_cookie cookie{static_cast<unsigned>(dos_file->get_fd())};
@@ -85,7 +86,7 @@ FileIOResult dos_file_read(File *f, void *buffer, size_t size) {
   return static_cast<size_t>(result);
 }
 
-ErrorOr<off_t> dos_file_seek(File *f, off_t offset, int whence) {
+ErrorOr<off_t> FilePlatform::seek(File *f, off_t offset, int whence) {
   auto *dos_file = reinterpret_cast<DOSFile *>(f);
   off_t result = LIBC_NAMESPACE::lseek(dos_file->get_fd(), offset, whence);
   if (result < 0)
@@ -93,18 +94,18 @@ ErrorOr<off_t> dos_file_seek(File *f, off_t offset, int whence) {
   return result;
 }
 
-int dos_file_close(File *f) {
-  auto *dos_file = reinterpret_cast<DOSFile *>(f);
-  int result = 0;
-  if (dos_file->owns_descriptor() && dos_file->get_fd() >= 0)
-    result = LIBC_NAMESPACE::close(dos_file->get_fd());
-  int error = result < 0 ? libc_errno : 0;
-  if (dos_file->is_dynamic_file()) {
-    File::remove_file(f);
-    delete dos_file;
-  }
-  return error;
+int FilePlatform::close_handle(File *f) {
+  auto *dos_file = static_cast<DOSFile *>(f);
+  if (!dos_file->owns_descriptor() || dos_file->fd < 0)
+    return 0;
+  int result = LIBC_NAMESPACE::close(dos_file->fd);
+  dos_file->fd = -1;
+  return result < 0 ? libc_errno : 0;
 }
+
+void FilePlatform::destroy(File *f) { delete static_cast<DOSFile *>(f); }
+
+template class FileImpl<FilePlatform>;
 
 ErrorOr<File *> create_file_from_fd(int fd, const char *mode) {
   if (fd < 0)
@@ -173,7 +174,12 @@ ErrorOr<File *> openfile(const char *path, const char *mode) {
   return result.value();
 }
 
-int get_fileno(File *f) { return reinterpret_cast<DOSFile *>(f)->get_fd(); }
+ErrorOr<int> get_fileno(File *f) {
+  int fd = static_cast<DOSFile *>(f)->get_fd();
+  if (fd < 0)
+    return Error(EBADF);
+  return fd;
+}
 
 int DOSFile::reopen_unlocked(const char *path, const char *mode) {
   flush_unlocked();

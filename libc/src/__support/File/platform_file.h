@@ -18,6 +18,8 @@
 
 #if defined(LIBC_TARGET_OS_IS_LINUX)
 #include "src/__support/File/linux/file.h"
+#elif defined(LIBC_TARGET_OS_IS_DOS32)
+#include "src/__support/File/dos/file.h"
 #else
 #error "Platform File specialization is not available on this target."
 #endif

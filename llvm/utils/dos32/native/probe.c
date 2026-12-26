@@ -32,7 +32,10 @@ extern int dos32_check_malloc_header(void);
 extern int dos32_pipe_poll_probe(void);
 
 enum {
-  PADDING_SIZE = 0x100000 + 17,
+  // Keep the complete parent and child images plus test files within a
+  // 1.44 MB boot floppy. The runner independently requires a >1 MB payload,
+  // and main checks that the initialized data and stack exceed 1 MB.
+  PADDING_SIZE = 0xf0000 + 17,
   OUTPUT_SIZE = 4096 + 97,
   FILE_SIZE = 2 * 4096 + 37,
 };

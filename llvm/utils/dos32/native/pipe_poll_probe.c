@@ -24,7 +24,8 @@ int dos32_pipe_poll_probe(void) {
   int hold_flags = fcntl(hold, F_GETFL);
   if ((hold_flags & O_ACCMODE) != O_RDWR ||
       fcntl(hold, F_SETFL, hold_flags) != 0 || fcntl(hold, F_GETFD) != 0 ||
-      fcntl(hold, F_SETFD, FD_CLOEXEC) != -1 || errno != ENOTSUP ||
+      fcntl(hold, F_SETFD, FD_CLOEXEC) != 0 ||
+      fcntl(hold, F_GETFD) != FD_CLOEXEC ||
       fcntl(hold, F_SETFD, 0) != 0 ||
       fcntl(hold, F_GETFD) != 0)
     return 159;

@@ -43,7 +43,6 @@
 #define EPIPE 32
 #define EDOM 33
 #define ERANGE 34
-#define EOVERFLOW 35
 #define EILSEQ 84
 
 #if defined(LIBC_TARGET_OS_IS_DOS32) ||                                         \
@@ -59,6 +58,8 @@
 #define ENOTSUP EOPNOTSUPP
 #define ETIMEDOUT 110
 #define EINPROGRESS 115
+#else
+#define EOVERFLOW 35
 #endif
 
 #endif // LLVM_LIBC_MACROS_GENERIC_ERROR_NUMBER_MACROS_H

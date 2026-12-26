@@ -171,6 +171,15 @@ including `std::wstring` and `std::char_traits<wchar_t>`. Locale support is
 limited to the C/POSIX locale. The installed `<limits.h>` supplies
 `_POSIX_PATH_MAX`.
 
+`<stdlib.h>` supplies the C `rand`, `srand` and `RAND_MAX` interface. The
+process-wide generator uses LLVM libc's 32-bit xorshift recurrence with no
+post-386 compare-exchange instruction. Seeding is deterministic, including
+seed zero. The cooperative thread scheduler does not preempt either routine.
+The `dos32_rand` Ninja target builds `RANDTEST.EXE` to check default seeding,
+repeatability, distinct seeds and the result range. Compile the same
+`rand_probe.c` with `clang++ --target=i386-pc-msdos -x c++` and the installed
+SDK to exercise the `<cstdlib>` declarations and C++ linkage.
+
 Native DOS32 defaults to i386 code and links an MZ with a DPMI payload in one
 LLD job. The linker script addresses the payload from zero and places its bytes
 after the conventional-memory loader on disk. The runtime subset currently

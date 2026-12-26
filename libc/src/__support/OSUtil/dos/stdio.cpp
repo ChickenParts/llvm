@@ -27,7 +27,12 @@ __llvm_libc_stdio_cookie __llvm_libc_stderr_cookie = {2};
 }
 
 LLVM_LIBC_FUNCTION(int, fileno, (::FILE * stream)) {
-  return get_fileno(reinterpret_cast<File *>(stream));
+  auto result = get_fileno(reinterpret_cast<File *>(stream));
+  if (!result.has_value()) {
+    libc_errno = result.error();
+    return -1;
+  }
+  return result.value();
 }
 
 extern "C" ssize_t __llvm_libc_stdio_read(void *cookie, char *buffer,
