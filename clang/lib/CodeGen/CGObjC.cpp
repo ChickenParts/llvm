@@ -12,6 +12,7 @@
 
 #include "CGDebugInfo.h"
 #include "CGObjCRuntime.h"
+#include "CGObjCYolkSupport.h"
 #include "CodeGenFunction.h"
 #include "CodeGenModule.h"
 #include "CodeGenPGO.h"
@@ -3772,10 +3773,9 @@ void CodeGenFunction::EmitObjCAutoreleasePoolStmt(
       CGM.getLangOpts().ObjCRuntime.getKind() == ObjCRuntime::Yolk;
   if (IsYolk) {
     const llvm::DataLayout &DL = CGM.getModule().getDataLayout();
-    if (CGM.getTriple().getArch() != llvm::Triple::x86_64 ||
-        !CGM.getTriple().isOSBinFormatELF() ||
-        CGM.getTarget().getLongWidth() != 64 || DL.getPointerSize() != 8 ||
-        !DL.isLittleEndian()) {
+    if (!isSupportedYolkTarget(CGM.getTriple(), CGM.getTarget().getLongWidth(),
+                               DL.getPointerSize(), DL.isLittleEndian(),
+                               CGM.getTarget().getABI())) {
       CGM.Error(ARPS.getAtLoc(),
                 "Yolk Objective-C ABI v1: unsupported @autoreleasepool");
       return;

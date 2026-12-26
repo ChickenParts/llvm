@@ -1,4 +1,7 @@
 // RUN: %clang_cc1 -triple x86_64-unknown-none-elf -x objective-c -std=c23 -ffreestanding -fobjc-runtime=yolk-1.0 -emit-llvm -o - %s | FileCheck %s
+// RUN: %clang_cc1 -triple aarch64-unknown-none-elf -x objective-c -std=c23 -ffreestanding -fobjc-runtime=yolk-1.0 -emit-llvm -o /dev/null %s
+// RUN: %clang_cc1 -triple riscv64-unknown-none-elf -target-cpu generic-rv64 -target-feature +m -target-feature +a -target-feature +f -target-feature +d -target-feature +c -target-abi lp64d -x objective-c -std=c23 -ffreestanding -fobjc-runtime=yolk-1.0 -emit-llvm -o /dev/null %s
+// RUN: %clang_cc1 -triple riscv64-unknown-none-elf -target-abi lp64 -target-cpu generic-rv64 -target-feature -f -target-feature -d -x objective-c -std=c23 -ffreestanding -fobjc-runtime=yolk-1.0 -emit-llvm -o /dev/null %s
 // RUN: not %clang_cc1 -triple i386-unknown-none-elf -x objective-c -std=c23 -ffreestanding -fobjc-runtime=yolk-1.0 -emit-llvm -o /dev/null %s 2>&1 | FileCheck %s --check-prefix=TARGETERR
 // RUN: %clang_cc1 -triple x86_64-unknown-none-elf -x objective-c -std=c23 -ffreestanding -fobjc-runtime=yolk-1.0 -emit-obj -o %t.o %s
 // RUN: llvm-readobj --sections --relocations --symbols %t.o | FileCheck %s --check-prefix=ELF --implicit-check-not=objc_msg_lookup --implicit-check-not=objc_msgSend --implicit-check-not=__objc_exec_class --implicit-check-not=__gnu_objc
@@ -24,7 +27,7 @@
 // CHECK-NOT: objc_msg_lookup
 // CHECK-NOT: objc_msgSend
 // CHECK-NOT: __objc_exec_class
-// TARGETERR: Yolk Objective-C ABI v1: unsupported targets other than x86-64 ELF LP64 little-endian
+// TARGETERR: Yolk Objective-C ABI v1: unsupported targets other than x86-64, AArch64, and RISC-V ELF LP64 little-endian (RISC-V lp64/lp64d)
 
 // ELF-DAG: Name: .yolk.objc.protocol
 // ELF-DAG: Name: .yolk.objc.protocol.methods

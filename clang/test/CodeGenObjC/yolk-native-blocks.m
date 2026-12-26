@@ -1,5 +1,8 @@
 // RUN: %clang_cc1 -triple x86_64-unknown-none-elf -x objective-c -std=c23 -ffreestanding -fblocks -fobjc-runtime=yolk-1.0 -emit-llvm -o - %s | FileCheck %s --check-prefix=IR --implicit-check-not=_Block_object_assign --implicit-check-not=_Block_object_dispose --implicit-check-not=_NSConcreteGlobalBlock --implicit-check-not=_NSConcreteStackBlock
 // RUN: %clang_cc1 -triple x86_64-unknown-none-elf -x objective-c -std=c23 -ffreestanding -fblocks -fobjc-runtime=yolk-1.0 -emit-llvm -o - %s | FileCheck %s --check-prefix=META
+// RUN: %clang_cc1 -triple aarch64-unknown-none-elf -x objective-c -std=c23 -ffreestanding -fblocks -fobjc-runtime=yolk-1.0 -emit-llvm -o /dev/null %s
+// RUN: %clang_cc1 -triple riscv64-unknown-none-elf -target-cpu generic-rv64 -target-feature +m -target-feature +a -target-feature +f -target-feature +d -target-feature +c -target-abi lp64d -x objective-c -std=c23 -ffreestanding -fblocks -fobjc-runtime=yolk-1.0 -emit-llvm -o /dev/null %s
+// RUN: %clang_cc1 -triple riscv64-unknown-none-elf -target-abi lp64 -target-cpu generic-rv64 -target-feature -f -target-feature -d -x objective-c -std=c23 -ffreestanding -fblocks -fobjc-runtime=yolk-1.0 -emit-llvm -o /dev/null %s
 // RUN: %clang_cc1 -triple x86_64-unknown-none-elf -x objective-c -std=c23 -ffreestanding -fblocks -fobjc-runtime=yolk-1.0 -emit-obj -o %t.o %s
 // RUN: llvm-readobj --sections --relocations --symbols %t.o | FileCheck %s --check-prefix=ELF --implicit-check-not=_Block_object_assign --implicit-check-not=_Block_object_dispose --implicit-check-not=_NSConcreteGlobalBlock --implicit-check-not=_NSConcreteStackBlock
 // RUN: not %clang_cc1 -triple x86_64-pc-windows-msvc -x objective-c -std=c23 -ffreestanding -fblocks -fobjc-runtime=yolk-1.0 -emit-llvm -o /dev/null %s 2>&1 | FileCheck %s --check-prefix=TARGETERR
@@ -56,4 +59,4 @@ YolkBlock yolk_global_block(void) { return ^{}; }
 // ELF-DAG: Name: yolk_objc_stack_block_class_v1
 // ELF-DAG: Name: yolk_objc_block_object_assign_v1
 // ELF-DAG: Name: yolk_objc_block_object_dispose_v1
-// TARGETERR: Yolk Objective-C ABI v1: unsupported targets other than x86-64 ELF LP64 little-endian
+// TARGETERR: Yolk Objective-C ABI v1: unsupported targets other than x86-64, AArch64, and RISC-V ELF LP64 little-endian (RISC-V lp64/lp64d)

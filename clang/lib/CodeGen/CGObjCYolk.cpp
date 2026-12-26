@@ -18,6 +18,7 @@
 //===----------------------------------------------------------------------===//
 
 #include "CGObjCRuntime.h"
+#include "CGObjCYolkSupport.h"
 #include "CodeGenFunction.h"
 #include "CodeGenModule.h"
 #include "CodeGenTypes.h"
@@ -246,11 +247,11 @@ public:
     // These type sizes/offsets are independently checked in
     // clang/Basic/YolkObjCABI.h, consumed under C23 and C++.
     const llvm::DataLayout &DL = M.getDataLayout();
-    if (CGM.getTriple().getArch() != llvm::Triple::x86_64 ||
-        !CGM.getTriple().isOSBinFormatELF() ||
-        CGM.getTarget().getLongWidth() != 64 ||
-        DL.getPointerSize() != 8 || !DL.isLittleEndian())
-      unsupported("targets other than x86-64 ELF LP64 little-endian");
+    if (!isSupportedYolkTarget(CGM.getTriple(), CGM.getTarget().getLongWidth(),
+                               DL.getPointerSize(), DL.isLittleEndian(),
+                               CGM.getTarget().getABI()))
+      unsupported("targets other than x86-64, AArch64, and RISC-V ELF LP64 "
+                  "little-endian (RISC-V lp64/lp64d)");
   }
 
   llvm::Function *ModuleInitFunction() override {

@@ -14,6 +14,7 @@
 #include "CGCXXABI.h"
 #include "CGDebugInfo.h"
 #include "CGObjCRuntime.h"
+#include "CGObjCYolkSupport.h"
 #include "CGOpenCLRuntime.h"
 #include "CodeGenFunction.h"
 #include "CodeGenModule.h"
@@ -33,11 +34,10 @@ using namespace clang;
 using namespace CodeGen;
 
 static bool isSupportedYolkBlocksTarget(CodeGenModule &CGM) {
-  return CGM.getTriple().getArch() == llvm::Triple::x86_64 &&
-         CGM.getTriple().isOSBinFormatELF() &&
-         CGM.getTarget().getLongWidth() == 64 &&
-         CGM.getDataLayout().getPointerSize() == 8 &&
-         CGM.getDataLayout().isLittleEndian();
+  return isSupportedYolkTarget(CGM.getTriple(), CGM.getTarget().getLongWidth(),
+                               CGM.getDataLayout().getPointerSize(),
+                               CGM.getDataLayout().isLittleEndian(),
+                               CGM.getTarget().getABI());
 }
 
 static bool isYolkBlocks(CodeGenModule &CGM) {
@@ -768,7 +768,8 @@ static void computeBlockInfo(CodeGenModule &CGM, CodeGenFunction *CGF,
 llvm::Value *CodeGenFunction::EmitBlockLiteral(const BlockExpr *blockExpr) {
   if (isYolkBlocks(CGM) && !isSupportedYolkBlocksTarget(CGM)) {
     CGM.Error(blockExpr->getBeginLoc(),
-              "Yolk Objective-C ABI v1: blocks require x86-64 ELF LP64 little-endian");
+              "Yolk Objective-C ABI v1: blocks require x86-64, AArch64, or "
+              "RISC-V ELF LP64 little-endian (RISC-V lp64/lp64d)");
     return llvm::PoisonValue::get(ConvertType(blockExpr->getType()));
   }
 
@@ -1300,7 +1301,8 @@ CodeGenModule::GetAddrOfGlobalBlock(const BlockExpr *BE,
                                     StringRef Name) {
   if (isYolkBlocks(*this) && !isSupportedYolkBlocksTarget(*this)) {
     Error(BE->getBeginLoc(),
-          "Yolk Objective-C ABI v1: blocks require x86-64 ELF LP64 little-endian");
+          "Yolk Objective-C ABI v1: blocks require x86-64, AArch64, or "
+          "RISC-V ELF LP64 little-endian (RISC-V lp64/lp64d)");
     return llvm::Constant::getNullValue(getTypes().ConvertType(BE->getType()));
   }
 

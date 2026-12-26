@@ -1,7 +1,9 @@
 # Yolk Objective-C ABI v1 — compiler/runtime contract
 
-Clang implements this opt-in ABI for freestanding x86-64 ELF. Track
-compiler and kernel qualification in [ChickenParts/llvm #305](https://github.com/ChickenParts/llvm/issues/305).
+Clang implements this opt-in ABI for little-endian LP64 ELF on x86-64,
+AArch64, and RISC-V (`lp64d` and `lp64`). Track the ABI and kernel contract in
+[ChickenParts/llvm #305](https://github.com/ChickenParts/llvm/issues/305) and
+the cross-target extension in [ChickenParts/llvm #483](https://github.com/ChickenParts/llvm/issues/483).
 
 ## Scope
 
@@ -10,10 +12,13 @@ The opt-in Clang spelling is `-fobjc-runtime=yolk-1.0` (`yolk` defaults to
 GCC/GNUstep/ObjFW nor part of the NeXT/Apple family. No Foundation, libobjc,
 GNUstep or OS-level dynamic loader is required for the freestanding kernel.
 
-Only x86-64 freestanding code generation is in scope for the initial verified
-implementation. The target CPU's C psABI determines argument/aggregate return
-classification. AArch64 and RISC-V acceptance requires independent target
-verification; the existing Yolk C recovery kernel must remain buildable.
+The target CPU's C psABI determines argument and aggregate return
+classification. On RISC-V, `lp64d` and `lp64` are supported; `lp64f` and other
+ABI variants are rejected. Floating-point-free kernel builds are supported
+with AArch64 `-mgeneral-regs-only` and RISC-V `-march=rv64imac -mabi=lp64`.
+The versioned metadata, section names, selector/type encodings, and
+`yolk_objc_*_v1` hook signatures remain identical across all supported
+targets.
 
 ## v1 metadata schema (64-bit ELF)
 
@@ -74,11 +79,15 @@ void *yolk_objc_resolve_super_v1(void *receiver, void *lexical_super_class,
 The two `resolve` hooks return an opaque method address (or trap on invalid
 dispatch), not a fabricated universal variadic IMP. Clang itself calls the
 method through its **correct function type** using the target C ABI, preserving
-XMM args, stack args, varargs AL metadata and small/hidden-sret results.
+floating-point arguments, stack arguments, and register/hidden-sret aggregate
+results. The x86-64 target also preserves the variadic AL metadata.
 The resolver checks the full method encoding and its hash. For `super`,
 Clang looks up the lexical parent class or metaclass and passes it to the
 resolver. Ordinary sends to `nil` skip the resolver and produce a zero value
-of the actual IR result type or zero-initialize the aggregate result.
+of the actual IR result type or zero-initialize the aggregate result. The
+message call itself uses the target's ordinary C ABI lowering for stack
+arguments, register aggregates, indirect returns, and AArch64 homogeneous
+floating-point aggregates; RISC-V uses its target ABI's hidden result pointer.
 
 C and C++ unwinding use the target's ordinary C and C++ personality
 functions. Objective-C exception constructs such as `@throw` produce a

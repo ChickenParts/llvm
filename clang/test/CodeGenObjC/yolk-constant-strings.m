@@ -1,4 +1,6 @@
 // RUN: %clang -target x86_64-unknown-none -ffreestanding -fobjc-runtime=yolk-1.0 -fno-objc-arc -S -emit-llvm %s -o - | FileCheck %s --check-prefix=IR --implicit-check-not=objc_msgSend --implicit-check-not=__objc_exec_class --implicit-check-not=__CFConstantString
+// RUN: %clang -target aarch64-unknown-none-elf -mgeneral-regs-only -ffreestanding -fobjc-runtime=yolk-1.0 -fno-objc-arc -S -emit-llvm %s -o /dev/null
+// RUN: %clang -target riscv64-unknown-none-elf -march=rv64imac -mabi=lp64 -ffreestanding -fobjc-runtime=yolk-1.0 -fno-objc-arc -S -emit-llvm %s -o /dev/null
 // RUN: %clang -target x86_64-unknown-none -ffreestanding -fobjc-runtime=yolk-1.0 -fno-objc-arc -fconstant-string-class=ToolkitString -S -emit-llvm %s -o - | FileCheck %s --check-prefix=CUSTOM
 // RUN: %clang -target x86_64-unknown-none -ffreestanding -fobjc-runtime=yolk-1.0 -fno-objc-arc -c %s -o %t.o
 // RUN: llvm-readobj --sections --relocations --symbols %t.o | FileCheck %s --check-prefix=ELF --implicit-check-not=objc_msgSend --implicit-check-not=__objc_exec_class --implicit-check-not=__CFConstantString
