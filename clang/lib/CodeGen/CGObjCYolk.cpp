@@ -445,15 +445,15 @@ public:
                      const ObjCMethodDecl *D) {
     if (!D) {
       unsupported("untyped method dispatch");
-      return RValue::get(nullptr);
+      return CGF.GetUndefRValue(ResultType);
     }
     if (D->getSelector() != Sel) {
       unsupported("selector/method signature mismatch", D->getLocation());
-      return RValue::get(nullptr);
+      return CGF.GetUndefRValue(ResultType);
     }
     if (D->isDirectMethod() || D->hasParamDestroyedInCallee()) {
       unsupported("direct or consumed-argument dispatch", D->getLocation());
-      return RValue::get(nullptr);
+      return CGF.GetUndefRValue(ResultType);
     }
 
     std::string Encoding = CGM.getContext().getObjCEncodingForMethodDecl(D);
@@ -472,7 +472,7 @@ public:
         if (!LexicalClass || !LexicalClass->getSuperClass()) {
           unsupported("super dispatch without a lexical parent",
                       D->getLocation());
-          return RValue::get(nullptr);
+          return CGF.GetUndefRValue(ResultType);
         }
 
         llvm::FunctionType *ClassLookupTy =
@@ -568,8 +568,7 @@ public:
                   "countByEnumeratingWithState:objects:count:") {
       auto InvalidSend = [&]() {
         unsupported("malformed fast-enumeration hook arguments");
-        return RValue::get(llvm::Constant::getNullValue(
-            CGF.ConvertType(ResultType)));
+        return CGF.GetUndefRValue(ResultType);
       };
 
       if (CallArgs.size() != 3 || !ResultType->isIntegerType() ||
