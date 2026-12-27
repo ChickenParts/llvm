@@ -1,0 +1,23 @@
+# SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+# Include this file after defining source, clang, llc and lld.
+rule boot
+  command = nasm -f bin $in -o $out
+rule start
+  command = nasm -f elf32 $in -o $out
+rule compile
+  command = "$clang" --target=ia16-pc-msdos -march=$cpu -mmemory-model=small -mia16-ss-not-ds -std=gnu23 -Oz -ffreestanding -fno-builtin -fno-stack-protector -fno-pic -fno-pie -fno-unwind-tables -fno-asynchronous-unwind-tables -mllvm -verify-machineinstrs -Werror -c $in -o $out
+rule codegen
+  command = "$llc" -mtriple=ia16-pc-msdos -target-abi=small -mcpu=i386 -O2 -verify-machineinstrs -filetype=obj $in -o $out
+rule link
+  command = "$lld" -m elf_ia16 --oformat=binary -T "$source/../interrupt-runtime/runtime.ld" -Map=payload.map -o $out $in
+build boot.bin: boot $source/../interrupt-runtime/boot.asm
+build start.o: start $source/start.asm
+build witness.o: compile $source/witness.c | $clang
+  cpu = 8086
+build copy.o: compile $source/copy.c | $clang
+  cpu = i386
+build internal.o: compile $source/internal.c | $clang
+  cpu = 8086
+build wrap.o: codegen $source/wrap.ll | $llc
+build payload.bin: link start.o witness.o copy.o internal.o wrap.o | $source/../interrupt-runtime/runtime.ld $lld
+default boot.bin payload.bin
