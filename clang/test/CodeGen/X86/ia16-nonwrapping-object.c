@@ -1,6 +1,8 @@
 // REQUIRES: x86-registered-target
 // RUN: %clang_cc1 -triple ia16-none-elf -target-cpu i386 -mmemory-model=small -O0 -emit-llvm -o - %s | FileCheck %s
 // RUN: %clang_cc1 -triple ia16-none-elf -target-cpu i386 -mmemory-model=small -Oz -emit-llvm -o - %s | FileCheck %s
+// RUN: %clang_cc1 -triple ia16-none-elf -target-cpu i386 -mmemory-model=small -Oz -flto -emit-llvm-bc -o %t.bc %s
+// RUN: llvm-dis %t.bc -o - | FileCheck %s
 
 typedef unsigned long __attribute__((address_space(2))) *ss_u32;
 typedef unsigned long long __attribute__((address_space(3))) *far_u64;
