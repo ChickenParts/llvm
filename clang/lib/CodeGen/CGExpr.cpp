@@ -2810,6 +2810,29 @@ bool CodeGenFunction::EmitScalarRangeCheck(llvm::Value *Value, QualType Ty,
   return true;
 }
 
+// A valid typed IA16 object access cannot span the end of its segment.
+// Describe the individual access so the backend can distinguish it from raw
+// IR with wrapping offsets. Huge and volatile accesses retain their separate
+// memory semantics.
+static void markIA16NonWrappingObjectAccess(CodeGenFunction &CGF,
+                                            llvm::Instruction *Access,
+                                            llvm::Type *MemTy,
+                                            unsigned AddressSpace,
+                                            QualType Ty, bool Volatile) {
+  if (CGF.CGM.getTarget().getTriple().getArch() != llvm::Triple::ia16 ||
+      Volatile || !Ty->isIntegerType() || Ty->isAtomicType() ||
+      (!MemTy->isIntegerTy(32) && !MemTy->isIntegerTy(64)))
+    return;
+  if (AddressSpace != 0 && AddressSpace != 2 && AddressSpace != 3 &&
+      AddressSpace != 7)
+    return;
+  Access->setMetadata(
+      "ia16.nonwrapping-object",
+      llvm::MDNode::get(Access->getContext(),
+                        llvm::ConstantAsMetadata::get(CGF.Builder.getInt32(
+                            MemTy->getIntegerBitWidth() / 8))));
+}
+
 llvm::Value *CodeGenFunction::EmitLoadOfScalar(Address Addr, bool Volatile,
                                                QualType Ty,
                                                SourceLocation Loc,
@@ -2871,6 +2894,8 @@ llvm::Value *CodeGenFunction::EmitLoadOfScalar(Address Addr, bool Volatile,
       Addr.withElementType(convertTypeForLoadStore(Ty, Addr.getElementType()));
 
   llvm::LoadInst *Load = Builder.CreateLoad(Addr, Volatile);
+  markIA16NonWrappingObjectAccess(*this, Load, Load->getType(),
+                                  Load->getPointerAddressSpace(), Ty, Volatile);
   if (Addr.isInvariant())
     Load->setMetadata(llvm::LLVMContext::MD_invariant_load,
                       llvm::MDNode::get(Load->getContext(), {}));
@@ -3112,6 +3137,8 @@ void CodeGenFunction::EmitStoreOfScalar(llvm::Value *Value, Address Addr,
   }
 
   llvm::StoreInst *Store = Builder.CreateStore(Value, Addr, Volatile);
+  markIA16NonWrappingObjectAccess(*this, Store, Value->getType(),
+                                  Store->getPointerAddressSpace(), Ty, Volatile);
   addInstToCurrentSourceAtom(Store, Value);
 
   if (isNontemporal) {
