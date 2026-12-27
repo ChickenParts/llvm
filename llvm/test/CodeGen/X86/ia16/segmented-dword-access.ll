@@ -31,8 +31,9 @@ define void @ss_wrapping_volatile(ptr addrspace(2) %p, i32 %v) {
   ret void
 }
 
-; A near pointer cast from a stack allocation retains its actual SS provenance.
-; Do not replace the two legacy word accesses with a DS-qualified dword.
+; A near pointer cast from a stack allocation retains its actual SS provenance,
+; even when the access has a nonwrapping-object marker. The marker does not
+; change the segment used for an address.
 define i32 @stack_cast_load() {
 ; I386-LABEL: stack_cast_load:
 ; I386-NOT: movl %ds:
@@ -42,7 +43,7 @@ define i32 @stack_cast_load() {
 ; I8086-COUNT-2: movw
   %local = alloca i32, align 4, addrspace(2)
   %near = addrspacecast ptr addrspace(2) %local to ptr
-  %value = load i32, ptr %near, align 4
+  %value = load i32, ptr %near, align 4, !ia16.nonwrapping-object !0
   ret i32 %value
 }
 
@@ -429,3 +430,5 @@ define i32 @cs_load_unaligned(ptr addrspace(7) %p) {
   %v = load i32, ptr addrspace(7) %p, align 2
   ret i32 %v
 }
+
+!0 = !{i32 4}

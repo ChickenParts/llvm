@@ -57080,11 +57080,6 @@ static bool isSafeIA16DwordSegmentAccess(unsigned AS, SDValue Segment,
   return false;
 }
 
-static bool hasIA16NonWrappingObjectFlag(MachineMemOperand::Flags Flags) {
-  return (Flags & MachineMemOperand::MOTargetFlag1) ||
-         (Flags & MachineMemOperand::MOTargetFlag2);
-}
-
 static bool hasIA16NonWrappingObjectFlagForSize(
     MachineMemOperand::Flags Flags, unsigned AccessBytes) {
   if (AccessBytes == 4)
@@ -57207,8 +57202,7 @@ static SDValue combineLoad(SDNode *N, SelectionDAG &DAG,
                                  *Ld->getMemOperand()) ||
          MemVT.getStoreSize() == 8) &&
         MemVT.isScalarInteger() &&
-        (!isIA16StackMemoryAccess(*Ld->getMemOperand()) ||
-         hasIA16NonWrappingObjectFlag(Ld->getMemOperand()->getFlags()))) {
+        !isIA16StackMemoryAccess(*Ld->getMemOperand())) {
       unsigned LoadBytes = MemVT.getStoreSize();
       if (LoadBytes == 4 || LoadBytes == 8) {
         bool NonWrappingObject =
@@ -58181,9 +58175,11 @@ static SDValue combineStore(SDNode *N, SelectionDAG &DAG,
     if (AS == 0 && DAG.getDataLayout().getPointerSizeInBits(AS) == 16 &&
         Ptr.getValueType() == MVT::i16 && Subtarget.useIA16DwordRegisters() &&
         !St->isVolatile() &&
+        (!TLI.allowsMemoryAccess(*DAG.getContext(), DAG.getDataLayout(), StVT,
+                                 *St->getMemOperand()) ||
+         StVT.getStoreSize() == 8) &&
         StVT.isScalarInteger() &&
-        (!isIA16StackMemoryAccess(*St->getMemOperand()) ||
-         hasIA16NonWrappingObjectFlag(St->getMemOperand()->getFlags()))) {
+        !isIA16StackMemoryAccess(*St->getMemOperand())) {
       if (St->isTruncatingStore()) {
         if (StVT.isFloatingPoint())
           StoredVal = DAG.getNode(ISD::FP_ROUND, dl, StVT, StoredVal,
