@@ -570,18 +570,19 @@ bool X86TargetLowering::isMemoryAccessFast(EVT VT, Align Alignment) const {
 }
 
 static bool requiresSplitIA16StackAccess(const X86Subtarget &ST, EVT VT,
-                                         unsigned AS, Align Alignment) {
+                                         unsigned AS, Align Alignment,
+                                         MachineMemOperand::Flags Flags) {
   // Explicit SS offsets may wrap inside the 16-bit segment. A word-aligned
   // access at fffe and a second at zero are not one contiguous dword access;
   // four-byte alignment rules that boundary out, including for volatile ops.
   return ST.useIA16DwordRegisters() && AS == 2 && VT == MVT::i32 &&
-         Alignment < Align(4);
+         (Alignment < Align(4) || (Flags & MachineMemOperand::MOVolatile));
 }
 
 bool X86TargetLowering::allowsMisalignedMemoryAccesses(
     EVT VT, unsigned AS, Align Alignment, MachineMemOperand::Flags Flags,
     unsigned *Fast) const {
-  if (requiresSplitIA16StackAccess(Subtarget, VT, AS, Alignment)) {
+  if (requiresSplitIA16StackAccess(Subtarget, VT, AS, Alignment, Flags)) {
     if (Fast)
       *Fast = 0;
     return false;
@@ -607,7 +608,8 @@ bool X86TargetLowering::allowsMemoryAccess(LLVMContext &Context,
                                            unsigned AddrSpace, Align Alignment,
                                            MachineMemOperand::Flags Flags,
                                            unsigned *Fast) const {
-  if (requiresSplitIA16StackAccess(Subtarget, VT, AddrSpace, Alignment)) {
+  if (requiresSplitIA16StackAccess(Subtarget, VT, AddrSpace, Alignment,
+                                   Flags)) {
     if (Fast)
       *Fast = 0;
     return false;

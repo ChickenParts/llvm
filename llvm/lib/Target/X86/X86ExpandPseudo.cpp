@@ -1800,13 +1800,13 @@ bool X86ExpandPseudoImpl::expandMI(MachineBasicBlock &MBB,
   case X86::FAR_LOAD8:
   case X86::FAR_LOAD16_DISP:
   case X86::FAR_LOAD8_DISP:
-  case X86::ZZZ_IA16_FAR_LOAD32: {
+  case X86::IA16_FAR_LOAD32: {
     // Expand to: MOV ES, seg; MOV dst, ES:[off]
     // Peephole: if seg and off come from adjacent MOV16rm loads (a far pointer
     // load from memory), use LES16rm instead to combine them.
     bool IsLoad8 = Opcode == X86::FAR_LOAD8 ||
                    Opcode == X86::FAR_LOAD8_DISP;
-    bool IsLoad32 = Opcode == X86::ZZZ_IA16_FAR_LOAD32;
+    bool IsLoad32 = Opcode == X86::IA16_FAR_LOAD32;
     bool HasDisp = Opcode == X86::FAR_LOAD16_DISP ||
                    Opcode == X86::FAR_LOAD8_DISP;
     Register Dst = MBBI->getOperand(0).getReg();
@@ -1867,13 +1867,13 @@ bool X86ExpandPseudoImpl::expandMI(MachineBasicBlock &MBB,
     MBB.erase(MBBI);
     return true;
   }
-  case X86::ZZZ_IA16_SS_LOAD32:
-  case X86::ZZZ_IA16_CS_LOAD32:
-  case X86::ZZZ_IA16_NEAR_LOAD32: {
+  case X86::IA16_SS_LOAD32:
+  case X86::IA16_CS_LOAD32:
+  case X86::IA16_NEAR_LOAD32: {
     Register Dst = MBBI->getOperand(0).getReg();
     Register Off = MBBI->getOperand(1).getReg();
-    Register Seg = Opcode == X86::ZZZ_IA16_SS_LOAD32   ? X86::SS
-                   : Opcode == X86::ZZZ_IA16_CS_LOAD32 ? X86::CS
+    Register Seg = Opcode == X86::IA16_SS_LOAD32   ? X86::SS
+                   : Opcode == X86::IA16_CS_LOAD32 ? X86::CS
                                                        : X86::DS;
     BuildMI(MBB, MBBI, DL, TII->get(X86::MOV32rm), Dst)
         .addReg(Off)
@@ -1889,10 +1889,10 @@ bool X86ExpandPseudoImpl::expandMI(MachineBasicBlock &MBB,
   case X86::FAR_STORE8:
   case X86::FAR_STORE16_DISP:
   case X86::FAR_STORE8_DISP:
-  case X86::ZZZ_IA16_FAR_STORE32: {
+  case X86::IA16_FAR_STORE32: {
     bool IsStore8 = Opcode == X86::FAR_STORE8 ||
                     Opcode == X86::FAR_STORE8_DISP;
-    bool IsStore32 = Opcode == X86::ZZZ_IA16_FAR_STORE32;
+    bool IsStore32 = Opcode == X86::IA16_FAR_STORE32;
     bool HasDisp = Opcode == X86::FAR_STORE16_DISP ||
                    Opcode == X86::FAR_STORE8_DISP;
     Register Seg = MBBI->getOperand(0).getReg();
@@ -1952,13 +1952,13 @@ bool X86ExpandPseudoImpl::expandMI(MachineBasicBlock &MBB,
     MBB.erase(MBBI);
     return true;
   }
-  case X86::ZZZ_IA16_SS_STORE32:
-  case X86::ZZZ_IA16_CS_STORE32:
-  case X86::ZZZ_IA16_NEAR_STORE32: {
+  case X86::IA16_SS_STORE32:
+  case X86::IA16_CS_STORE32:
+  case X86::IA16_NEAR_STORE32: {
     Register Off = MBBI->getOperand(0).getReg();
     Register Val = MBBI->getOperand(1).getReg();
-    Register Seg = Opcode == X86::ZZZ_IA16_SS_STORE32   ? X86::SS
-                   : Opcode == X86::ZZZ_IA16_CS_STORE32 ? X86::CS
+    Register Seg = Opcode == X86::IA16_SS_STORE32   ? X86::SS
+                   : Opcode == X86::IA16_CS_STORE32 ? X86::CS
                                                         : X86::DS;
     BuildMI(MBB, MBBI, DL, TII->get(X86::MOV32mr))
         .addReg(Off)

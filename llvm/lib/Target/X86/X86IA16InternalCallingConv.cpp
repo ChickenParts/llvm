@@ -120,15 +120,19 @@ static bool hasSupportedInternalFast386Signature(const Function &F) {
 }
 
 static bool hasOnlyIA16DwordCallers(const Function &F) {
+  const bool UsesSSNotDS = F.hasFnAttribute("ia16-ss-not-ds");
   for (const Use &U : F.uses()) {
     const auto *CB = cast<CallBase>(U.getUser());
-    if (!usesIA16DwordRegisters(*CB->getFunction()))
+    const Function *Caller = CB->getFunction();
+    if (!usesIA16DwordRegisters(*Caller) ||
+        Caller->hasFnAttribute("ia16-ss-not-ds") != UsesSSNotDS)
       return false;
   }
   return true;
 }
 
-static bool hasUnmodeledABIAttribute(const AttributeList &Attrs) {
+static bool hasUnmodeledABIAttribute(const AttributeList &Attrs,
+                                     bool AllowSSNotDS = false) {
   if (Attrs.hasFnAttr(Attribute::Naked) ||
       Attrs.hasFnAttr(Attribute::ReturnsTwice) ||
       Attrs.hasFnAttr("no_caller_saved_registers") ||
@@ -140,7 +144,9 @@ static bool hasUnmodeledABIAttribute(const AttributeList &Attrs) {
     if (!A.isStringAttribute())
       continue;
     StringRef Name = A.getKindAsString();
-    if (Name.starts_with("watcom_") || Name.starts_with("ia16-"))
+    if (Name.starts_with("watcom_") ||
+        (Name.starts_with("ia16-") &&
+         !(AllowSSNotDS && Name == "ia16-ss-not-ds")))
       return true;
   }
   return false;
@@ -219,7 +225,10 @@ static bool hasInlineAsmReference(const Function &F,
   return false;
 }
 
-static bool hasOnlyMatchingDirectCalls(const Function &F) {
+static bool hasOnlyMatchingDirectCalls(const Function &F,
+                                       bool AllowSSNotDS = false,
+                                       bool AllowValueAttributeMismatch =
+                                           false) {
   if (F.use_empty())
     return false;
 
@@ -228,30 +237,47 @@ static bool hasOnlyMatchingDirectCalls(const Function &F) {
     if (!CB || CB->getCalledOperand() != &F || CB->getCalledFunction() != &F ||
         CB->getFunctionType() != F.getFunctionType() ||
         CB->getCallingConv() != F.getCallingConv() || CB->isMustTailCall() ||
-        hasUnmodeledABIAttribute(CB->getAttributes()) ||
+        hasUnmodeledABIAttribute(CB->getAttributes(), AllowSSNotDS) ||
         CB->arg_size() != F.arg_size())
       return false;
 
-    // Attributes such as noundef and nonnull describe the call's value
-    // contract, not its register/stack layout. Require only the attributes
-    // that can change the machine ABI to match at every direct call.
-    auto MatchingABIAttrs = [](AttributeSet A, AttributeSet B) {
-      for (Attribute::AttrKind Kind :
-           {Attribute::InReg, Attribute::SExt, Attribute::ZExt, Attribute::Nest,
-            Attribute::ByVal, Attribute::StructRet, Attribute::InAlloca,
-            Attribute::Preallocated, Attribute::SwiftSelf,
-            Attribute::SwiftError})
-        if (A.hasAttribute(Kind) != B.hasAttribute(Kind))
-          return false;
-      return true;
-    };
-    if (!MatchingABIAttrs(CB->getAttributes().getRetAttrs(),
-                          F.getAttributes().getRetAttrs()))
-      return false;
-    for (unsigned I = 0; I != F.arg_size(); ++I)
-      if (!MatchingABIAttrs(CB->getAttributes().getParamAttrs(I),
-                            F.getAttributes().getParamAttrs(I)))
+    if (AllowSSNotDS) {
+      const bool UsesSSNotDS = F.hasFnAttribute("ia16-ss-not-ds");
+      if (CB->getFunction()->hasFnAttribute("ia16-ss-not-ds") !=
+              UsesSSNotDS ||
+          (CB->hasFnAttr("ia16-ss-not-ds") && !UsesSSNotDS))
         return false;
+    }
+
+    if (!AllowValueAttributeMismatch) {
+      if (CB->getAttributes().getRetAttrs() != F.getAttributes().getRetAttrs())
+        return false;
+      for (unsigned I = 0; I != F.arg_size(); ++I)
+        if (CB->getAttributes().getParamAttrs(I) !=
+            F.getAttributes().getParamAttrs(I))
+          return false;
+    } else {
+      // Value attributes such as noundef and nonnull don't change this private
+      // register layout. Only the attributes that affect argument placement or
+      // extension must match on the Fast386 path.
+      auto MatchingABIAttrs = [](AttributeSet A, AttributeSet B) {
+        for (Attribute::AttrKind Kind :
+             {Attribute::InReg, Attribute::SExt, Attribute::ZExt,
+              Attribute::Nest, Attribute::ByVal, Attribute::StructRet,
+              Attribute::InAlloca, Attribute::Preallocated,
+              Attribute::SwiftSelf, Attribute::SwiftError})
+          if (A.hasAttribute(Kind) != B.hasAttribute(Kind))
+            return false;
+        return true;
+      };
+      if (!MatchingABIAttrs(CB->getAttributes().getRetAttrs(),
+                            F.getAttributes().getRetAttrs()))
+        return false;
+      for (unsigned I = 0; I != F.arg_size(); ++I)
+        if (!MatchingABIAttrs(CB->getAttributes().getParamAttrs(I),
+                              F.getAttributes().getParamAttrs(I)))
+          return false;
+    }
   }
   return true;
 }
@@ -293,8 +319,23 @@ bool X86IA16InternalCallingConv::runOnModule(Module &M) {
         F.isDeclaration() || !F.hasLocalLinkage() || F.isVarArg() ||
         F.hasAddressTaken() || InterruptReachable.contains(&F) ||
         containsMustTailCall(F) || hasInlineAsmCall(F) ||
-        hasUnmodeledABIAttribute(F.getAttributes()) ||
-        hasInlineAsmReference(F, AsmStrings) || !hasOnlyMatchingDirectCalls(F))
+        hasInlineAsmReference(F, AsmStrings))
+      continue;
+
+    const bool Fast386Candidate =
+        EnableIA16InternalFast386CallingConv &&
+        F.getCallingConv() == CallingConv::Fast &&
+        usesIA16DwordRegisters(F) && hasOnlyIA16DwordCallers(F) &&
+        hasSupportedInternalFast386Signature(F) &&
+        !hasUnmodeledABIAttribute(F.getAttributes(),
+                                  /*AllowSSNotDS=*/true) &&
+        hasOnlyMatchingDirectCalls(F, /*AllowSSNotDS=*/true,
+                                   /*AllowValueAttributeMismatch=*/true);
+    const bool LegacyCandidate =
+        EnableIA16InternalCallingConv &&
+        !hasUnmodeledABIAttribute(F.getAttributes()) &&
+        hasOnlyMatchingDirectCalls(F);
+    if (!Fast386Candidate && !LegacyCandidate)
       continue;
     Candidates.push_back(&F);
   }
@@ -316,7 +357,10 @@ bool X86IA16InternalCallingConv::runOnModule(Module &M) {
       continue;
     }
 
-    if (!EnableIA16InternalCallingConv)
+    if (!EnableIA16InternalCallingConv ||
+        F->hasFnAttribute("ia16-ss-not-ds") ||
+        hasUnmodeledABIAttribute(F->getAttributes()) ||
+        !hasOnlyMatchingDirectCalls(*F))
       continue;
 
     F->addFnAttr("x86-ia16-internal-call");

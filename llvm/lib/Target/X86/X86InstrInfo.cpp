@@ -11127,6 +11127,15 @@ X86InstrInfo::getSerializableDirectMachineOperandTargetFlags() const {
   return ArrayRef(TargetFlags);
 }
 
+ArrayRef<std::pair<MachineMemOperand::Flags, const char *>>
+X86InstrInfo::getSerializableMachineMemOperandTargetFlags() const {
+  static const std::pair<MachineMemOperand::Flags, const char *> TargetFlags[] = {
+      {MachineMemOperand::MOTargetFlag1, "x86-ia16-nonwrapping-object-4"},
+      {MachineMemOperand::MOTargetFlag2, "x86-ia16-nonwrapping-object-8"},
+  };
+  return ArrayRef(TargetFlags);
+}
+
 /// Constants defining how certain sequences should be outlined.
 ///
 /// \p MachineOutlinerDefault implies that the function is called with a call

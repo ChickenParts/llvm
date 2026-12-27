@@ -11,18 +11,18 @@
 // must be rebuilt together.
 let isPseudo = 1, Defs = [ES], mayLoad = 1, hasSideEffects = 0,
     hasNoSchedulingInfo = 1 in {
-def ZZZ_IA16_FAR_LOAD32 : PseudoI<(outs GR32:$dst),
+def IA16_FAR_LOAD32 : PseudoI<(outs GR32:$dst),
     (ins GR16:$seg, GR16_ADDR:$off),
     [(set GR32:$dst,
-      (int_x86_zz_ia16_far_load_i32 GR16:$seg, GR16_ADDR:$off))]>,
+      (int_x86_ia16_far_load_i32 GR16:$seg, GR16_ADDR:$off))]>,
     Requires<[In16BitMode, Has386]>;
 }
 
 let isPseudo = 1, Defs = [ES], mayStore = 1, hasSideEffects = 0,
     hasNoSchedulingInfo = 1 in {
-def ZZZ_IA16_FAR_STORE32 : PseudoI<(outs),
+def IA16_FAR_STORE32 : PseudoI<(outs),
     (ins GR16:$seg, GR16_ADDR:$off, GR32:$val),
-    [(int_x86_zz_ia16_far_store_i32 GR16:$seg, GR16_ADDR:$off, GR32:$val)]>,
+    [(int_x86_ia16_far_store_i32 GR16:$seg, GR16_ADDR:$off, GR32:$val)]>,
     Requires<[In16BitMode, Has386]>;
 }
 
@@ -30,38 +30,38 @@ def ZZZ_IA16_FAR_STORE32 : PseudoI<(outs),
 // far pointer it does not need to load a selector into ES before the access.
 let isPseudo = 1, mayLoad = 1, hasSideEffects = 0,
     hasNoSchedulingInfo = 1 in {
-def ZZZ_IA16_NEAR_LOAD32 : PseudoI<(outs GR32:$dst),
+def IA16_NEAR_LOAD32 : PseudoI<(outs GR32:$dst),
     (ins GR16_ADDR:$off),
-    [(set GR32:$dst, (int_x86_zz_ia16_near_load_i32 GR16_ADDR:$off))]>,
+    [(set GR32:$dst, (int_x86_ia16_near_load_i32 GR16_ADDR:$off))]>,
     Requires<[In16BitMode, Has386]>;
 }
 
 let isPseudo = 1, mayStore = 1, hasSideEffects = 0,
     hasNoSchedulingInfo = 1 in {
-def ZZZ_IA16_NEAR_STORE32 : PseudoI<(outs),
+def IA16_NEAR_STORE32 : PseudoI<(outs),
     (ins GR16_ADDR:$off, GR32:$val),
-    [(int_x86_zz_ia16_near_store_i32 GR16_ADDR:$off, GR32:$val)]>,
+    [(int_x86_ia16_near_store_i32 GR16_ADDR:$off, GR32:$val)]>,
     Requires<[In16BitMode, Has386]>;
 }
 
 let isPseudo = 1, mayLoad = 1, hasSideEffects = 0,
     hasNoSchedulingInfo = 1 in {
-def ZZZ_IA16_SS_LOAD32 : PseudoI<(outs GR32:$dst), (ins GR16_ADDR:$off),
-    [(set GR32:$dst, (int_x86_zz_ia16_ss_load_i32 GR16_ADDR:$off))]>,
+def IA16_SS_LOAD32 : PseudoI<(outs GR32:$dst), (ins GR16_ADDR:$off),
+    [(set GR32:$dst, (int_x86_ia16_ss_load_i32 GR16_ADDR:$off))]>,
     Requires<[In16BitMode, Has386]>;
-def ZZZ_IA16_CS_LOAD32 : PseudoI<(outs GR32:$dst), (ins GR16_ADDR:$off),
-    [(set GR32:$dst, (int_x86_zz_ia16_cs_load_i32 GR16_ADDR:$off))]>,
+def IA16_CS_LOAD32 : PseudoI<(outs GR32:$dst), (ins GR16_ADDR:$off),
+    [(set GR32:$dst, (int_x86_ia16_cs_load_i32 GR16_ADDR:$off))]>,
     Requires<[In16BitMode, Has386]>;
 }
 
 let isPseudo = 1, mayStore = 1, hasSideEffects = 0,
     hasNoSchedulingInfo = 1 in {
-def ZZZ_IA16_SS_STORE32 : PseudoI<(outs),
+def IA16_SS_STORE32 : PseudoI<(outs),
     (ins GR16_ADDR:$off, GR32:$val),
-    [(int_x86_zz_ia16_ss_store_i32 GR16_ADDR:$off, GR32:$val)]>,
+    [(int_x86_ia16_ss_store_i32 GR16_ADDR:$off, GR32:$val)]>,
     Requires<[In16BitMode, Has386]>;
-def ZZZ_IA16_CS_STORE32 : PseudoI<(outs),
+def IA16_CS_STORE32 : PseudoI<(outs),
     (ins GR16_ADDR:$off, GR32:$val),
-    [(int_x86_zz_ia16_cs_store_i32 GR16_ADDR:$off, GR32:$val)]>,
+    [(int_x86_ia16_cs_store_i32 GR16_ADDR:$off, GR32:$val)]>,
     Requires<[In16BitMode, Has386]>;
 }

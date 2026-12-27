@@ -52,7 +52,7 @@ define i16 @ds_aligned_ult(ptr %p) {
 ; Far data/code pointers are segment:offset pairs, not one SS offset.
 define i16 @far_data_aligned_ult(ptr addrspace(3) %p) {
 ; 386-LABEL: far_data_aligned_ult:
-; 386-COUNT-2: movw %es:
+; 386: movl %es:(%bx), %eax
 ; 386: cmpl $20, %e
   %v = load i32, ptr addrspace(3) %p, align 4
   %c = icmp ult i32 %v, 20
@@ -62,7 +62,7 @@ define i16 @far_data_aligned_ult(ptr addrspace(3) %p) {
 
 define i16 @far_code_aligned_ult(ptr addrspace(6) %p) {
 ; 386-LABEL: far_code_aligned_ult:
-; 386-COUNT-2: movw %es:
+; 386: movl %es:(%bx), %eax
 ; 386: cmpl $20, %e
   %v = load i32, ptr addrspace(6) %p, align 4
   %c = icmp ult i32 %v, 20

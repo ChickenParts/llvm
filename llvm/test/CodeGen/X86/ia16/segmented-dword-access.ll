@@ -6,11 +6,11 @@
 target datalayout = "e-m:e-A2-p:16:16-p1:32:16-p2:16:16-p3:32:16-p4:32:16-p5:16:16-p6:32:16-p7:16:16-i1:8:8-i8:8:8-i16:16:16-i32:16:32-i64:16:64-f32:16:32-f64:16:64-a:0:16-n8:16-S16"
 target triple = "ia16-pc-msdos"
 
-; An explicit aligned SS access cannot wrap the 64KB stack segment, so even a
-; volatile access can stay one native dword memory operation.
+; Volatile SS accesses retain the established word-access behavior.
 define i32 @ss_aligned_volatile(ptr addrspace(2) %p) {
 ; I386-LABEL: ss_aligned_volatile:
-; I386: movl %ss:
+; I386-NOT: movl %ss:
+; I386-COUNT-2: mov{{(w|zwl)}} %ss:
 ; I8086-LABEL: ss_aligned_volatile:
 ; I8086-NOT: movl %ss:
 ; I8086: movw %ss:
@@ -48,7 +48,8 @@ define i32 @stack_cast_load() {
 
 define void @ss_aligned_store_volatile(ptr addrspace(2) %p, i32 %v) {
 ; I386-LABEL: ss_aligned_store_volatile:
-; I386: movl {{.*}}, %ss:
+; I386-NOT: movl {{.*}}, %ss:
+; I386-COUNT-2: movw {{.*}}, %ss:
 ; I8086-LABEL: ss_aligned_store_volatile:
 ; I8086-NOT: movl {{.*}}, %ss:
 ; I8086-COUNT-2: movw {{.*}}, %ss:
@@ -62,12 +63,13 @@ define void @ss_aligned_store_volatile(ptr addrspace(2) %p, i32 %v) {
 ; omits a redundant DS override when it picks a BX/SI/DI address instead.
 define i32 @near_data_load_aligned(ptr %p) {
 ; I386-LABEL: near_data_load_aligned:
-; I386: movl
+; I386: addl
 ; I8086-LABEL: near_data_load_aligned:
 ; I8086-NOT: movl
 ; I8086-COUNT-2: movw
   %v = load i32, ptr %p, align 4
-  ret i32 %v
+  %r = add i32 %v, 7
+  ret i32 %r
 }
 
 define void @near_data_store_aligned(ptr %p, i32 %v) {

@@ -57002,9 +57002,60 @@ static SDValue combineAtomicLoad(SDNode *N, SelectionDAG &DAG,
   return DAG.getMergeValues({Cast, IntLoad.getValue(1)}, DL);
 }
 
+MachineMemOperand::Flags
+X86TargetLowering::getTargetMMOFlags(const Instruction &I) const {
+  if (!Subtarget.isIA16() || !Subtarget.useIA16DwordRegisters())
+    return MachineMemOperand::MONone;
+
+  Type *AccessTy = nullptr;
+  if (const auto *Load = dyn_cast<LoadInst>(&I)) {
+    if (Load->isVolatile() || Load->isAtomic())
+      return MachineMemOperand::MONone;
+    AccessTy = Load->getType();
+  } else if (const auto *Store = dyn_cast<StoreInst>(&I)) {
+    if (Store->isVolatile() || Store->isAtomic())
+      return MachineMemOperand::MONone;
+    AccessTy = Store->getValueOperand()->getType();
+  } else {
+    return MachineMemOperand::MONone;
+  }
+
+  const MDNode *ObjectAccess = I.getMetadata("ia16.nonwrapping-object");
+  if (!ObjectAccess || ObjectAccess->getNumOperands() != 1)
+    return MachineMemOperand::MONone;
+
+  const auto *AccessSizeMD =
+      dyn_cast<ConstantAsMetadata>(ObjectAccess->getOperand(0));
+  const auto *AccessSize =
+      AccessSizeMD ? dyn_cast<ConstantInt>(AccessSizeMD->getValue()) : nullptr;
+  if (!AccessSize || AccessSize->getValue().getActiveBits() > 32)
+    return MachineMemOperand::MONone;
+
+  TypeSize AccessBytes =
+      I.getModule()->getDataLayout().getTypeStoreSize(AccessTy);
+  if (AccessBytes.isScalable() ||
+      AccessSize->getZExtValue() != AccessBytes.getFixedValue())
+    return MachineMemOperand::MONone;
+
+  if (AccessBytes.getFixedValue() == 4)
+    return MachineMemOperand::MOTargetFlag1;
+  if (AccessBytes.getFixedValue() == 8)
+    return MachineMemOperand::MOTargetFlag2;
+  return MachineMemOperand::MONone;
+}
+
 static bool isSafeIA16DwordSegmentAccess(unsigned AS, SDValue Segment,
                                          SDValue Offset, Align Alignment,
-                                         SelectionDAG &DAG) {
+                                         SelectionDAG &DAG,
+                                         bool NonWrappingObject = false) {
+  // Clang attaches this operation-local flag only to a nonvolatile typed
+  // object access whose original width was checked against the metadata. A
+  // valid C object access cannot straddle its segment's offset boundary. Raw
+  // IR (including explicit wrapping probes), volatile accesses, and huge
+  // pointers do not carry this guarantee.
+  if (NonWrappingObject && (AS == 0 || AS == 2 || AS == 3 || AS == 7))
+    return true;
+
   KnownBits KnownOffset = DAG.computeKnownBits(Offset);
   uint64_t MaxOffset = KnownOffset.getMaxValue().getZExtValue();
   if (Alignment >= Align(4))
@@ -57026,6 +57077,20 @@ static bool isSafeIA16DwordSegmentAccess(unsigned AS, SDValue Segment,
     return MaxOffset <= 0xfffc && (MaxSegment << 4) + MaxOffset + 3 <= 0xfffff;
   }
 
+  return false;
+}
+
+static bool hasIA16NonWrappingObjectFlag(MachineMemOperand::Flags Flags) {
+  return (Flags & MachineMemOperand::MOTargetFlag1) ||
+         (Flags & MachineMemOperand::MOTargetFlag2);
+}
+
+static bool hasIA16NonWrappingObjectFlagForSize(
+    MachineMemOperand::Flags Flags, unsigned AccessBytes) {
+  if (AccessBytes == 4)
+    return Flags & MachineMemOperand::MOTargetFlag1;
+  if (AccessBytes == 8)
+    return Flags & MachineMemOperand::MOTargetFlag2;
   return false;
 }
 
@@ -57063,16 +57128,24 @@ static SDValue combineLoad(SDNode *N, SelectionDAG &DAG,
     // chunk uses the normal segment-qualified MOV32 form, and the 16-bit
     // pointer addition deliberately wraps between chunks.
     if ((AS == 2 || AS == 7) && Ptr.getValueType() == MVT::i16 &&
-        Subtarget.useIA16DwordRegisters() &&
+        Subtarget.useIA16DwordRegisters() && !Ld->isVolatile() &&
+        (!TLI.allowsMemoryAccess(*DAG.getContext(), DAG.getDataLayout(), MemVT,
+                                 *Ld->getMemOperand()) ||
+         MemVT.getStoreSize() == 8) &&
+        MemVT.isScalarInteger() &&
         (MemVT.getStoreSize() == 4 || MemVT.getStoreSize() == 8)) {
       unsigned LoadBytes = MemVT.getStoreSize();
+      bool NonWrappingObject =
+          hasIA16NonWrappingObjectFlagForSize(
+              Ld->getMemOperand()->getFlags(), LoadBytes);
       SmallVector<SDValue, 2> Addresses;
       bool Safe = true;
       for (unsigned Offset = 0; Offset < LoadBytes; Offset += 4) {
         SDValue Address =
             DAG.getMemBasePlusOffset(Ptr, TypeSize::getFixed(Offset), dl);
         if (!isSafeIA16DwordSegmentAccess(AS, SDValue(), Address,
-                                          Ld->getAlign(), DAG)) {
+                                          Ld->getAlign(), DAG,
+                                          NonWrappingObject)) {
           Safe = false;
           break;
         }
@@ -57083,8 +57156,8 @@ static SDValue combineLoad(SDNode *N, SelectionDAG &DAG,
             EVT::getIntegerVT(*DAG.getContext(), MemVT.getSizeInBits());
         SDValue Chain = Ld->getChain();
         SmallVector<SDValue, 2> Dwords;
-        unsigned IntrinsicID = AS == 2 ? Intrinsic::x86_zz_ia16_ss_load_i32
-                                       : Intrinsic::x86_zz_ia16_cs_load_i32;
+        unsigned IntrinsicID = AS == 2 ? Intrinsic::x86_ia16_ss_load_i32
+                                       : Intrinsic::x86_ia16_cs_load_i32;
         for (unsigned I = 0; I < Addresses.size(); ++I) {
           SmallVector<SDValue, 4> Operands{
               Chain, DAG.getTargetConstant(IntrinsicID, dl, MVT::i32),
@@ -57129,16 +57202,26 @@ static SDValue combineLoad(SDNode *N, SelectionDAG &DAG,
     // that can wrap inside a dword keep the existing word lowering below.
     if (AS == 0 && DAG.getDataLayout().getPointerSizeInBits(AS) == 16 &&
         Ptr.getValueType() == MVT::i16 && Subtarget.useIA16DwordRegisters() &&
-        !isIA16StackMemoryAccess(*Ld->getMemOperand())) {
+        !Ld->isVolatile() &&
+        (!TLI.allowsMemoryAccess(*DAG.getContext(), DAG.getDataLayout(), MemVT,
+                                 *Ld->getMemOperand()) ||
+         MemVT.getStoreSize() == 8) &&
+        MemVT.isScalarInteger() &&
+        (!isIA16StackMemoryAccess(*Ld->getMemOperand()) ||
+         hasIA16NonWrappingObjectFlag(Ld->getMemOperand()->getFlags()))) {
       unsigned LoadBytes = MemVT.getStoreSize();
       if (LoadBytes == 4 || LoadBytes == 8) {
+        bool NonWrappingObject =
+            hasIA16NonWrappingObjectFlagForSize(
+                Ld->getMemOperand()->getFlags(), LoadBytes);
         SmallVector<SDValue, 2> Addresses;
         bool Safe = true;
         for (unsigned Offset = 0; Offset < LoadBytes; Offset += 4) {
           SDValue Address =
               DAG.getMemBasePlusOffset(Ptr, TypeSize::getFixed(Offset), dl);
           if (!isSafeIA16DwordSegmentAccess(AS, SDValue(), Address,
-                                            Ld->getAlign(), DAG)) {
+                                            Ld->getAlign(), DAG,
+                                            NonWrappingObject)) {
             Safe = false;
             break;
           }
@@ -57153,7 +57236,7 @@ static SDValue combineLoad(SDNode *N, SelectionDAG &DAG,
             SDValue Value = DAG.getNode(
                 ISD::INTRINSIC_W_CHAIN, dl, DAG.getVTList(MVT::i32, MVT::Other),
                 {Chain,
-                 DAG.getTargetConstant(Intrinsic::x86_zz_ia16_near_load_i32, dl,
+                 DAG.getTargetConstant(Intrinsic::x86_ia16_near_load_i32, dl,
                                        MVT::i32),
                  Address});
             Dwords.push_back(Value);
@@ -57280,13 +57363,19 @@ static SDValue combineLoad(SDNode *N, SelectionDAG &DAG,
       // chunk. The segment/offset proof is per chunk so far offsets may wrap
       // at ffff and huge addresses may wrap at the one-megabyte boundary.
       if (Subtarget.useIA16DwordRegisters() &&
+          !Ld->isVolatile() &&
+          MemVT.isScalarInteger() &&
           (LoadBytes == 4 || LoadBytes == 8)) {
+        bool NonWrappingObject =
+            hasIA16NonWrappingObjectFlagForSize(
+                Ld->getMemOperand()->getFlags(), LoadBytes);
         SmallVector<std::pair<SDValue, SDValue>, 2> Addresses;
         bool Safe = true;
         for (unsigned Offset = 0; Offset < LoadBytes; Offset += 4) {
           auto Address = getFarAddress(Offset);
           if (!isSafeIA16DwordSegmentAccess(AS, Address.first, Address.second,
-                                            Ld->getAlign(), DAG)) {
+                                            Ld->getAlign(), DAG,
+                                            NonWrappingObject)) {
             Safe = false;
             break;
           }
@@ -57301,7 +57390,7 @@ static SDValue combineLoad(SDNode *N, SelectionDAG &DAG,
             SDValue Value = DAG.getNode(
                 ISD::INTRINSIC_W_CHAIN, dl, DAG.getVTList(MVT::i32, MVT::Other),
                 {Chain,
-                 DAG.getTargetConstant(Intrinsic::x86_zz_ia16_far_load_i32, dl,
+                 DAG.getTargetConstant(Intrinsic::x86_ia16_far_load_i32, dl,
                                        MVT::i32),
                  Segment, Offset});
             Dwords.push_back(Value);
@@ -58039,16 +58128,21 @@ static SDValue combineStore(SDNode *N, SelectionDAG &DAG,
     // cannot fold the operation into overlapping word stores. Chained dword
     // accesses preserve volatile ordering for an i64 split into two halves.
     if ((AS == 2 || AS == 7) && Ptr.getValueType() == MVT::i16 &&
-        Subtarget.useIA16DwordRegisters() &&
+        Subtarget.useIA16DwordRegisters() && !St->isVolatile() &&
+        StVT.isScalarInteger() &&
         (StVT.getStoreSize() == 4 || StVT.getStoreSize() == 8)) {
       unsigned StoreBytes = StVT.getStoreSize();
+      bool NonWrappingObject =
+          hasIA16NonWrappingObjectFlagForSize(
+              St->getMemOperand()->getFlags(), StoreBytes);
       SmallVector<SDValue, 2> Addresses;
       bool Safe = true;
       for (unsigned Offset = 0; Offset < StoreBytes; Offset += 4) {
         SDValue Address =
             DAG.getMemBasePlusOffset(Ptr, TypeSize::getFixed(Offset), dl);
         if (!isSafeIA16DwordSegmentAccess(AS, SDValue(), Address,
-                                          St->getAlign(), DAG)) {
+                                          St->getAlign(), DAG,
+                                          NonWrappingObject)) {
           Safe = false;
           break;
         }
@@ -58065,8 +58159,8 @@ static SDValue combineStore(SDNode *N, SelectionDAG &DAG,
         EVT BitsVT = EVT::getIntegerVT(*DAG.getContext(), StVT.getSizeInBits());
         SDValue DwordValue = DAG.getBitcast(BitsVT, StoredVal);
         SDValue Chain = St->getChain();
-        unsigned IntrinsicID = AS == 2 ? Intrinsic::x86_zz_ia16_ss_store_i32
-                                       : Intrinsic::x86_zz_ia16_cs_store_i32;
+        unsigned IntrinsicID = AS == 2 ? Intrinsic::x86_ia16_ss_store_i32
+                                       : Intrinsic::x86_ia16_cs_store_i32;
         for (unsigned I = 0; I < Addresses.size(); ++I) {
           SDValue Dword = DwordValue;
           if (StoreBytes == 8)
@@ -58086,7 +58180,10 @@ static SDValue combineStore(SDNode *N, SelectionDAG &DAG,
     // on the 8086 floor.
     if (AS == 0 && DAG.getDataLayout().getPointerSizeInBits(AS) == 16 &&
         Ptr.getValueType() == MVT::i16 && Subtarget.useIA16DwordRegisters() &&
-        !isIA16StackMemoryAccess(*St->getMemOperand())) {
+        !St->isVolatile() &&
+        StVT.isScalarInteger() &&
+        (!isIA16StackMemoryAccess(*St->getMemOperand()) ||
+         hasIA16NonWrappingObjectFlag(St->getMemOperand()->getFlags()))) {
       if (St->isTruncatingStore()) {
         if (StVT.isFloatingPoint())
           StoredVal = DAG.getNode(ISD::FP_ROUND, dl, StVT, StoredVal,
@@ -58096,13 +58193,17 @@ static SDValue combineStore(SDNode *N, SelectionDAG &DAG,
       }
       unsigned StoreBytes = StVT.getStoreSize();
       if (StoreBytes == 4 || StoreBytes == 8) {
+        bool NonWrappingObject =
+            hasIA16NonWrappingObjectFlagForSize(
+                St->getMemOperand()->getFlags(), StoreBytes);
         SmallVector<SDValue, 2> Addresses;
         bool Safe = true;
         for (unsigned Offset = 0; Offset < StoreBytes; Offset += 4) {
           SDValue Address =
               DAG.getMemBasePlusOffset(Ptr, TypeSize::getFixed(Offset), dl);
           if (!isSafeIA16DwordSegmentAccess(AS, SDValue(), Address,
-                                            St->getAlign(), DAG)) {
+                                            St->getAlign(), DAG,
+                                            NonWrappingObject)) {
             Safe = false;
             break;
           }
@@ -58121,7 +58222,7 @@ static SDValue combineStore(SDNode *N, SelectionDAG &DAG,
             Chain = DAG.getNode(
                 ISD::INTRINSIC_VOID, dl, MVT::Other,
                 {Chain,
-                 DAG.getTargetConstant(Intrinsic::x86_zz_ia16_near_store_i32,
+                 DAG.getTargetConstant(Intrinsic::x86_ia16_near_store_i32,
                                        dl, MVT::i32),
                  Addresses[I], Dword});
           }
@@ -58205,13 +58306,19 @@ static SDValue combineStore(SDNode *N, SelectionDAG &DAG,
       unsigned StoreBytes = StVT.getStoreSize();
 
       if (Subtarget.useIA16DwordRegisters() &&
+          !St->isVolatile() &&
+          StVT.isScalarInteger() &&
           (StoreBytes == 4 || StoreBytes == 8)) {
+        bool NonWrappingObject =
+            hasIA16NonWrappingObjectFlagForSize(
+                St->getMemOperand()->getFlags(), StoreBytes);
         SmallVector<std::pair<SDValue, SDValue>, 2> Addresses;
         bool Safe = true;
         for (unsigned Offset = 0; Offset < StoreBytes; Offset += 4) {
           auto Address = getFarAddress(Offset);
           if (!isSafeIA16DwordSegmentAccess(AS, Address.first, Address.second,
-                                            St->getAlign(), DAG)) {
+                                            St->getAlign(), DAG,
+                                            NonWrappingObject)) {
             Safe = false;
             break;
           }
@@ -58228,7 +58335,7 @@ static SDValue combineStore(SDNode *N, SelectionDAG &DAG,
             Chain = DAG.getNode(
                 ISD::INTRINSIC_VOID, dl, MVT::Other,
                 {Chain,
-                 DAG.getTargetConstant(Intrinsic::x86_zz_ia16_far_store_i32, dl,
+                 DAG.getTargetConstant(Intrinsic::x86_ia16_far_store_i32, dl,
                                        MVT::i32),
                  Addresses[I].first, Addresses[I].second, Dword});
           }

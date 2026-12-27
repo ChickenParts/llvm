@@ -611,9 +611,12 @@ X86RegisterInfo::getCallPreservedMask(const MachineFunction &MF,
   }
 
   if (IsIA16) {
-    if (MF.getFunction().getCallingConv() ==
-            CallingConv::X86_IA16_InternalFast386 &&
-        MF.getSubtarget<X86Subtarget>().useIA16DwordRegisters())
+    // The calling convention argument describes the callee at this call site.
+    // Looking at the current function's convention incorrectly gives every
+    // external call made by a private fast386 function the private callee's
+    // all-registers-preserved mask.
+    if (CC == CallingConv::X86_IA16_InternalFast386 &&
+        Subtarget.useIA16DwordRegisters())
       return CSR_32_RegMask;
     if (CC == CallingConv::X86_Pascal16 ||
         ((CC == CallingConv::C || CC == CallingConv::X86_Far16) &&

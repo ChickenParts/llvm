@@ -108,6 +108,9 @@ namespace llvm {
     explicit X86TargetLowering(const X86TargetMachine &TM,
                                const X86Subtarget &STI);
 
+    MachineMemOperand::Flags
+    getTargetMMOFlags(const Instruction &I) const override;
+
     unsigned getJumpTableEncoding() const override;
     MVT getJumpTableRegTy(const DataLayout &DL) const override;
     bool useSoftFloat() const override;
