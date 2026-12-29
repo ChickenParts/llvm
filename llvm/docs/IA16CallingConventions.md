@@ -69,6 +69,10 @@ external functions keep the IA-16 boundary convention, including DX:AX
 results and word-pair arguments. This promotion is independent of the private
 call-clobber option below.
 
+The private 386 convention preserves BX, SI, DI and BP as 16-bit registers.
+Their upper halves are caller-clobbered, including across calls to other
+private 386 functions that themselves call ordinary IA-16 functions.
+
 ## Opt-in private call clobbers
 
 `-mllvm -x86-ia16-internal-call-conv` enables a late IA-16 proof pass that can

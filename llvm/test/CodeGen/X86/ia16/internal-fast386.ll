@@ -1,5 +1,6 @@
 ; RUN: llc -mtriple=ia16-pc-msdos -mcpu=8086 -target-abi=small -O1 -verify-machineinstrs < %s | FileCheck %s
 ; RUN: llc -mtriple=ia16-pc-msdos -mcpu=8086 -target-abi=small -O2 -verify-machineinstrs < %s | FileCheck %s
+; RUN: llc -mtriple=ia16-pc-msdos -mcpu=8086 -target-abi=small -O2 -stop-after=finalize-isel < %s | FileCheck %s --check-prefix=MASK
 
 target triple = "ia16-pc-msdos"
 
@@ -84,6 +85,8 @@ attributes #2 = { noinline "target-features"="+16bit-mode,-isa-386,-x87,-32bit-m
 ; CHECK: callw private386
 ; CHECK-NOT: shll $16
 ; CHECK-NOT: orl
+; The native argument/result registers must not imply i386 callee saves.
+; MASK: CALLpcrel16 @private386, CustomRegMask($bh,$bl,$bp,$bph,$bpl,$bx,$di,$dih,$dil,$si,$sih,$sil)
 ; CHECK-LABEL: private_i64:
 ; CHECK: addl
 ; CHECK: adcl

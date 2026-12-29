@@ -10,6 +10,11 @@ private i386-only call reproducer. It then calls
 unannotated nonvolatile LLVM IR functions at SS:fffe and verifies the existing
 offset-ring behavior, including canaries at SS:fffc and SS:0002.
 
+The 386 preservation test runs the original register-pressure loop and a
+loop whose private callee calls a separate ordinary IA16 function. That
+function deliberately changes the upper halves of EBX, ESI and EDI while
+preserving their low words. Both loops must execute eight iterations.
+
 Define absolute paths for `source` (this directory), `clang`, `llc` and
 `lld` in a private build directory's `build.ninja`, then add
 `include $source/build.ninja`. Run Ninja in that directory. Run

@@ -306,7 +306,7 @@ X86RegisterInfo::getCalleeSavedRegs(const MachineFunction *MF) const {
 
   if (IsIA16 && CC == CallingConv::X86_IA16_InternalFast386 &&
       Subtarget.useIA16DwordRegisters())
-    return CSR_32_SaveList;
+    return CSR_16_SaveList;
 
   if (IsIA16 && F.hasFnAttribute("x86-ia16-internal-call") &&
       (CC == CallingConv::Fast || CC == CallingConv::X86_WatCall))
@@ -611,13 +611,12 @@ X86RegisterInfo::getCallPreservedMask(const MachineFunction &MF,
   }
 
   if (IsIA16) {
-    // The calling convention argument describes the callee at this call site.
-    // Looking at the current function's convention incorrectly gives every
-    // external call made by a private fast386 function the private callee's
-    // all-registers-preserved mask.
+    // Native-width arguments and results do not change the IA-16 preservation
+    // contract. The callee saves word registers and may itself call ordinary
+    // IA-16 code, so their upper halves are caller-clobbered.
     if (CC == CallingConv::X86_IA16_InternalFast386 &&
         Subtarget.useIA16DwordRegisters())
-      return CSR_32_RegMask;
+      return CSR_16_RegMask;
     if (CC == CallingConv::X86_Pascal16 ||
         ((CC == CallingConv::C || CC == CallingConv::X86_Far16) &&
          Subtarget.isOSWindows()))

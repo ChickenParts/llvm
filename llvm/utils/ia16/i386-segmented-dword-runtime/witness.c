@@ -8,6 +8,9 @@ extern void cp_ss(ss_u32, ss_u32);
 extern uint32_t caller(uint32_t, uint32_t, uint32_t, int);
 extern uint32_t wrap_load(ss_u32);
 extern void wrap_store(ss_u32, uint32_t);
+extern uint32_t count(uint32_t);
+extern uint32_t count_nested(uint32_t);
+extern volatile uint32_t sink;
 
 unsigned witness(void) {
   uint32_t src[2] = {0x89abcdefUL, 0xfedcba98UL};
@@ -36,6 +39,11 @@ unsigned witness(void) {
   if (caller(0x10003UL, 7, 0x12340000UL, 1) != 0x123b0015UL ||
       caller(0x10003UL, 7, 0x12340000UL, 0) != 0x123b0016UL)
     return 5;
+
+  if (count(0x2000UL) != 8)
+    return 6;
+  if (count_nested(0x2000UL) != 8 || sink != 0x3c00UL)
+    return 7;
 
   // The unannotated IR operations deliberately access a raw offset that
   // wraps within SS. No ordinary C object is dereferenced at that offset.
