@@ -1,6 +1,6 @@
-# ChickenParts LLVM
+# gaLLVsiuM
 
-**ChickenParts LLVM** is a fork of upstream LLVM `main` (`metachicken` is the integration and default branch). It adds a 16-bit x86 (IA-16) backend, GCC-compatible `scalar_storage_order` support, 32-bit x86 protected-mode and Linear Executable (LE) extensions, Classic Macintosh and NeXTSTEP M68k toolchains, Windows CE ARM, an experimental VAX backend, and targeted C/Objective-C/ABI compatibility options.
+**gaLLVsiuM** is a fork of upstream LLVM `main` (`metachicken` is the integration and default branch). It adds a 16-bit x86 (IA-16) backend, GCC-compatible `scalar_storage_order` support, 32-bit x86 protected-mode and Linear Executable (LE) extensions, Classic Macintosh and NeXTSTEP M68k toolchains, Windows CE ARM, an experimental VAX backend, and targeted C/Objective-C/ABI compatibility options.
 
 ## Additions over Upstream LLVM
 
